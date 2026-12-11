@@ -45,7 +45,7 @@ const crmApp = defineApp({
 | `description` | `string` | optional | App description |
 | `icon` | `string` | optional | App icon (Lucide) |
 | `active` | `boolean` | optional | Is app active (default: `true`) |
-| `isDefault` | `boolean` | optional | Is default app |
+| `isDefault` | `boolean` | optional | The product's landing app: a sign-in opens it ahead of every other app — see [Where a sign-in lands](#where-a-sign-in-lands) |
 | `navigation` | `NavigationItem[]` | optional | Navigation tree |
 | `areas` | `NavigationArea[]` | optional | Partition navigation by business domain — see [Areas](#areas) |
 | `contextSelectors` | `AppContextSelector[]` | optional | Sidebar scope dropdowns whose value is injected into navigation items — see [Context Selectors](#context-selectors) |
@@ -243,8 +243,8 @@ copy that page draws before the first question, judged by
 }
 ```
 
-The same `suggestions` are also offered on the **workbench**, the platform's home
-page. Under its greeting sits an ask box ("Ask about your data, or have AI do
+The same `suggestions` are also offered on the home page of the
+[**workbench**](#the-workbench), the platform's built-in everyday app. Under its greeting sits an ask box ("Ask about your data, or have AI do
 something for you…"), drawn only where the runtime serves the `ask` agent:
 
 - **Asking.** Enter (or the send button) opens the right-hand AI drawer on a new
@@ -342,7 +342,8 @@ rejected — a divider has nothing to label, gate, or badge.)
 
 `label` is optional. An entry without one shows its target's **current** label,
 resolved when the navigation renders: the view's label for an entry that names a
-labelled view, else the object's, dashboard's, report's or page's label, else the
+labelled view, else the object's plural label (`pluralLabel`, else its `label` when
+it declares none), else the dashboard's, report's or page's label, else the
 target's machine name. A renamed object, view, dashboard, report or page therefore
 shows its new name on the next load with no navigation edit. Other entries fall
 back to their target's name (the `url`, the `componentRef`, the action's name) and
@@ -767,6 +768,65 @@ const studioApp = defineApp({
   requiredPermissions: ['studio.access'],
 });
 ```
+
+## Where a sign-in lands
+
+Which app the Console opens after sign-in, and whenever someone opens `/` or
+`/home`, follows one order, the same on a desktop and on a phone. Where it opens
+inside that app is [the next section](#landing-per-audience).
+
+1. **A deep link.** Sign-in returns to the address it was asked for, and the
+   rest of this order is not consulted.
+2. **The app that declares `isDefault: true`**, the first one in the app list.
+   It is one answer for the whole product.
+3. **A `default_on` app**: the first visible app that a permission set the
+   person holds marks `default_on` in its
+   [`tabPermissions`](/docs/permissions/permission-metadata). This is how an
+   administrator sets the landing for the holders of a set.
+4. **The person's own choice.** The Account app's Preferences page asks **When
+   you sign in**: *The workbench* or *The app I used last*. *The workbench*
+   opens the [workbench](#the-workbench), and the app they last had open only
+   when they are not served the workbench. *The app I used last*, or no choice,
+   opens the last app, and the workbench when they have none: a new person's
+   first sign-in. The last app counts only while it is still active and visible
+   to them. The choice is kept per person and organization as the `ui.landing`
+   preference (`workbench` or `last_app`).
+5. **The first product app** the person can see, never a platform app such as
+   Setup or Studio. Someone whose permission sets hide the workbench, and who
+   has no last app, lands here.
+
+With none of these, `/home` shows the no-apps page.
+
+Steps 2 to 5 choose among the apps the person's permission sets show: an app
+that a held set marks `hidden` is never the landing, the workbench included. On
+a phone a landing on the workbench goes on to its Home page, while its menu
+still has that entry; every other app opens on its menu.
+
+### The workbench
+
+The **workbench** (app `workbench`, package `com.objectstack.workbench`) is a
+platform app that the stock boot registers in every environment, beside Setup
+and Account. Its menu is Home, Approvals (where the approvals service runs),
+Tasks and Notes.
+
+- **Editable.** It carries no lock: an administrator customizes it, its menu
+  included, through its paired customization package
+  ([how](/docs/concepts/metadata-lifecycle#customizing-an-installed-package-the-paired-custom-override-adr-0146)).
+- **Hideable, with no switch that turns it off.** It declares no
+  `requiredPermissions`, so everyone is offered it.
+  `tabPermissions: { workbench: 'hidden' }` on a permission set takes it out of
+  the holders' launchers, for some people or for everyone. That is visibility,
+  not access: its URL still opens.
+- **All apps.** Home shows the person's product apps in one row that ends in an
+  **All apps** tile. The tile opens a panel of every app they may open: a search
+  field, the product apps, then the platform's own apps (Setup, Studio) under
+  **Platform**. Someone who may add apps also finds **New blank app** and
+  **Install from Marketplace** there.
+- **Start wizard.** On a hosted environment with no product app, an
+  administrator who may add apps sees **What do you want to do first?** on Home:
+  the scenario apps the platform offers, each installed with its sample data in
+  one click and then opened. With no scenario to offer, the wizard shows the
+  add-app entries alone.
 
 ## Landing per audience
 

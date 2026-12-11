@@ -77,3 +77,14 @@ export function scopeDrillFilter(runtimeFilter: unknown, scope: Record<string, u
   if (Object.keys(scope).length === 0) return runtimeFilter;
   return composeDrillFilter(runtimeFilter, scope);
 }
+
+// ---------------------------------------------------------------------------
+// A relationship path in the widget filter
+// ---------------------------------------------------------------------------
+
+// The rewrite lives in `@object-ui/core`, shared with the report drill.
+export {
+  nestWidgetFilterPaths,
+  type WidgetFilterDrill,
+  type WidgetFilterPathUnavailableReason,
+} from '@object-ui/core';

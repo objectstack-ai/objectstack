@@ -1,624 +1,6 @@
 # @objectstack/verify
 
-## 19.0.0-next.5
-
-### Patch Changes
-
-- Updated dependencies [1cbcf46]
-- Updated dependencies [38f702c]
-- Updated dependencies [a549983]
-- Updated dependencies [49b2dd8]
-- Updated dependencies [af457fe]
-- Updated dependencies [959b20f]
-- Updated dependencies [c966840]
-- Updated dependencies [ce01a26]
-- Updated dependencies [3af1b4b]
-- Updated dependencies [301a378]
-- Updated dependencies [05c3f32]
-- Updated dependencies [e43597b]
-- Updated dependencies [c19307a]
-- Updated dependencies [f32b7d6]
-- Updated dependencies [c9ea363]
-- Updated dependencies [d07ece7]
-- Updated dependencies [5c00c57]
-- Updated dependencies [f00ab66]
-- Updated dependencies [eb947b6]
-- Updated dependencies [91f131b]
-- Updated dependencies [79697ea]
-- Updated dependencies [bb2c500]
-- Updated dependencies [1324973]
-- Updated dependencies [5c2a41a]
-- Updated dependencies [79d7153]
-- Updated dependencies [a92f1ed]
-- Updated dependencies [b5911b2]
-- Updated dependencies [a53022e]
-- Updated dependencies [061948f]
-- Updated dependencies [526d87e]
-- Updated dependencies [ea18263]
-- Updated dependencies [8f241d4]
-- Updated dependencies [d362eaa]
-- Updated dependencies [8b1560b]
-- Updated dependencies [8feef82]
-- Updated dependencies [e6f8428]
-- Updated dependencies [c0c6154]
-- Updated dependencies [4eef1f5]
-- Updated dependencies [3c0e8b4]
-- Updated dependencies [5f55f96]
-- Updated dependencies [fb9b1a5]
-- Updated dependencies [deeb51e]
-- Updated dependencies [3e83ef2]
-- Updated dependencies [42bf4c9]
-- Updated dependencies [c8bfac1]
-- Updated dependencies [89b6da3]
-- Updated dependencies [0b5a370]
-- Updated dependencies [953ccfd]
-- Updated dependencies [011532e]
-- Updated dependencies [51395e7]
-- Updated dependencies [01edf99]
-- Updated dependencies [259cc46]
-- Updated dependencies [ec3df88]
-- Updated dependencies [4b5311b]
-- Updated dependencies [14de0ff]
-- Updated dependencies [347998b]
-- Updated dependencies [6e07cd8]
-- Updated dependencies [259cc46]
-- Updated dependencies [0bfa522]
-- Updated dependencies [458575c]
-- Updated dependencies [fcdb79d]
-- Updated dependencies [6b551a0]
-- Updated dependencies [3adf532]
-- Updated dependencies [bf95e78]
-- Updated dependencies [8fdb82a]
-- Updated dependencies [8fdb82a]
-- Updated dependencies [791e151]
-- Updated dependencies [69dd4b0]
-- Updated dependencies [69dd4b0]
-- Updated dependencies [29588f4]
-  - @objectstack/platform-objects@19.0.0-next.5
-  - @objectstack/spec@19.0.0-next.5
-  - @objectstack/runtime@19.0.0-next.5
-  - @objectstack/plugin-sharing@19.0.0-next.5
-  - @objectstack/service-knowledge@19.0.0-next.5
-  - @objectstack/plugin-approvals@19.0.0-next.5
-  - @objectstack/rest@19.0.0-next.5
-  - @objectstack/plugin-audit@19.0.0-next.5
-  - @objectstack/mcp@19.0.0-next.5
-  - @objectstack/core@19.0.0-next.5
-  - @objectstack/plugin-auth@19.0.0-next.5
-  - @objectstack/service-automation@19.0.0-next.5
-  - @objectstack/service-storage@19.0.0-next.5
-  - @objectstack/plugin-security@19.0.0-next.5
-  - @objectstack/service-datasource@19.0.0-next.5
-  - @objectstack/plugin-email@19.0.0-next.5
-  - @objectstack/service-messaging@19.0.0-next.5
-  - @objectstack/plugin-webhooks@19.0.0-next.5
-  - @objectstack/service-settings@19.0.0-next.5
-  - @objectstack/plugin-hono-server@19.0.0-next.5
-  - @objectstack/objectql@19.0.0-next.5
-  - @objectstack/service-record-context@19.0.0-next.5
-  - @objectstack/metadata@19.0.0-next.5
-  - @objectstack/plugin-pinyin-search@19.0.0-next.5
-  - @objectstack/service-job@19.0.0-next.5
-  - @objectstack/service-mailbox@19.0.0-next.5
-  - @objectstack/service-queue@19.0.0-next.5
-  - @objectstack/service-realtime@19.0.0-next.5
-  - @objectstack/knowledge-pgvector@19.0.0-next.5
-  - @objectstack/service-analytics@19.0.0-next.5
-  - @objectstack/service-cache@19.0.0-next.5
-  - @objectstack/service-package@19.0.0-next.5
-  - @objectstack/service-push@19.0.0-next.5
-  - @objectstack/service-sms@19.0.0-next.5
-  - @objectstack/trigger-api@19.0.0-next.5
-  - @objectstack/trigger-record-change@19.0.0-next.5
-  - @objectstack/trigger-schedule@19.0.0-next.5
-  - @objectstack/types@19.0.0-next.5
-
-## 19.0.0-next.4
-
-### Minor Changes
-
-- c99c8a5: fix(automation)!: a flow already published or stored that carries a durable-pause shape loads with a warning instead of being refused; new saves still refuse it (#39282)
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: semantic
-  Skills-docs: none — `skills/` describes the two durable-pause rules as authoring refusals, which they still are on every save and publish; what changes is only how an already-published or stored body is read on load
-  
-  The two rules that refuse a durable pause where the run cannot continue as written — `flow-sequential-branch-durable-pause-refused` (#38875) and `flow-concurrent-branch-durable-pause-refused` (#38838) — now judge a body differently by where it comes from:
-  
-  - **A save or a publish** (create, re-save, Studio draft, MCP `save_metadata_draft`, `registerFlow` from a write door, `os validate`, `defineFlow`) still refuses it, `422 INVALID_METADATA`, anchored at the edge, exactly as before.
-  - **A load** of a body already published or stored — an installed package's artifact (through the objectql plugin, or the metadata plugin's artifact source that `createStandaloneStack`, `os serve` and the verify harness boot through, whether the flow sits in a package, in a single-package artifact's top-level `flows`, or inside the environment-artifact envelope), a marketplace install of a published version, a stored `sys_metadata` row the engine arms at boot or on sync — loads it. The flow is armed and runs, and the load logs a finding (`[artifact_at_rest_finding]` on the artifact read, `[flow_at_rest_finding]` on arming) naming the rule, the node and the edge. The engine's registration status serves the same finding as `atRestFindings` on the `registered` state. The run-time guard still fails a run that would really drop a branch; a run whose conditions are complementary parks and resumes as written. The concurrent guard's watch lives in process memory, which the warning says.
-  - **`os migrate meta --stored`** previews such a stored row as pending, with its other conversions, and lists the rule as a TODO naming the node and the edge (it previously reported the row failed and skipped its other conversions). `--apply` still goes through the save door, so that row's rewrite is refused until it is rewritten by hand.
-  - **Copying a package (`duplicatePackage`) and an `unmanaged` import** write through the save door and stay strict: a package carrying the shape (HotCRM 7.0.1 among them) cannot be duplicated or imported unmanaged until the flow is rewritten. Installing it, from the marketplace too, and booting it are loads and are unaffected.
-  
-  Before this change one such flow (HotCRM 7.0.1's `quote_generation`) made the whole artifact fail its all-or-nothing read, so a framework pin move dropped every package of the installed app.
-  
-  New in `@objectstack/spec/automation`: `parseAtRest`, `parseWithPosture`, `ParsePosture`, `AtRestFinding`, `describeAtRestFinding`, `AT_REST_TOLERATED_RULES` and the two rule-id constants. `FlowRegistration`'s `registered` arm gains the optional `atRestFindings`.
-  
-  **BREAKING** for TypeScript callers of `@objectstack/core`'s `resolveArtifactPackageEntries` and `resolveArtifactPackageOrder`: the read posture is now a required second argument. FROM `resolveArtifactPackageEntries(artifact)` TO `resolveArtifactPackageEntries(artifact, { posture: 'at-rest' })` on a load path (an artifact already built and published) or `{ posture: 'strict' }` on a build, publish or CLI check, which behaves as before. A returned entry carries `findings` only when the at-rest read loaded past a tolerated rule. `AutomationEngine.registerFlow` and `canonicalizeStoredFlow` take an optional `{ posture }` that defaults to strict, so existing callers are unchanged. No metadata changes and no stored metadata is refused.
-  
-  <!-- adr-0087: not-required (no-migration-prescription) no key, value or metadata type is removed or renamed: an exported function gains a required argument, and a stored body is accepted on load where it was refused, which no metadata rewrite migrates -->
-
-### Patch Changes
-
-- Updated dependencies [c7478b3]
-- Updated dependencies [be2df75]
-- Updated dependencies [3c617a2]
-- Updated dependencies [f42afe7]
-- Updated dependencies [1de73c0]
-- Updated dependencies [6f82fd0]
-- Updated dependencies [7d6742a]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [7b68db9]
-- Updated dependencies [9da8804]
-- Updated dependencies [babd67f]
-- Updated dependencies [e542b7b]
-- Updated dependencies [00f97b3]
-- Updated dependencies [170f9f8]
-- Updated dependencies [ca26605]
-- Updated dependencies [f13adae]
-- Updated dependencies [ad83af4]
-- Updated dependencies [8338d07]
-- Updated dependencies [f3f3265]
-- Updated dependencies [828b6ec]
-- Updated dependencies [58695bb]
-- Updated dependencies [5704d13]
-- Updated dependencies [3872243]
-- Updated dependencies [d7d4605]
-- Updated dependencies [670bc89]
-- Updated dependencies [4d9d12a]
-- Updated dependencies [44d0f88]
-- Updated dependencies [d38006b]
-- Updated dependencies [38ab473]
-- Updated dependencies [1095535]
-- Updated dependencies [dbf6d27]
-- Updated dependencies [f037f1c]
-- Updated dependencies [0fff9ae]
-- Updated dependencies [7f72b49]
-- Updated dependencies [a294369]
-- Updated dependencies [355e8e3]
-- Updated dependencies [7aaced0]
-- Updated dependencies [4374517]
-- Updated dependencies [270d160]
-- Updated dependencies [3c3a154]
-- Updated dependencies [fb32a1c]
-- Updated dependencies [4a3b532]
-- Updated dependencies [84d209d]
-- Updated dependencies [d0bce70]
-- Updated dependencies [a0ee7d2]
-- Updated dependencies [57657df]
-- Updated dependencies [77d1564]
-- Updated dependencies [7814822]
-- Updated dependencies [f28c39f]
-- Updated dependencies [7341b89]
-- Updated dependencies [1fe9c62]
-- Updated dependencies [712b102]
-- Updated dependencies [8d4395b]
-- Updated dependencies [f927afa]
-- Updated dependencies [93e0354]
-- Updated dependencies [3dfffef]
-- Updated dependencies [cef9a80]
-- Updated dependencies [f7c791f]
-- Updated dependencies [afc64fc]
-- Updated dependencies [eb8895f]
-- Updated dependencies [3497d8e]
-- Updated dependencies [9a13387]
-- Updated dependencies [f9d84a2]
-- Updated dependencies [1e87dc1]
-- Updated dependencies [dffe83e]
-- Updated dependencies [0c45d66]
-- Updated dependencies [b706ec6]
-- Updated dependencies [1f95c61]
-- Updated dependencies [360820b]
-- Updated dependencies [1536c07]
-- Updated dependencies [08255e0]
-- Updated dependencies [93a189f]
-- Updated dependencies [3dc3983]
-- Updated dependencies [69061e8]
-- Updated dependencies [8d1a829]
-- Updated dependencies [1a66d75]
-- Updated dependencies [2b06762]
-- Updated dependencies [724b369]
-- Updated dependencies [8c023b2]
-- Updated dependencies [6810b2c]
-- Updated dependencies [d0c7b71]
-- Updated dependencies [c99c8a5]
-- Updated dependencies [68e76fa]
-- Updated dependencies [2417d66]
-- Updated dependencies [ad4984f]
-- Updated dependencies [a5e49ac]
-- Updated dependencies [398a798]
-- Updated dependencies [2ef8735]
-- Updated dependencies [dbf103d]
-- Updated dependencies [777da7f]
-- Updated dependencies [dabe860]
-- Updated dependencies [5a0bb8d]
-- Updated dependencies [05e645b]
-  - @objectstack/spec@19.0.0-next.4
-  - @objectstack/rest@19.0.0-next.4
-  - @objectstack/runtime@19.0.0-next.4
-  - @objectstack/plugin-auth@19.0.0-next.4
-  - @objectstack/service-automation@19.0.0-next.4
-  - @objectstack/plugin-approvals@19.0.0-next.4
-  - @objectstack/core@19.0.0-next.4
-  - @objectstack/objectql@19.0.0-next.4
-  - @objectstack/service-messaging@19.0.0-next.4
-  - @objectstack/service-storage@19.0.0-next.4
-  - @objectstack/platform-objects@19.0.0-next.4
-  - @objectstack/plugin-sharing@19.0.0-next.4
-  - @objectstack/plugin-security@19.0.0-next.4
-  - @objectstack/service-analytics@19.0.0-next.4
-  - @objectstack/mcp@19.0.0-next.4
-  - @objectstack/service-queue@19.0.0-next.4
-  - @objectstack/service-knowledge@19.0.0-next.4
-  - @objectstack/knowledge-pgvector@19.0.0-next.4
-  - @objectstack/service-package@19.0.0-next.4
-  - @objectstack/service-settings@19.0.0-next.4
-  - @objectstack/plugin-audit@19.0.0-next.4
-  - @objectstack/plugin-webhooks@19.0.0-next.4
-  - @objectstack/service-datasource@19.0.0-next.4
-  - @objectstack/metadata@19.0.0-next.4
-  - @objectstack/plugin-email@19.0.0-next.4
-  - @objectstack/plugin-hono-server@19.0.0-next.4
-  - @objectstack/plugin-pinyin-search@19.0.0-next.4
-  - @objectstack/service-cache@19.0.0-next.4
-  - @objectstack/service-job@19.0.0-next.4
-  - @objectstack/service-mailbox@19.0.0-next.4
-  - @objectstack/service-push@19.0.0-next.4
-  - @objectstack/service-realtime@19.0.0-next.4
-  - @objectstack/service-record-context@19.0.0-next.4
-  - @objectstack/service-sms@19.0.0-next.4
-  - @objectstack/trigger-api@19.0.0-next.4
-  - @objectstack/trigger-record-change@19.0.0-next.4
-  - @objectstack/trigger-schedule@19.0.0-next.4
-  - @objectstack/types@19.0.0-next.4
-
-## 19.0.0-next.3
-
-### Patch Changes
-
-- ac0f928: fix(verify): a `bootStack` boot of a compiled artifact fills its `metadata` slot the way `os dev` does, so it seeds the way `os dev` seeds
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  `bootStack` could pass a seed that `os dev` stored wrongly. The case measured: a module package adds a lookup to the app package's object through `objectExtensions`, and seeds it by the target's natural key. On `os dev` the metadata service holds each object as its own package wrote it, because the `MetadataPlugin` that loads the artifact starts before the app seeds. Under `bootStack` that plugin started after the app's seed, or was not composed at all, so the seed read the registry's copy with the extension folded in. With the seed loader as it was before it learned to read the engine's schema first, `os dev` stored the raw key and `bootStack` stored the target's id, so a `bootStack` test could not catch the defect.
-  
-  Now:
-  
-  - `bootStack(config, { artifact })` composes a `MetadataPlugin` that loads the same artifact, ahead of the app, and the app leaves the four security collections (`positions`, `permissions`, `capabilities`, `sharingRules`) to it, as `os dev` declares it.
-  - A `MetadataPlugin` passed in `extraPlugins` is registered in the `metadata` slot, ahead of the app, instead of after it. The harness composes no `MetadataPlugin` of its own beside it, as before.
-  
-  A source boot (no `artifact`, no `MetadataPlugin` in `extraPlugins`) is unchanged.
-- 58b513a: **Shipped in 19.0.0-next.2**, whose CHANGELOG missed this entry; listed here one prerelease late.
-  
-  feat(spec)!: an action's `locations` say what it acts on, not the part of the page it sits in
-  
-  **BREAKING** (19.0.0): `ACTION_LOCATIONS` is `list`, `record`, `record_page`, `record_row`, `record_related`, `record_section`. The four words that named a part of a page are retired: `list_toolbar`, `list_item`, `record_header` and `record_more`. `record` is new: the action acts on one record, so it is drawn on the record page's header and in each list row's menu. Which actions are buttons and in what order stays the object's `actionLayout`.
-  
-  Clause-②: yes (narrowing)
-  Metadata-protocol: narrowed
-  Skills-docs: follow-up #37895
-  
-  <!-- adr-0087: registered action-locations-acted-on -->
-  
-  A replacement with a registered conversion, so `yes (narrowing)` as on main's precedents (`.changeset/pre/37086-define-metadata-form-rename.md`, `.changeset/pre/37304-knowledge-source-governed-type.md`). Narrowed: the four retired words are refused wherever a location is read. Widened in the same change: the four newly accepted values `list`, `record`, `record_page` and `record_row` at the same positions; the new `@object-ui/types` export `actionFoldedIntoMenu`; and eight new `@object-ui/i18n` Studio keys for the location labels (en, zh), which replace the eight keys of the retired words.
-  
-  FROM → TO (each action is drawn in exactly the places it was drawn before):
-  
-  - `locations: ['list_toolbar']` → `locations: ['list']`.
-  - `locations: ['list_item']` → `locations: ['record_row']`.
-  - `locations: ['record_header']` or `['record_more']` → `locations: ['record_page']`.
-  - `record_header` or `record_more` beside `list_item` → `locations: ['record']`.
-  - `locations: ['record_more']` without `record_header` (the action lived only in the record header's ⋯ menu) → `locations: ['record_page'], component: 'action:menu'`. The fold is the action's `component`, the key that already sends an action into an action bar's overflow menu.
-  - A component's single `location` (`record:quick_actions`, `action:group`, `action:bar`): `list_toolbar` → `list`, `list_item` → `record_row`, `record_header` → `record_page`.
-  
-  An old word is refused at authoring with the word to write instead. `os migrate meta --from 18 --write` rewrites sources (ADR-0087 conversion `action-locations-acted-on`, retired from the load path from day one, as every protocol-19 entry). Stored items (`applyConversionsToStoredItem`, `os migrate meta --stored`) and built artifacts replay the same conversion. It leaves a TODO, and changes nothing, where no lossless rewrite exists: a `record_more`-only action also on `list_toolbar` that does not already carry `component: 'action:menu'` (the list toolbar folds `action:menu` too); an action at `record_header` with an authored `component: 'action:menu'` (the record page header folded it into its ⋯ menu while a `record:quick_actions` bar at `record_header` drew it as a button, and `record_page` has one state for both); a component whose `location` is `record_more`; and an `action:group` at `record_header` with a `record_more`-only member. A site left as stored keeps its old word, which a protocol-19 runtime matches to no surface: that action or block is drawn nowhere until it is rewritten by hand. The protocol-19 upgrade guide carries the same step as the semantic entry `action-locations-page-parts-retired`.
-  
-  Also in this change:
-  
-  - `@object-ui/types`: `actionRendersAt` reads `record` as covering `record_page` and `record_row`. The new `actionFoldedIntoMenu(action)` answers whether an action is folded into the ⋯ (`component: 'action:menu'`). `arrangedHeaderActions` pins and unpins through `component` and no longer writes locations.
-  - `@object-ui/components`: the record `page:header` routes every folded action to its ⋯ menu, and every other `record_page` action takes the inline budget, as `record_header` actions did.
-  - `@object-ui/plugin-detail`: `record:quick_actions` defaults to `record_page` and leaves folded actions out at that location, as it left out `record_more`-only ones. The related list reads `record` as a row action.
-  - `@object-ui/core`, `@objectstack/runtime`: the record-scoped checks (`isRecordScopedAction`, `requiresRecord`) accept `record`.
-  - `@objectstack/lint`: the record-page header, related-list and action-layout rules read the new words.
-  - Studio: the action inspector, the `record:quick_actions` location dropdown and the action preview offer `record` and draw the fold as "record_page · ⋯".
-  - `@objectstack/platform-objects`, the examples and every other package: declarations and prose rewritten to the new words. The packages listed as `patch` change comments, test fixtures or authoring copy, except three that ship rewritten words: `@objectstack/plugin-approvals` and `@objectstack/service-datasource` (their declared actions' `locations`) and `@object-ui/layout` (a location literal it passes at runtime).
-  
-  Not moved: #37895 (the `skills/**` teaching of the new words; Blocked-by this change).
-- Updated dependencies [b503291]
-- Updated dependencies [f38a3ca]
-- Updated dependencies [f38a3ca]
-- Updated dependencies [1d19acf]
-- Updated dependencies [f3028c5]
-- Updated dependencies [22e1089]
-- Updated dependencies [e606bab]
-- Updated dependencies [9670e99]
-- Updated dependencies [8455490]
-- Updated dependencies [c2a3e61]
-- Updated dependencies [4d5cfa9]
-- Updated dependencies [d33183a]
-- Updated dependencies [d578952]
-- Updated dependencies [74a15cb]
-- Updated dependencies [73ec085]
-- Updated dependencies [81f2ff8]
-- Updated dependencies [ad3d04f]
-- Updated dependencies [751e839]
-- Updated dependencies [c06dac7]
-- Updated dependencies [58b513a]
-- Updated dependencies [acf3b33]
-- Updated dependencies [4997cae]
-- Updated dependencies [7e1b2b9]
-- Updated dependencies [a56e1da]
-- Updated dependencies [1f1cd21]
-- Updated dependencies [10321fa]
-- Updated dependencies [fce6f78]
-- Updated dependencies [fe0473d]
-- Updated dependencies [39e1ff3]
-- Updated dependencies [3550665]
-- Updated dependencies [148c6eb]
-- Updated dependencies [0a71cde]
-- Updated dependencies [c279520]
-- Updated dependencies [c279520]
-- Updated dependencies [c279520]
-- Updated dependencies [c279520]
-- Updated dependencies [038ccf5]
-- Updated dependencies [5797c2a]
-- Updated dependencies [191235b]
-- Updated dependencies [9351562]
-- Updated dependencies [33a0d4f]
-- Updated dependencies [33a0d4f]
-- Updated dependencies [33a0d4f]
-- Updated dependencies [ee2ffca]
-- Updated dependencies [e2a0e90]
-- Updated dependencies [fd9ac00]
-- Updated dependencies [5df10ec]
-- Updated dependencies [d2caaec]
-- Updated dependencies [319b06f]
-- Updated dependencies [7870900]
-- Updated dependencies [98099ea]
-- Updated dependencies [3ffa92d]
-- Updated dependencies [2db5c6c]
-- Updated dependencies [9609c13]
-- Updated dependencies [cd10d6a]
-- Updated dependencies [da08375]
-- Updated dependencies [32dc5d8]
-- Updated dependencies [86ce7a3]
-- Updated dependencies [bbd9733]
-- Updated dependencies [49c09ed]
-- Updated dependencies [fea0712]
-- Updated dependencies [9cbb41b]
-- Updated dependencies [809c270]
-- Updated dependencies [08a1a89]
-- Updated dependencies [8db60b1]
-- Updated dependencies [f9c6f92]
-- Updated dependencies [d59478f]
-- Updated dependencies [6e06729]
-- Updated dependencies [a7f7f3f]
-- Updated dependencies [93fa911]
-- Updated dependencies [34daac1]
-- Updated dependencies [03f39cc]
-- Updated dependencies [898b056]
-- Updated dependencies [e81a44f]
-- Updated dependencies [d085e6c]
-- Updated dependencies [887f4de]
-- Updated dependencies [bd46e3d]
-- Updated dependencies [216524a]
-- Updated dependencies [c665d05]
-- Updated dependencies [d95948d]
-- Updated dependencies [d994002]
-- Updated dependencies [7971d24]
-- Updated dependencies [61cde6d]
-- Updated dependencies [783a569]
-- Updated dependencies [ba2d960]
-- Updated dependencies [923c406]
-- Updated dependencies [945334e]
-- Updated dependencies [4fd11b9]
-- Updated dependencies [a2205a8]
-- Updated dependencies [c5281d0]
-- Updated dependencies [951c779]
-- Updated dependencies [6c5a317]
-- Updated dependencies [b29b77a]
-- Updated dependencies [f5f77c8]
-- Updated dependencies [f4d02e6]
-- Updated dependencies [ba33ea2]
-- Updated dependencies [9b783ee]
-- Updated dependencies [f19ee34]
-- Updated dependencies [0771cdd]
-- Updated dependencies [6cc2024]
-- Updated dependencies [f7252bc]
-- Updated dependencies [91fc398]
-- Updated dependencies [c1fb1fe]
-- Updated dependencies [a705be0]
-- Updated dependencies [430bbbf]
-- Updated dependencies [688fddb]
-- Updated dependencies [a133c8a]
-- Updated dependencies [a5fe764]
-- Updated dependencies [a5fe764]
-- Updated dependencies [4bc5a0c]
-- Updated dependencies [24d808d]
-- Updated dependencies [d042837]
-- Updated dependencies [d89d3e2]
-- Updated dependencies [c35318c]
-- Updated dependencies [1dccbb1]
-- Updated dependencies [4a43d6c]
-- Updated dependencies [62eecbc]
-- Updated dependencies [b993a58]
-- Updated dependencies [696d02f]
-- Updated dependencies [3014176]
-- Updated dependencies [a5e71ae]
-- Updated dependencies [95a49ad]
-- Updated dependencies [0d68ce2]
-- Updated dependencies [2d6102c]
-- Updated dependencies [4b57756]
-- Updated dependencies [0346b57]
-- Updated dependencies [e6b424b]
-- Updated dependencies [94b3463]
-- Updated dependencies [8a7e65b]
-- Updated dependencies [d316627]
-- Updated dependencies [f576dee]
-- Updated dependencies [09eea10]
-- Updated dependencies [643519b]
-- Updated dependencies [c8b1dbb]
-- Updated dependencies [111ad63]
-- Updated dependencies [f950e92]
-- Updated dependencies [fc198b2]
-- Updated dependencies [0fc9eab]
-- Updated dependencies [f28091a]
-- Updated dependencies [5ca4e9e]
-- Updated dependencies [2d8b7fa]
-- Updated dependencies [f8dcd3e]
-- Updated dependencies [5d8d69d]
-- Updated dependencies [f72f335]
-- Updated dependencies [fd06b7a]
-- Updated dependencies [f782a12]
-- Updated dependencies [d753fd9]
-- Updated dependencies [23c311e]
-- Updated dependencies [d08d2ae]
-- Updated dependencies [560b558]
-- Updated dependencies [53a5506]
-- Updated dependencies [f8dcd3e]
-  - @objectstack/spec@19.0.0-next.3
-  - @objectstack/plugin-sharing@19.0.0-next.3
-  - @objectstack/objectql@19.0.0-next.3
-  - @objectstack/rest@19.0.0-next.3
-  - @objectstack/runtime@19.0.0-next.3
-  - @objectstack/service-automation@19.0.0-next.3
-  - @objectstack/service-analytics@19.0.0-next.3
-  - @objectstack/mcp@19.0.0-next.3
-  - @objectstack/service-storage@19.0.0-next.3
-  - @objectstack/plugin-security@19.0.0-next.3
-  - @objectstack/platform-objects@19.0.0-next.3
-  - @objectstack/plugin-approvals@19.0.0-next.3
-  - @objectstack/service-datasource@19.0.0-next.3
-  - @objectstack/service-messaging@19.0.0-next.3
-  - @objectstack/service-knowledge@19.0.0-next.3
-  - @objectstack/core@19.0.0-next.3
-  - @objectstack/plugin-audit@19.0.0-next.3
-  - @objectstack/types@19.0.0-next.3
-  - @objectstack/metadata@19.0.0-next.3
-  - @objectstack/service-settings@19.0.0-next.3
-  - @objectstack/knowledge-pgvector@19.0.0-next.3
-  - @objectstack/service-queue@19.0.0-next.3
-  - @objectstack/plugin-auth@19.0.0-next.3
-  - @objectstack/plugin-email@19.0.0-next.3
-  - @objectstack/plugin-hono-server@19.0.0-next.3
-  - @objectstack/plugin-pinyin-search@19.0.0-next.3
-  - @objectstack/plugin-webhooks@19.0.0-next.3
-  - @objectstack/service-cache@19.0.0-next.3
-  - @objectstack/service-job@19.0.0-next.3
-  - @objectstack/service-mailbox@19.0.0-next.3
-  - @objectstack/service-package@19.0.0-next.3
-  - @objectstack/service-push@19.0.0-next.3
-  - @objectstack/service-realtime@19.0.0-next.3
-  - @objectstack/service-record-context@19.0.0-next.3
-  - @objectstack/service-sms@19.0.0-next.3
-  - @objectstack/trigger-api@19.0.0-next.3
-  - @objectstack/trigger-record-change@19.0.0-next.3
-  - @objectstack/trigger-schedule@19.0.0-next.3
-
-## 19.0.0-next.2
-
-### Minor Changes
-
-- dbe0716: feat(knowledge): a knowledge source needs no `adapter` and no `requires: ['knowledge']` — it binds to the deployment's store, and shipping one mounts the service
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: added
-  Skills-docs: follow-up #37310 — `skills/**` teaches the optional `adapter` and the item mount after this lands
-  
-  A `knowledge_source` may leave out `adapter` (ADR-0161 K4), and a stack that ships one in `knowledgeSources` is served the knowledge service and one vector store without listing `knowledge` under `requires` (ADR-0161 K8, item 12). One source written as metadata now builds on SQLite under `os dev` (the `turso` store, a libSQL file), on PostgreSQL (`pgvector`) and on a host that mounts its own store, with no change to the source.
-  
-  - **`@objectstack/spec`.** `KnowledgeSourceSchema.adapter` is optional. Omitted, the source is held by the deployment's adapter: the store the runtime mounted beside the knowledge service, else the only adapter registered. A named adapter is kept as written. `PlatformCapabilityProvider` gains an optional `mountedBy: { collection }`, set on the `knowledge` row of `PLATFORM_CAPABILITY_PROVIDERS` (`knowledgeSources`): a stack holding an item of that collection is served the capability as its token serves it.
-  - **`@objectstack/core`.** `stackItemCapabilities(stack)` answers the tokens a stack's items mount (top level, then each package body), and `resolveServedCapabilities` takes them as `itemTokens`: appended after the declared tokens, read as declared (a provider that cannot be built fails the boot as for `requires`), and reported in a new `byItems` set. `resolveCapabilityArgument('knowledge', …)` now answers `{ deploymentAdapter }`, the adapter id of the store `resolveCapabilityExtras` mounts for the same database.
-  - **`@objectstack/cli` and `@objectstack/verify`.** `os serve` / `os dev` / `os start` and `bootStack` read the item tokens, and hand the knowledge service the deployment's store (`pgvector` on PostgreSQL, `turso` otherwise). `os migrate plan` / `apply` read them too, so an item-only stack's migrate run composes the knowledge service as `os serve` mounts it (init only: no store, build or embedder call).
-  - **`@objectstack/service-knowledge`.** `KnowledgeServicePlugin` and `KnowledgeService` take a `deploymentAdapter` option: the runtime's mark of the store it mounted. It is a service option, not an adapter-contract member, and `registerAdapter` is unchanged: an adapter application code registers is never the deployment's by registering. A source that names no adapter is placed where it is used (`adapterIdFor`, `adapterFor`), so one registered in code before its store started finds it. With several adapters registered and none the deployment's, such a source is refused at registration (both doors) and at its save, `400 VALIDATION_ERROR`, naming the adapters; registered first and left unplaceable by adapters that came later, it answers the same refusal at index and search, and the boot names it once at `error`. With no adapter registered it answers `503 SERVICE_UNAVAILABLE`, naming the deployment's store when one was marked. The `index_status` action reports the adapter a source is placed on.
-  - **`@objectstack/runtime`.** The MCP draft door (`save_metadata_draft`) carries the knowledge service's refusal code through: a source refused `400 VALIDATION_ERROR` arrived over MCP as `SERVICE_UNAVAILABLE` with status 400, and now arrives as `VALIDATION_ERROR`, as on the REST door. A `403` is still `PERMISSION_DENIED`.
-  
-  Unchanged: a source that names an adapter that is not mounted answers `SERVICE_UNAVAILABLE` as before; a host that mounts `KnowledgeServicePlugin` itself keeps its own, gets no store from the runtime and no deployment's mark; without a source or the token nothing is mounted; an item saved at run time on a deployment that mounted no knowledge service is reported at boot exactly as before.
-  
-  What to do: nothing to change, with one behaviour to know. A stack on 19.0.0-next.1 that ships a source without `requires: ['knowledge']` held it inert, with a boot warning; it is now indexed: the service mounts, the boot pass builds the source's index, and its content fields are sent to the configured embedder (ADR-0161 K5: embedding is egress). A source that names `adapter: 'turso'` or `adapter: 'pgvector'` keeps working; drop the key to let the deployment choose, and drop `knowledge` from `requires` in an app that ships its sources.
-
-### Patch Changes
-
-- Updated dependencies [34f7078]
-- Updated dependencies [0b539b6]
-- Updated dependencies [1f03dc5]
-- Updated dependencies [ab04434]
-- Updated dependencies [abf1eeb]
-- Updated dependencies [c23e556]
-- Updated dependencies [b4c99b8]
-- Updated dependencies [27ee984]
-- Updated dependencies [dbe0716]
-- Updated dependencies [73d0240]
-- Updated dependencies [724d6f3]
-- Updated dependencies [58be677]
-- Updated dependencies [3c53b85]
-- Updated dependencies [0bfdee9]
-- Updated dependencies [0b87f12]
-- Updated dependencies [b316afa]
-- Updated dependencies [8b47659]
-- Updated dependencies [ecd10e9]
-- Updated dependencies [8d598aa]
-- Updated dependencies [a145e24]
-- Updated dependencies [6e2a8f2]
-- Updated dependencies [0ea3093]
-- Updated dependencies [c151c49]
-- Updated dependencies [0c190a8]
-  - @objectstack/spec@19.0.0-next.2
-  - @objectstack/platform-objects@19.0.0-next.2
-  - @objectstack/mcp@19.0.0-next.2
-  - @objectstack/service-analytics@19.0.0-next.2
-  - @objectstack/core@19.0.0-next.2
-  - @objectstack/service-knowledge@19.0.0-next.2
-  - @objectstack/runtime@19.0.0-next.2
-  - @objectstack/plugin-approvals@19.0.0-next.2
-  - @objectstack/knowledge-pgvector@19.0.0-next.2
-  - @objectstack/plugin-auth@19.0.0-next.2
-  - @objectstack/metadata@19.0.0-next.2
-  - @objectstack/objectql@19.0.0-next.2
-  - @objectstack/plugin-audit@19.0.0-next.2
-  - @objectstack/plugin-email@19.0.0-next.2
-  - @objectstack/plugin-hono-server@19.0.0-next.2
-  - @objectstack/plugin-pinyin-search@19.0.0-next.2
-  - @objectstack/plugin-security@19.0.0-next.2
-  - @objectstack/plugin-sharing@19.0.0-next.2
-  - @objectstack/plugin-webhooks@19.0.0-next.2
-  - @objectstack/rest@19.0.0-next.2
-  - @objectstack/service-automation@19.0.0-next.2
-  - @objectstack/service-cache@19.0.0-next.2
-  - @objectstack/service-datasource@19.0.0-next.2
-  - @objectstack/service-job@19.0.0-next.2
-  - @objectstack/service-mailbox@19.0.0-next.2
-  - @objectstack/service-messaging@19.0.0-next.2
-  - @objectstack/service-package@19.0.0-next.2
-  - @objectstack/service-push@19.0.0-next.2
-  - @objectstack/service-queue@19.0.0-next.2
-  - @objectstack/service-realtime@19.0.0-next.2
-  - @objectstack/service-record-context@19.0.0-next.2
-  - @objectstack/service-settings@19.0.0-next.2
-  - @objectstack/service-sms@19.0.0-next.2
-  - @objectstack/service-storage@19.0.0-next.2
-  - @objectstack/trigger-api@19.0.0-next.2
-  - @objectstack/trigger-record-change@19.0.0-next.2
-  - @objectstack/trigger-schedule@19.0.0-next.2
-  - @objectstack/types@19.0.0-next.2
-
-## 19.0.0-next.1
+## 19.0.0
 
 ### Minor Changes
 
@@ -669,118 +51,6 @@
   - **The turso store reads its URL from settings under the token.** `KnowledgeTursoPlugin` gains `urlFromSettings`: with no `url` option it reads the saved `knowledge.turso_url` / `turso_auth_token`. It reads them when the boot completes (`kernel:bootstrapped`), the first moment the settings service answers a saved value; the adapter is mounted from `start()` and answers `SERVICE_UNAVAILABLE` until the store has opened. A saved `file:` URL must resolve, after symlinks, inside that data directory; a URL that leaves it, names the platform database, or carries a NUL byte or another control character, written out or percent-encoded (`%00`, `%0a`), is refused before the libSQL client sees it (the client decodes the path, and a NUL byte in it kills the process inside the native library). New option `stateDir` (the token passes `OS_HOME`); new exports: `resolveSettingsStoreUrl`, `dataDirectoryOf`. `resolveStoreUrl` refuses control characters too, in both spellings. An auth token carrying a control character (a pasted line break, a NUL byte), saved or given as the `authToken` option, is refused the same way, read as written: the store answers `SERVICE_UNAVAILABLE` with a reason that never quotes the token.
   - **`@objectstack/knowledge-turso` is an optional dependency of `@objectstack/cli` and `@objectstack/verify`**, not a hard one: its libSQL client is a native module with an `os` / `cpu` list, and a hard dependency would refuse the whole install outside that list. Where it is absent `os serve` warns that the store was not mounted and boots on, `@objectstack/verify` does the same, and a source naming `turso` answers `SERVICE_UNAVAILABLE`. `KNOWLEDGE_STORE_PROVIDERS.turso` and the extra `resolveCapabilityExtras` answers for it carry `optional: true`.
   - The `turso_url` setting's example path now reads `file:./.objectstack/data/knowledge.db` in every locale.
-
-### Patch Changes
-
-- Updated dependencies [0296d97]
-- Updated dependencies [bb76b8c]
-- Updated dependencies [d9bc148]
-- Updated dependencies [c42a045]
-- Updated dependencies [58570d8]
-- Updated dependencies [81c68b3]
-- Updated dependencies [eb683b8]
-- Updated dependencies [561fe12]
-- Updated dependencies [f722411]
-- Updated dependencies [c3a4a30]
-- Updated dependencies [73d5e34]
-- Updated dependencies [b1c41e5]
-- Updated dependencies [ea1b70a]
-- Updated dependencies [9b622bb]
-- Updated dependencies [dedc16c]
-- Updated dependencies [adb65d1]
-- Updated dependencies [adb65d1]
-- Updated dependencies [87af66e]
-- Updated dependencies [9f9db81]
-- Updated dependencies [ddd5941]
-- Updated dependencies [d58bf7a]
-- Updated dependencies [bebc2cf]
-- Updated dependencies [c3da753]
-- Updated dependencies [3806b2e]
-- Updated dependencies [9ed54cb]
-- Updated dependencies [e86bf99]
-- Updated dependencies [9a65a48]
-- Updated dependencies [9b99640]
-- Updated dependencies [712df42]
-- Updated dependencies [c9741f4]
-- Updated dependencies [be61425]
-- Updated dependencies [579b857]
-- Updated dependencies [68aa1be]
-- Updated dependencies [d92684a]
-- Updated dependencies [50b4bf8]
-- Updated dependencies [6b7b305]
-- Updated dependencies [6679160]
-- Updated dependencies [91875c7]
-- Updated dependencies [520cf3f]
-- Updated dependencies [1bc265f]
-- Updated dependencies [39fafc0]
-- Updated dependencies [b1490f2]
-- Updated dependencies [92b4167]
-- Updated dependencies [44ccf94]
-- Updated dependencies [1dbf19a]
-- Updated dependencies [1490855]
-- Updated dependencies [14badad]
-- Updated dependencies [aca4960]
-- Updated dependencies [f4d6bc5]
-- Updated dependencies [ff63b02]
-- Updated dependencies [5d37374]
-- Updated dependencies [3e87d7b]
-- Updated dependencies [8071f35]
-- Updated dependencies [f07d63a]
-- Updated dependencies [709a087]
-- Updated dependencies [2314b0e]
-- Updated dependencies [54dc93a]
-- Updated dependencies [56c9cae]
-- Updated dependencies [5e1d58a]
-- Updated dependencies [f19ae3a]
-- Updated dependencies [c826e8a]
-- Updated dependencies [8fbae19]
-- Updated dependencies [94b0314]
-- Updated dependencies [e69fa46]
-- Updated dependencies [b620c4b]
-- Updated dependencies [babd660]
-  - @objectstack/plugin-audit@19.0.0-next.1
-  - @objectstack/objectql@19.0.0-next.1
-  - @objectstack/spec@19.0.0-next.1
-  - @objectstack/platform-objects@19.0.0-next.1
-  - @objectstack/plugin-sharing@19.0.0-next.1
-  - @objectstack/plugin-security@19.0.0-next.1
-  - @objectstack/rest@19.0.0-next.1
-  - @objectstack/runtime@19.0.0-next.1
-  - @objectstack/core@19.0.0-next.1
-  - @objectstack/service-automation@19.0.0-next.1
-  - @objectstack/mcp@19.0.0-next.1
-  - @objectstack/service-messaging@19.0.0-next.1
-  - @objectstack/plugin-approvals@19.0.0-next.1
-  - @objectstack/metadata@19.0.0-next.1
-  - @objectstack/service-knowledge@19.0.0-next.1
-  - @objectstack/service-settings@19.0.0-next.1
-  - @objectstack/knowledge-pgvector@19.0.0-next.1
-  - @objectstack/service-record-context@19.0.0-next.1
-  - @objectstack/types@19.0.0-next.1
-  - @objectstack/service-queue@19.0.0-next.1
-  - @objectstack/service-storage@19.0.0-next.1
-  - @objectstack/plugin-auth@19.0.0-next.1
-  - @objectstack/plugin-email@19.0.0-next.1
-  - @objectstack/plugin-pinyin-search@19.0.0-next.1
-  - @objectstack/plugin-webhooks@19.0.0-next.1
-  - @objectstack/service-analytics@19.0.0-next.1
-  - @objectstack/service-datasource@19.0.0-next.1
-  - @objectstack/service-mailbox@19.0.0-next.1
-  - @objectstack/service-package@19.0.0-next.1
-  - @objectstack/trigger-record-change@19.0.0-next.1
-  - @objectstack/plugin-hono-server@19.0.0-next.1
-  - @objectstack/service-cache@19.0.0-next.1
-  - @objectstack/service-job@19.0.0-next.1
-  - @objectstack/service-push@19.0.0-next.1
-  - @objectstack/service-realtime@19.0.0-next.1
-  - @objectstack/service-sms@19.0.0-next.1
-  - @objectstack/trigger-api@19.0.0-next.1
-  - @objectstack/trigger-schedule@19.0.0-next.1
-
-## 19.0.0-next.0
-
-### Minor Changes
-
 - efaafe3: feat(capabilities): `requires: ['record-context']` mounts the record-context service, so `get_record_context` is served over MCP without host code
   
   Clause-②: yes
@@ -804,6 +74,43 @@
   ```
   
   The hosted runtime is not covered by this change.
+- dbe0716: feat(knowledge): a knowledge source needs no `adapter` and no `requires: ['knowledge']` — it binds to the deployment's store, and shipping one mounts the service
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  Skills-docs: follow-up #37310 — `skills/**` teaches the optional `adapter` and the item mount after this lands
+  
+  A `knowledge_source` may leave out `adapter` (ADR-0161 K4), and a stack that ships one in `knowledgeSources` is served the knowledge service and one vector store without listing `knowledge` under `requires` (ADR-0161 K8, item 12). One source written as metadata now builds on SQLite under `os dev` (the `turso` store, a libSQL file), on PostgreSQL (`pgvector`) and on a host that mounts its own store, with no change to the source.
+  
+  - **`@objectstack/spec`.** `KnowledgeSourceSchema.adapter` is optional. Omitted, the source is held by the deployment's adapter: the store the runtime mounted beside the knowledge service, else the only adapter registered. A named adapter is kept as written. `PlatformCapabilityProvider` gains an optional `mountedBy: { collection }`, set on the `knowledge` row of `PLATFORM_CAPABILITY_PROVIDERS` (`knowledgeSources`): a stack holding an item of that collection is served the capability as its token serves it.
+  - **`@objectstack/core`.** `stackItemCapabilities(stack)` answers the tokens a stack's items mount (top level, then each package body), and `resolveServedCapabilities` takes them as `itemTokens`: appended after the declared tokens, read as declared (a provider that cannot be built fails the boot as for `requires`), and reported in a new `byItems` set. `resolveCapabilityArgument('knowledge', …)` now answers `{ deploymentAdapter }`, the adapter id of the store `resolveCapabilityExtras` mounts for the same database.
+  - **`@objectstack/cli` and `@objectstack/verify`.** `os serve` / `os dev` / `os start` and `bootStack` read the item tokens, and hand the knowledge service the deployment's store (`pgvector` on PostgreSQL, `turso` otherwise). `os migrate plan` / `apply` read them too, so an item-only stack's migrate run composes the knowledge service as `os serve` mounts it (init only: no store, build or embedder call).
+  - **`@objectstack/service-knowledge`.** `KnowledgeServicePlugin` and `KnowledgeService` take a `deploymentAdapter` option: the runtime's mark of the store it mounted. It is a service option, not an adapter-contract member, and `registerAdapter` is unchanged: an adapter application code registers is never the deployment's by registering. A source that names no adapter is placed where it is used (`adapterIdFor`, `adapterFor`), so one registered in code before its store started finds it. With several adapters registered and none the deployment's, such a source is refused at registration (both doors) and at its save, `400 VALIDATION_ERROR`, naming the adapters; registered first and left unplaceable by adapters that came later, it answers the same refusal at index and search, and the boot names it once at `error`. With no adapter registered it answers `503 SERVICE_UNAVAILABLE`, naming the deployment's store when one was marked. The `index_status` action reports the adapter a source is placed on.
+  - **`@objectstack/runtime`.** The MCP draft door (`save_metadata_draft`) carries the knowledge service's refusal code through: a source refused `400 VALIDATION_ERROR` arrived over MCP as `SERVICE_UNAVAILABLE` with status 400, and now arrives as `VALIDATION_ERROR`, as on the REST door. A `403` is still `PERMISSION_DENIED`.
+  
+  Unchanged: a source that names an adapter that is not mounted answers `SERVICE_UNAVAILABLE` as before; a host that mounts `KnowledgeServicePlugin` itself keeps its own, gets no store from the runtime and no deployment's mark; without a source or the token nothing is mounted; an item saved at run time on a deployment that mounted no knowledge service is reported at boot exactly as before.
+  
+  What to do: nothing to change, with one behaviour to know. A stack on 19.0.0-next.1 that ships a source without `requires: ['knowledge']` held it inert, with a boot warning; it is now indexed: the service mounts, the boot pass builds the source's index, and its content fields are sent to the configured embedder (ADR-0161 K5: embedding is egress). A source that names `adapter: 'turso'` or `adapter: 'pgvector'` keeps working; drop the key to let the deployment choose, and drop `knowledge` from `requires` in an app that ships its sources.
+- c99c8a5: fix(automation)!: a flow already published or stored that carries a durable-pause shape loads with a warning instead of being refused; new saves still refuse it (#39282)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  Skills-docs: none — `skills/` describes the two durable-pause rules as authoring refusals, which they still are on every save and publish; what changes is only how an already-published or stored body is read on load
+  
+  The two rules that refuse a durable pause where the run cannot continue as written — `flow-sequential-branch-durable-pause-refused` (#38875) and `flow-concurrent-branch-durable-pause-refused` (#38838) — now judge a body differently by where it comes from:
+  
+  - **A save or a publish** (create, re-save, Studio draft, MCP `save_metadata_draft`, `registerFlow` from a write door, `os validate`, `defineFlow`) still refuses it, `422 INVALID_METADATA`, anchored at the edge, exactly as before.
+  - **A load** of a body already published or stored — an installed package's artifact (through the objectql plugin, or the metadata plugin's artifact source that `createStandaloneStack`, `os serve` and the verify harness boot through, whether the flow sits in a package, in a single-package artifact's top-level `flows`, or inside the environment-artifact envelope), a marketplace install of a published version, a stored `sys_metadata` row the engine arms at boot or on sync — loads it. The flow is armed and runs, and the load logs a finding (`[artifact_at_rest_finding]` on the artifact read, `[flow_at_rest_finding]` on arming) naming the rule, the node and the edge. The engine's registration status serves the same finding as `atRestFindings` on the `registered` state. The run-time guard still fails a run that would really drop a branch; a run whose conditions are complementary parks and resumes as written. The concurrent guard's watch lives in process memory, which the warning says.
+  - **`os migrate meta --stored`** previews such a stored row as pending, with its other conversions, and lists the rule as a TODO naming the node and the edge (it previously reported the row failed and skipped its other conversions). `--apply` still goes through the save door, so that row's rewrite is refused until it is rewritten by hand.
+  - **Copying a package (`duplicatePackage`) and an `unmanaged` import** write through the save door and stay strict: a package carrying the shape (HotCRM 7.0.1 among them) cannot be duplicated or imported unmanaged until the flow is rewritten. Installing it, from the marketplace too, and booting it are loads and are unaffected.
+  
+  Before this change one such flow (HotCRM 7.0.1's `quote_generation`) made the whole artifact fail its all-or-nothing read, so a framework pin move dropped every package of the installed app.
+  
+  New in `@objectstack/spec/automation`: `parseAtRest`, `parseWithPosture`, `ParsePosture`, `AtRestFinding`, `describeAtRestFinding`, `AT_REST_TOLERATED_RULES` and the two rule-id constants. `FlowRegistration`'s `registered` arm gains the optional `atRestFindings`.
+  
+  **BREAKING** for TypeScript callers of `@objectstack/core`'s `resolveArtifactPackageEntries` and `resolveArtifactPackageOrder`: the read posture is now a required second argument. FROM `resolveArtifactPackageEntries(artifact)` TO `resolveArtifactPackageEntries(artifact, { posture: 'at-rest' })` on a load path (an artifact already built and published) or `{ posture: 'strict' }` on a build, publish or CLI check, which behaves as before. A returned entry carries `findings` only when the at-rest read loaded past a tolerated rule. `AutomationEngine.registerFlow` and `canonicalizeStoredFlow` take an optional `{ posture }` that defaults to strict, so existing callers are unchanged. No metadata changes and no stored metadata is refused.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no key, value or metadata type is removed or renamed: an exported function gains a required argument, and a stored body is accepted on load where it was refused, which no metadata rewrite migrates -->
 
 ### Patch Changes
 
@@ -857,37 +164,144 @@
   Metadata-protocol: none
   
   For an object on a managed datasource whose engine has no ephemeral stand-in (`mongodb`, or a driver a plugin supplies), the CRUD report said `not exercised — verify has no ephemeral stand-in for this engine and never writes through to the real one`. That was not true: verify withholds only its own derived writes there, while the app's seed and the hooks and flows that verify's writes fire still write to that real database during the run. The reason now reads `… verify has no ephemeral stand-in for this engine, so it withholds its own writes; the app's seed, hooks and flows still write to the real database`, and the README says the same. Nothing else changes: which objects are skipped, and what reaches which store, are as before.
+- ac0f928: fix(verify): a `bootStack` boot of a compiled artifact fills its `metadata` slot the way `os dev` does, so it seeds the way `os dev` seeds
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `bootStack` could pass a seed that `os dev` stored wrongly. The case measured: a module package adds a lookup to the app package's object through `objectExtensions`, and seeds it by the target's natural key. On `os dev` the metadata service holds each object as its own package wrote it, because the `MetadataPlugin` that loads the artifact starts before the app seeds. Under `bootStack` that plugin started after the app's seed, or was not composed at all, so the seed read the registry's copy with the extension folded in. With the seed loader as it was before it learned to read the engine's schema first, `os dev` stored the raw key and `bootStack` stored the target's id, so a `bootStack` test could not catch the defect.
+  
+  Now:
+  
+  - `bootStack(config, { artifact })` composes a `MetadataPlugin` that loads the same artifact, ahead of the app, and the app leaves the four security collections (`positions`, `permissions`, `capabilities`, `sharingRules`) to it, as `os dev` declares it.
+  - A `MetadataPlugin` passed in `extraPlugins` is registered in the `metadata` slot, ahead of the app, instead of after it. The harness composes no `MetadataPlugin` of its own beside it, as before.
+  
+  A source boot (no `artifact`, no `MetadataPlugin` in `extraPlugins`) is unchanged.
+- 58b513a: **Shipped in 19.0.0-next.2**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(spec)!: an action's `locations` say what it acts on, not the part of the page it sits in
+  
+  **BREAKING** (19.0.0): `ACTION_LOCATIONS` is `list`, `record`, `record_page`, `record_row`, `record_related`, `record_section`. The four words that named a part of a page are retired: `list_toolbar`, `list_item`, `record_header` and `record_more`. `record` is new: the action acts on one record, so it is drawn on the record page's header and in each list row's menu. Which actions are buttons and in what order stays the object's `actionLayout`.
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #37895
+  
+  <!-- adr-0087: registered action-locations-acted-on -->
+  
+  A replacement with a registered conversion, so `yes (narrowing)` as on main's precedents (`.changeset/pre/37086-define-metadata-form-rename.md`, `.changeset/pre/37304-knowledge-source-governed-type.md`). Narrowed: the four retired words are refused wherever a location is read. Widened in the same change: the four newly accepted values `list`, `record`, `record_page` and `record_row` at the same positions; the new `@object-ui/types` export `actionFoldedIntoMenu`; and eight new `@object-ui/i18n` Studio keys for the location labels (en, zh), which replace the eight keys of the retired words.
+  
+  FROM → TO (each action is drawn in exactly the places it was drawn before):
+  
+  - `locations: ['list_toolbar']` → `locations: ['list']`.
+  - `locations: ['list_item']` → `locations: ['record_row']`.
+  - `locations: ['record_header']` or `['record_more']` → `locations: ['record_page']`.
+  - `record_header` or `record_more` beside `list_item` → `locations: ['record']`.
+  - `locations: ['record_more']` without `record_header` (the action lived only in the record header's ⋯ menu) → `locations: ['record_page'], component: 'action:menu'`. The fold is the action's `component`, the key that already sends an action into an action bar's overflow menu.
+  - A component's single `location` (`record:quick_actions`, `action:group`, `action:bar`): `list_toolbar` → `list`, `list_item` → `record_row`, `record_header` → `record_page`.
+  
+  An old word is refused at authoring with the word to write instead. `os migrate meta --from 18 --write` rewrites sources (ADR-0087 conversion `action-locations-acted-on`, retired from the load path from day one, as every protocol-19 entry). Stored items (`applyConversionsToStoredItem`, `os migrate meta --stored`) and built artifacts replay the same conversion. It leaves a TODO, and changes nothing, where no lossless rewrite exists: a `record_more`-only action also on `list_toolbar` that does not already carry `component: 'action:menu'` (the list toolbar folds `action:menu` too); an action at `record_header` with an authored `component: 'action:menu'` (the record page header folded it into its ⋯ menu while a `record:quick_actions` bar at `record_header` drew it as a button, and `record_page` has one state for both); a component whose `location` is `record_more`; and an `action:group` at `record_header` with a `record_more`-only member. A site left as stored keeps its old word, which a protocol-19 runtime matches to no surface: that action or block is drawn nowhere until it is rewritten by hand. The protocol-19 upgrade guide carries the same step as the semantic entry `action-locations-page-parts-retired`.
+  
+  Also in this change:
+  
+  - `@object-ui/types`: `actionRendersAt` reads `record` as covering `record_page` and `record_row`. The new `actionFoldedIntoMenu(action)` answers whether an action is folded into the ⋯ (`component: 'action:menu'`). `arrangedHeaderActions` pins and unpins through `component` and no longer writes locations.
+  - `@object-ui/components`: the record `page:header` routes every folded action to its ⋯ menu, and every other `record_page` action takes the inline budget, as `record_header` actions did.
+  - `@object-ui/plugin-detail`: `record:quick_actions` defaults to `record_page` and leaves folded actions out at that location, as it left out `record_more`-only ones. The related list reads `record` as a row action.
+  - `@object-ui/core`, `@objectstack/runtime`: the record-scoped checks (`isRecordScopedAction`, `requiresRecord`) accept `record`.
+  - `@objectstack/lint`: the record-page header, related-list and action-layout rules read the new words.
+  - Studio: the action inspector, the `record:quick_actions` location dropdown and the action preview offer `record` and draw the fold as "record_page · ⋯".
+  - `@objectstack/platform-objects`, the examples and every other package: declarations and prose rewritten to the new words. The packages listed as `patch` change comments, test fixtures or authoring copy, except three that ship rewritten words: `@objectstack/plugin-approvals` and `@objectstack/service-datasource` (their declared actions' `locations`) and `@object-ui/layout` (a location literal it passes at runtime).
+  
+  Not moved: #37895 (the `skills/**` teaching of the new words; Blocked-by this change).
+- 9e0ca91: **Shipped in 19.0.0-next.5**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  fix(knowledge): a Chinese question is cut into whole words once, with the platform segmenter and the administrator's search words, before every keyword search
+  
+  Clause-②: yes (the adapter contract `AdapterSearchOptions` gains a field)
+  Metadata-protocol: none
+  
+  Who sees it: anyone asking the knowledge base a question in Chinese, in an environment whose knowledge search runs in keyword or hybrid mode.
+  
+  - **Whole words, not sliding windows.** The knowledge service now cuts each question once per source face with the segmenter (the Chinese dictionary plus the search words and stop words kept under Setup → Search Terms) and hands those words to the store. 「我在集团干了 12 年了，一年有几天年假？」 is matched as `集团`, `一年`, `年假`, `12` instead of sixteen overlapping fragments such as `我在集`, so 年假, 脱密, 应急采购 and 超预算 are matched whole. English questions are cut as before.
+  - **Adapter contract.** `AdapterSearchOptions` gains one optional member, `keywordTerms?: readonly string[]` (ADR-0161, the dated note of 2026-12-05 under K8). The Turso and pgvector stores match the words they are handed; when the member is absent (no segmenter is running, or it failed) they cut the question themselves with `keywordTerms` from `@objectstack/core`, as before. Their private copies of that function are gone. The adapter contract suite (`@objectstack/service-knowledge/testing`) gains the member's case: a store with a keyword leg cuts as `@objectstack/core` does when the member is absent, matches the handed words without cutting when it is present, and matches nothing when it is empty; a store without one answers the same either way.
+  - **A change to a search word reaches the next question.** The service caches the words per environment for 30 seconds at most; adding, editing or deleting a word clears the cache at once, and on a multi-replica deployment the change is broadcast to the other replicas on the `search-term.changed` cluster lane.
+  - **The segmenter is mounted with knowledge.** An environment that requires `knowledge` now also mounts `@objectstack/service-segmenter`; `@objectstack/cli` and `@objectstack/verify` depend on it.
+- d5be690: fix(automation)!: a flow run counts as a system start at a sub-flow step only with the system mark
+  
+  Clause-②: yes (narrowing) — widened: the optional `AutomationContext.startedBySystem` key
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key of any metadata schema is added, removed or re-shaped and no stored row is converted: the new key lives on the server-set run context, and what moves is who a subflow or map step starts a gated or elevated child for; each fix is an author's choice made by hand -->
+  
+  **BREAKING** for an app whose flow starts, from a `subflow` or `map` step, a child flow that declares `requiredPermissions` or `runAs: 'system'`, when the parent run names no user. No switch restores the old behaviour.
+  
+  - **The rule: a user is judged as that user.** A run that names a user is judged at the step as that user, whatever else its context carries: an elevated write or an action body on that user's behalf does not stand in for the user's grants.
+  - **The rule: the system only with the system mark.** A run that names no user starts a gated child as the system principal only when it carries the system mark, the new optional `AutomationContext.startedBySystem` key, and did not begin for a guest. Only the server sets it, and it is never read from a request body, query, params or flow input. It is set by a schedule, a time-relative sweep, and the trigger, action and declared-endpoint doors when the system principal itself calls them (no user, no principal kind, no guest position, no flow run and no app-automation elevation). A record-change run never carries it, whatever wrote the record. It is carried to child runs and through a pause and resume. Every other run that names no user holds no capability at the step: a child that names any capability fails the step with `PERMISSION_DENIED`.
+  - **The rule: an elevated child.** A child declared `runAs: 'system'` started from a `subflow` or `map` step is refused with `PERMISSION_DENIED` for a run that began for a guest, for a run that names no user and carries no system mark, and for a run acting for an AI service account. Where the run names a user whose principal kind cannot be read (no grants resolver wired, a resolver that throws, or one that answers nothing), the step refuses too. A run for a signed-in person, or one carrying the system mark, starts it.
+  - **The public form door.** A public form submission's write context now names the guest principal kind (`principalKind: 'guest'`). The submission's own write carries no hook session; the kind reaches every context an app-authored hook or action body elevates from it. So an elevated hook or action body run under a public form submission is now judged by the organization wall as the guest entry: on a walled tenancy posture it reads nothing from walled objects and its other writes are refused. The fix: keep that body non-elevated, or do the elevated work in a record-change flow declared `runAs: 'system'`.
+  - **The flow form.** The flow form's `requiredPermissions` help text states the rule, in every locale bundle.
+  - **Who moves, and the fix.**
+    - A record-change flow whose run names no user no longer starts a gated or elevated child, whatever wrote the record. Put the elevated steps in the record-change flow itself, declared `runAs: 'system'`, or start the work from a schedule; for a gated child, drop `requiredPermissions` from the child and gate the entry.
+    - A flow behind a signed inbound hook (`type: 'api'`) that starts a gated child: move the gate to the entry, by declaring the `requiredPermissions` list on the parent and none on the child. One that starts an elevated child: do the elevated work in the hook's own flow, declared `runAs: 'system'`.
+    - Server code that starts a flow in process for the system principal: set `startedBySystem: true` on the context it hands the engine.
+    - A run that names a user who lacks a capability: grant the capability through a permission set's `systemPermissions`.
+    - A run paused before this release that names no user and resumes at such a step is refused there: start it again from its trigger.
 - 1104ee5: Clause-②: no
   Metadata-protocol: none
   
   `os verify` no longer writes test rows into a declared managed datasource's real database. A datasource the app declares with `schemaMode: 'managed'` (or none) is now built as a fresh in-memory store of the same kind as verify's own default store, so its objects are still exercised (CRUD, reference shapes, delete behaviours, unique scopes) and nothing reaches the database the datasource names. A managed datasource whose engine has no faithful in-memory stand-in (`mongodb`, or a driver a plugin supplies) keeps its real driver, and verify leaves its objects out, reported as `managed datasource "NAME" (driver "DRIVER"): not exercised`. An object that requires a reference to a withheld object (external, or one of those) is now reported as withheld on purpose with the target's reason, instead of "required relational target X is not synthesizable".
+- Updated dependencies [f1cd3d4]
+- Updated dependencies [30ee8b6]
+- Updated dependencies [2fa5aec]
+- Updated dependencies [18cba2c]
+- Updated dependencies [1a55571]
+- Updated dependencies [c2436f0]
+- Updated dependencies [c7478b3]
+- Updated dependencies [0296d97]
 - Updated dependencies [8236d9b]
 - Updated dependencies [1d28405]
 - Updated dependencies [8c629b2]
 - Updated dependencies [b02484e]
+- Updated dependencies [f8da76b]
 - Updated dependencies [7a3f86c]
 - Updated dependencies [9abc732]
+- Updated dependencies [80ff391]
 - Updated dependencies [52a2398]
+- Updated dependencies [b503291]
 - Updated dependencies [4c2d8d7]
 - Updated dependencies [cc03bdc]
+- Updated dependencies [f38a3ca]
+- Updated dependencies [f38a3ca]
 - Updated dependencies [ef39b2c]
 - Updated dependencies [a73edb3]
 - Updated dependencies [7878cf0]
 - Updated dependencies [93fa4f9]
 - Updated dependencies [37e7fdf]
+- Updated dependencies [37c9ccb]
 - Updated dependencies [2a0cd20]
 - Updated dependencies [a998964]
+- Updated dependencies [1d19acf]
+- Updated dependencies [1cbcf46]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [f3028c5]
 - Updated dependencies [1c05546]
 - Updated dependencies [9fea316]
 - Updated dependencies [cceb5c6]
 - Updated dependencies [d558de0]
+- Updated dependencies [38f702c]
 - Updated dependencies [7f4970a]
 - Updated dependencies [42b4d09]
+- Updated dependencies [22e1089]
 - Updated dependencies [4ffe9d3]
 - Updated dependencies [5f18b9b]
 - Updated dependencies [e6e5224]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
 - Updated dependencies [94a2d8b]
+- Updated dependencies [c2a3e61]
 - Updated dependencies [b38e133]
+- Updated dependencies [34f7078]
 - Updated dependencies [f796089]
 - Updated dependencies [8f49499]
 - Updated dependencies [d053c7d]
@@ -913,7 +327,10 @@
 - Updated dependencies [f848e37]
 - Updated dependencies [bf69cb4]
 - Updated dependencies [4026c44]
+- Updated dependencies [4d5cfa9]
 - Updated dependencies [0739dee]
+- Updated dependencies [0b539b6]
+- Updated dependencies [bb76b8c]
 - Updated dependencies [f54fc93]
 - Updated dependencies [89364b4]
 - Updated dependencies [dfc6bbf]
@@ -922,6 +339,7 @@
 - Updated dependencies [5ecf937]
 - Updated dependencies [96faf44]
 - Updated dependencies [e25207d]
+- Updated dependencies [1f03dc5]
 - Updated dependencies [d6ce9ba]
 - Updated dependencies [7ed18b5]
 - Updated dependencies [2df9691]
@@ -939,6 +357,7 @@
 - Updated dependencies [9e65474]
 - Updated dependencies [8596c80]
 - Updated dependencies [ba304e0]
+- Updated dependencies [cf4d9b2]
 - Updated dependencies [fd471d3]
 - Updated dependencies [4a1919d]
 - Updated dependencies [ec227fc]
@@ -947,7 +366,11 @@
 - Updated dependencies [96a1f2b]
 - Updated dependencies [c787255]
 - Updated dependencies [c480f33]
+- Updated dependencies [d9bc148]
 - Updated dependencies [9062756]
+- Updated dependencies [c42a045]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
 - Updated dependencies [65b67be]
 - Updated dependencies [1caee8c]
 - Updated dependencies [dbb2f68]
@@ -967,6 +390,7 @@
 - Updated dependencies [5dd856f]
 - Updated dependencies [5dd856f]
 - Updated dependencies [c321914]
+- Updated dependencies [be2df75]
 - Updated dependencies [61722e9]
 - Updated dependencies [03865ae]
 - Updated dependencies [37f7814]
@@ -1001,9 +425,12 @@
 - Updated dependencies [f7b172f]
 - Updated dependencies [a0b01fa]
 - Updated dependencies [5d2ce34]
+- Updated dependencies [ab04434]
 - Updated dependencies [59392ed]
 - Updated dependencies [fcbebf2]
+- Updated dependencies [74a15cb]
 - Updated dependencies [eb9f8ed]
+- Updated dependencies [73ec085]
 - Updated dependencies [c99156e]
 - Updated dependencies [c8e9bec]
 - Updated dependencies [ea58563]
@@ -1024,6 +451,7 @@
 - Updated dependencies [4fb7169]
 - Updated dependencies [d953558]
 - Updated dependencies [af566c2]
+- Updated dependencies [81f2ff8]
 - Updated dependencies [cedc094]
 - Updated dependencies [d9be915]
 - Updated dependencies [65ee4b7]
@@ -1042,6 +470,7 @@
 - Updated dependencies [cf7e443]
 - Updated dependencies [bc9ace2]
 - Updated dependencies [d6be99d]
+- Updated dependencies [83526c0]
 - Updated dependencies [0a1b69c]
 - Updated dependencies [2e07e61]
 - Updated dependencies [643fe3b]
@@ -1054,9 +483,11 @@
 - Updated dependencies [d33bf5a]
 - Updated dependencies [a98c077]
 - Updated dependencies [4dbee9f]
+- Updated dependencies [ad3d04f]
 - Updated dependencies [236c804]
 - Updated dependencies [d71fe59]
 - Updated dependencies [c261a7c]
+- Updated dependencies [58570d8]
 - Updated dependencies [0e91213]
 - Updated dependencies [f548bdc]
 - Updated dependencies [e72f2aa]
@@ -1066,12 +497,16 @@
 - Updated dependencies [a23164e]
 - Updated dependencies [8c5a81e]
 - Updated dependencies [6943af1]
+- Updated dependencies [81c68b3]
 - Updated dependencies [83e545a]
 - Updated dependencies [6db1dc2]
 - Updated dependencies [78437e2]
+- Updated dependencies [751e839]
 - Updated dependencies [ed4d322]
+- Updated dependencies [eb683b8]
 - Updated dependencies [5827212]
 - Updated dependencies [00ae570]
+- Updated dependencies [c06dac7]
 - Updated dependencies [0628e08]
 - Updated dependencies [b7fe94a]
 - Updated dependencies [b7fe94a]
@@ -1089,6 +524,7 @@
 - Updated dependencies [ad92dfd]
 - Updated dependencies [bb89b2d]
 - Updated dependencies [8da2b7e]
+- Updated dependencies [abf1eeb]
 - Updated dependencies [ec545de]
 - Updated dependencies [7c9b22b]
 - Updated dependencies [9742142]
@@ -1098,6 +534,7 @@
 - Updated dependencies [0fc430a]
 - Updated dependencies [a3381cc]
 - Updated dependencies [0a49be3]
+- Updated dependencies [7be1eed]
 - Updated dependencies [0002eaf]
 - Updated dependencies [0002eaf]
 - Updated dependencies [7a5ae65]
@@ -1106,9 +543,11 @@
 - Updated dependencies [0ab9b15]
 - Updated dependencies [73f2cf4]
 - Updated dependencies [60e79ed]
+- Updated dependencies [561fe12]
 - Updated dependencies [ddceb22]
 - Updated dependencies [595844b]
 - Updated dependencies [53733c1]
+- Updated dependencies [f722411]
 - Updated dependencies [28588d0]
 - Updated dependencies [3b58921]
 - Updated dependencies [c45dd80]
@@ -1121,6 +560,8 @@
 - Updated dependencies [a3ee862]
 - Updated dependencies [7501d0c]
 - Updated dependencies [756df0a]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
 - Updated dependencies [45ef94e]
 - Updated dependencies [3f568c1]
 - Updated dependencies [573a376]
@@ -1129,7 +570,10 @@
 - Updated dependencies [d24e4ab]
 - Updated dependencies [f66340a]
 - Updated dependencies [fed637c]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
 - Updated dependencies [e17c2ae]
+- Updated dependencies [37c9ccb]
 - Updated dependencies [24ff03c]
 - Updated dependencies [24ff03c]
 - Updated dependencies [24ff03c]
@@ -1138,13 +582,23 @@
 - Updated dependencies [24ff03c]
 - Updated dependencies [24ff03c]
 - Updated dependencies [7a7ab47]
+- Updated dependencies [c23e556]
 - Updated dependencies [08f4bad]
+- Updated dependencies [c3a4a30]
 - Updated dependencies [70f454a]
 - Updated dependencies [8644ce7]
 - Updated dependencies [e343ab7]
 - Updated dependencies [8aecf6d]
+- Updated dependencies [b4c99b8]
+- Updated dependencies [73d5e34]
 - Updated dependencies [8ddadc1]
 - Updated dependencies [a03bc4e]
+- Updated dependencies [a56e1da]
+- Updated dependencies [27ee984]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [b1c41e5]
+- Updated dependencies [ea1b70a]
+- Updated dependencies [10321fa]
 - Updated dependencies [021524c]
 - Updated dependencies [129e637]
 - Updated dependencies [13f5466]
@@ -1153,7 +607,9 @@
 - Updated dependencies [00aa574]
 - Updated dependencies [15e80d2]
 - Updated dependencies [d95d34f]
+- Updated dependencies [7abf25f]
 - Updated dependencies [76eea0f]
+- Updated dependencies [9b622bb]
 - Updated dependencies [6cfb782]
 - Updated dependencies [84b1e0c]
 - Updated dependencies [151e812]
@@ -1165,15 +621,20 @@
 - Updated dependencies [1cda7ea]
 - Updated dependencies [9c57bd2]
 - Updated dependencies [fbb62e1]
+- Updated dependencies [43ae80e]
 - Updated dependencies [5078f2f]
 - Updated dependencies [01967c3]
 - Updated dependencies [5078f2f]
 - Updated dependencies [8b1841f]
 - Updated dependencies [012f0a1]
+- Updated dependencies [dedc16c]
 - Updated dependencies [586c3a2]
 - Updated dependencies [227e952]
 - Updated dependencies [422df61]
 - Updated dependencies [30778f3]
+- Updated dependencies [eec6fb3]
+- Updated dependencies [bee9b68]
+- Updated dependencies [039b288]
 - Updated dependencies [06c1f54]
 - Updated dependencies [489d9fe]
 - Updated dependencies [c349576]
@@ -1181,16 +642,26 @@
 - Updated dependencies [0439a04]
 - Updated dependencies [5bf7242]
 - Updated dependencies [f92d271]
+- Updated dependencies [adb65d1]
+- Updated dependencies [adb65d1]
+- Updated dependencies [fce6f78]
 - Updated dependencies [3d4f423]
 - Updated dependencies [b8c8c88]
 - Updated dependencies [d7f299c]
 - Updated dependencies [f9fda2a]
 - Updated dependencies [91138ec]
+- Updated dependencies [a7bf18f]
 - Updated dependencies [9981f27]
+- Updated dependencies [fc7bdeb]
+- Updated dependencies [87af66e]
 - Updated dependencies [3801775]
+- Updated dependencies [9f9db81]
 - Updated dependencies [40570d6]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
 - Updated dependencies [8e1e15b]
 - Updated dependencies [2a6f26a]
+- Updated dependencies [ddd5941]
 - Updated dependencies [b7dee0e]
 - Updated dependencies [68250f6]
 - Updated dependencies [fd462c5]
@@ -1198,35 +669,561 @@
 - Updated dependencies [6831e04]
 - Updated dependencies [efaafe3]
 - Updated dependencies [875ae40]
+- Updated dependencies [1de73c0]
 - Updated dependencies [da50177]
+- Updated dependencies [fe0473d]
 - Updated dependencies [7e9c50c]
+- Updated dependencies [6f82fd0]
+- Updated dependencies [39e1ff3]
 - Updated dependencies [5cf9941]
 - Updated dependencies [204356a]
 - Updated dependencies [59571b2]
 - Updated dependencies [f131c83]
 - Updated dependencies [c94191d]
 - Updated dependencies [ebac615]
+- Updated dependencies [d58bf7a]
+- Updated dependencies [dbe0716]
+- Updated dependencies [3550665]
 - Updated dependencies [98b17fe]
+- Updated dependencies [148c6eb]
+- Updated dependencies [8a3315a]
+- Updated dependencies [bebc2cf]
 - Updated dependencies [8d60333]
 - Updated dependencies [db46566]
+- Updated dependencies [0a71cde]
 - Updated dependencies [088852b]
 - Updated dependencies [66452df]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [038ccf5]
+- Updated dependencies [5797c2a]
 - Updated dependencies [b0505c0]
 - Updated dependencies [2776e88]
+- Updated dependencies [c3da753]
+- Updated dependencies [191235b]
+- Updated dependencies [3806b2e]
+- Updated dependencies [9ed54cb]
+- Updated dependencies [9351562]
+- Updated dependencies [73d0240]
+- Updated dependencies [e86bf99]
+- Updated dependencies [9a65a48]
 - Updated dependencies [1af67b2]
+- Updated dependencies [9b99640]
+- Updated dependencies [712df42]
+- Updated dependencies [c9741f4]
+- Updated dependencies [be61425]
+- Updated dependencies [33a0d4f]
+- Updated dependencies [33a0d4f]
+- Updated dependencies [33a0d4f]
 - Updated dependencies [083e040]
+- Updated dependencies [579b857]
+- Updated dependencies [68aa1be]
+- Updated dependencies [d92684a]
+- Updated dependencies [50b4bf8]
+- Updated dependencies [6b7b305]
+- Updated dependencies [6679160]
+- Updated dependencies [91875c7]
+- Updated dependencies [520cf3f]
+- Updated dependencies [1bc265f]
+- Updated dependencies [39fafc0]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [b1490f2]
+- Updated dependencies [92b4167]
+- Updated dependencies [44ccf94]
+- Updated dependencies [1dbf19a]
+- Updated dependencies [1490855]
+- Updated dependencies [7d6742a]
+- Updated dependencies [14badad]
+- Updated dependencies [aca4960]
+- Updated dependencies [f4d6bc5]
+- Updated dependencies [ff63b02]
+- Updated dependencies [5d37374]
+- Updated dependencies [3e87d7b]
+- Updated dependencies [8071f35]
+- Updated dependencies [e2a0e90]
+- Updated dependencies [f07d63a]
+- Updated dependencies [709a087]
+- Updated dependencies [2314b0e]
+- Updated dependencies [724d6f3]
+- Updated dependencies [58be677]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [54dc93a]
+- Updated dependencies [3c53b85]
+- Updated dependencies [56c9cae]
+- Updated dependencies [5df10ec]
+- Updated dependencies [5e1d58a]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [f19ae3a]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [c826e8a]
+- Updated dependencies [8fbae19]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [94b0314]
+- Updated dependencies [0bfdee9]
+- Updated dependencies [e69fa46]
+- Updated dependencies [b620c4b]
+- Updated dependencies [7870900]
+- Updated dependencies [98099ea]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [0b87f12]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [da08375]
+- Updated dependencies [32dc5d8]
+- Updated dependencies [b316afa]
+- Updated dependencies [8b47659]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [d769237]
+- Updated dependencies [bbd9733]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [809c270]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [ecd10e9]
+- Updated dependencies [8d598aa]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [a145e24]
+- Updated dependencies [d59478f]
+- Updated dependencies [6e2a8f2]
+- Updated dependencies [6e06729]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [93fa911]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [e81a44f]
+- Updated dependencies [d085e6c]
+- Updated dependencies [887f4de]
+- Updated dependencies [bd46e3d]
+- Updated dependencies [9da8804]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [216524a]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [a549983]
+- Updated dependencies [61cde6d]
+- Updated dependencies [783a569]
+- Updated dependencies [ba2d960]
+- Updated dependencies [923c406]
+- Updated dependencies [49b2dd8]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [a2205a8]
+- Updated dependencies [c5281d0]
+- Updated dependencies [951c779]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [6c5a317]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f5f77c8]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [ba33ea2]
+- Updated dependencies [9b783ee]
+- Updated dependencies [f19ee34]
+- Updated dependencies [0771cdd]
+- Updated dependencies [6cc2024]
+- Updated dependencies [f7252bc]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [a705be0]
+- Updated dependencies [430bbbf]
+- Updated dependencies [688fddb]
+- Updated dependencies [a133c8a]
+- Updated dependencies [a5fe764]
+- Updated dependencies [a5fe764]
+- Updated dependencies [4bc5a0c]
+- Updated dependencies [24d808d]
+- Updated dependencies [d042837]
+- Updated dependencies [d89d3e2]
+- Updated dependencies [af457fe]
+- Updated dependencies [959b20f]
+- Updated dependencies [c35318c]
+- Updated dependencies [1dccbb1]
+- Updated dependencies [4a43d6c]
+- Updated dependencies [acc6ca8]
+- Updated dependencies [babd67f]
+- Updated dependencies [62eecbc]
+- Updated dependencies [b993a58]
+- Updated dependencies [696d02f]
+- Updated dependencies [e542b7b]
+- Updated dependencies [3014176]
+- Updated dependencies [a5e71ae]
+- Updated dependencies [00f97b3]
+- Updated dependencies [95a49ad]
+- Updated dependencies [170f9f8]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [ca26605]
+- Updated dependencies [2d6102c]
+- Updated dependencies [4b57756]
+- Updated dependencies [0346b57]
+- Updated dependencies [f13adae]
+- Updated dependencies [e6b424b]
+- Updated dependencies [ad83af4]
+- Updated dependencies [16f8859]
+- Updated dependencies [821e3fe]
+- Updated dependencies [24ec8f4]
+- Updated dependencies [ee22787]
+- Updated dependencies [434a2a3]
+- Updated dependencies [c966840]
+- Updated dependencies [877e4a8]
+- Updated dependencies [4266f76]
+- Updated dependencies [ce01a26]
+- Updated dependencies [db0748f]
+- Updated dependencies [61657d9]
+- Updated dependencies [7c38a6e]
+- Updated dependencies [c8afe48]
+- Updated dependencies [de6de6d]
+- Updated dependencies [8338d07]
+- Updated dependencies [f3f3265]
+- Updated dependencies [828b6ec]
+- Updated dependencies [58695bb]
+- Updated dependencies [94b3463]
+- Updated dependencies [5704d13]
+- Updated dependencies [8a7e65b]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [09eea10]
+- Updated dependencies [643519b]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [3872243]
+- Updated dependencies [147f389]
+- Updated dependencies [eecae94]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [d7d4605]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [111ad63]
+- Updated dependencies [f950e92]
+- Updated dependencies [670bc89]
+- Updated dependencies [fc198b2]
+- Updated dependencies [4d9d12a]
+- Updated dependencies [0fc9eab]
+- Updated dependencies [fc65ca9]
+- Updated dependencies [44d0f88]
+- Updated dependencies [d38006b]
+- Updated dependencies [38ab473]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [f037f1c]
+- Updated dependencies [0fff9ae]
+- Updated dependencies [36e2766]
+- Updated dependencies [cb9b2be]
+- Updated dependencies [c69722e]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [aca32d2]
+- Updated dependencies [51a31e0]
+- Updated dependencies [82dfb09]
+- Updated dependencies [951cd61]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [355e8e3]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [b9292dd]
+- Updated dependencies [7aaced0]
+- Updated dependencies [d78a817]
+- Updated dependencies [4374517]
+- Updated dependencies [270d160]
+- Updated dependencies [3c3a154]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [4a3b532]
+- Updated dependencies [84d209d]
+- Updated dependencies [d0bce70]
+- Updated dependencies [a0ee7d2]
+- Updated dependencies [57657df]
+- Updated dependencies [77d1564]
+- Updated dependencies [7814822]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [05c3f32]
+- Updated dependencies [f28c39f]
+- Updated dependencies [7341b89]
+- Updated dependencies [e43597b]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [712b102]
+- Updated dependencies [8d4395b]
+- Updated dependencies [f927afa]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [afc64fc]
+- Updated dependencies [eb8895f]
+- Updated dependencies [3497d8e]
+- Updated dependencies [9a13387]
+- Updated dependencies [f9d84a2]
+- Updated dependencies [1e87dc1]
+- Updated dependencies [dffe83e]
+- Updated dependencies [0c45d66]
+- Updated dependencies [c19307a]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1e0063f]
+- Updated dependencies [360820b]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [3dc3983]
+- Updated dependencies [69061e8]
+- Updated dependencies [8d1a829]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [724b369]
+- Updated dependencies [c9ea363]
+- Updated dependencies [8c023b2]
+- Updated dependencies [6810b2c]
+- Updated dependencies [37c9ccb]
+- Updated dependencies [d0c7b71]
+- Updated dependencies [d07ece7]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [68e76fa]
+- Updated dependencies [2417d66]
+- Updated dependencies [ad4984f]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [274182e]
+- Updated dependencies [eb947b6]
+- Updated dependencies [91f131b]
+- Updated dependencies [79697ea]
+- Updated dependencies [bb2c500]
+- Updated dependencies [dfd06d8]
+- Updated dependencies [4251444]
+- Updated dependencies [1324973]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [726956e]
+- Updated dependencies [a92f1ed]
+- Updated dependencies [b5911b2]
+- Updated dependencies [a53022e]
+- Updated dependencies [061948f]
+- Updated dependencies [526d87e]
+- Updated dependencies [ea18263]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d6508b1]
+- Updated dependencies [d362eaa]
+- Updated dependencies [27d92b1]
+- Updated dependencies [8b1560b]
+- Updated dependencies [8feef82]
+- Updated dependencies [e6f8428]
+- Updated dependencies [c0c6154]
+- Updated dependencies [4eef1f5]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [fb9b1a5]
+- Updated dependencies [deeb51e]
+- Updated dependencies [54e71e9]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [4b7826d]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [89b6da3]
+- Updated dependencies [0b5a370]
+- Updated dependencies [953ccfd]
+- Updated dependencies [011532e]
+- Updated dependencies [51395e7]
+- Updated dependencies [01edf99]
+- Updated dependencies [259cc46]
+- Updated dependencies [a9fd276]
+- Updated dependencies [ec3df88]
+- Updated dependencies [4b5311b]
+- Updated dependencies [14de0ff]
+- Updated dependencies [347998b]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [259cc46]
+- Updated dependencies [9ebdf16]
+- Updated dependencies [0bfa522]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [6b551a0]
+- Updated dependencies [3adf532]
+- Updated dependencies [35398d8]
+- Updated dependencies [3c852e6]
+- Updated dependencies [3b9c6ed]
+- Updated dependencies [3c2f3ba]
+- Updated dependencies [6cdd1f4]
+- Updated dependencies [d99b3da]
+- Updated dependencies [bf95e78]
+- Updated dependencies [9a31dbc]
+- Updated dependencies [6e9dd28]
+- Updated dependencies [73bb48c]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [538565c]
+- Updated dependencies [7642f26]
+- Updated dependencies [d412014]
+- Updated dependencies [bb1eb21]
+- Updated dependencies [2475dac]
+- Updated dependencies [791e151]
+- Updated dependencies [1224c54]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [389b4f9]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [2affdcd]
+- Updated dependencies [5a65139]
+- Updated dependencies [7017e4e]
+- Updated dependencies [28d9947]
+- Updated dependencies [c24c527]
+- Updated dependencies [8e8b136]
+- Updated dependencies [1a6ec92]
+- Updated dependencies [38dc0b5]
+- Updated dependencies [1d3472c]
+- Updated dependencies [c254bd7]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [ad77eb1]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b3d1e75]
+- Updated dependencies [e8b5040]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [8f24289]
+- Updated dependencies [1265a30]
+- Updated dependencies [5df2570]
+- Updated dependencies [a817739]
+- Updated dependencies [db16a83]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [6bf6e7f]
+- Updated dependencies [91734b2]
+- Updated dependencies [04bd17a]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [860fa47]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [24187c9]
+- Updated dependencies [f5ea436]
+- Updated dependencies [1602a49]
+- Updated dependencies [e090bdd]
+- Updated dependencies [c0847eb]
+- Updated dependencies [0401f07]
+- Updated dependencies [cf323ff]
+- Updated dependencies [c20f591]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [33a4274]
+- Updated dependencies [6ccfb45]
+- Updated dependencies [b82e007]
+- Updated dependencies [c39a23b]
+- Updated dependencies [5a6c3bf]
+- Updated dependencies [3fd287b]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [fd4fd3d]
+- Updated dependencies [5c80f89]
+- Updated dependencies [b931a45]
+- Updated dependencies [fe31742]
+- Updated dependencies [00347b5]
+- Updated dependencies [35d5985]
+- Updated dependencies [8824573]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [17aa635]
+- Updated dependencies [58c5982]
+- Updated dependencies [6d69bf1]
+- Updated dependencies [92fef93]
+- Updated dependencies [de8d2c3]
+- Updated dependencies [89c571b]
+- Updated dependencies [7692477]
+- Updated dependencies [77cffda]
+- Updated dependencies [1fa1195]
+- Updated dependencies [2611a72]
+- Updated dependencies [24810d7]
+- Updated dependencies [bc3a0ac]
 - Updated dependencies [c448c61]
+- Updated dependencies [a071255]
+- Updated dependencies [9fd31c7]
+- Updated dependencies [97244dd]
+- Updated dependencies [01e2725]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [f28091a]
+- Updated dependencies [e968ae1]
+- Updated dependencies [5ca4e9e]
+- Updated dependencies [2d8b7fa]
+- Updated dependencies [72e54d5]
+- Updated dependencies [f8dcd3e]
+- Updated dependencies [5d8d69d]
 - Updated dependencies [ae97480]
 - Updated dependencies [66c854d]
 - Updated dependencies [92ab056]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [c8bb9a5]
+- Updated dependencies [ce93cf9]
+- Updated dependencies [793e077]
 - Updated dependencies [b3247dd]
+- Updated dependencies [f72f335]
+- Updated dependencies [98a4b0c]
+- Updated dependencies [425f170]
+- Updated dependencies [ef68c6e]
 - Updated dependencies [372ce7c]
 - Updated dependencies [c059e60]
+- Updated dependencies [92b9906]
+- Updated dependencies [398a798]
+- Updated dependencies [57357ab]
+- Updated dependencies [9d58002]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [0ea3093]
+- Updated dependencies [c151c49]
+- Updated dependencies [fd06b7a]
+- Updated dependencies [f782a12]
+- Updated dependencies [d753fd9]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [23c311e]
+- Updated dependencies [c881f23]
+- Updated dependencies [6588aec]
+- Updated dependencies [d08d2ae]
+- Updated dependencies [0c190a8]
 - Updated dependencies [084156d]
+- Updated dependencies [0dafdd8]
+- Updated dependencies [2ef8735]
+- Updated dependencies [6565978]
+- Updated dependencies [babd660]
+- Updated dependencies [0defe10]
+- Updated dependencies [1e3d7bd]
 - Updated dependencies [df8a1b8]
 - Updated dependencies [75925e1]
+- Updated dependencies [8a0afa8]
 - Updated dependencies [59a53a6]
+- Updated dependencies [dbf103d]
+- Updated dependencies [ed32a0a]
+- Updated dependencies [0bfd254]
 - Updated dependencies [7d50dc8]
+- Updated dependencies [777da7f]
+- Updated dependencies [29588f4]
+- Updated dependencies [bb365d2]
+- Updated dependencies [560b558]
 - Updated dependencies [d59d875]
 - Updated dependencies [8e415bd]
 - Updated dependencies [852270a]
@@ -1237,52 +1234,66 @@
 - Updated dependencies [64b278e]
 - Updated dependencies [4101f1f]
 - Updated dependencies [99bd6d1]
+- Updated dependencies [53a5506]
 - Updated dependencies [695b9db]
 - Updated dependencies [7751753]
+- Updated dependencies [c71328e]
 - Updated dependencies [d2bc1ff]
+- Updated dependencies [f8dcd3e]
+- Updated dependencies [c6ce49b]
+- Updated dependencies [6b61265]
 - Updated dependencies [6927c3f]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
 - Updated dependencies [ecd4b2b]
 - Updated dependencies [1e692d1]
+- Updated dependencies [05e645b]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
 - Updated dependencies [d280de9]
 - Updated dependencies [f9dd033]
 - Updated dependencies [6296909]
 - Updated dependencies [660e7cd]
-  - @objectstack/spec@19.0.0-next.0
-  - @objectstack/service-automation@19.0.0-next.0
-  - @objectstack/runtime@19.0.0-next.0
-  - @objectstack/objectql@19.0.0-next.0
-  - @objectstack/plugin-auth@19.0.0-next.0
-  - @objectstack/plugin-security@19.0.0-next.0
-  - @objectstack/types@19.0.0-next.0
-  - @objectstack/plugin-sharing@19.0.0-next.0
-  - @objectstack/plugin-audit@19.0.0-next.0
-  - @objectstack/service-settings@19.0.0-next.0
-  - @objectstack/platform-objects@19.0.0-next.0
-  - @objectstack/service-storage@19.0.0-next.0
-  - @objectstack/mcp@19.0.0-next.0
-  - @objectstack/service-analytics@19.0.0-next.0
-  - @objectstack/metadata@19.0.0-next.0
-  - @objectstack/plugin-approvals@19.0.0-next.0
-  - @objectstack/service-messaging@19.0.0-next.0
-  - @objectstack/rest@19.0.0-next.0
-  - @objectstack/core@19.0.0-next.0
-  - @objectstack/plugin-hono-server@19.0.0-next.0
-  - @objectstack/trigger-record-change@19.0.0-next.0
-  - @objectstack/service-realtime@19.0.0-next.0
-  - @objectstack/plugin-webhooks@19.0.0-next.0
-  - @objectstack/trigger-schedule@19.0.0-next.0
-  - @objectstack/service-record-context@19.0.0-next.0
-  - @objectstack/plugin-email@19.0.0-next.0
-  - @objectstack/plugin-pinyin-search@19.0.0-next.0
-  - @objectstack/service-cache@19.0.0-next.0
-  - @objectstack/service-datasource@19.0.0-next.0
-  - @objectstack/service-job@19.0.0-next.0
-  - @objectstack/service-mailbox@19.0.0-next.0
-  - @objectstack/service-package@19.0.0-next.0
-  - @objectstack/service-push@19.0.0-next.0
-  - @objectstack/service-queue@19.0.0-next.0
-  - @objectstack/service-sms@19.0.0-next.0
-  - @objectstack/trigger-api@19.0.0-next.0
+- Updated dependencies [9e8a3b9]
+  - @objectstack/plugin-approvals@19.0.0
+  - @objectstack/service-automation@19.0.0
+  - @objectstack/spec@19.0.0
+  - @objectstack/objectql@19.0.0
+  - @objectstack/platform-objects@19.0.0
+  - @objectstack/runtime@19.0.0
+  - @objectstack/metadata@19.0.0
+  - @objectstack/plugin-hono-server@19.0.0
+  - @objectstack/plugin-audit@19.0.0
+  - @objectstack/plugin-auth@19.0.0
+  - @objectstack/plugin-security@19.0.0
+  - @objectstack/types@19.0.0
+  - @objectstack/plugin-sharing@19.0.0
+  - @objectstack/service-settings@19.0.0
+  - @objectstack/service-knowledge@19.0.0
+  - @objectstack/service-storage@19.0.0
+  - @objectstack/service-messaging@19.0.0
+  - @objectstack/plugin-webhooks@19.0.0
+  - @objectstack/rest@19.0.0
+  - @objectstack/mcp@19.0.0
+  - @objectstack/service-analytics@19.0.0
+  - @objectstack/core@19.0.0
+  - @objectstack/trigger-record-change@19.0.0
+  - @objectstack/service-realtime@19.0.0
+  - @objectstack/service-datasource@19.0.0
+  - @objectstack/trigger-schedule@19.0.0
+  - @objectstack/knowledge-pgvector@19.0.0
+  - @objectstack/service-record-context@19.0.0
+  - @objectstack/service-queue@19.0.0
+  - @objectstack/service-segmenter@19.0.0
+  - @objectstack/service-package@19.0.0
+  - @objectstack/plugin-email@19.0.0
+  - @objectstack/service-sms@19.0.0
+  - @objectstack/plugin-pinyin-search@19.0.0
+  - @objectstack/service-cache@19.0.0
+  - @objectstack/service-job@19.0.0
+  - @objectstack/service-mailbox@19.0.0
+  - @objectstack/service-push@19.0.0
+  - @objectstack/trigger-api@19.0.0
 
 ## 18.6.0
 

@@ -64,7 +64,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "ID de la source",
+        label: "Accordé via",
         help: "Nom de règle / ID d’équipe quand source != manual"
       },
       granted_by: {
@@ -313,7 +313,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_queues: {
-        label: "Tout"
+        label: "Tout",
+        emptyState: {
+          title: "Aucune file d’attente pour le moment",
+          message: "Une file d’attente est un groupe de personnes qui se partagent le travail entrant : un enregistrement y attend jusqu’à ce que l’une d’elles le prenne. Créez une file, puis ajoutez ses membres."
+        }
       }
     },
     _validations: {
@@ -353,7 +357,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_queue: {
-        label: "Par file d’attente"
+        label: "Par file d’attente",
+        emptyState: {
+          title: "Aucun membre de file pour le moment",
+          message: "Chaque ligne ajoute à une file un utilisateur, une équipe, un poste ou une unité commerciale ; ses personnes peuvent alors voir, modifier et prendre les enregistrements qui y attendent. Créez d’abord une file."
+        }
       }
     }
   },
@@ -415,12 +423,35 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_object: {
-        label: "Par objet"
+        label: "Par objet",
+        emptyState: {
+          title: "Aucune règle d’attribution pour le moment",
+          message: "Une règle d’attribution envoie chaque nouvel enregistrement qui remplit sa condition à une file ou à une personne. Les règles d’un objet sont essayées dans l’ordre ; la première qui correspond s’applique."
+        }
       }
     },
     _validations: {
       assignment_rule_name_shape: {
         message: "Le nom doit commencer par une lettre minuscule et ne contenir que des lettres minuscules, des chiffres et des tirets bas, par exemple route_web_leads. Il identifie la règle et ne peut pas être le nom d’une règle fournie par une application installée."
+      }
+    }
+  },
+  sys_sharing_rule_backfill: {
+    label: "Sharing Rule Backfill",
+    pluralLabel: "Sharing Rule Backfills",
+    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    fields: {
+      rule: {
+        label: "Sharing Rule",
+        help: "The name of the declared sharing rule."
+      },
+      version: {
+        label: "Version",
+        help: "The hash of the declaration the backfill completed for."
+      },
+      completed_at: {
+        label: "Completed At",
+        help: "When the backfill for this version completed."
       }
     }
   }

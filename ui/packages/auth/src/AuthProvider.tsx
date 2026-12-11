@@ -144,6 +144,9 @@ export function AuthProvider({
   const [activeOrganization, setActiveOrganization] = useState<AuthOrganization | null>(null);
   const [activeMember, setActiveMember] = useState<AuthOrganizationMember | null>(null);
   const [isOrganizationsLoading, setIsOrganizationsLoading] = useState(false);
+  // objectstack#40336 — raised by `useServerOrganizationAdoption` while it
+  // re-reads for a provider with no active organization; see the context value.
+  const [adoptionPending, setAdoptionPending] = useState(false);
   // objectui#5619 — the two halves of "the membership answer has landed".
   // Kept as POSITIVE resolution flags rather than another `isLoading`: a
   // loading flag reads `false` both before the request starts and after it
@@ -752,10 +755,26 @@ export function AuthProvider({
     [client],
   );
 
+  // objectstack#39255 — bumped by `refreshAuthConfig` once the re-read is in,
+  // so `getAuthConfig` gets a new identity and the effects keyed on it read
+  // the new answer (the client already holds it: no second request).
+  const [authConfigGeneration, setAuthConfigGeneration] = useState(0);
   const getAuthConfig = useCallback(
-    (): Promise<AuthPublicConfig> => client.getConfig(),
-    [client],
+    (): Promise<AuthPublicConfig> => {
+      // Read so the generation is a real dependency of this callback.
+      void authConfigGeneration;
+      return client.getConfig();
+    },
+    [client, authConfigGeneration],
   );
+
+  const refreshAuthConfig = useCallback(async (): Promise<AuthPublicConfig> => {
+    const config = typeof client.refreshConfig === 'function'
+      ? await client.refreshConfig()
+      : await client.getConfig();
+    setAuthConfigGeneration((n) => n + 1);
+    return config;
+  }, [client]);
 
   const signInWithProvider = useCallback(
     async (providerId: string, options?: SignInWithProviderOptions) => {
@@ -1057,6 +1076,7 @@ export function AuthProvider({
     setSession,
     setOrganizations,
     setActiveOrganization,
+    setAdoptionPending,
   });
 
   const createOrganization = useCallback(
@@ -1260,11 +1280,14 @@ export function AuthProvider({
       setInitialPassword,
       hasLocalPassword,
       getAuthConfig,
+      refreshAuthConfig,
       signInWithProvider,
       organizations,
       activeOrganization,
       activeMember,
-      isOrganizationsLoading,
+      // objectstack#40336 — a server-moved adoption read with no active
+      // organization holds the gate too, apart from the list read's flag.
+      isOrganizationsLoading: isOrganizationsLoading || adoptionPending,
       isMembershipResolved,
       switchOrganization,
       createOrganization,
@@ -1288,10 +1311,10 @@ export function AuthProvider({
     }),
     [
       user, session, isAuthenticated, sessionEndedBySignOut, isAuthEnabled, isLoading, error, isPreviewMode, previewMode,
-      signIn, twoFactorChallenge, verifySignInTwoFactor, cancelTwoFactorChallenge, signUp, signOut, refreshSession, updateUser, forgotPassword, sendVerificationEmail, resetPassword, changePassword, setInitialPassword, hasLocalPassword, getAuthConfig, signInWithProvider,
+      signIn, twoFactorChallenge, verifySignInTwoFactor, cancelTwoFactorChallenge, signUp, signOut, refreshSession, updateUser, forgotPassword, sendVerificationEmail, resetPassword, changePassword, setInitialPassword, hasLocalPassword, getAuthConfig, refreshAuthConfig, signInWithProvider,
       sendPhoneOtp, signInWithPhoneOtp, signInWithPhonePassword, requestPhonePasswordReset, resetPasswordWithPhoneOtp,
       remediationRequired, enrollTotp, verifyTotp,
-      organizations, activeOrganization, activeMember, isOrganizationsLoading, isMembershipResolved, switchOrganization, createOrganization, refreshOrganizations,
+      organizations, activeOrganization, activeMember, isOrganizationsLoading, adoptionPending, isMembershipResolved, switchOrganization, createOrganization, refreshOrganizations,
       updateOrganization, deleteOrganization, leaveOrganization,
       getMembers, inviteMember, describeDelegableScope, removeMember, updateMemberRole,
       listInvitations, cancelInvitation, getInvitation, getInvitationPreview, acceptInvitation, acceptInvitationOneStep, rejectInvitation, listUserInvitations,

@@ -138,7 +138,7 @@ export interface ApprovalResumeSurface {
      * the signal carries this marker — the proof that the resume is the tail
      * of a decision THIS service already authorized and recorded, not a raw
      * `POST …/runs/:runId/resume` around it. Every resume below stamps it via
-     * {@link ApprovalService.serviceResume}.
+     * `ApprovalRuns.serviceResume`.
      */
     [RESUME_AUTHORITY_SERVICE]?: true;
   }): Promise<unknown>;
@@ -149,7 +149,7 @@ export interface ApprovalResumeSurface {
    * `name` — the shipping package when the armed body is the loader's, and
    * `undefined` for a declared `.custom` override or any other
    * environment-authored body, and for a flow authored in this deployment.
-   * Read by {@link ApprovalService.flowPackageOf}: an approval step is written
+   * Read by `ApprovalRuns.flowPackageOf`: an approval step is written
    * in the body that runs, so the queue an approver names is read from that
    * body's package, and an override's step from no package (ADR-0150 D3: a
    * reference in an overlay is the environment's).
@@ -163,7 +163,7 @@ export interface ApprovalResumeSurface {
   /**
    * [ADR-0150 D4, D8 row R7, #31696] A flow name's slots, each slot's key and
    * body, and the body filed under a run's key: how a request reads its flow
-   * once two packages hold the name ({@link ApprovalService.requestFlow}).
+   * once two packages hold the name (`ApprovalRuns.requestFlow`).
    * ⚠️ Methods `AutomationEngine` implements publicly. Optional: absent, every
    * flow is read by its bare name.
    */
@@ -267,7 +267,7 @@ export interface ApprovalResumeSurface {
    * the cause the engine's resume would answer `RUN_NOT_FOUND` with; or
    * `undefined` when it can continue (or when no suspension exists, which is
    * {@link hasSuspendedRun}'s answer). The second half of the pre-flight in
-   * {@link ApprovalService.assertRunResumable}: a parked row outlives its
+   * `ApprovalRuns.assertRunResumable`: a parked row outlives its
    * flow, so {@link hasSuspendedRun} alone answered `true` for a run whose
    * flow was deleted, and the decision was recorded before the resume failed.
    *
@@ -294,7 +294,7 @@ export interface ApprovalResumeSurface {
    * recorded outcome was issued at, and not merely some live pause on the
    * same run — `hasSuspendedRun` answers a boolean and cannot tell the two
    * apart. Which node that is depends on the signal, not only on the row:
-   * see {@link ApprovalService.expectedPauseNode}.
+   * see `ApprovalRuns.expectedPauseNode`.
    *
    * ⚠️ Declares the method `AutomationEngine` implements publicly
    * (`suspensionOf`): one keyed read of the store, so it sees a pause parked
@@ -391,7 +391,7 @@ export interface ApprovalResumeSurface {
    * [#15556; the #16472 family ruling] The subflow PARENT strand that
    * `childRunId`'s own completion bubbled into, if the engine's up-bubble
    * hit the `'stranded'` exit — read, and CLEARED, by
-   * {@link ApprovalService.resumeRecordedOutcome} (and, since #15970, by
+   * `ApprovalRuns.resumeRecordedOutcome` (and, since #15970, by
    * {@link ApprovalService.recall}, which resumes directly) right after a
    * resume it issued reports success, so a decision or a withdrawal whose OWN
    * run advanced can still tell the caller a run further up the chain did not.

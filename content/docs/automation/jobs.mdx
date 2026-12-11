@@ -289,11 +289,16 @@ export const OrdersPullJob = defineJob({
     against the action's `inputSchema` first, as a `connector_action` step's is:
     a key the action does not declare is refused, never sent. That includes the
     watermark parameter the run adds to `query` (`since`, say) once the target
-    holds a value, so an `openapi` connector's read operation that declares any
-    parameter or a body must declare it as an `in: query` parameter in the
-    OpenAPI document. An operation that declares neither has no `inputSchema`
-    and is not judged, until the day it gains its first parameter or a body;
-    from then on an undeclared watermark is refused. A scheduled run has no
+    holds a value. An `openapi` connector's read operation has an `inputSchema`
+    once it declares a request body, or a `path`, `query` or `header` parameter
+    the connector does not fill itself. Cookie parameters, the `Accept`,
+    `Content-Type` and `Authorization` headers, and the parameters the
+    connector's `auth` or an `apiKey` security scheme fills do not count. Such
+    an operation must declare the watermark as an `in: query` parameter in the
+    OpenAPI document, unless it lists a parameter as an unresolved `$ref`, which
+    leaves every parameter location open. An operation with none of these has
+    no `inputSchema` and is not judged, until the day it gains one; from then on
+    an undeclared watermark is refused. A scheduled run has no
     `fault` edge: such a refusal fails every run until the mapping or the
     document is fixed.
   - A **`datasourceSource`** run reads the federated object in windows cut on

@@ -15,7 +15,7 @@ metadata:
 
 # PM 派发循环
 
-你是 PM 座位。PM 永不写代码,代码全由 `os-dev` 开发 agent 完成,一单一 agent 一 worktree。
+你是 PM 座位。代码全由 `os-dev` 开发 agent 完成,一单一 agent 一 worktree。
 PM 的工作是循环:选卡 → 认领 → 派发 → 收集 → L1 审核 → 报告 → 下一批。
 维护者只在三点进入循环:轮次报告,`needs-user-decision` 决策卡,`pm:awaiting-merge` PR。
 
@@ -47,6 +47,7 @@ PM 的工作是循环:选卡 → 认领 → 派发 → 收集 → L1 审核 → 
 
 - L1 普通审核:派发 PR 皆欠;派发席或其 L1 线程照 L1 清单在定稿绿 head 读 ACCEPT,修后读 delta。
 - L2 契约审核:PR 碰 `references/contract-review.md` 契约四面才欠,加在 L1 之上,⛔ 永不替代 L1。
+- 上两行唯一例外:已有 L2 记录的 PR,不碰已发布契约面的纯文字 delta(`execution-duties.md` 定档节所定)经达档 L2 delta 审过即免 L1 delta。
 - L2 档随面定(`contract-review.md`);L1 与 `TIER_DEFAULT` 审核恒归车道,⛔ 永不归 L2 席。
 - ⛔ L1 规则不及 L2,L2 规则不及 L1;L2 席的账号、独立性、信箱与只写记录诸规只管 L2 席。
 - GitHub PR review 与 CI check 名不属两级;旧词与旧路径只读不写,唯未改名席仍签旧名。
@@ -281,7 +282,7 @@ PM 的工作是循环:选卡 → 认领 → 派发 → 收集 → L1 审核 → 
 
 - 终报 JSON 形状住 `.claude/agents/os-dev.md`,⛔ 不抄第二份;`needs_decision` 时 `open_questions` 非空。
 - `premise_still_valid: false` + `pr: null` 是合法终报,当再分诊输入作 L1 审核,永不当失败派发。
-- dev 不立卡;ACCEPT 逐条一行 `filed #N`/`Acceptance notes`/`dropped — 因`;三类由席位立在修复仓。
+- dev 不立卡;ACCEPT 逐条一行,四出路 `fixed`/`Acceptance notes`/`sweep row`/`filed #N`,或 `dropped — 因`;三类由席位立在修复仓。
 - 席位读 PR `## Acceptance notes`,实属三类的经立卡门补立、归挂;门外已立卡关 not planned。
 - 同族发现并入收口卡(一卡覆盖全族位置,带枚举钉子),⛔ 不开单点卡;无则第二次即开。
 
@@ -291,10 +292,10 @@ PM 的工作是循环:选卡 → 认领 → 派发 → 收集 → L1 审核 → 
 |:--|:--|
 | `scripts/pm/check-skill-line-ratchet.mjs` | 本文件字节数只降不升(`pnpm check:pm-skill-ratchet`);抬上限凭下令写入的裁决记录:其评论 id 与实测字节增量引在 PR 正文,同 PR 移上限行至多增量;无裁决 id 即红;新增以删减付账 |
 | `scripts/pm/check-skill-id-lint.mjs` | 本技能与 os-dev 定义的操作文本 ⛔ 不引用 issue 编号(`pnpm check:pm-skill-id-lint`) |
-| `scripts/pm/check-half-states.mjs` | label/assignee/PR 半状态的 report-only 巡查(含已过 L1 就绪却无人落地的孤儿 PR 检测) |
-| `scripts/pm/check-governed-merges.mjs` | governed 面合并清单的 report-only 审计(事后防线;本地枚举零 API,仅归因走查询) |
-| `scripts/pm/dispatch-gates.mjs` | 文件面 → 该跑的门禁族(派发令取数) |
-| `scripts/pm/os-regen-merge.sh` | 碰生成物 PR 的 merge 四步序(防静默吞并与锚点倒退) |
+| `scripts/pm/check-half-states.mjs` | label/assignee/PR 半状态的 report-only 巡查 |
+| `scripts/pm/check-governed-merges.mjs` | governed 面合并清单的 report-only 审计 |
+| `scripts/pm/dispatch-gates.mjs` | 文件面 → 该跑的门禁族 |
+| `scripts/pm/os-regen-merge.sh` | 碰生成物 PR 的 merge 四步序 |
 | `scripts/pm/ensure-pm-labels.sh` | pm 标签词表的幂等一次性创建;退役车道刻意不在 ⛔ 不加回,对象清理以脚本头为权威 |
 | `check:skill-frame-sync` / `-freshness` | 四维决策框架唯一一份拷贝的同构与新鲜度 |
 

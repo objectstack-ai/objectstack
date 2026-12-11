@@ -78,6 +78,24 @@
  * instead of the fleet's — and a second card if the run then executes
  * (`fleet-write/dispatch.mjs`'s no-run conformance pins every sender to this).
  *
+ * ## An `area:*` the North Star does not list is refused
+ *
+ * On a board `docs/NORTH-STAR.md` governs (`NORTH_STAR_REPOS`), every public
+ * card carries exactly one `area:*` label from its *Product areas* table. A
+ * `--label` set whose `area:*` labels are not exactly one of that table's is
+ * refused as usage (exit 2), dry run included, naming the labels the table
+ * lists: a retired or invented area (`area:auth`), or a second area. The
+ * table is read, only when an `area:*` label is present, by
+ * `first-touch-sweep.mjs`'s own reader (`northStarAreas`,
+ * `readNorthStarFile`), imported and ⛔ never copied, so the sweep and this
+ * door read one area list. They differ in the exclusions: the sweep's
+ * `offListArea` skips a card carrying `tracking`, `status:parked`,
+ * `pm:seat`, a run-record label or `security`, and this door asks the rule
+ * of every label set, so the door is the stricter of the two. No `area:*`
+ * at all passes: triage's first touch sets it. Another board passes
+ * untouched — cloud keeps its own areas. A table this checkout cannot read
+ * is PREREQUISITE NOT MET (exit 3), never a refusal that passes.
+ *
  * ## A retired lane alias is written as its lane
  *
  * A `--label` naming a retired lane spelling (`domain:engine`, `domain:services`,
@@ -92,6 +110,18 @@
  * is refused as usage (exit 2), on a dry run too, with the rule quoted —
  * `refuseKindLabels` (`label-write.mjs`), the one rule every label door asks.
  *
+ * ## The filing gate's three refusals
+ *
+ * Asked of every plan, dry run included, each usage (exit 2) with its
+ * prescription: a title naming the per-PR `review follow-ups of PR` list card;
+ * a `Source: fleet` card labelled `priority:p3` whose body carries no
+ * `If-never-done:` line, answers `nothing` with no kept class beside it, or
+ * answers outside the closed vocabulary; a `Filing gate: ③` line quoting no
+ * maintainer word inside 「…」.
+ * The rules, their reasons and what they leave alone live in
+ * `issue-create.filing-gate.mjs` (`filingGateRefusals`), imported and ⛔ never
+ * restated here.
+ *
  * ## Read-back
  *
  * After a 201 the card is fetched again and its title compared. A mismatch is
@@ -103,8 +133,10 @@
  *   0   created, and the read-back matched. The number and URL are printed;
  *       `--json` adds one JSON line on stdout.
  *   2   usage, or a refusal above.
- *   3   PREREQUISITE NOT MET — no token, the platform unreachable, or the
- *       credential rate-limit exhausted. Nothing was created.
+ *   3   PREREQUISITE NOT MET — no token, the platform unreachable, the
+ *       credential rate-limit exhausted, or the North Star area table
+ *       unreadable while an `area:*` label was given (a refusal of the
+ *       caller's own input beside it wins: exit 2). Nothing was created.
  *   4   created, and the READ-BACK DISAGREES. The number is printed.
  *   5   the platform refused (403 / 404 / 422 …). Its own sentence is printed.
  *   6   UNCONFIRMED — the dispatch was accepted and its run did not appear or
@@ -129,7 +161,10 @@ import { CONTRACT_REVIEW_TIER, CONTRACT_REVIEW_TIER_NAME } from './dispatch-gate
 import { EXIT_UNCONFIRMED, exitForResult, matchRunAnnotations, packRequest, parseRelayAnnotation, relayAnnotationMessage, resolveRoute, retiredLaneRewriteLine, rewriteRetiredLaneLabels, sendFleetWrite, unconfirmedText } from './fleet-write/dispatch.mjs';
 import { refusalText as relayRefusalText } from './fleet-write/validate.mjs';
 import { KIND_ISSUE, KIND_RULE_AWAITING_MERGE_PR_ONLY, classifyHttp, refuseKindLabels } from './label-write.mjs';
+import { NORTH_STAR_AREA_RULE, NORTH_STAR_PATH, NORTH_STAR_REPOS, northStarAreas, readNorthStarFile } from './first-touch-sweep.mjs';
+import { IF_NEVER_DONE_FLEET_KEPT, IF_NEVER_DONE_KEPT, IF_NEVER_DONE_VALUES, REVIEW_ITEM_OUTCOMES, filingGateRefusals } from './issue-create.filing-gate.mjs';
 import { EXIT_WRITE_PACE_REFUSED, isWriteMethod, noteResponse, paceWrite, releaseWriteLease } from './write-pace.mjs';
+import { ledgerDelegated, withWriteLedger } from './round-open.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const API = 'https://api.github.com';
@@ -198,11 +233,39 @@ function dedupe(values) {
 }
 
 /**
- * The plan: what will be sent, to which board, or why not. `read` is injected
- * so the self-test never touches a real file for its refusals.
+ * The North Star area rule on a new card's labels (header). Answers `null` (nothing to refuse), or
+ * `{ prerequisite, why }`: `prerequisite` true when the table could not be read, false when the labels break it.
+ * `readNorthStar` is injected so the self-test drives each answer; the table is read only when an `area:*` is given.
  */
-export function planFrom(opts, { read = (p) => readFileSync(p, 'utf8'), env = process.env } = {}) {
+export function northStarAreaRefusal({ repo, labels, readNorthStar = readNorthStarFile }) {
+  if (!NORTH_STAR_REPOS.includes(String(repo).toLowerCase())) return null;
+  const own = (labels ?? []).filter((l) => String(l).toLowerCase().startsWith('area:'));
+  if (own.length === 0) return null;
+  let text;
+  try {
+    text = readNorthStar();
+  } catch (e) {
+    return { prerequisite: true, why: `PREREQUISITE NOT MET — ${NORTH_STAR_PATH} could not be read (${e?.message ?? 'read threw'}), so the area list that --label ${own.join(', ')} must come from is unknown` };
+  }
+  const parsed = northStarAreas(text);
+  if (!parsed.ok) return { prerequisite: true, why: `PREREQUISITE NOT MET — ${parsed.error}, so the area list that --label ${own.join(', ')} must come from is unknown` };
+  const lowered = own.map((l) => String(l).toLowerCase());
+  if (lowered.length === 1 && parsed.areas.includes(lowered[0])) return null;
+  const offList = own.filter((l) => !parsed.areas.includes(String(l).toLowerCase()));
+  const what = offList.length ? `--label ${offList.join(', ')} ${offList.length === 1 ? 'is' : 'are'} not a North Star area` : `the card would carry ${own.length} area:* labels (${own.join(', ')})`;
+  return {
+    prerequisite: false,
+    why: `${what} — ${NORTH_STAR_PATH}: 「${NORTH_STAR_AREA_RULE}」, from its table: ${parsed.areas.join(', ')}. Pass exactly one of them, or no area:* and let triage's first touch set it.`,
+  };
+}
+
+/**
+ * The plan: what will be sent, to which board, or why not. `read` is injected
+ * so the self-test never touches a real file for its refusals; `readNorthStar` likewise for the area table.
+ */
+export function planFrom(opts, { read = (p) => readFileSync(p, 'utf8'), env = process.env, readNorthStar = readNorthStarFile } = {}) {
   const errors = [];
+  let prerequisite = 0;
   const resolved = opts.repo ? { repo: String(opts.repo).trim(), source: '--repo' } : resolveSweepRepo(env);
   const repo = resolved.repo;
   if (!REPO_SHAPE.test(repo)) errors.push(`the repo must be owner/name; got ${JSON.stringify(repo)} (from ${resolved.source})`);
@@ -260,12 +323,23 @@ export function planFrom(opts, { read = (p) => readFileSync(p, 'utf8'), env = pr
   // The kind rule (label-write.mjs), asked of a new card's labels before any write, dry run included.
   const wrongKind = refuseKindLabels({ kind: KIND_ISSUE, add: labels, ref: 'the new card' });
   if (wrongKind) errors.push(wrongKind);
+  // The North Star area rule (header), asked of the labels as they will be sent, dry run included.
+  const area = northStarAreaRefusal({ repo, labels, readNorthStar });
+  if (area) {
+    errors.push(area.why);
+    if (area.prerequisite) prerequisite += 1;
+  }
+  // The filing gate's three refusals (header), asked of the card as it will be sent, dry run included.
+  errors.push(...filingGateRefusals({ title, body, labels }));
   const assignees = dedupe(opts.assignees);
   const payload = { title: title ?? '', body: body ?? '' };
   if (labels.length) payload.labels = labels;
   if (assignees.length) payload.assignees = assignees;
-  return { ok: errors.length === 0, errors, repo, payload, laneRewrites: lanes.rewrites };
+  return { ok: errors.length === 0, errors, prerequisite, repo, payload, laneRewrites: lanes.rewrites };
 }
+
+/** The exit a refused plan takes: only an unreadable area table, with no refusal of the caller's own input beside it, is the environment's (3). */
+export const planRefusalExit = (plan) => (plan.prerequisite > 0 && plan.prerequisite === plan.errors.length ? EXIT_PREREQUISITE : EXIT_USAGE);
 
 /** What `--dry-run` prints: the whole request, nothing sent. */
 export function dryRunText(plan) {
@@ -476,6 +550,8 @@ export async function relayMissProbe({ route, send, pace }) {
 // Self-test — offline: a fake platform, injected file reads, no network.
 // ---------------------------------------------------------------------------
 
+const FILING_GATE_BATTERY = 'the filing gate: a per-PR review follow-up list title, a fleet p3 card answering no If-never-done (or nothing, or outside the vocabulary) and a gate ③ line quoting no maintainer word are refused before any request, each with its prescription; every real value, another source, another grade and a quoted ③ line plan';
+const LEDGER_BATTERY = "the round's write ledger: with PM_WRITE_LEDGER set, ONE line per invocation through round-open.mjs's writer";
 const SELF_TEST_BATTERIES = Object.freeze({
   'the arguments: files not argv for prose, exactly one title source, a repo shape': 10,
   'the payload: title trimmed to one line, labels and assignees de-duplicated, nothing invented': 5,
@@ -487,8 +563,11 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the retired lane aliases: a domain:engine / services / cli / rest --label is sent as domain:server on either transport, the dry run and the read-back say so, a live domain:* label passes untouched, and nothing is refused': 8,
   "the relay annotation: the number the relay run's annotation carries is read first — the card read back at it with NO list; absent, the title finds it as before; the read-back still judges the annotated card": 5,
   'the analysis tier: a card body that is a decision analysis declaring CONTRACT_REVIEW_TIER is planned only on a transcript verify-review-tier.mjs passes, or on the declared line where the host keeps none — post-stamped\'s own judge; another tier, a body that is no analysis and a body quoting a record are untouched':12,
+  "the North Star areas: on a board it governs, an area:* its table does not list, or a second one, is refused before any request by first-touch-sweep's own reader; one listed area, no area and another board pass, and an unreadable table is a prerequisite": 13,
+  [FILING_GATE_BATTERY]: 24,
+  [LEDGER_BATTERY]: 3,
 });
-const SELF_TEST_BATTERY_FLOOR = 9;
+const SELF_TEST_BATTERY_FLOOR = 12;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
 
 const batteryCases = new Map();
@@ -559,6 +638,124 @@ export async function selfTest() {
     t('no labels ⇒ no labels key at all, nothing invented', 'labels' in planFrom(parseArgs(['--title', 'x', '--body-file', 'body.md']), { read, env }).payload, false);
     t('an empty body is refused', planFrom(parseArgs(['--title', 'x', '--body-file', 'empty.md']), { read, env }).errors.some((e) => e.includes('body is empty')));
     t('a body carrying a stamp token is refused — that is post-stamped\'s contract', planFrom(parseArgs(['--title', 'x', '--body-file', 'stamped.md']), { read, env }).errors.some((e) => e.includes('{{NOW}}')));
+  }
+
+  // ── the North Star areas ──────────────────────────────────────────────────
+  battery("the North Star areas: on a board it governs, an area:* its table does not list, or a second one, is refused before any request by first-touch-sweep's own reader; one listed area, no area and another board pass, and an unreadable table is a prerequisite");
+  {
+    const TABLE = ['| Area | What it covers |', '|:--|:--|', '| `area:ai` AI | x |', '| Security (no label) | x |', '| `area:fleet` Fleet | x |', '| `area:cloud` Cloud | x |', '', 'prose'].join('\n');
+    const reads = [];
+    const star = (text = TABLE) => () => {
+      reads.push(1);
+      return text;
+    };
+    const OS = 'objectstack-ai/objectstack';
+    const areaPlan = (labels, { repo = OS, readNorthStar = star() } = {}) => planFrom(parseArgs(['--repo', repo, '--title', 'x', '--body-file', 'body.md', ...labels.flatMap((l) => ['--label', l])]), { read, env, readNorthStar });
+    t('⭐ one listed area plans, sent as given', [areaPlan(['area:fleet', 'pm:queue']).ok, areaPlan(['area:fleet', 'pm:queue']).payload.labels], [true, ['area:fleet', 'pm:queue']]);
+    const off = areaPlan(['area:auth', 'pm:queue']);
+    t('⛔ an area the table does not list is refused — usage, not a prerequisite', [off.ok, off.prerequisite], [false, 0]);
+    t('…the refusal names the label, quotes the North Star rule and lists the table\'s areas, Security\'s unlabelled row skipped', off.errors.some((e) => e.startsWith('--label area:auth is not a North Star area') && e.includes(NORTH_STAR_AREA_RULE) && e.includes('area:ai, area:fleet, area:cloud.')), true, off.errors.join(' | '));
+    const two = areaPlan(['area:fleet', 'area:cloud']);
+    t('⛔ two listed areas are refused: exactly one, never two', [two.ok, two.errors.some((e) => e.startsWith('the card would carry 2 area:* labels (area:fleet, area:cloud)'))], [false, true], two.errors.join(' | '));
+    t('⛔ a listed area beside an unlisted one names only the unlisted', areaPlan(['area:fleet', 'area:ops']).errors.some((e) => e.startsWith('--label area:ops is not')), true);
+    t('labels compare case-insensitively, as GitHub matches them', areaPlan(['AREA:Fleet']).ok, true);
+    reads.length = 0;
+    const throwing = () => {
+      throw new Error('ENOENT');
+    };
+    t('⭐ no area:* plans — triage\'s first touch sets it — and the table is NOT read', [areaPlan(['pm:queue'], { readNorthStar: throwing }).ok, areaPlan(['pm:queue']).ok, reads.length], [true, true, 0]);
+    t('⭐ another board passes untouched: its areas are not this table\'s', [areaPlan(['area:auth'], { repo: 'objectstack-ai/cloud', readNorthStar: throwing }).ok, reads.length], [true, 0]);
+    const unread = areaPlan(['area:fleet'], { readNorthStar: throwing });
+    const blank = areaPlan(['area:fleet'], { readNorthStar: star('no table here') });
+    t('⛔ an unreadable table, or one naming no area, with an area:* given is a PREREQUISITE refusal — never a pass', [unread.ok, unread.prerequisite, unread.errors[0]?.startsWith('PREREQUISITE NOT MET'), blank.ok, blank.prerequisite], [false, 1, true, false, 1]);
+    const unreadUnsigned = planFrom(parseArgs(['--repo', OS, '--title', 'x', '--body-file', 'unsigned.md', '--label', 'area:fleet']), { read, env, readNorthStar: throwing });
+    t('…which exits 3 alone, and 2 beside a refusal of the caller\'s own input; an off-list area is 2', [planRefusalExit(unread), planRefusalExit(unreadUnsigned), planRefusalExit(off)], [EXIT_PREREQUISITE, EXIT_USAGE, EXIT_USAGE]);
+    t('the checkout\'s own docs/NORTH-STAR.md, through the default reader: area:fleet plans, area:auth does not', [planFrom(parseArgs(['--repo', OS, '--title', 'x', '--body-file', 'body.md', '--label', 'area:fleet']), { read, env }).ok, planFrom(parseArgs(['--repo', OS, '--title', 'x', '--body-file', 'body.md', '--label', 'area:auth']), { read, env }).ok], [true, false]);
+    const own = readReal(SELF_PATH, 'utf8');
+    t('structural: the reader is first-touch-sweep.mjs\'s, imported — ⛔ never a second table parser here', /import \{[^}]*\bnorthStarAreas\b[^}]*\} from '\.\/first-touch-sweep\.mjs';/u.test(own) && !/function\s+(northStarAreas|readNorthStarFile)\b/u.test(own));
+    const areaDir = mkdtempSync(join(tmpdir(), 'issue-create-area-'));
+    try {
+      writeFileSync(join(areaDir, 'b.md'), `${SIG}\nA body.\n`, 'utf8');
+      const cli = spawnSync(process.execPath, [SELF_PATH, '--dry-run', '--repo', OS, '--title', 'Dry', '--body-file', join(areaDir, 'b.md'), '--label', 'area:auth'], {
+        encoding: 'utf8',
+        env: { ...process.env, OS_PM_WRITE_PACE_FILE: join(areaDir, 'pace.jsonl'), GITHUB_TOKEN: 'ghs_FixtureTokenNotRealAtAll0000000000000', GH_TOKEN: '', HTTPS_PROXY: '', https_proxy: '' },
+      });
+      t('⛔ the CLI refuses area:auth on a DRY RUN too — usage, named on stderr, nothing printed as sent, nothing paced', [cli.status, cli.stderr.includes('--label area:auth is not a North Star area'), cli.stdout.includes('NOTHING was sent'), existsSync(join(areaDir, 'pace.jsonl'))], [EXIT_USAGE, true, false, false], cli.stderr.slice(-300));
+    } finally {
+      rmSync(areaDir, { recursive: true, force: true });
+    }
+  }
+
+  // ── the filing gate ───────────────────────────────────────────────────────
+  battery(FILING_GATE_BATTERY);
+  {
+    const gateFiles = { 'list-title.txt': '  Review  Follow-Ups of PR 12\n' };
+    const gateRead = (p) => {
+      if (p in gateFiles) return gateFiles[p];
+      throw new Error('ENOENT');
+    };
+    let gateBodies = 0;
+    const gatePlan = ({ title = 'x', titleFile = null, lines = [], labels = [] } = {}) => {
+      const file = `gate-${gateBodies++}.md`;
+      gateFiles[file] = [SIG, '', ...lines, '', 'Evidence: a repro.'].join('\n');
+      return planFrom(parseArgs([...(titleFile ? ['--title-file', titleFile] : ['--title', title]), '--body-file', file, ...labels.flatMap((l) => ['--label', l])]), { read: gateRead, env });
+    };
+    const said = (plan, ...parts) => plan.errors.some((e) => parts.every((part) => e.includes(part)));
+    const P3 = ['priority:p3', 'pm:queue'];
+    const FLEET = 'Filing gate: ① · Source: fleet';
+
+    // (a) the per-PR list card, by its title
+    const list = gatePlan({ title: 'review follow-ups of PR #12' });
+    t('⛔ (a) a title naming the per-PR review follow-up list card is refused — usage, before any request', [list.ok, list.errors.length, planRefusalExit(list)], [false, 1, EXIT_USAGE], list.errors.join(' | '));
+    t('…and the prescription says the card is no longer filed and names all four outcomes, numbered', said(list, 'no longer filed', ...REVIEW_ITEM_OUTCOMES.map((o, i) => `(${i + 1}) ${o}`)), true, list.errors.join(' | '));
+    t('⛔ (a) case, spacing, an unhyphenated or spaced spelling and a title FILE are no escape', [gatePlan({ titleFile: 'list-title.txt' }).ok, gatePlan({ title: 'area:data: Review followups of PR 7 (L2)' }).ok, gatePlan({ title: 'review follow ups of PR 7' }).ok], [false, false, false]);
+    t('⭐ (a) control: a title naming ONE follow-up of a PR is a single finding and plans', [gatePlan({ title: 'client: add the SDK twin (follow-up of PR 12)' }).ok, gatePlan({ title: 'review follow-up of PR 12: the stale gloss' }).ok], [true, true]);
+
+    // (b) a fleet p3 card answers If-never-done
+    const silent = gatePlan({ lines: [FLEET], labels: P3 });
+    t('⛔ (b) a `Source: fleet` card at priority:p3 with no `If-never-done:` line is refused — usage', [silent.ok, silent.errors.length, planRefusalExit(silent)], [false, 1, EXIT_USAGE], silent.errors.join(' | '));
+    t('…the prescription names the line to write, every value a filed card may answer and the three outcomes that are not a card', said(silent, 'carries no `If-never-done:` line', 'If-never-done: VALUE', IF_NEVER_DONE_VALUES.filter((v) => v !== 'nothing').join(' · '), 'is not filed', 'the PR that found it', '`## Acceptance notes`', 'standing sweep card'), true, silent.errors.join(' | '));
+    const nothing = gatePlan({ lines: [FLEET, 'If-never-done: nothing'], labels: P3 });
+    t('⛔ (b) …answering `nothing` is refused: a card nobody would miss is not filed, and the three other outcomes are named', [nothing.ok, said(nothing, 'answers `If-never-done: nothing`', 'is not filed', 'the PR that found it', '`## Acceptance notes`', 'standing sweep card')], [false, true], nothing.errors.join(' | '));
+    // A `nothing` the first-touch order keeps: it names a kept class on the same line, and plans.
+    const keptLine = (cls) => `If-never-done: nothing — kept: ${cls} — the ground and its evidence`;
+    const FLEET_AREA = [...P3, 'area:fleet'];
+    t('⭐ (b) a `nothing` naming a kept class plans: every class on an `area:fleet` card, and every class but the fleet one on a card of no fleet area', [IF_NEVER_DONE_KEPT.map((c) => gatePlan({ lines: [FLEET, keptLine(c)], labels: FLEET_AREA }).ok), IF_NEVER_DONE_KEPT.map((c) => gatePlan({ lines: [FLEET, keptLine(c)], labels: P3 }).ok)], [IF_NEVER_DONE_KEPT.map(() => true), IF_NEVER_DONE_KEPT.map((c) => c !== IF_NEVER_DONE_FLEET_KEPT)]);
+    const offArea = gatePlan({ lines: [FLEET, keptLine(IF_NEVER_DONE_FLEET_KEPT)], labels: P3 });
+    t('⛔ (b) …the fleet class off the fleet area is refused, saying so; a `kept:` naming no class of the list, a word that only STARTS like one, a class on ANOTHER line and a class beside an off-vocabulary answer are no keep', [said(offArea, 'answers `If-never-done: nothing`', 'holds only on an `area:fleet` card'), gatePlan({ lines: [FLEET, 'If-never-done: nothing — kept: the filer wants it'], labels: FLEET_AREA }).ok, gatePlan({ lines: [FLEET, `If-never-done: nothing — kept: ${IF_NEVER_DONE_KEPT[0]}s`], labels: FLEET_AREA }).ok, gatePlan({ lines: [FLEET, 'If-never-done: nothing', `kept: ${IF_NEVER_DONE_KEPT[0]}`], labels: FLEET_AREA }).ok, gatePlan({ lines: [FLEET, `If-never-done: tidy — kept: ${IF_NEVER_DONE_KEPT[0]}`], labels: FLEET_AREA }).ok], [true, false, false, false, false], offArea.errors.join(' | '));
+    t('…and the refused `nothing` is told the line a kept card writes, with every class of the list', said(nothing, '`If-never-done: nothing — kept: CLASS — evidence`', IF_NEVER_DONE_KEPT.join(' · ')), true, nothing.errors.join(' | '));
+    const offVocabulary = ['If-never-done: tidy', 'If-never-done:', 'If-never-done: blocks the next PR', 'If-never-done: blocks #N', 'If-never-done: evaluation', 'If-never-done: nothingness'].map((line) => gatePlan({ lines: [FLEET, line], labels: P3 }));
+    t('⛔ (b) …a value outside the closed vocabulary, an empty one, a `blocks` naming no card and a word that merely STARTS like a value are refused, the line read back', [offVocabulary.map((p) => p.ok), said(offVocabulary[0], 'no value of the closed vocabulary', '`tidy`')], [[false, false, false, false, false, false], true], offVocabulary[0].errors.join(' | '));
+    const real = ['customer-visible — the list page shows a stale count', 'wrong-data', 'security', 'eval', 'shipped-text', 'blocks #12', 'blocks owner/name#12 — the release card'];
+    t('⭐ (b) every other value of the vocabulary plans, `blocks` with a card on this board or another', real.map((v) => gatePlan({ lines: [FLEET, `If-never-done: ${v}`], labels: P3 }).ok), real.map(() => true));
+    t('…and the vocabulary is the closed list the rule names, `nothing` last', IF_NEVER_DONE_VALUES, ['customer-visible', 'wrong-data', 'security', 'eval', 'shipped-text', 'blocks #N', 'nothing']);
+    t('⭐ (b) the line may be a list item, decorated and cased as written — and neither the label\'s case nor a decorated source is an escape', [gatePlan({ lines: [FLEET, '- **If-never-done:** `Eval` — the nightly round reds'], labels: P3 }).ok, gatePlan({ lines: [FLEET], labels: ['Priority:P3'] }).ok, gatePlan({ lines: ['Filing gate: ① · Source: `fleet`'], labels: P3 }).ok], [true, false, false]);
+    t('⭐ (b) control: the same silent body plans at another grade, under another source, and with no label at all', [gatePlan({ lines: [FLEET], labels: ['priority:p2', 'pm:queue'] }).ok, gatePlan({ lines: ['Filing gate: ④ · Source: topic #7'], labels: P3 }).ok, gatePlan({ lines: ['Filing gate: ③ · Source: maintainer, 「开卡，p3」'], labels: P3 }).ok, gatePlan({ lines: [FLEET] }).ok], [true, true, true, true]);
+    t('⭐ (b) boundary: a body stating NO source, or a word outside the rule\'s three, is not read as fleet at this door — triage\'s first touch corrects it', [gatePlan({ lines: ['Filing gate: ①'], labels: P3 }).ok, gatePlan({ lines: ['Filing gate: ① · Source: seat 5, the L1 of the landing PR'], labels: P3 }).ok], [true, true]);
+
+    // (c) a gate ③ line carries the maintainer's words
+    const unquoted = gatePlan({ lines: ['Filing gate: ③ · Source: contract record on the landing PR, nits N2 and N3'] });
+    t('⛔ (c) a `Filing gate: ③` line quoting no maintainer word is refused — usage', [unquoted.ok, unquoted.errors.length, planRefusalExit(unquoted)], [false, 1, EXIT_USAGE], unquoted.errors.join(' | '));
+    t('…the prescription says what ③ is, how the words are written, and where a review follow-up goes instead', said(unquoted, 'quotes no maintainer word', 'a task the maintainer directed', '「…」', ...REVIEW_ITEM_OUTCOMES, '①, ② or ④'), true, unquoted.errors.join(' | '));
+    t('⛔ (c) decoration, case, a full-width colon, an empty quotation and a quotation on a LATER line are no escape', [gatePlan({ lines: ['Filing gate: **③ a review follow-up** · Source: fleet'] }).ok, gatePlan({ lines: ['filing gate：③ 「 」'] }).ok, gatePlan({ lines: ['Filing gate: ③ maintainer-directed', 'He said 「同意」 in the review thread.'] }).ok], [false, false, false]);
+    t('⭐ (c) a ③ line carrying his words plans, plain or decorated; another class owes no quotation, and a line that only MENTIONS the gate is no gate line', [gatePlan({ lines: ['Filing gate: ③ maintainer-directed · Source: maintainer, the review thread: 「同意」'] }).ok, gatePlan({ lines: ['Filing gate: **③ a task the maintainer directed** · Source: maintainer: 「开卡，p2」'] }).ok, gatePlan({ lines: ['Filing gate: ① a defect with a repro · Source: fleet'] }).ok, gatePlan({ lines: ['The rule: a `Filing gate: ③` line quotes him.'] }).ok], [true, true, true, true]);
+
+    const all = gatePlan({ title: 'review follow-ups of PR 12', lines: ['Filing gate: ③ a review follow-up · Source: fleet'], labels: P3 });
+    t('a card breaking all three hears all three in one refusal, in the order (a) (b) (c)', [all.errors.length, all.errors[0]?.startsWith('the title names'), all.errors[1]?.startsWith('the card is `Source: fleet`'), all.errors[2]?.startsWith('the body\'s `Filing gate: ③` line')], [3, true, true, true], all.errors.join(' | '));
+    t('⛔ no prescription carries a tracker number — the lesson is in the text', [list, silent, nothing, offArea, offVocabulary[0], unquoted].every((p) => !/#\d/u.test(p.errors.join(' '))));
+    const own = readReal(SELF_PATH, 'utf8');
+    t('structural: the rules are issue-create.filing-gate.mjs\'s, imported and asked once in planFrom — ⛔ never restated here', /import \{[^}]*\bfilingGateRefusals\b[^}]*\} from '\.\/issue-create\.filing-gate\.mjs';/u.test(own) && /errors\.push\(\.\.\.filingGateRefusals\(/u.test(own) && !/function\s+(filingGateRefusals|ifNeverDoneRefusal|gateThreeQuoteRefusal|reviewFollowUpTitleRefusal)\b/u.test(own));
+    const gateDir = mkdtempSync(join(tmpdir(), 'issue-create-gate-'));
+    try {
+      writeFileSync(join(gateDir, 'b.md'), `${SIG}\n\n${FLEET}\n\nA body.\n`, 'utf8');
+      const cli = spawnSync(process.execPath, [SELF_PATH, '--dry-run', '--repo', 'o/r', '--title', 'review follow-ups of PR 12', '--body-file', join(gateDir, 'b.md'), '--label', 'priority:p3'], {
+        encoding: 'utf8',
+        env: { ...process.env, OS_PM_WRITE_PACE_FILE: join(gateDir, 'pace.jsonl'), GITHUB_TOKEN: 'ghs_FixtureTokenNotRealAtAll0000000000000', GH_TOKEN: '', HTTPS_PROXY: '', https_proxy: '' },
+      });
+      t('⛔ the CLI refuses on a DRY RUN too — usage, both refusals named on stderr, nothing printed as sent, nothing paced', [cli.status, cli.stderr.includes('the title names a per-PR review follow-up list card'), cli.stderr.includes('carries no `If-never-done:` line'), cli.stdout.includes('NOTHING was sent'), existsSync(join(gateDir, 'pace.jsonl'))], [EXIT_USAGE, true, true, false, false], cli.stderr.slice(-300));
+    } finally {
+      rmSync(gateDir, { recursive: true, force: true });
+    }
   }
 
   // ── the analysis tier ─────────────────────────────────────────────────────
@@ -841,6 +1038,30 @@ export async function selfTest() {
     rmSync(dir, { recursive: true, force: true });
   }
 
+  battery(LEDGER_BATTERY);
+  {
+    const dir = mkdtempSync(join(tmpdir(), 'issue-create-ledger-'));
+    try {
+      const ledger = join(dir, 'round.jsonl');
+      writeFileSync(join(dir, 't.md'), 'a title\n', 'utf8');
+      const env = { ...process.env, PM_WRITE_LEDGER: ledger, GITHUB_TOKEN: '', GH_TOKEN: '', HTTPS_PROXY: '', https_proxy: '' };
+      const noBody = spawnSync(process.execPath, [SELF_PATH, '--repo', 'o/r', '--title-file', join(dir, 't.md')], { encoding: 'utf8', env });
+      const row = (() => {
+        try {
+          return JSON.parse(readReal(ledger, 'utf8').trim().split('\n')[0]);
+        } catch {
+          return {};
+        }
+      })();
+      t('⭐ the ledger line: a refused filing appends tool, target (`owner/name#new` — no number exists yet), exit, class and the refusal\'s first line', [noBody.status, row.tool, row.target, row.exit, row.class, String(row.prescription).includes('a body is required')], [EXIT_USAGE, 'issue-create', 'o/r#new', EXIT_USAGE, 'refused', true]);
+      t('…a dry run is booked dry', ledgerSpec(['--repo', 'o/r', '--dry-run']).dryRun, true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const own = readReal(SELF_PATH, 'utf8');
+    t('structural: the entrypoint runs main under the ONE writer (`round-open.mjs`), and the re-exec hands its line to the child', [/withWriteLedger\(ledgerSpec\(argv\), \(\) => main\(argv\)\)/u.test(own), /return ledgerDelegated\(rearmed\);/u.test(own), /function\s+withWriteLedger\b/u.test(own)], [true, true, false]);
+  }
+
   // ── the floor, BEFORE the verdict ─────────────────────────────────────────
   const declared = Object.keys(SELF_TEST_BATTERIES);
   const floor = [];
@@ -871,7 +1092,7 @@ export async function selfTest() {
   }
   console.log(
     `✓ issue-create self-test: ${cases.length} cases pass across ${declared.length} batteries — prose from files and never argv, ` +
-      "one title source, a fake platform through every exit code, the relay run's annotation read first for the new number, a dry run that sends nothing, " +
+      "one title source, an area:* the North Star does not list refused, the filing gate's three refusals each with its prescription (a review follow-ups list title, a fleet p3 card answering no If-never-done, a gate ③ line quoting no maintainer word), a fake platform through every exit code, the relay run's annotation read first for the new number, a dry run that sends nothing, " +
       'and both halves of the throttle around the one POST.',
   );
   selfTestReachedVerdict = true;
@@ -898,6 +1119,9 @@ const USAGE = [
   '  `verify-review-tier.mjs` passes on it — the judge post-stamped.mjs gives a comment; the path stays local.',
   `  On a host that keeps no session transcript, \`${TIER_DECLARED_LINE}\` directly under the`,
   '  analysis\'s `Served-tier:` line stands in for it (ruling 7471244792); beside --tier-evidence, or where a transcript is kept, refused.',
+  '  On the board docs/NORTH-STAR.md governs, the area:* labels must be exactly one its area table lists, or none.',
+  '  The filing gate refuses a `review follow-ups of PR` title, a `Source: fleet` priority:p3 card with no `If-never-done:` line',
+  '  (or one answering `nothing`, or outside its vocabulary), and a `Filing gate: ③` line quoting no maintainer word in 「…」.',
   `  Exits: 0 created and read back · ${EXIT_USAGE} usage · ${EXIT_PREREQUISITE} prerequisite · ${EXIT_READ_BACK_MISMATCH} read-back mismatch · ${EXIT_PLATFORM_REFUSAL} platform refused · ${EXIT_UNCONFIRMED} dispatched but UNCONFIRMED · ${EXIT_WRITE_PACE_REFUSED} throttle refused`,
 ].join('\n');
 
@@ -941,22 +1165,33 @@ export async function main(argv) {
   if (!plan.ok) {
     for (const e of plan.errors) console.error(`✗ issue-create: ${e}`);
     console.error('  Nothing was sent.');
-    return EXIT_USAGE;
+    return planRefusalExit(plan);
   }
   if (opts.dryRun) {
     console.log(dryRunText(plan));
     return EXIT_OK;
   }
   const rearmed = rearmThroughProxy(argv);
-  if (rearmed !== null) return rearmed;
+  if (rearmed !== null) return ledgerDelegated(rearmed);
   const result = await createIssue(plan);
   for (const line of result.lines) console.error(line);
   if (opts.json && result.number !== null) console.log(JSON.stringify({ number: result.number, html_url: result.url, author: result.author, repo: plan.repo, transport: result.transport ?? null, relay_run: result.relay?.run?.url ?? null }));
   return result.exitCode;
 }
 
+/** The class each exit is booked under in the round's write ledger (`round-open.mjs` `withWriteLedger`); a function, as imported exits are. */
+export const ledgerExits = () => ({ [EXIT_USAGE]: 'refused', [EXIT_PREREQUISITE]: 'prerequisite', [EXIT_READ_BACK_MISMATCH]: 'read-back-mismatch', [EXIT_PLATFORM_REFUSAL]: 'platform-refusal', [EXIT_UNCONFIRMED]: 'unconfirmed', [EXIT_WRITE_PACE_REFUSED]: 'write-pace-refused' });
+
+/** The ledger line for one command line: the target is `owner/name#new` — the number exists only once the card does. */
+export function ledgerSpec(argv, env = process.env) {
+  const opts = parseArgs(argv);
+  const repo = opts.repo ? String(opts.repo).trim() : resolveSweepRepo(env).repo;
+  return { tool: 'issue-create', argv, exits: ledgerExits(), dryRun: Boolean(opts.dryRun), target: `${repo}#new` };
+}
+
 if (isEntrypoint(import.meta.url)) {
-  const code = await main(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const code = await withWriteLedger(ledgerSpec(argv), () => main(argv));
   if (process.argv.includes('--self-test') && !selfTestReachedVerdict) {
     console.error(
       '\n✗ issue-create self-test: selfTest() returned without reaching its verdict, so no success line was\n' +

@@ -62,6 +62,7 @@ const zh = {
     remove: '移除 {{label}}',
     selectFirst: '请先选择{{fields}}',
     selectRecord: '选择记录',
+    multipleSelection: '（可多选）',
     recordCount: '{{count}} 条记录',
     recordCount_one: '{{count}} 条记录',
     recordCount_other: '{{count}} 条记录',
@@ -217,7 +218,7 @@ const zh = {
     discardMessage: '您有未保存的更改。如果现在关闭此表单，您的编辑将会丢失。',
     // objectui#4024 — the create/edit dialog's `sr-only` accessible
     // description, used when the form declares no `description` of its own.
-    dialogDescriptionFallback: '填写表单字段,然后提交或取消。',
+    dialogDescriptionFallback: '填写表单字段，然后提交或取消。',
     sectionNav: '表单分组',
     sectionNavErrors: '待修正字段：{{number}}',
     deniedDescription: '您没有此字段的编辑权限。',
@@ -403,6 +404,20 @@ const zh = {
         linkRemove: "移除",
         clearFormatting: "清除格式",
         sourceNotice: "这段文字含有编辑器无法显示的格式，因此以 HTML 打开。保存时不会删除任何内容。",
+        mode: "编辑模式",
+        modeVisual: "可视",
+        modeSource: "源码",
+        markdownSourceNotice: "此内容包含可视编辑器无法保留的格式，已用源码模式打开。",
+        imageDropped: "此处暂不支持图片，粘贴的图片已略去。",
+        forceVisualTitle: "用可视模式打开？",
+        forceVisualBody: "可视编辑器无法保留其中部分格式。在可视模式下第一次编辑会改写这些格式，无法保留的部分将被移除。",
+        forceVisualCancel: "保留源码",
+        forceVisualConfirm: "仍用可视模式打开",
+        sectionHeading: "章节标题",
+        subsectionHeading: "小节标题",
+        codeBlock: "代码块",
+        table: "插入表格",
+        horizontalRule: "分隔线",
       },
     },
     options: {
@@ -441,6 +456,7 @@ const zh = {
       genericBody: '通知自身的正文',
       genericTopic: '发送时所用的主题',
       genericPayload: '该主题发送的其他任意值，按其键名引用',
+      senderAvatar: '仅在 HTML 邮件中显示触发通知者的头像。其他场合、无人触发或头像不合要求、收件人无权查看时为空。',
     },
     quietHours: {
       timeZone: '时区',
@@ -890,6 +906,13 @@ const zh = {
       invalidOption: '"{{value}}" 不在允许的选项范围内',
       requiredValue: '此字段为必填项',
       matchAmbiguous: '匹配到多条已有记录，请使用唯一值或记录 ID',
+      invalidEmail: '邮箱格式无效',
+      invalidPhone: '手机号格式无效，请使用以 + 开头的国际格式',
+      identityMissing: '该行需要邮箱或手机号',
+      phoneNotEnabled: '本系统未开启手机号登录，不能导入手机号',
+      inviteNeedsEmail: '发送邀请需要该行有邮箱：请补充邮箱，或换一种登录设置',
+      inviteNeedsMailService: '发送邀请需要能投递的邮件服务：请先配置，或换一种登录设置',
+      userExists: '已存在使用该邮箱或手机号的用户',
       // 导入选项 / 写入模式
       options: '导入选项',
       writeMode: '当某行匹配到已有记录时',
@@ -1643,6 +1666,8 @@ const zh = {
     viewAll: '查看全部',
     new: '新建',
     add: '添加',
+    // 相关列表「添加」被拒:对象的 API 不提供关联所用的写入(OBJECT_API_METHOD_NOT_ALLOWED)。
+    addRefusedApiMethod: '这里不能直接关联已有的{{object}}记录：应用不允许对{{object}}做这类修改。如确需关联，请联系管理员。',
     activity: '动态',
     // objectstack#27524 — 动态 (was 时间线), the record page's stream: its
     // panel, its tab and the strip's label; the right column's ⊟, and the
@@ -1933,6 +1958,7 @@ const zh = {
     showEmptyFields_other: '显示 {{count}} 个空字段',
     hideEmptyFields: '隐藏空字段',
     noValue: '无',
+    longTextTabAdd: '添加{{field}}',
     unresolvedReference: '未解析的引用：{{value}} 未能解析为用户',
     unresolvedLookupReference: '未解析的引用：{{value}} 在本屏未能解析为记录',
     restrictedLookupReference: '受限记录',
@@ -2551,6 +2577,15 @@ const zh = {
       invalidFormat: '{{setting}}的格式不正确。',
       invalidFormatHelp: '{{setting}}的格式不正确。{{help}}',
       invalidFormatPick: '请从列表中选择{{setting}}。',
+      logoUpload: '上传图片',
+      logoUploading: '正在上传…',
+      logoUploadHint: 'PNG、JPG、WebP 或 SVG，不超过 1 MB。',
+      logoUploaded: '已上传。保存后即用作 Logo。',
+      logoRefusedType: '请选择 PNG、JPG、WebP 或 SVG 图片。',
+      logoRefusedSize: 'Logo 不能超过 1 MB。',
+      logoRefusedContent: '此文件的内容与文件名所示的图片类型不符。请选择 PNG、JPG、WebP 或 SVG 图片。',
+      logoUploadFailed: '图片上传失败：{{error}}',
+      logoUploadIncomplete: '上传未完成，Logo 未更改。请重试。',
     },
     firstRunChecklist: {
       title: '完成初始设置',
@@ -2993,6 +3028,12 @@ const zh = {
       positionsHint: '岗位：可映射一列岗位机器名，多个用“;”分隔。每个岗位按 Setup 中指派岗位的同样规则分配；不存在或你无权指派的岗位会在该行报错，用户照常创建。',
       managerHint: '上级：可映射一列每位用户的上级，填上级的邮箱(开启手机号登录时也可填手机号)。所有行导入后才关联上级，所以文件后面的上级也算数；找不到或无法关联的上级会在该行报错，用户照常创建。',
       passwordsDownload: '下载 CSV',
+      deliveryTitle: '每位新建用户的登录方式',
+      delivery: {
+        email: '邮件邀请',
+        sms: '短信邀请',
+        temporary: '一次性密码',
+      },
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {
@@ -3254,6 +3295,8 @@ const zh = {
         presets: '预设',
         presetOtherSource: '此视图读取的是其他数据源。',
         presetFilterUnsupported: '此视图的筛选条件无法在此应用：{{message}}',
+        showInternalTrail: '显示内部记录',
+        showInternalTrailHint: '同时列出平台在每次操作旁写下的记录：设置项的存储值、设置历史、元数据存储与版本。',
         action: '操作',
         allActions: '全部操作',
         object: '对象',
@@ -3343,6 +3386,11 @@ const zh = {
         twoFactorLocked: '失败次数过多，您的账户已被暂时锁定，请稍后再试。',
         managedPasswordSignIn: "此部署通过其身份提供方登录，这里不能使用密码。请点击上方的身份提供方按钮登录。",
         managedPasswordReset: "此部署通过其身份提供方登录，这里不设置也不重置密码。请在登录页点击身份提供方按钮登录。",
+        invalidOrigin: "本系统不接受从当前页面地址发起的登录。请改用 {{url}} 打开此页面后重试。",
+        invalidOriginNoUrl: "本系统不接受从当前页面地址发起的登录。请使用管理员提供的地址打开本系统后重试。",
+        accountDisabled: "你的账号已被停用，无法登录。请联系管理员重新启用。",
+        passwordTooShort: "该密码短于本系统要求的最小长度。请设置更长的密码，或向管理员询问最小长度要求。",
+        passwordTooLong: "该密码超过了本系统允许的长度。请设置更短的密码。",
       },
       // objectui#3546 slice three — phone/OTP sign-in. `{seconds}` is LoginForm's own
       // literal `.replace()` hole, not i18next interpolation: keep the single braces.
@@ -3402,6 +3450,14 @@ const zh = {
         terms: '条款',
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: '至少使用 {{min}} 个字符。',
+      tooShort: '密码太短，请至少使用 {{min}} 个字符。',
+      tooLong: '密码太长，最多可使用 {{max}} 个字符。',
+    },
     register: {
       title: '创建账户',
       description: '创建账号，开始搭建。',
@@ -3413,11 +3469,11 @@ const zh = {
       emailLabel: '邮箱',
       emailPlaceholder: 'name@example.com',
       passwordLabel: '密码',
-      passwordPlaceholder: '创建密码（至少8个字符）',
+      passwordPlaceholder: '创建密码（至少{min}个字符）',
       confirmPasswordLabel: '确认密码',
       confirmPasswordPlaceholder: '确认您的密码',
       passwordMismatchError: '两次输入的密码不一致',
-      passwordTooShortError: '密码至少需要8个字符',
+      passwordTooShortError: '密码至少需要{min}个字符',
       nameRequiredError: '请输入姓名',
       emailRequiredError: '请输入邮箱地址',
       emailInvalidError: '请输入有效的邮箱地址，例如 name@example.com',
@@ -3448,6 +3504,8 @@ const zh = {
         emailDomainNotAllowed: '该邮箱的域名不允许在此注册，请使用组织邮箱，或联系管理员获取邀请。',
         invitationSentTo: '此邀请发送至 {{email}}，请使用该邮箱注册以接受邀请。',
         invitationAddressOnly: '此邀请只能由收到邀请的邮箱接受，请使用该邮箱注册。',
+        invalidOrigin: "本系统不接受从当前页面地址发起的注册。请改用 {{url}} 打开此页面后重试。",
+        invalidOriginNoUrl: "本系统不接受从当前页面地址发起的注册。请使用管理员提供的地址打开本系统后重试。",
       },
       verifyInbox: {
         title: '请检查您的邮箱',
@@ -3473,6 +3531,7 @@ const zh = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: '手机号',
       phonePlaceholder: '+1 555 000 0000',
+      phoneDescription: '输入您的手机号，我们将通过短信发送验证码。',
       otpCodeLabel: '验证码',
       otpCodePlaceholder: '6 位验证码',
       sendOtpButton: '获取验证码',
@@ -3486,6 +3545,8 @@ const zh = {
       phoneSuccessDescription: '您的密码已重置，现在可以使用新密码登录了。',
       noDeliveryTitle: '此处无法通过邮件发送重置链接',
       noDeliveryDescription: '此部署不发送邮件，因此密码重置链接无法送达。请联系管理员：管理员可以在“系统设置 → 用户与组织 → 用户”中为你设置新密码。',
+      noDeliveryAdminHint: '你就是管理员？请在运行本系统的电脑上执行：',
+      noDeliveryAdminCommand: 'objectstack user set-password <你的邮箱>',
     },
     setPassword: {
       title: '设置一个备用密码',
@@ -3550,6 +3611,8 @@ const zh = {
       or: '或',
       // objectui#3546 slice three.
       resendUnavailable: '本系统可能未配置邮件发送服务。如果问题持续存在，请联系支持。',
+      noDeliveryTitle: '此处无法发送验证邮件',
+      noDeliveryDescription: '此部署不发送邮件，因此验证链接无法送达。请联系管理员：需要由管理员为你创建账号，或准许你的账号加入。',
     },
     setup: {
       welcomeTitle: '欢迎使用 ObjectStack',
@@ -3736,6 +3799,13 @@ const zh = {
     unauthorized: '您没有权限执行此操作。',
     forbidden: '访问被拒绝。',
     unknown: '发生未知错误。',
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: '这里不能新建{{object}}记录：应用不允许新建{{object}}记录。如确需新建，请联系管理员。',
+      update: '这里不能修改{{object}}记录：应用不允许修改{{object}}记录。如确需修改，请联系管理员。',
+      delete: '这里不能删除{{object}}记录：应用不允许删除{{object}}记录。如确需删除，请联系管理员。',
+    },
   },
   refusalDetails: {
     more: '更多',
@@ -4207,8 +4277,6 @@ const zh = {
   layout: {
     appSwitcher: {
       switchApplication: '切换应用',
-      currentApp: '当前应用',
-      otherApps: '其他应用',
       yourApps: '你的应用',
       searchApps: '搜索应用…',
       noAppsMatch: '没有匹配的应用',
@@ -4252,6 +4320,7 @@ const zh = {
       relativeMinutesAgo: '{{count}} 分钟前',
       relativeHoursAgo: '{{count}} 小时前',
       relativeDaysAgo: '{{count}} 天前',
+      changeJoiner: '；',
     },
     metadata: {
       label: '元数据',
@@ -4556,6 +4625,7 @@ const zh = {
     description: '请填写以下信息以继续操作。',
     selectPlaceholder: '请选择 {{label}}',
     requiredError: '{{label}} 为必填项',
+    placementIncomplete: '还需选择{{label}}：安置需要同时选业务单元和至少一个岗位，或者都不选。',
     lookupPlaceholder: '{{label}} 的记录 ID',
     lookupHelpText: '该参数未配置引用对象，无法使用记录选择器。请直接填写记录 ID，或联系管理员修正该动作参数。',
     unresolvedParam: '无法显示该参数：它所依据的字段不在对象元数据中，因此无法构建它所需的控件。请联系管理员修正该动作定义。',
@@ -5031,7 +5101,11 @@ const zh = {
   // shared object (objectstack#39419). `{{object}}` is the object's label.
   shareRecipientAccess: {
     cannotOpen: '无法打开{{object}}',
-    remedy: '此用户无法打开任何{{object}}记录：其权限集均未授予{{object}}的查看权限，因此共享给他的记录不起作用。请为其分配一个授予{{object}}查看权限的权限集。',
+    remedy: '此用户无法打开任何{{object}}记录：其权限集均未授予{{object}}的查看权限，因此共享给此用户的记录不起作用。请为其分配一个授予{{object}}查看权限的权限集。',
+  },
+  sharingRuleRef: {
+    deleted: '已删除的规则',
+    deletedHint: '已没有共享规则对应此值：该规则已被删除。存储值：{{value}}',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: '环境时区在创建时已按你的浏览器设为 {{zone}}，可在「系统设置 → 公司设置 → 语言与区域」中修改。',
@@ -5342,6 +5416,7 @@ const zh = {
       create_seed: '为对象生成示例数据',
       delete_field: '删除一个字段',
       delete_package: '删除一个应用包',
+      describe_flow: '查看流程配置',
       describe_metadata: '查看元数据的内容',
       describe_object: '查看对象的结构',
       get_active_package: '确认当前应用包',
@@ -5351,6 +5426,7 @@ const zh = {
       get_record_history: '读取这条记录的修改历史',
       list_flow_runs: '查看自动化运行记录',
       list_metadata: '列出已有元数据',
+      list_my_approvals: '查看待我审批',
       list_objects: '列出已有对象',
       list_packages: '列出已有应用包',
       load_tools: '加载更多工具',
@@ -5778,8 +5854,8 @@ const zh = {
       not_in: '不属于',
       starts_with: '以…开头',
       ends_with: '以…结尾',
-      is_null: '为 null',
-      is_not_null: '不为 null',
+      is_null: '无值',
+      is_not_null: '有值',
       exists: '已设置',
       notExists: '未设置',
     },
@@ -6160,6 +6236,24 @@ const zh = {
     notFound: '“{{name}}”不在此列表中。',
     retry: '重试',
     refresh: '刷新',
+    // objectstack#39833 — 岗位设置页上的岗位成员区块(PositionHoldersSection)。
+    holders: {
+      title: '岗位成员',
+      add: '添加成员',
+      remove: '移除',
+      empty: '此岗位还没有成员。',
+      pickTitle: '选择要分配此岗位的组织成员（已担任此岗位的人不在列表中）',
+      nameColumn: '姓名',
+      emailColumn: '邮箱',
+      noMembers: '本组织还没有可分配的成员。',
+      allMembersHold: '本组织的成员都已担任此岗位。',
+      membersFailed: '无法读取本组织的成员。',
+      removeTitle: '将 {{name}} 从此岗位移除？',
+      removeBody: '{{name}} 将不再是此岗位的成员，也不再获得它分配的权限集。之后可以再次添加。',
+      addFailed: '分配失败，请重试。',
+      removeFailed: '移除失败，请重试。',
+      loadFailed: '无法读取岗位成员。',
+    },
   },
   element: {
     number: {
@@ -6379,6 +6473,13 @@ const zh = {
     noSwitchPermission: "开启或关闭表单需要修改应用配置的权限，你目前没有。",
     shippedOff: "关闭（应用自带关闭）",
     statusUnknown: "未知（无法读取所属应用中的此表单）",
+    afterSubmit: "提交后：{{owner}} · {{notify}}",
+    afterSubmitNoRule: "无分配规则",
+    afterSubmitRules: "分配规则 {{names}}",
+    afterSubmitNoFlow: "无提醒流程",
+    afterSubmitFlows: "提醒流程 {{names}}",
+    afterSubmitUnreadable: "提交后：无法读取",
+    afterSubmitHowTo: "如何设置",
   },
   slackSetup: {
     title: "Slack 私信",

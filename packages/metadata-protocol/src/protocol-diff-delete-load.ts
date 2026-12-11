@@ -168,12 +168,16 @@ export class ProtocolDiffDeleteLoadFacet {
         // own versions on both sides, its own active row as the default `to`
         // side, and the default `from` side found among its own versions.
         // ⛔ Never a version of another holder compared as this one's earlier
-        // or later body. A name one slot holds, named bare, diffs as before.
+        // or later body. A name one slot holds, named bare, compares that
+        // slot's versions: its own, the environment's and those attributed to
+        // no package (the sole-holder rule), while a version recorded as a
+        // holder whose row was deleted is refused saying whose, as the bare
+        // rollback refuses it.
         const slot = await historySlotOf(host, {
             type: singularType, name: request.name,
             ...(request.packageId !== undefined ? { packageId: request.packageId } : {}),
         });
-        const versionsOf = slot?.addressed ? slot.owner : undefined;
+        const versionsOf = slot?.owner;
         // [#8798] Read the history rows DIRECTLY, once. `historyMetaItem`
         // cannot serve this function: its `MetadataEvent` shape doesn't carry
         // the per-(type,name) `version` a diff selects versions by, so its

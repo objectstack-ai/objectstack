@@ -11,6 +11,10 @@
  * published `.d.ts`) and calls the body with a {@link RunHistoryHost} literal
  * holding exactly the members the body reads. An async method's stub is no
  * longer `async`: it returns the promise the moved function makes.
+ *
+ * [#38905 item 5] {@link listSuspendedRuns} and {@link readSuspendedRuns} read
+ * the parked runs, so `SuspensionModule` (./engine-suspension.ts), which owns
+ * them, is the one that calls those two bodies.
  */
 
 import type { ExecutionStatus, FlowParsed } from '@objectstack/spec/automation';
@@ -31,34 +35,62 @@ import {
     type StepLogEntry,
     type SuspendedRun,
 } from './engine.js';
+import type { RunModule } from './engine-run.js';
+import type { SuspensionModule } from './engine-suspension.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
 
 /**
- * The `AutomationEngine` members the moved bodies read, each typed as the class
- * member itself, so a renamed or respelled member is a compile error. Each
- * function takes the `Pick` of the members its own body reads, and the class
- * passes exactly those. Methods go as late-bound closures, so a spy or test
+ * The members the moved bodies read. Each is typed off the class that owns it,
+ * by an indexed access, so a renamed or respelled member is a compile error: a
+ * run log member (the ring, its bound, the summary level, the step compaction,
+ * the log writer and the two row converters) off `RunModule` (#38905 item 4),
+ * which calls the run log bodies with its own state, a suspension member (the
+ * parked runs, the store, the cache-only set, the journal and the eviction)
+ * off `SuspensionModule` (#38905 item 5), which calls {@link listSuspendedRuns}
+ * and {@link readSuspendedRuns}, and every other member off
+ * `AutomationEngine`. Each function takes the `Pick` of the members its
+ * own body reads, and its caller passes exactly those. Methods go as late-bound closures, so a spy or test
  * double set on the instance is still the one called. A field the class assigns
  * only at its declaration or in its constructor goes by value, so the value
  * passed is the field, including where an async body reads it after an
- * `await`. `store` goes through a getter, because `setSuspendedRunStore`
- * replaces it: each read in the body reads the engine's current store, as it
- * did through `this`.
+ * `await`. `store` goes through a getter, because
+ * `SuspensionModule#setSuspendedRunStore` replaces it: each read in the body
+ * reads the current store, as it did through `this`.
  */
 export interface RunHistoryHost {
     readonly listRunsPage: AutomationEngine['listRunsPage'];
-    readonly executionLogs: AutomationEngine['executionLogs'];
-    readonly store: AutomationEngine['store'];
-    readonly suspendedRunToLogEntry: AutomationEngine['suspendedRunToLogEntry'];
-    readonly logger: AutomationEngine['logger'];
-    readonly runRecordToLogEntry: AutomationEngine['runRecordToLogEntry'];
-    readonly suspendedRuns: AutomationEngine['suspendedRuns'];
-    readonly cacheOnlySuspensions: AutomationEngine['cacheOnlySuspensions'];
-    readonly evictConsumedSuspension: AutomationEngine['evictConsumedSuspension'];
-    readonly maxLogSize: AutomationEngine['maxLogSize'];
-    readonly runSummaryLog: AutomationEngine['runSummaryLog'];
-    readonly compactStepsForHistory: AutomationEngine['compactStepsForHistory'];
-    readonly consumedSuspensions: AutomationEngine['consumedSuspensions'];
-    readonly recordLog: AutomationEngine['recordLog'];
+    readonly executionLogs: RunModule['executionLogs'];
+    readonly store: SuspensionModule['store'];
+    readonly suspendedRunToLogEntry: RunModule['suspendedRunToLogEntry'];
+    readonly logger: EngineCollaborators['logger'];
+    readonly runRecordToLogEntry: RunModule['runRecordToLogEntry'];
+    readonly suspendedRuns: SuspensionModule['suspendedRuns'];
+    readonly cacheOnlySuspensions: SuspensionModule['cacheOnlySuspensions'];
+    readonly evictConsumedSuspension: SuspensionModule['evictConsumedSuspension'];
+    readonly maxLogSize: RunModule['maxLogSize'];
+    readonly runSummaryLog: RunModule['runSummaryLog'];
+    readonly compactStepsForHistory: RunModule['compactStepsForHistory'];
+    readonly consumedSuspensions: SuspensionModule['consumedSuspensions'];
+    readonly recordLog: RunModule['recordLog'];
+    readonly advancingRuns: EngineCollaborators['advancingRuns'];
+}
+
+/**
+ * [#38708] What {@link getRun} answers for a run this process is advancing:
+ * `running`, with what the claimed pause recorded (its flow, start, trigger
+ * and the steps it had logged by the pause). No `variables`: those are written
+ * at the two `paused` sites only (#7639), and a running run's map is moving.
+ */
+export function advancingRunToLogEntry(run: SuspendedRun): ExecutionLogEntry {
+    return {
+        id: run.runId,
+        flowName: run.flowName,
+        flowVersion: run.flowVersion,
+        status: 'running',
+        startedAt: run.startedAt,
+        trigger: buildRunTrigger(run.context),
+        steps: run.steps ?? [],
+    };
 }
 
 /** The body of {@link AutomationEngine.listRuns}, moved unedited; that method's docblock is its contract. */
@@ -257,7 +289,7 @@ export async function listRunsPage(
     return { runs: ordered.slice(0, limit), hasMore: ordered.length > limit };
 }
 
-/** The body of {@link AutomationEngine.runRecordToLogEntry}, moved unedited; that method's docblock is its contract. */
+/** The body of `RunModule#runRecordToLogEntry`, moved unedited; that method's docblock is its contract. */
 export function runRecordToLogEntry(r: RunRecord): ExecutionLogEntry {
     return {
         id: r.runId,
@@ -303,7 +335,7 @@ export function runRecordToLogEntry(r: RunRecord): ExecutionLogEntry {
     };
 }
 
-/** The body of {@link AutomationEngine.suspendedRunToLogEntry}, moved unedited; that method's docblock is its contract. */
+/** The body of `RunModule#suspendedRunToLogEntry`, moved unedited; that method's docblock is its contract. */
 export function suspendedRunToLogEntry(run: SuspendedRun): ExecutionLogEntry {
     return {
         id: run.runId,
@@ -321,6 +353,8 @@ export function suspendedRunToLogEntry(run: SuspendedRun): ExecutionLogEntry {
  * The body of {@link AutomationEngine.getRun}; that method's docblock is its
  * contract, and this one states which source answers when two disagree.
  *
+ * A run this process is advancing answers `running` ahead of every source
+ * below, with no store read ({@link EngineCollaborators.advancingRuns}, #38708).
  * A terminal entry in this process's ring answers alone, with no store read.
  * A NON-terminal one (`paused`) is this process's own last sight of the run,
  * and another process may have finished it since: a replica resumed it, or
@@ -335,7 +369,15 @@ export function suspendedRunToLogEntry(run: SuspendedRun): ExecutionLogEntry {
  * extra reads fails, the default read answers the ring entry and says so, and
  * the strict read throws the failure, as it does for the other reads.
  */
-export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store' | 'runRecordToLogEntry' | 'logger' | 'suspendedRunToLogEntry'>, runId: string, options?: { strict?: boolean }): Promise<ExecutionLogEntry | null> {
+export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store' | 'runRecordToLogEntry' | 'logger' | 'suspendedRunToLogEntry' | 'advancingRuns'>, runId: string, options?: { strict?: boolean }): Promise<ExecutionLogEntry | null> {
+    // [#38708] A run this process is advancing answers `running`, before the
+    // ring and the store are read, on the default read and the strict read
+    // alike: its pause row is gone and no later row exists yet, so the ring's
+    // `paused` entry is stale and the store has nothing or the pause's
+    // leftovers. This process is the one moving it, so nothing is later
+    // evidence. The mark ends at the run's next ring entry, which answers then.
+    const advancing = this.advancingRuns.get(runId);
+    if (advancing) return advancingRunToLogEntry(advancing);
     // LAST entry wins, not the first: a run that pauses and later finishes
     // records TWO entries under the same run id ('paused', then
     // 'completed'/'failed'/'cancelled'). Scanning forwards returned the stale
@@ -504,7 +546,7 @@ export function listSuspendedRuns(this: Pick<RunHistoryHost, 'suspendedRuns'>): 
     }));
 }
 
-/** The body of {@link AutomationEngine.readSuspendedRuns}, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspensionModule#readSuspendedRuns`, moved unedited; that method's docblock is its contract. */
 export async function readSuspendedRuns(
     this: Pick<RunHistoryHost, 'store' | 'logger' | 'suspendedRuns' | 'cacheOnlySuspensions' | 'evictConsumedSuspension'>,
     onEnumerationFailure: 'degrade' | 'throw',
@@ -637,7 +679,7 @@ export async function readSuspendedRuns(
     return [...byId.values()];
 }
 
-/** The body of {@link AutomationEngine.recordLog}, moved unedited; that method's docblock is its contract. */
+/** The body of `RunModule#recordLog`, moved unedited; that method's docblock is its contract. */
 export function recordLog(
     this: Pick<RunHistoryHost, 'executionLogs' | 'maxLogSize' | 'runSummaryLog' | 'logger' | 'store' | 'compactStepsForHistory' | 'consumedSuspensions'>,
     entry: ExecutionLogEntry,
@@ -723,7 +765,7 @@ export function recordLog(
             error: entry.error,
             // [#15788] The rendered refusal, carried onto the durable row
             // beside `status: 'refused'`. Set by exactly one producer
-            // ({@link AutomationEngine.finishRefusedRun}) and `undefined`
+            // (`RunModule#finishRefusedRun`) and `undefined`
             // on every other terminal record, so the store writes an
             // explicit NULL there — an upsert must CLEAR it, or a run id
             // reused by a restore would keep a refusal it no longer has.
@@ -817,7 +859,7 @@ export function recordLog(
     return entry;
 }
 
-/** The body of {@link AutomationEngine.finishRefusedRun}, moved unedited; that method's docblock is its contract. */
+/** The body of `RunModule#finishRefusedRun`, moved unedited; that method's docblock is its contract. */
 export function finishRefusedRun(this: Pick<RunHistoryHost, 'recordLog' | 'logger'>, args: {
     runId: string;
     flowName: string;

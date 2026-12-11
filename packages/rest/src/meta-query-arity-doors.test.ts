@@ -113,7 +113,10 @@ const DOOR_ROUTES: Record<MetaQueryArityDoor, { path: string; params: Record<str
 
 async function drive(door: MetaQueryArityDoor, query: Record<string, unknown>) {
     const { protocol, route } = bootRest();
-    const { path, params } = DOOR_ROUTES[door];
+    const { path } = DOOR_ROUTES[door];
+    // [#39708] `id` is read on the app list alone: on the view list it is
+    // refused as not served, at recognition, before arity is asked.
+    const params = door === 'list' && 'id' in query ? { type: 'app' } : DOOR_ROUTES[door].params;
     const res = mockRes();
     await route(path).handler({ method: 'GET', path, params, query, headers: {}, body: {} }, res);
     return { protocol, status: res.statusCode, body: res.json.mock.calls.at(-1)?.[0] };
@@ -313,8 +316,12 @@ describe('[#29236] the list\'s closed query set — recognition before arity', (
     });
 
     it('leaves every declared name, once, to the rest of the list (controls)', () => {
-        const query = { package: 'crm', preview: 'draft', object: 'lead', include: 'content', id: 'crm', names: 'a,b', locale: 'zh-CN' };
+        // [#39708] `object` is read on the view list (and the lists whose items
+        // bind one object), `id` on the app list alone.
+        const query = { package: 'crm', preview: 'draft', include: 'content', names: 'a,b', locale: 'zh-CN' };
         expect(metaListQueryRefusal('object', query)).toBeUndefined();
+        expect(metaListQueryRefusal('view', { ...query, object: 'lead' })).toBeUndefined();
+        expect(metaListQueryRefusal('app', { ...query, id: 'crm' })).toBeUndefined();
         expect(metaListQueryRefusal('object', {})).toBeUndefined();
         expect(metaListQueryRefusal('object', undefined)).toBeUndefined();
     });
@@ -325,9 +332,11 @@ describe('[#29236] the list\'s closed query set — recognition before arity', (
         // `id[` on `app` and `object[` on `view` are the chain's: recognition passes them on.
         expect(metaListQueryRefusal('app', { 'id[]': 'crm' })).toBeUndefined();
         expect(metaListQueryRefusal('view', { 'object[0]': 'lead' })).toBeUndefined();
+        // [#40386] …and `object[` on `app`, whose step 4b now reads `object`.
+        expect(metaListQueryRefusal('app', { 'object[]': 'lead' })).toBeUndefined();
         // Anywhere else no step reads them, so they are names the list does not read.
         expect(metaListQueryRefusal('object', { 'id[]': 'crm' })?.message).toBe(unknownListParam('id[]'));
-        expect(metaListQueryRefusal('app', { 'object[]': 'lead' })?.message).toBe(unknownListParam('object[]'));
+        expect(metaListQueryRefusal('agent', { 'object[]': 'lead' })?.message).toBe(unknownListParam('object[]'));
         expect(metaListQueryRefusal('object', { 'names[]': 'a' })?.message).toBe(unknownListParam('names[]'));
     });
 

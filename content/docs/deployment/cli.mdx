@@ -46,7 +46,7 @@ nothing written. The action runs the stack's only flow.
 ### Launch the dev server
 
 ```bash
-os dev --ui
+os dev
 ```
 
 Open [http://localhost:3000/_console/](http://localhost:3000/_console/) — you'll see the Console UI with a data browser, metadata explorer, and API documentation. Sign in with the seeded dev admin (`admin@objectos.ai` / `admin123`) — `os dev` provisions it automatically on an empty database. The boot banner also prints the app's MCP endpoint (`/api/v1/mcp`) so a coding agent can connect to the running app.
@@ -63,13 +63,13 @@ os compile           # Build production artifact → dist/objectstack.json
 <Callout type="tip">
 **These commands *are* the AI build loop.** In day-to-day work, Claude Code writes the
 metadata and runs two of them for you: `os validate` is **the gate** (it rejects
-predicate/schema/binding mistakes that fail silently at runtime), and `os dev --ui` is
+predicate/schema/binding mistakes that fail silently at runtime), and `os dev` is
 **the human verify surface** (the Console, where you confirm the app matches intent). See
 [Build with Claude Code](/docs/getting-started/build-with-claude-code) for the full loop.
 </Callout>
 
 <Callout type="tip">
-`os dev --ui` starts a dev server with the bundled Console UI, auto-loads ObjectQL, a SQLite database (a persistent project file by default, a throwaway one with `--fresh`), and the Hono HTTP server.
+`os dev` starts a dev server with the bundled Console UI (on by default; `--no-ui` serves the API alone), auto-loads ObjectQL, a SQLite database (a persistent project file by default, a throwaway one with `--fresh`), and the Hono HTTP server.
 </Callout>
 
 ## Commands
@@ -180,7 +180,7 @@ nothing. Saving a file never deploys.
 ```bash
 os dev                     # Auto-compile cwd config, then start
 os dev my-package          # Workspace package (monorepo orchestration mode)
-os dev --ui -v             # Dev server with Console UI + verbose
+os dev --no-ui -v          # Dev server without the Console UI, verbose
 
 # Boot a remote artifact in dev mode (no local config needed)
 os dev --artifact https://raw.githubusercontent.com/<org>/<repo>/main/dist/objectstack.json
@@ -202,7 +202,7 @@ os dev --database file:./data/test.db --auth-secret $(openssl rand -hex 32)
 | `-p, --port <n>` | `OS_PORT` / `PORT` | Listen port (default `3000`). In dev a busy port auto-hops to the next free one; the banner shows the actual port. |
 | `--cert <path>` | — | Path to a TLS certificate (PEM). With `--key`, terminate TLS in the dev process and serve `https://localhost:<port>`. Bring your own certificate — none is generated |
 | `--key <path>` | — | Path to the private key (PEM) for `--cert`. Required with `--cert` |
-| `--ui` | — | Force Console UI on (already on by default in dev) |
+| `--ui` / `--no-ui` | — | Serve the Console UI at `/_console/` — on by default; `--no-ui` turns it off |
 | `--compile` / `--no-compile` | — | Compile `objectstack.config.ts` → `dist/objectstack.json` before starting, under this boot's environment — default on, so a config value read from the environment (such as a self URL built from `OS_PORT`) is the same in the served metadata and in what runs. `--no-compile` boots the existing artifact as built (still compiled when it is missing). Ignored with `--artifact` |
 | `--fresh` | — | Ephemeral `OS_HOME` in the OS tempdir (clean DB, uploads root, and other `OS_HOME`-keyed state), auto-deleted on exit; implies `--seed-admin`. See the scope note below |
 | `--seed-admin` / `--no-seed-admin` | — | Seed a dev admin (`admin@objectos.ai` / `admin123`) on an empty DB — default on; override with `--admin-email` / `--admin-password` |
@@ -216,8 +216,10 @@ pre-releases (`18.0.0-next.*`) created, until the [ownership ceremony](#os-migra
 has run on it. `os dev` runs that ceremony for you when the database is a local
 SQLite file:
 
-1. It copies the database file and its `telemetry` sibling (each with its
-   `-wal` / `-shm`) into `<data dir>/backups/organization-ownership-<timestamp>/`.
+1. It copies the database file and, when one exists, its `telemetry` file (the
+   one `OS_TELEMETRY_DB` names, or a `<db>.telemetry.<ext>` an earlier release
+   left beside it), each with its `-wal` / `-shm`, into
+   `<data dir>/backups/organization-ownership-<timestamp>/`.
 2. It runs `os migrate organization-ownership --dev` (the plan), then applies
    that plan. The plan, the apply report and the ceremony's log are kept
    beside the copy.
@@ -279,12 +281,19 @@ after the run ends. Declare an absolute path (or one derived from `OS_HOME`)
 when you want a datasource to follow `--fresh`.
 </Callout>
 
-With a file-backed SQLite database, dev also provisions a sibling
-`<db>.telemetry.<ext>` file registered as the `telemetry` datasource —
-lifecycle-classed system data (activity streams, job runs, notifications,
-audit) lands there instead of the business DB (ADR-0057). Opt out with
-`OS_TELEMETRY_DB=0`, or point it elsewhere (any mode, including `serve`)
-with `OS_TELEMETRY_DB=<path>`.
+Audit, activity streams, job runs and notifications (the lifecycle-classed
+system data, ADR-0057) live in the project database, under `os dev` as under
+`os serve` and `os start`: a project moved from one command to the other keeps
+reading them. To keep them in a separate SQLite file instead, set
+`OS_TELEMETRY_DB=<path>` (any mode); that file is registered as the `telemetry`
+datasource. `OS_TELEMETRY_DB=0` says never.
+
+Earlier releases gave `os dev` a `<db>.telemetry.<ext>` file by default. A boot
+with no `OS_TELEMETRY_DB` that finds that file beside a SQLite database copies
+its rows into the database once, says so in the boot log, and stops reading the
+file. The file is left on disk: delete it when you no longer need it. If the
+copy cannot complete, the boot stops and names the file;
+`OS_TELEMETRY_DB=<that file>` keeps using it as it is.
 
 ##### Waiting for the boot from a parent process
 
@@ -446,7 +455,8 @@ platform reclaims space incrementally (`auto_vacuum=INCREMENTAL`), but that
 setting only takes effect on a fresh database — files created before it
 stay pinned at their high-water mark until one full `VACUUM` rebuilds them.
 Non-destructive: every row survives; free pages return to the OS. Cleans
-the telemetry sibling too when one exists.
+the telemetry file too when one exists: the one `OS_TELEMETRY_DB` names, or a
+`<db>.telemetry.<ext>` an earlier release left beside the database.
 
 ```bash
 os db clean                                      # default: the per-project dev DB
@@ -507,8 +517,8 @@ export until you are certain the sweep was right: it is the only copy.
 Launch the development server with the Console UI:
 
 ```bash
-os dev --ui                # Default: port 3000
-os serve --dev --ui -p 4000
+os dev                     # Default: port 3000
+os serve --dev -p 4000
 ```
 
 The Console UI is a metadata-driven admin interface that provides object
@@ -518,7 +528,7 @@ exploration, package management, and runtime metadata diagnostics.
 
 ```
 ┌─────────────────────────────────────────┐
-│          os dev --ui (:3000)            │
+│            os dev (:3000)               │
 ├─────────────────────────────────────────┤
 │  Hono Server                            │
 │  ├─ /api/v1/*     → ObjectStack API     │
@@ -947,7 +957,7 @@ os compile --json                    # JSON output for CI pipelines
   → Normalizing stack definition...
   → Lowering inline handlers...
   → Validating protocol compliance...
-  → Running author-time rules (91)...
+  → Running author-time rules (93)...
   → Checking that every required capability has a provider installable in this edition...
   → Collecting package docs (ADR-0046)... 0 collected
   → Writing artifact...
@@ -1180,8 +1190,7 @@ Under `--json` the same answer is `database` plus `databaseSource`, whose `kind`
 
 The deployment's datasources are the serving boot's too. Where `os serve` keeps
 lifecycle-classed system data (audit, telemetry and event objects) in the `telemetry`
-sibling database — a development boot (`--dev`, or `NODE_ENV=development`) on a
-file-backed SQLite database, or any boot with `OS_TELEMETRY_DB=<path>` — `plan` and
+sibling database — any boot with `OS_TELEMETRY_DB=<path>` — `plan` and
 `apply` open that sibling too, and plan and apply those objects in it, never in the
 primary:
 
@@ -1191,9 +1200,8 @@ primary:
 ```
 
 Under `--json` that is `telemetryDatabase`, present only when a sibling is planned.
-Run the migration with the `NODE_ENV` the deployment is served with: a plan run
-without `NODE_ENV=development` describes a production `os serve`, which keeps those
-objects in the primary unless `OS_TELEMETRY_DB` names a file. A `plan` against a
+Run the migration with the `OS_TELEMETRY_DB` the deployment is served with: without
+it, every boot keeps those objects in the primary. A `plan` against a
 sibling that does not exist yet lists its tables to create and leaves no file behind.
 
 #### Tenant columns still nullable (advisory)
@@ -1554,7 +1562,7 @@ where the data lives.
 | `os migrate files-to-references` | Convert legacy file-field values to `sys_file` references, verify the ownership ledger, and record the deployment's migration flag |
 | `os migrate value-shapes` | Scan stored reference and structured-JSON field values against the platform's value contract, and record the deployment's migration flag when clean |
 | `os migrate summary-nulls` | Backfill roll-up `count` / `sum` columns still stored as `NULL` on parent rows created before the insert-time seed. Repairs values; no flag, nothing depends on it having run |
-| `os migrate stored-expressions` | Fill a stored computed field (a non-formula field declaring `expression`) on rows no write has computed since the field was declared or its expression changed. A field added, turned from a formula or given a new expression through a save in publish mode, a publish (`PUT /api/v1/meta/:type/:name`, `POST /api/v1/meta/:type/:name/publish`, `POST /api/v1/packages/:id/publish-drafts`), a rollback or revert (`POST /api/v1/meta/:type/:name/rollback`, `POST /api/v1/packages/:id/commits/:commitId/revert`, `POST /api/v1/packages/:id/rollback`) or the delete of an `object_extension` that re-declared it (`DELETE /api/v1/meta/:type/:name`) is filled at that change, and the answer reports the rows per field; this command is for a definition changed in a repository and booted, which holds `NULL` (or the old expression's value) on existing rows until each is next written, and for rows such a fill could not write, which its `stored-expression-fill-incomplete` warning names this command for. The boot warns, naming the field, when a sample of rows holds such a `NULL`. `--changed` also recomputes values an edited expression no longer gives. Rows an expression cannot compute while they hold a value are listed, never written. No flag; idempotent |
+| `os migrate stored-expressions` | Fill a stored computed field (a non-formula field declaring `expression`) on rows no write has computed since the field was declared or its expression changed. A field added, turned from a formula or given a new expression through a save in publish mode, a publish (`PUT /api/v1/meta/:type/:name`, `POST /api/v1/meta/:type/:name/publish`, `POST /api/v1/packages/:id/publish-drafts`), a rollback or revert (`POST /api/v1/meta/:type/:name/rollback`, `POST /api/v1/packages/:id/commits/:commitId/revert`, `POST /api/v1/packages/:id/rollback`) or the delete of an `object_extension` that re-declared it (`DELETE /api/v1/meta/:type/:name`) is filled at that change, and so is one a managed package install or upgrade makes live (`os package install`, `POST /api/v1/marketplace/install-local`); the answer reports the rows per field, and `os package install` prints each field's advisory; this command is for a definition changed in a repository and booted, which holds `NULL` (or the old expression's value) on existing rows until each is next written, and for rows such a fill could not write, which its `stored-expression-fill-incomplete` warning names this command for. The boot warns, naming the field, when a sample of rows holds such a `NULL`. `--changed` also recomputes values an edited expression no longer gives. Rows an expression cannot compute while they hold a value are listed, never written. No flag; idempotent |
 | `os migrate blank-single-values` | Rewrite the empty strings (`''`) still stored on optional single-value option, reference and file columns to `null`, the form a cleared value is stored in today, so `$empty` finds those rows. Repairs values; no flag, nothing depends on it having run. See [below](#os-migrate-blank-single-values) |
 | `os migrate blank-multi-values` | Rewrite the empty lists (`[]`) and empty strings (`''`) still stored on optional multi-value columns to `null`, the form a cleared value is stored in today, so rows cleared before and after read alike. Repairs values; no flag, nothing depends on it having run. See [below](#os-migrate-blank-multi-values) |
 | `os migrate option-codes` | Rewrite option values still stored as a number, a boolean or SQLite `"N.0"` text (rows written before option fields stored the code string) to that code string, so filters, reads and unique keys see one value. Values it cannot decide are listed, never rewritten. No flag; idempotent. See [below](#os-migrate-option-codes) |
@@ -2480,16 +2488,16 @@ os migrate organization-ownership --dev …                    # boot as `os ser
   2026-08-15 stored as `managed_by: 'admin'` are adopted as platform seeds and
   deleted, and the shipped definitions apply. A Setup edit to one of those
   sets is not carried over.
-- **Every database the deployment uses.** A development boot, or one with
-  `OS_TELEMETRY_DB`, keeps the audit, job-run and notification objects in a
-  `telemetry` sibling database. The ceremony plans and applies each object in
+- **Every database the deployment uses.** A boot with `OS_TELEMETRY_DB=<path>`
+  keeps the audit, job-run and notification objects in a `telemetry` sibling
+  database. The ceremony plans and applies each object in
   the database it lives in. If an older boot left a copy of such a table in the
   primary, the ceremony lists it under `staleCopies`, warns about it, and leaves
   it alone.
 - **Boot it the way the deployment boots.** `--dev` composes the stack as
   `os serve --dev` does: the development auth secret's fallback (and with it
-  the security and audit plugins), the development `.env*` files, and the
-  `telemetry` sibling. Pass it for a database that `os dev` serves.
+  the security and audit plugins) and the development `.env*` files. Pass it
+  for a database that `os dev` serves.
 
 #### `os migrate comment-parent-pair`
 
@@ -4723,7 +4731,7 @@ os g flow opportunity_changed --object opportunity
 os validate
 
 # 5. Start development with Console UI
-os dev --ui
+os dev
 
 # 6. Build for production
 os compile

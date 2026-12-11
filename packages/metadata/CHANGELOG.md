@@ -1,495 +1,6 @@
 # @objectstack/metadata
 
-## 19.0.0-next.5
-
-### Patch Changes
-
-- 29588f4: fix(metadata): `RemoteLoader` sends `type` and `name` each as exactly one encoded path segment
-  
-  Clause-②: no (narrowing)
-  Metadata-protocol: none
-  
-  <!-- adr-0087: not-required (no-migration-prescription) a runtime loader's accepted request names narrow; no metadata key, value or stored row changes, so there is nothing for an upgrader to migrate -->
-  
-  **BREAKING** (runtime loader, no metadata surface): FROM `RemoteLoader` accepting any `type` / `name` string TO each sent as exactly one percent-encoded path segment under the configured base URL, with an empty, `.` or `..` value refused before any request.
-  
-  - An item name can now only address its own item on the configured server. Every by-name request (`load`, `exists`, `stat`, `save`), the collection request (`loadMany`, `list`) and the `path` a save reports are spelled from one shared helper.
-  - A refused value is a miss for a read (`load` answers `{ data: null }`, `exists` answers `false`, `stat` answers `null`, `loadMany` / `list` answer `[]`) and a thrown refusal for `save`.
-  - Ordinary names (letters, digits, `_`, `-`, `.` inside a name) are requested at exactly the URL they were before. A name carrying a reserved character is now sent percent-encoded as one segment; a remote server reads it back with its ordinary path decoding.
-- Updated dependencies [1cbcf46]
-- Updated dependencies [38f702c]
-- Updated dependencies [a549983]
-- Updated dependencies [af457fe]
-- Updated dependencies [3af1b4b]
-- Updated dependencies [301a378]
-- Updated dependencies [c19307a]
-- Updated dependencies [f32b7d6]
-- Updated dependencies [c9ea363]
-- Updated dependencies [d07ece7]
-- Updated dependencies [5c00c57]
-- Updated dependencies [f00ab66]
-- Updated dependencies [eb947b6]
-- Updated dependencies [bb2c500]
-- Updated dependencies [5c2a41a]
-- Updated dependencies [79d7153]
-- Updated dependencies [526d87e]
-- Updated dependencies [8f241d4]
-- Updated dependencies [3c0e8b4]
-- Updated dependencies [5f55f96]
-- Updated dependencies [3e83ef2]
-- Updated dependencies [42bf4c9]
-- Updated dependencies [c8bfac1]
-- Updated dependencies [011532e]
-- Updated dependencies [259cc46]
-- Updated dependencies [ec3df88]
-- Updated dependencies [14de0ff]
-- Updated dependencies [6e07cd8]
-- Updated dependencies [458575c]
-- Updated dependencies [fcdb79d]
-- Updated dependencies [3adf532]
-- Updated dependencies [8fdb82a]
-- Updated dependencies [69dd4b0]
-- Updated dependencies [69dd4b0]
-  - @objectstack/spec@19.0.0-next.5
-  - @objectstack/core@19.0.0-next.5
-  - @objectstack/metadata-core@19.0.0-next.5
-  - @objectstack/types@19.0.0-next.5
-  - @objectstack/metadata-fs@19.0.0-next.5
-
-## 19.0.0-next.4
-
-### Minor Changes
-
-- c99c8a5: fix(automation)!: a flow already published or stored that carries a durable-pause shape loads with a warning instead of being refused; new saves still refuse it (#39282)
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: semantic
-  Skills-docs: none — `skills/` describes the two durable-pause rules as authoring refusals, which they still are on every save and publish; what changes is only how an already-published or stored body is read on load
-  
-  The two rules that refuse a durable pause where the run cannot continue as written — `flow-sequential-branch-durable-pause-refused` (#38875) and `flow-concurrent-branch-durable-pause-refused` (#38838) — now judge a body differently by where it comes from:
-  
-  - **A save or a publish** (create, re-save, Studio draft, MCP `save_metadata_draft`, `registerFlow` from a write door, `os validate`, `defineFlow`) still refuses it, `422 INVALID_METADATA`, anchored at the edge, exactly as before.
-  - **A load** of a body already published or stored — an installed package's artifact (through the objectql plugin, or the metadata plugin's artifact source that `createStandaloneStack`, `os serve` and the verify harness boot through, whether the flow sits in a package, in a single-package artifact's top-level `flows`, or inside the environment-artifact envelope), a marketplace install of a published version, a stored `sys_metadata` row the engine arms at boot or on sync — loads it. The flow is armed and runs, and the load logs a finding (`[artifact_at_rest_finding]` on the artifact read, `[flow_at_rest_finding]` on arming) naming the rule, the node and the edge. The engine's registration status serves the same finding as `atRestFindings` on the `registered` state. The run-time guard still fails a run that would really drop a branch; a run whose conditions are complementary parks and resumes as written. The concurrent guard's watch lives in process memory, which the warning says.
-  - **`os migrate meta --stored`** previews such a stored row as pending, with its other conversions, and lists the rule as a TODO naming the node and the edge (it previously reported the row failed and skipped its other conversions). `--apply` still goes through the save door, so that row's rewrite is refused until it is rewritten by hand.
-  - **Copying a package (`duplicatePackage`) and an `unmanaged` import** write through the save door and stay strict: a package carrying the shape (HotCRM 7.0.1 among them) cannot be duplicated or imported unmanaged until the flow is rewritten. Installing it, from the marketplace too, and booting it are loads and are unaffected.
-  
-  Before this change one such flow (HotCRM 7.0.1's `quote_generation`) made the whole artifact fail its all-or-nothing read, so a framework pin move dropped every package of the installed app.
-  
-  New in `@objectstack/spec/automation`: `parseAtRest`, `parseWithPosture`, `ParsePosture`, `AtRestFinding`, `describeAtRestFinding`, `AT_REST_TOLERATED_RULES` and the two rule-id constants. `FlowRegistration`'s `registered` arm gains the optional `atRestFindings`.
-  
-  **BREAKING** for TypeScript callers of `@objectstack/core`'s `resolveArtifactPackageEntries` and `resolveArtifactPackageOrder`: the read posture is now a required second argument. FROM `resolveArtifactPackageEntries(artifact)` TO `resolveArtifactPackageEntries(artifact, { posture: 'at-rest' })` on a load path (an artifact already built and published) or `{ posture: 'strict' }` on a build, publish or CLI check, which behaves as before. A returned entry carries `findings` only when the at-rest read loaded past a tolerated rule. `AutomationEngine.registerFlow` and `canonicalizeStoredFlow` take an optional `{ posture }` that defaults to strict, so existing callers are unchanged. No metadata changes and no stored metadata is refused.
-  
-  <!-- adr-0087: not-required (no-migration-prescription) no key, value or metadata type is removed or renamed: an exported function gains a required argument, and a stored body is accepted on load where it was refused, which no metadata rewrite migrates -->
-
-### Patch Changes
-
-- 9a13387: fix(deps): the fixed releases for seven advisories, and better-auth 1.7.29
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A downstream install now resolves the fixed release of every dependency these packages declare that `pnpm audit` flagged:
-  
-  - `fast-xml-parser` 5.12.1 (GHSA-7cfw-w2rf-f3jc): `@objectstack/driver-odata` declares `^5.12.1`; `@objectstack/plugin-auth` keeps its exact pin, now `5.12.1`, the same release `@better-auth/sso` resolves.
-  - `glob` 14.0.6 (GHSA-qxr8-q827-836c): `@objectstack/metadata` and `@object-ui/cli` declare `^14.0.6`.
-  
-  The same release refreshes four runtime dependencies to their latest patch level:
-  
-  - `better-auth` and the `@better-auth/*` family 1.7.12 → 1.7.29 (`@objectstack/plugin-auth`, `@object-ui/auth`), still exact. The upstream releases in between include stricter session revocation (a revoke or sign-out that a hook vetoes now fails instead of reporting success, and revoking a session expires its cookies), an origin check on anonymous sign-in, headers and cookies set by a `hooks.before` hook now reaching the response, and stricter organization role and invitation handling. Every symbol `@objectstack/plugin-auth` imports is still exported.
-  
-    What changes for an auth client, from the vendor:
-    - The address-change link (`GET /verify-email` with a change-email token) no longer signs anyone in. The new address is marked verified only when the address being left was verified.
-    - A refused authorization-code exchange whose session has ended now leaves the code unspent. The same code keeps answering `400 invalid_request` (`session no longer exists`) until it expires, and it can never mint a token.
-    - Registering a native OAuth client with a plain-http, non-loopback redirect URI is still refused `400 OAUTH_REGISTER_FAILED`. `details.upstreamError` now names `invalid_redirect_uri`.
-    - Only an organization role that may create invitations may list them. `GET /organization/list-invitations` refuses every other role `403 YOU_ARE_NOT_ALLOWED_TO_LIST_INVITATIONS`, and `get-full-organization` answers it no invitations; this includes `member` and `external`. A pending invitation id works as a join link, so it is shown only to roles that could mint one. A person's own received invitations stay on `GET /organization/list-user-invitations`.
-  
-    What `@objectstack/plugin-auth` keeps as it was:
-    - The texted sign-in and reset codes are read under the vendor's new identifiers. A password reset by texted code completes, and the checks that read those codes still apply: the account a reset names, and a code texted before a credential change being ended.
-    - A blank invitation role or an empty entry in a role list (`"member,"`) is still refused `400 ROLE_NOT_FOUND` with the sentence that says the role is empty. The vendor now drops empty entries itself.
-    - A locked account's address-change link is still refused with the lockout answer, and the address does not move.
-    - An address-change link opened without signing in, for an account enrolled in a second factor, still does not move the address: it is refused `401 UNAUTHENTICATED` ("Sign in to confirm the address change"), and no session is issued. Before, the link met the second-factor challenge; it no longer signs anyone in. Signed in, the link works as before; an account with no second factor follows the vendor's link.
-    - The remove-member owner guard reads both roles the way the vendor now does: trimmed, with empty entries dropped.
-  - `nodemailer` `^10.6.2` (`@objectstack/plugin-email`).
-  - `@modelcontextprotocol/sdk` `^1.32.2` (`@objectstack/mcp`, `@objectstack/connector-mcp`).
-  
-  The transitive `ws`, `cross-spawn` and `minimatch` advisories, and `undici` 8.14.0, are fixed in this repository's own install only; nothing published declares them. No API or export of these packages changes.
-- 2ef8735: fix(metadata): metadata is served from the compiled artifact and stored metadata, and a metadata file read or written by name stays inside the loader's root
-  
-  Clause-②: no (narrowing)
-  Metadata-protocol: none
-  
-  **BREAKING** for an app that keeps metadata as loose files in directories named after a metadata type: FROM `MetadataPlugin` reading those files by default TO reading them only with `filesystemLoader: true`.
-  
-  **What changes for you.** An app's metadata is served from its compiled artifact (`objectstack.json`, built from the app's TypeScript source) and from stored metadata (what Studio and the save doors write). `MetadataPlugin` no longer reads metadata files placed under a directory of your project named after a metadata type (for example `view/my_view.json`) unless you opt in with the new `filesystemLoader: true` option. `os serve`, `os start`, `os dev` and `os verify` do not opt in.
-  
-  **How to migrate.** If your app kept metadata as loose files in such directories, move each one into your TypeScript source (for example into `defineStack({ views: [...] })` or a `*.view.ts` file) and run `os build`. To keep reading the files for now, construct `MetadataPlugin` with `filesystemLoader: true`.
-  
-  When files are read, by the opt-in or by a `NodeMetadataManager` you construct yourself, an item is read or written by name only under the directory of its type inside the root:
-  
-  - A type is one directory name with no glob characters. A name may contain `/` to reach a nested file under its type directory.
-  - No part of a type or name may be empty, absolute, contain a backslash or NUL, begin with `.`, consist only of dots and spaces, or be `node_modules`.
-  - A file is read only at its real path, and only when that path is inside the root after symbolic links are followed. A file is written only in a directory that is inside the root after symbolic links are followed, and a by-name save writes only a target (and, when asked for, a backup) that does not exist yet or is inside the root after symbolic links are followed; its temporary file never reuses a name a file already holds.
-  - A `NodeMetadataManager` that has a type registry reads a directory as metadata only for a type it knows exactly. A manager with no type registry reads every type. Its `filesystemLoader: false` option makes it read and watch no metadata files at all, even with `watch: true`.
-  
-  A read that breaks these rules is answered as not found, the same as a missing item. A by-name save that breaks them is refused before anything is written. An explicit `path` passed to `FilesystemLoader.save()` is used as given. The file-system metadata repository (`@objectstack/metadata-fs`) follows the same name rules.
-  
-  <!-- adr-0087: not-required (runtime-interface-only packages/metadata/src/plugin.ts#MetadataPluginOptions) the changed default belongs to a runtime plugin option with no metadata surface, so the ledger has nothing to rewrite; the opt-in and the move into source are stated above -->
-- Updated dependencies [c7478b3]
-- Updated dependencies [be2df75]
-- Updated dependencies [3c617a2]
-- Updated dependencies [f42afe7]
-- Updated dependencies [1de73c0]
-- Updated dependencies [6f82fd0]
-- Updated dependencies [7d6742a]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [7b68db9]
-- Updated dependencies [9da8804]
-- Updated dependencies [babd67f]
-- Updated dependencies [e542b7b]
-- Updated dependencies [f13adae]
-- Updated dependencies [8338d07]
-- Updated dependencies [58695bb]
-- Updated dependencies [5704d13]
-- Updated dependencies [3872243]
-- Updated dependencies [d7d4605]
-- Updated dependencies [44d0f88]
-- Updated dependencies [1095535]
-- Updated dependencies [dbf6d27]
-- Updated dependencies [7f72b49]
-- Updated dependencies [a294369]
-- Updated dependencies [4374517]
-- Updated dependencies [fb32a1c]
-- Updated dependencies [84d209d]
-- Updated dependencies [fc7534a]
-- Updated dependencies [77d1564]
-- Updated dependencies [f28c39f]
-- Updated dependencies [7341b89]
-- Updated dependencies [1fe9c62]
-- Updated dependencies [93e0354]
-- Updated dependencies [3dfffef]
-- Updated dependencies [cef9a80]
-- Updated dependencies [f7c791f]
-- Updated dependencies [0c45d66]
-- Updated dependencies [b706ec6]
-- Updated dependencies [b706ec6]
-- Updated dependencies [1f95c61]
-- Updated dependencies [1536c07]
-- Updated dependencies [08255e0]
-- Updated dependencies [93a189f]
-- Updated dependencies [69061e8]
-- Updated dependencies [1a66d75]
-- Updated dependencies [2b06762]
-- Updated dependencies [724b369]
-- Updated dependencies [8c023b2]
-- Updated dependencies [c99c8a5]
-- Updated dependencies [ad4984f]
-- Updated dependencies [a5e49ac]
-- Updated dependencies [398a798]
-- Updated dependencies [2ef8735]
-- Updated dependencies [dabe860]
-- Updated dependencies [5a0bb8d]
-  - @objectstack/spec@19.0.0-next.4
-  - @objectstack/metadata-core@19.0.0-next.4
-  - @objectstack/core@19.0.0-next.4
-  - @objectstack/metadata-fs@19.0.0-next.4
-  - @objectstack/types@19.0.0-next.4
-
-## 19.0.0-next.3
-
-### Patch Changes
-
-- 9609c13: feat(spec)!: retire the `ask_ai` action type — the shell's 「问 AI」 entry is the one way into the assistant
-  
-  Clause-②: no (narrowing)
-  Metadata-protocol: narrowed
-  Skills-docs: follow-up #37857
-  
-  <!-- adr-0087: registered action-type-ask-ai-removed, ui-action-type-ask-ai-retired -->
-  
-  **BREAKING** enum value removal on `ActionType` (`@objectstack/spec/ui`), ADR-0160 D7 as its seventh amendment rules. `ask_ai` was published only on the 19 prerelease line (`19.0.0-next.0`) and in no stable release; it leaves before 19.0.0 with no compatibility shim. A button per page is a second entry to the assistant, and the shell's 「问 AI」 entry in the page header already opens on the record in view. The accepted cost: a list row has no ask-AI action of its own.
-  
-  | FROM | TO |
-  |:--|:--|
-  | `{ name: 'ask_about_case', type: 'ask_ai', locations: ['record_page'] }` | nothing: delete the action and every reference to it; the shell's 「问 AI」 entry opens on the record |
-  | `{ type: 'action:button', properties: { actionType: 'ask_ai' } }` | nothing: delete the row |
-  
-  The one-line fix: delete each `ask_ai` action and every name that points at it (a page header's `actions`, a list view's `rowActions` / `bulkActions`, a related list's `actions`, a quick-actions list, a record alert's `actionName`, an app navigation entry). `os migrate meta --from 18` lists the edits; `--write` deletes an `ask_ai` action that nothing in the stack names and every inline row and container member that spells it, and leaves a named one, with its references, for you to delete by hand.
-  
-  - **`@objectstack/spec`**: every slot that takes an action type refuses `ask_ai` with one prescription: a declared or inline action's `type`, an `action:button` / `action:icon` row's `actionType`, an `action:group` / `action:menu` member's `type`, and a dashboard header action's `actionType`. The D2 conversion `action-type-ask-ai-removed` (retired from the load path) deletes, over sources, only what nothing names and, at rest (stored rows, built artifacts), every `ask_ai` action, row and member. The D3 entry `ui-action-type-ask-ai-retired` names what is done by hand. `applyConversionsToStoredItem` now answers `undefined` when the chain leaves no item of a row, which a stored `action` row of this type is; `ConversionContext` gains `atRest`. `ActionSchema`'s ask_ai refinements and the dashboard's record-less refusal leave with the type.
-  - **`@objectstack/metadata-protocol`**, **`@objectstack/metadata`**, **`@objectstack/core`**, **`@objectstack/service-datasource`**: a stored row the seam yields no item of is registered and served as nothing. The database loader still finds it by name, so `DELETE /api/v1/meta/action/<name>` removes it, and `migrateStoredMetadata` lists it `skipped` with that instruction instead of re-saving it.
-  - **`@objectstack/runtime`**: the action-execution branches for `ask_ai` are gone.
-  - **`@object-ui/core`**: `ActionRunner.setAssistantFocusHandler`, `ActionRunner.drawsAction`, `ActionRunner.bulkRefusal`, `isAskAiAction` and the `AssistantFocus` / `AssistantFocusHandler` types are removed; `ActionEngine` no longer filters undrawn actions or refuses a bulk run of one.
-  - **`@object-ui/react`**: `<ActionProvider onAskAi>` and `useDrawsAction()` are removed.
-  - **`@object-ui/components`**, **`@object-ui/plugin-grid`**, **`@object-ui/plugin-detail`**: the renderers drop their drawn-action gates.
-  - **`@object-ui/app-shell`**: `setChatFocus` and its `follow` option are removed; the conversation's record pin is set from the composer chip only. `useAskAiHandler`, `AiSurfaceState.focusServed` and the catalog `focus` lookup behind them leave with the type. This also closes #37827, the record page that dropped the shell's ask-AI handler: there is no handler left to drop.
-  
-  Correction to two prerelease notes already published in `19.0.0-next.0` (`.changeset/pre/37142-ask-ai-action-type.md` and the `setChatFocus` line of `.changeset/pre/36999-conversation-focus.md`): the `ask_ai` action type and the `setChatFocus` setter they announce do not ship in 19.0.0. The in-composer record pin from #36999 stays.
-- Updated dependencies [b503291]
-- Updated dependencies [f38a3ca]
-- Updated dependencies [22e1089]
-- Updated dependencies [e606bab]
-- Updated dependencies [9670e99]
-- Updated dependencies [8455490]
-- Updated dependencies [c2a3e61]
-- Updated dependencies [4d5cfa9]
-- Updated dependencies [d33183a]
-- Updated dependencies [d578952]
-- Updated dependencies [74a15cb]
-- Updated dependencies [81f2ff8]
-- Updated dependencies [ad3d04f]
-- Updated dependencies [751e839]
-- Updated dependencies [c06dac7]
-- Updated dependencies [58b513a]
-- Updated dependencies [acf3b33]
-- Updated dependencies [4997cae]
-- Updated dependencies [7e1b2b9]
-- Updated dependencies [a56e1da]
-- Updated dependencies [1f1cd21]
-- Updated dependencies [10321fa]
-- Updated dependencies [fe0473d]
-- Updated dependencies [3550665]
-- Updated dependencies [148c6eb]
-- Updated dependencies [0a71cde]
-- Updated dependencies [c279520]
-- Updated dependencies [c279520]
-- Updated dependencies [038ccf5]
-- Updated dependencies [191235b]
-- Updated dependencies [33a0d4f]
-- Updated dependencies [ee2ffca]
-- Updated dependencies [fd9ac00]
-- Updated dependencies [5df10ec]
-- Updated dependencies [d2caaec]
-- Updated dependencies [319b06f]
-- Updated dependencies [7870900]
-- Updated dependencies [98099ea]
-- Updated dependencies [3ffa92d]
-- Updated dependencies [2db5c6c]
-- Updated dependencies [9609c13]
-- Updated dependencies [cd10d6a]
-- Updated dependencies [da08375]
-- Updated dependencies [86ce7a3]
-- Updated dependencies [49c09ed]
-- Updated dependencies [fea0712]
-- Updated dependencies [9cbb41b]
-- Updated dependencies [08a1a89]
-- Updated dependencies [8db60b1]
-- Updated dependencies [f9c6f92]
-- Updated dependencies [d59478f]
-- Updated dependencies [a7f7f3f]
-- Updated dependencies [34daac1]
-- Updated dependencies [03f39cc]
-- Updated dependencies [898b056]
-- Updated dependencies [d085e6c]
-- Updated dependencies [bd46e3d]
-- Updated dependencies [216524a]
-- Updated dependencies [c665d05]
-- Updated dependencies [d95948d]
-- Updated dependencies [d994002]
-- Updated dependencies [7971d24]
-- Updated dependencies [61cde6d]
-- Updated dependencies [ba2d960]
-- Updated dependencies [945334e]
-- Updated dependencies [4fd11b9]
-- Updated dependencies [6c5a317]
-- Updated dependencies [b29b77a]
-- Updated dependencies [f5f77c8]
-- Updated dependencies [f4d02e6]
-- Updated dependencies [f19ee34]
-- Updated dependencies [91fc398]
-- Updated dependencies [c1fb1fe]
-- Updated dependencies [a5fe764]
-- Updated dependencies [d042837]
-- Updated dependencies [c35318c]
-- Updated dependencies [1dccbb1]
-- Updated dependencies [62eecbc]
-- Updated dependencies [b993a58]
-- Updated dependencies [a5e71ae]
-- Updated dependencies [0d68ce2]
-- Updated dependencies [2d6102c]
-- Updated dependencies [4b57756]
-- Updated dependencies [0346b57]
-- Updated dependencies [e6b424b]
-- Updated dependencies [94b3463]
-- Updated dependencies [d316627]
-- Updated dependencies [f576dee]
-- Updated dependencies [643519b]
-- Updated dependencies [c8b1dbb]
-- Updated dependencies [f950e92]
-- Updated dependencies [fc198b2]
-- Updated dependencies [5d8d69d]
-- Updated dependencies [fd06b7a]
-  - @objectstack/spec@19.0.0-next.3
-  - @objectstack/metadata-core@19.0.0-next.3
-  - @objectstack/core@19.0.0-next.3
-  - @objectstack/types@19.0.0-next.3
-  - @objectstack/metadata-fs@19.0.0-next.3
-
-## 19.0.0-next.2
-
-### Patch Changes
-
-- Updated dependencies [34f7078]
-- Updated dependencies [0b539b6]
-- Updated dependencies [ab04434]
-- Updated dependencies [abf1eeb]
-- Updated dependencies [c23e556]
-- Updated dependencies [b4c99b8]
-- Updated dependencies [27ee984]
-- Updated dependencies [dbe0716]
-- Updated dependencies [3c53b85]
-- Updated dependencies [0b87f12]
-- Updated dependencies [b316afa]
-- Updated dependencies [8b47659]
-- Updated dependencies [a145e24]
-- Updated dependencies [6e2a8f2]
-  - @objectstack/spec@19.0.0-next.2
-  - @objectstack/core@19.0.0-next.2
-  - @objectstack/metadata-core@19.0.0-next.2
-  - @objectstack/types@19.0.0-next.2
-  - @objectstack/metadata-fs@19.0.0-next.2
-
-## 19.0.0-next.1
-
-### Minor Changes
-
-- adb65d1: feat(spec)!: `form` is a metadata type of its own — `defineForm`, `*.form.ts` and a stack's `forms:` — and the anonymous form doors read a form over both types (ADR-0159 card ②)
-  
-  Clause-②: yes (narrowing)
-  Metadata-protocol: narrowed
-  
-  ADR-0159 makes a public form a `form` item: `name` (`OBJECT.KEY`, the name it is served under), `object` (its one binding) and a form view's body at the top level, its keys taken from `FormViewSchema` by reference. A stack lists them under `forms:`, one per `*.form.ts` module built with `defineForm`. The three old `view` shapes that carry a form (a container's `form`, a `formViews` entry, a `viewKind: 'form'` item) keep loading and serving exactly as before: one projection reads them as `form` items, under the names they are served as today, and nothing an author wrote stops loading.
-  
-  `@objectstack/platform-objects` ships the `form` type's display label in its metadata-form bundles, translated in every bundled locale.
-  
-  <!-- adr-0087: registered form-type-define-form-and-packageless-list-at-form-name -->
-  
-  **BREAKING** (the protocol is narrowed, and a published export changes meaning):
-  
-  - **The export.** `defineForm` on `@objectstack/spec` and `@objectstack/spec/ui` builds a `form` item. FROM: (since the previous change) no `defineForm`; before that, the Studio metadata-form helper. TO: `defineForm({ name: 'crm_lead.web_to_lead', object: 'crm_lead', sections, sharing })`. The fix for a Studio form: `defineMetadataForm`, as the rename's own entry says; the compiler names every call (a Studio body is refused by `FormSchema`: it has no `name` and `object`).
-  - **The refusal.** A package-less `view` write that would store a LIST at a name a read-only package authors as a `form` item is refused with `400 VALIDATION_ERROR`, naming the package — on the save, on the publish of a draft saved before the gate, and on a rollback or revert that restores such a body. Items and container expansions alike. Saves admitted today that it refuses: a list at a name several packages ship; a list at a name whose base has no pair; a re-save of a row the base's pair already holds; a container that overlays the package's own. The door that remains: save the list under another key, or into an app of the environment's own. It bites for a name only from the release in which a package authors it as a `form` item.
-  
-  What lands with the type:
-  
-  - `@objectstack/spec`: `FormSchema`, `defineForm`, the registry row (`*.form.ts|yml|json`, overlay-capable, no environment overlay), `form` in the customization package's listed types, the stack's `forms` collection, the `forms` translation family (`forms.NAME` first, the `_views.KEY` title and thank-you tails as the fallback, `_views.KEY.label` never read; a form's own section copy at `forms.NAME.sections.SECTION`, with `objects.OBJECT._sections.SECTION` as its object-level default), the projection `projectViewForms`, the intake layer `formIntakeLayer` / `openFormAt`, and the error code `FORM_ADDRESS_TAKEN`.
-  - `@objectstack/metadata-protocol`: the effective `form` read resolves a form over both types in the one served-row order (a stored `view` row over a package's form keeps replacing it when the package moves to `forms:`); a `form` save, reset or delete at a package removes, in the same transaction, only that package's old-shape row that carries that same form — named as the `form` read serves it (form content only: a list of the name, and a container member served under another name, are untouched); an undo puts back the rows the publish moved, for the revert of a package commit and for a refused package publish on a runtime that cannot roll back alike, and when one view row a commit edited cannot be put back, every form item of that commit is kept as published and each is listed in `failed[]`; a `form` left open on a public address another form holds is refused with `409 FORM_ADDRESS_TAKEN`, naming both, on the save, on the publish of a draft whose address another form took after it was saved, and on a rollback to a version open on a held address (a switched-off form that keeps its link still holds the address; a write that leaves the form closed is never refused); the override gate accepts a `form` override over a base that ships the form as an old shape; a stored body whose form content cannot be read closes the links it names and is reported once per process, at `error`, the first time the form doors read it, naming the row, the links it closes and the repair save; and after a refused or undone publish the doors and the meta reads answer only committed state.
-  - `@objectstack/rest`: `GET /forms/:slug` and its submit read candidates from the effective `form` read and judge withdrawal across `form` and `view`, effective and per-package, old shapes projected first — narrowing only, in both directions; a body that cannot be read closes the links it names. `/meta/form/NAME` refuses whom `/meta/view/NAME` refuses. `GET /meta/view` answers as before.
-  - `@objectstack/lint`: `form-public-address-taken` (gating), `form-consumer-less` (advisory, never for an `overrides` item), `form-object-outside-closure` / `form-object-unknown`; the i18n walk emits `forms.NAME.*` keys and no `_views` tail for a `form` item, a form's section copy at `forms.NAME.sections.SECTION` with `objects.OBJECT._sections.SECTION` as the address it falls back to; the translation reference lint judges a `forms.NAME.sections` key against the form's named sections and their entries. No new advisory for an old shape.
-  - `@objectstack/metadata`, `@objectstack/metadata-core`, `@objectstack/objectql`, `@objectstack/runtime`, `@objectstack/cli`: the `forms` collection is loaded, typed, registered and counted for i18n coverage like every other; in `@objectstack/cli` a key translated at the address the walk names as its fallback is covered, and `os i18n extract` scaffolds no translated-locale value over one.
-
-### Patch Changes
-
-- d58bf7a: feat(spec)!: a knowledge source is a governed metadata type, `knowledge_source`, loaded by the knowledge service
-  
-  Clause-②: yes (narrowing)
-  Metadata-protocol: narrowed
-  Skills-docs: follow-up #37310. Here only the enumeration row: `skills/objectstack-platform/SKILL.md` lists the new top-level key `knowledgeSources`, and `skills/objectstack-ai/SKILL.md`'s compiled `supportKb` example writes `name` and `content`, because the 18 spelling no longer parses.
-  
-  <!-- adr-0087: registered knowledge-source-id-to-name, knowledge-source-content-fields-to-content, knowledge-source-inert-keys-removed, knowledge-source-content-lists-fields, knowledge-source-file-http-kinds-retired, knowledge-source-inert-keys-retired, knowledge-source-registration-governed -->
-  
-  ADR-0161 K4, K5, K6 and K8 item 4 (#37304).
-  
-  **BREAKING.** A knowledge source written for 18 is refused at parse until it is moved. `os migrate meta --from 18` lists every edit and `--write` applies the ones it can prove.
-  
-  | Wrote (18) | Write instead (19) |
-  |:--|:--|
-  | `id: 'support_kb'` | `name: 'support_kb'` (the value is unchanged, so the index is found again and nothing is rebuilt) |
-  | `source.contentFields: ['title', 'body']` | `source.content: ['title', 'body']` |
-  | `contentFields: ['*']` | `content` with every field named (a hand edit: only the author knows which fields may leave the row store) |
-  | `embedding`, `vectorStore`, `adapterConfig`, `refresh.cron` | delete the key: nothing read it |
-  | `source.kind: 'file'` or `'http'`, with `prefix`, `mimeTypes`, `urls`, `userAgent` | a source indexes the records of one object (`kind: 'object'`); a file or URL source has no replacement |
-  | `knowledge.indexDocument(…)`, `knowledge.deleteDocument(…)` | no call: the service builds every document from the records a source selects; `reindexSource` rebuilds a source |
-  | `KnowledgeServicePlugin({ sources: [{ id, … }] })`, `registerSource({ id, … })` | the same call with the 19 shape, or the source shipped as metadata in the stack's `knowledgeSources` |
-  
-  What changes:
-  
-  - **The type.** `knowledge_source` is registered in the metadata type registry with the one schema `KnowledgeSourceSchema`; a stack carries its sources in the new top-level collection `knowledgeSources`, in `*.knowledge-source.ts` or `.yml` files. An item can be created and changed at run time (Studio, MCP); it takes no environment overlay. Studio's menu lists the type, and the metadata form bundles carry its label in every locale. Two packages may each ship a source of one name (ADR-0150, addendum of 2026-11-25): each has its own index, and `search_knowledge` lists a package's source as `NAMESPACE-NAME` and takes that spelling in `sourceIds`.
-  - **The schema is strict.** An undeclared key is refused, never dropped. `content` is a non-empty list of field names; an empty-string member is refused, and `'*'` is refused with the instruction to list the fields: embedding is egress, and the wildcard sent every text field of a record to the embedder, including one added to the object later. Credential-class and `internal` fields stay unindexed even when named.
-  - **The loader.** `KnowledgeServicePlugin` reads the published items when it starts and follows the type while it runs: an added source is registered and built when a build is due; a changed one is registered again, and a changed `where` or `metadataFields` rebuilds inside the generation while a changed `content` or `split` builds a new one; a removed one is unregistered and its index dropped. The reap guard now follows the sources, so a retention delete on an object first indexed by a source added after boot de-indexes the row. A deployment that holds an item and mounts no knowledge service says so once at boot, naming the items.
-  - **`IKnowledgeAdapter.dropSource?(ctx)`** removes everything an adapter holds for a source: every generation, the one under construction included, and what it recorded about the index. `knowledge-memory`, `knowledge-pgvector` and `knowledge-turso` implement it, and the contract suite (`@objectstack/service-knowledge/testing`) takes a new `implements.dropSource` declaration. Over an adapter without it, a removed source's index is kept and the service says so once. An adapter is handed the source's index key as `ctx.source.name` (it was `ctx.source.id`): the bare name for a source no package holds, so an existing index is found under the same key.
-  - **A capability of its own.** New platform capability `manage_knowledge_sources`: a write of a `knowledge_source` through `/meta` (REST and the dispatcher: save, publish, rollback, delete) and through the MCP draft door needs it beside `manage_metadata`. Platform administrators hold it by default; a grant on the indexed object's records does not imply it. A caller without it is refused `403 PERMISSION_DENIED`, naming the capability. The package doors ask it too: every write to an existing package that holds a knowledge source (an item, a pending draft, or for the commit revert and the rollback a commit that touched one) needs the capability: enable, disable, publish, publish-drafts, discard-drafts, the commit revert, rollback, revert, adopt-orphans, duplicate, the manifest update and delete. A package that holds none is written as before. The install door is not asked, and neither is ensure-customization, which writes nothing of the base and creates an empty pair. For a caller without the capability the doors read the package's holding before their own request checks, so such a caller hears this `403` ahead of a `400`, `404` or `422` the door would have answered for the same request; a holding that cannot be read refuses `503` and changes nothing (a host with no metadata store holds none). A duplicate also admits each knowledge source it copies for the caller (source admission, below), and refuses the whole copy when one is refused.
-  - **Source admission at save.** Those same doors save a source only when its author may themselves search what it would index: an object of a disabled package, an object the API does not serve for `search`, a system object without `enable.aiReadable`, or a field the author may not query refuses the save `403`, naming the object or the field; a verdict that cannot be reached, or a knowledge service that is registered and cannot be resolved, refuses `503`. The fields judged are the ones the source serves and the ones its `where` reads, at save and at search: a source whose `where` reads a field a caller may not query is not searched for that caller. Over MCP it is the human who is judged. Where no knowledge service is mounted there is nothing to ask, and the save goes on.
-  - **One name, one source.** `KnowledgeServicePlugin({ sources })` and `registerSource` stay a door for the same schema and parse with it: a retired key is refused with its prescription (`400 VALIDATION_ERROR`), not converted. A source registered in code belongs to no package. It shares one slot with an environment-authored item of the same name, and the second of the two to arrive is refused `409 RESOURCE_CONFLICT`, naming both doors; a metadata item reloading its own earlier version is not a second arrival.
-  - **The push door leaves.** `IKnowledgeService.indexDocument` and `deleteDocument` are removed, with the `file` / `http` branches that served them. They are runtime-interface-only members with no metadata form, so the compiler reports each call (`TS2339`).
-  - **Removed exports**, twelve, all from `@objectstack/spec/ai`. The whole `embedding` module leaves with `embedding` and `vectorStore`, because the knowledge source was its only composer: `EmbeddingModelSchema`, `VectorStoreSchema`, `VectorStoreProviderSchema` and the types `EmbeddingModel`, `VectorStore`, `VectorStoreProvider`. The source kinds leave with `file` and `http`: `FileKnowledgeSourceSchema`, `HttpKnowledgeSourceSchema`, `KnowledgeSourceKindSchema` and the types `FileKnowledgeSource`, `HttpKnowledgeSource`, `KnowledgeSourceKind`. None has a replacement; an import of one is a compile error.
-  - **CLI.** `os knowledge status` prints the package that holds a source and no longer prints a source kind.
-- 6679160: fix(metadata)!: a version the platform registered is never restored into a package's row, and adopting orphans leaves the platform's own record where the platform keeps it
-  
-  Clause-②: yes (narrowing)
-  Metadata-protocol: none
-  Skills-docs: none — no `skills/` page teaches restoring a platform-registered version, adopting orphans over the platform's record, or `listPackageBindings`
-  
-  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted value or metadata type is added, removed, renamed or re-shaped, and no stored row is rewritten. What moves is that the three restore doors refuse a restore they wrote before, and that the adoption of orphans leaves one kind of row it rebound before; there is nothing for a migration to rewrite and no tombstone. -->
-  
-  **BREAKING**, in two places, each a write that happened before and is now refused or left out:
-  
-  - **A version the platform registered is never restored into a package's row**, at all three restore doors: the metadata service's `rollback`, and the metadata protocol's `rollbackMetaItem` and the restore limb of `revertCommit`. Refused with `409 RESOURCE_CONFLICT`, naming the fix, nothing written (`revertCommit` reports the item in `failed[]` and still reverts the commit's other items). Before, once the platform had withdrawn its record of a name, the name's one remaining holder was a package, a version attributed to the environment counted as that package's, and a rollback (naming the package or bare) wrote the platform's body into the package's row; `revertCommit` of a package's commit did the same wherever the commit's version was one the platform registered.
-    What to do: to make that body the package's item, save it again naming the package.
-  - **`POST /api/v1/packages/:id/adopt-orphans` (`reassignOrphanedMetadata`) leaves the platform's own record**, the package-less row whose body carries the platform's mark: it is the record the platform registers at every boot, not an orphan. Before, the adoption rebound it to the target package, mark and all. Every other orphan is adopted as before.
-    What to do: nothing.
-  
-  Also in `@objectstack/metadata`:
-  
-  - `isPlatformRecordRow(row)` is exported: the one reader of whether a stored row is the platform's own record (its package column names no package, its body carries the platform's mark and names none), asked by `refusePlatformRecordRestore`, the metadata protocol's overlay census and its adoption of orphans, so they cannot disagree. `refusePlatformRecordRestore` now reads a row bound to a package by its column as that package's, whatever its body keeps, and takes an optional fourth argument, the version a restore would write and the package whose row it writes.
-  - The refusal of a restore whose row is the platform's own record now says that re-saving a version's body as the environment's own item holds until the platform's next registration at boot writes its record back.
-  - `listPackageBindings` names a loader that the read lost once in `errors`, and does not read that loader's rows a second time.
-- Updated dependencies [0296d97]
-- Updated dependencies [bb76b8c]
-- Updated dependencies [d9bc148]
-- Updated dependencies [c42a045]
-- Updated dependencies [58570d8]
-- Updated dependencies [81c68b3]
-- Updated dependencies [eb683b8]
-- Updated dependencies [561fe12]
-- Updated dependencies [f722411]
-- Updated dependencies [c3a4a30]
-- Updated dependencies [b1c41e5]
-- Updated dependencies [ea1b70a]
-- Updated dependencies [dedc16c]
-- Updated dependencies [adb65d1]
-- Updated dependencies [adb65d1]
-- Updated dependencies [87af66e]
-- Updated dependencies [ddd5941]
-- Updated dependencies [d58bf7a]
-- Updated dependencies [bebc2cf]
-- Updated dependencies [c3da753]
-- Updated dependencies [9a65a48]
-- Updated dependencies [9b99640]
-- Updated dependencies [712df42]
-- Updated dependencies [579b857]
-- Updated dependencies [50b4bf8]
-- Updated dependencies [6b7b305]
-- Updated dependencies [91875c7]
-- Updated dependencies [520cf3f]
-- Updated dependencies [1bc265f]
-- Updated dependencies [39fafc0]
-- Updated dependencies [b1490f2]
-- Updated dependencies [44ccf94]
-- Updated dependencies [1dbf19a]
-- Updated dependencies [14badad]
-- Updated dependencies [f4d6bc5]
-- Updated dependencies [3e87d7b]
-- Updated dependencies [8071f35]
-- Updated dependencies [f07d63a]
-- Updated dependencies [709a087]
-- Updated dependencies [54dc93a]
-- Updated dependencies [56c9cae]
-- Updated dependencies [c826e8a]
-- Updated dependencies [8fbae19]
-- Updated dependencies [b620c4b]
-- Updated dependencies [babd660]
-  - @objectstack/spec@19.0.0-next.1
-  - @objectstack/core@19.0.0-next.1
-  - @objectstack/metadata-core@19.0.0-next.1
-  - @objectstack/types@19.0.0-next.1
-  - @objectstack/metadata-fs@19.0.0-next.1
-
-## 19.0.0-next.0
+## 19.0.0
 
 ### Minor Changes
 
@@ -535,6 +46,29 @@
   - `@object-ui/data-objectstack`: the layered read's `provenance` is typed from the spec's `MetadataProvenance`, so it accepts `'platform'`.
   
   Callers that register built-ins at boot pass `{ origin: 'platform' }` to `register` and `unregister` to get this behaviour; without it, a write is treated as before.
+- adb65d1: feat(spec)!: `form` is a metadata type of its own — `defineForm`, `*.form.ts` and a stack's `forms:` — and the anonymous form doors read a form over both types (ADR-0159 card ②)
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  ADR-0159 makes a public form a `form` item: `name` (`OBJECT.KEY`, the name it is served under), `object` (its one binding) and a form view's body at the top level, its keys taken from `FormViewSchema` by reference. A stack lists them under `forms:`, one per `*.form.ts` module built with `defineForm`. The three old `view` shapes that carry a form (a container's `form`, a `formViews` entry, a `viewKind: 'form'` item) keep loading and serving exactly as before: one projection reads them as `form` items, under the names they are served as today, and nothing an author wrote stops loading.
+  
+  `@objectstack/platform-objects` ships the `form` type's display label in its metadata-form bundles, translated in every bundled locale.
+  
+  <!-- adr-0087: registered form-type-define-form-and-packageless-list-at-form-name -->
+  
+  **BREAKING** (the protocol is narrowed, and a published export changes meaning):
+  
+  - **The export.** `defineForm` on `@objectstack/spec` and `@objectstack/spec/ui` builds a `form` item. FROM: (since the previous change) no `defineForm`; before that, the Studio metadata-form helper. TO: `defineForm({ name: 'crm_lead.web_to_lead', object: 'crm_lead', sections, sharing })`. The fix for a Studio form: `defineMetadataForm`, as the rename's own entry says; the compiler names every call (a Studio body is refused by `FormSchema`: it has no `name` and `object`).
+  - **The refusal.** A package-less `view` write that would store a LIST at a name a read-only package authors as a `form` item is refused with `400 VALIDATION_ERROR`, naming the package — on the save, on the publish of a draft saved before the gate, and on a rollback or revert that restores such a body. Items and container expansions alike. Saves admitted today that it refuses: a list at a name several packages ship; a list at a name whose base has no pair; a re-save of a row the base's pair already holds; a container that overlays the package's own. The door that remains: save the list under another key, or into an app of the environment's own. It bites for a name only from the release in which a package authors it as a `form` item.
+  
+  What lands with the type:
+  
+  - `@objectstack/spec`: `FormSchema`, `defineForm`, the registry row (`*.form.ts|yml|json`, overlay-capable, no environment overlay), `form` in the customization package's listed types, the stack's `forms` collection, the `forms` translation family (`forms.NAME` first, the `_views.KEY` title and thank-you tails as the fallback, `_views.KEY.label` never read; a form's own section copy at `forms.NAME.sections.SECTION`, with `objects.OBJECT._sections.SECTION` as its object-level default), the projection `projectViewForms`, the intake layer `formIntakeLayer` / `openFormAt`, and the error code `FORM_ADDRESS_TAKEN`.
+  - `@objectstack/metadata-protocol`: the effective `form` read resolves a form over both types in the one served-row order (a stored `view` row over a package's form keeps replacing it when the package moves to `forms:`); a `form` save, reset or delete at a package removes, in the same transaction, only that package's old-shape row that carries that same form — named as the `form` read serves it (form content only: a list of the name, and a container member served under another name, are untouched); an undo puts back the rows the publish moved, for the revert of a package commit and for a refused package publish on a runtime that cannot roll back alike, and when one view row a commit edited cannot be put back, every form item of that commit is kept as published and each is listed in `failed[]`; a `form` left open on a public address another form holds is refused with `409 FORM_ADDRESS_TAKEN`, naming both, on the save, on the publish of a draft whose address another form took after it was saved, and on a rollback to a version open on a held address (a switched-off form that keeps its link still holds the address; a write that leaves the form closed is never refused); the override gate accepts a `form` override over a base that ships the form as an old shape; a stored body whose form content cannot be read closes the links it names and is reported once per process, at `error`, the first time the form doors read it, naming the row, the links it closes and the repair save; and after a refused or undone publish the doors and the meta reads answer only committed state.
+  - `@objectstack/rest`: `GET /forms/:slug` and its submit read candidates from the effective `form` read and judge withdrawal across `form` and `view`, effective and per-package, old shapes projected first — narrowing only, in both directions; a body that cannot be read closes the links it names. `/meta/form/NAME` refuses whom `/meta/view/NAME` refuses. `GET /meta/view` answers as before.
+  - `@objectstack/lint`: `form-public-address-taken` (gating), `form-consumer-less` (advisory, never for an `overrides` item), `form-object-outside-closure` / `form-object-unknown`; the i18n walk emits `forms.NAME.*` keys and no `_views` tail for a `form` item, a form's section copy at `forms.NAME.sections.SECTION` with `objects.OBJECT._sections.SECTION` as the address it falls back to; the translation reference lint judges a `forms.NAME.sections` key against the form's named sections and their entries. No new advisory for an old shape.
+  - `@objectstack/metadata`, `@objectstack/metadata-core`, `@objectstack/objectql`, `@objectstack/runtime`, `@objectstack/cli`: the `forms` collection is loaded, typed, registered and counted for i18n coverage like every other; in `@objectstack/cli` a key translated at the address the walk names as its fallback is covered, and `os i18n extract` scaffolds no translated-locale value over one.
 - 2a6f26a: feat(ai): `ai_context` context packs and the `get_record_context` tool over MCP
   
   Clause-②: yes
@@ -550,9 +84,60 @@
   - **MCP (HTTP and stdio)** registers `get_record_context` under `data:read`, read-only, wherever the host holds a `record-context` service. A host without it registers nothing new. To serve the tool, add `new RecordContextServicePlugin()` to `plugins` and declare packs under `aiContexts`.
   - **`@objectstack/lint`: four advisory author-defect rules for context packs** (`ai-context-object-unknown`, `ai-context-field-unknown`, `ai-context-related-link-unknown`, `ai-context-body-not-long-text`), each a warning with an `os explain` entry. `get_record_context` says nothing about a name the published definition lacks, so `os validate` / `os lint` / `os build` is where the author hears it. CLI only for now: the rule reads the whole stack snapshot.
   - **Console and catalog labels**: the metadata-form catalog (`@objectstack/platform-objects`) carries the `ai_context` type's label in every locale, and Pending changes counts drafted context packs (`preview.changes.typeCount.ai_context`).
+- c99c8a5: fix(automation)!: a flow already published or stored that carries a durable-pause shape loads with a warning instead of being refused; new saves still refuse it (#39282)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  Skills-docs: none — `skills/` describes the two durable-pause rules as authoring refusals, which they still are on every save and publish; what changes is only how an already-published or stored body is read on load
+  
+  The two rules that refuse a durable pause where the run cannot continue as written — `flow-sequential-branch-durable-pause-refused` (#38875) and `flow-concurrent-branch-durable-pause-refused` (#38838) — now judge a body differently by where it comes from:
+  
+  - **A save or a publish** (create, re-save, Studio draft, MCP `save_metadata_draft`, `registerFlow` from a write door, `os validate`, `defineFlow`) still refuses it, `422 INVALID_METADATA`, anchored at the edge, exactly as before.
+  - **A load** of a body already published or stored — an installed package's artifact (through the objectql plugin, or the metadata plugin's artifact source that `createStandaloneStack`, `os serve` and the verify harness boot through, whether the flow sits in a package, in a single-package artifact's top-level `flows`, or inside the environment-artifact envelope), a marketplace install of a published version, a stored `sys_metadata` row the engine arms at boot or on sync — loads it. The flow is armed and runs, and the load logs a finding (`[artifact_at_rest_finding]` on the artifact read, `[flow_at_rest_finding]` on arming) naming the rule, the node and the edge. The engine's registration status serves the same finding as `atRestFindings` on the `registered` state. The run-time guard still fails a run that would really drop a branch; a run whose conditions are complementary parks and resumes as written. The concurrent guard's watch lives in process memory, which the warning says.
+  - **`os migrate meta --stored`** previews such a stored row as pending, with its other conversions, and lists the rule as a TODO naming the node and the edge (it previously reported the row failed and skipped its other conversions). `--apply` still goes through the save door, so that row's rewrite is refused until it is rewritten by hand.
+  - **Copying a package (`duplicatePackage`) and an `unmanaged` import** write through the save door and stay strict: a package carrying the shape (HotCRM 7.0.1 among them) cannot be duplicated or imported unmanaged until the flow is rewritten. Installing it, from the marketplace too, and booting it are loads and are unaffected.
+  
+  Before this change one such flow (HotCRM 7.0.1's `quote_generation`) made the whole artifact fail its all-or-nothing read, so a framework pin move dropped every package of the installed app.
+  
+  New in `@objectstack/spec/automation`: `parseAtRest`, `parseWithPosture`, `ParsePosture`, `AtRestFinding`, `describeAtRestFinding`, `AT_REST_TOLERATED_RULES` and the two rule-id constants. `FlowRegistration`'s `registered` arm gains the optional `atRestFindings`.
+  
+  **BREAKING** for TypeScript callers of `@objectstack/core`'s `resolveArtifactPackageEntries` and `resolveArtifactPackageOrder`: the read posture is now a required second argument. FROM `resolveArtifactPackageEntries(artifact)` TO `resolveArtifactPackageEntries(artifact, { posture: 'at-rest' })` on a load path (an artifact already built and published) or `{ posture: 'strict' }` on a build, publish or CLI check, which behaves as before. A returned entry carries `findings` only when the at-rest read loaded past a tolerated rule. `AutomationEngine.registerFlow` and `canonicalizeStoredFlow` take an optional `{ posture }` that defaults to strict, so existing callers are unchanged. No metadata changes and no stored metadata is refused.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no key, value or metadata type is removed or renamed: an exported function gains a required argument, and a stored body is accepted on load where it was refused, which no metadata rewrite migrates -->
 
 ### Patch Changes
 
+- 1a55571: feat(spec,runtime)!: a tool record declares `effect` and its own `requiresConfirmation`, the tool-record door enforces both, and a flow-bound record must declare `effect`
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: not-required (already-registered tool-record-binding-required) the entry this change extends names effect on a flow binding in its surface, replacement and acceptance text -->
+  
+  `ToolSchema` gains the two policy keys of ADR-0109's amendment ("Policy fields, and the day each is enforced"), each with the code that enforces it in the tool-record door (`dispatchToolRecord`, `@objectstack/runtime`). Both directions are in this change: the two keys widen what a tool record can say, and `effect` is required on a record whose binding is of type `flow`, which narrows what parses.
+  
+  - **`effect: 'read' | 'write'`**, required on a record with a `flow` binding: whether a call can change anything. A flow declares no effect of its own, so the record's key decides the confirmation: a `write` call waits for the asking person's confirmation, and a `read` call of a flow in the record's own package runs without asking, an AI service account included. `read` skips that rule only: a customization's record on its base app's flow is still confirmed on every call, and so is a record that declares `requiresConfirmation: true`. The door still reads a stored flow-bound record without `effect` as `write`.
+  - **`requiresConfirmation: true`**, on either binding: the asking person confirms every call of the tool before it runs, and an AI service account cannot use it. On an action binding it adds to the action's own `ai.requiresConfirmation`, which still applies and cannot be lowered, and to the confirmation a customization-opened tool always needs.
+  
+  **BREAKING** accept-set narrowing for anyone who authors tool records (`stack.tools`, `*.tool.ts`, a `defineTool` call, a `tool` item saved in an environment). `binding` itself is in no published release yet, so only records written against a prerelease that carries `binding` are affected. No switch restores the old behaviour.
+  
+  - **FROM:** a tool record with `binding: { type: 'flow', name: 'FLOW' }` and no `effect` parsed, and the door read it as `write`.
+  - **TO:** that record is refused at parse, at `effect`, with both values in the message (`defineStack`, `os validate`, `os build`, the metadata save door).
+  - **Fix:** add `effect: 'write'` when the flow can change anything (every call is confirmed), or `effect: 'read'` when it only reads. `{ name: 'lookup_order', …, binding: { type: 'flow', name: 'find_order' } }` → `{ name: 'lookup_order', …, binding: { type: 'flow', name: 'find_order' }, effect: 'read' }`.
+  
+  Also refused at parse, each at its own key with a reason (all were refused before this change too, as unknown keys):
+  
+  - `effect` on an `action` binding, where nothing reads it: set `requiresConfirmation: true` on the record (or `ai.requiresConfirmation: true` on the action) to have its calls confirmed;
+  - `requiresConfirmation: false`: the key only asks for a confirmation and `false` would lower nothing, so omit it;
+  - either key on a record with no `binding`.
+  
+  A refused call answers the action door's `428 ACTION_CONFIRMATION_REQUIRED`, so a host asks the person and retries with `confirm: true`, as it does for an action's own flag. No tool record runs yet: no host calls the tool-record door until the cloud registration ships. The upgrade entry `tool-record-binding-required` now names `effect` on a flow binding in its surface, replacement and acceptance text.
+  
+  `@objectstack/platform-objects`: the metadata-form translation bundles gain the tool form's `effect` row (label and help text), regenerated by `check-i18n-bundles --write`, translated in every locale.
+  
+  `@objectstack/cli`, `@objectstack/metadata-protocol`, `@objectstack/metadata`, `@objectstack/objectql`: test fixtures only — their flow-bound tool records declare `effect` (and one served-schema property count moves 15 → 17); nothing they publish changes. `@object-ui/console`: the tool preview sample's flow binding declares `effect: 'read'`, and Studio's New AI Tool form (built from the private `@object-ui/app-shell`) asks for `effect` after the binding, so a flow-bound tool can be saved from the create form. The tool form draws the `effect` row only under a flow binding (`visibleWhen`); a value left by a switch from a flow to an action stays drawn, marked as not in effect, with a one-click clear.
+  
+  `@objectstack/lint`: comment only — the AI tool-record rule's header no longer says the policy keys are refused at parse.
 - f796089: fix(spec,metadata-protocol)!: retire the seed modes `insert` and `replace`, which inserted every record again on each replay
   
   Clause-②: no (narrowing)
@@ -617,16 +202,184 @@
   Also in `@objectstack/metadata-protocol`:
   
   - `SysMetadataRepository.restoreVersion` takes `refusePlatformRecord: true` to ask `refusePlatformRecordRestore` (`@objectstack/metadata`) on the row it writes; the undo writes do not pass it.
+- d58bf7a: feat(spec)!: a knowledge source is a governed metadata type, `knowledge_source`, loaded by the knowledge service
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #37310. Here only the enumeration row: `skills/objectstack-platform/SKILL.md` lists the new top-level key `knowledgeSources`, and `skills/objectstack-ai/SKILL.md`'s compiled `supportKb` example writes `name` and `content`, because the 18 spelling no longer parses.
+  
+  <!-- adr-0087: registered knowledge-source-id-to-name, knowledge-source-content-fields-to-content, knowledge-source-inert-keys-removed, knowledge-source-content-lists-fields, knowledge-source-file-http-kinds-retired, knowledge-source-inert-keys-retired, knowledge-source-registration-governed -->
+  
+  ADR-0161 K4, K5, K6 and K8 item 4 (#37304).
+  
+  **BREAKING.** A knowledge source written for 18 is refused at parse until it is moved. `os migrate meta --from 18` lists every edit and `--write` applies the ones it can prove.
+  
+  | Wrote (18) | Write instead (19) |
+  |:--|:--|
+  | `id: 'support_kb'` | `name: 'support_kb'` (the value is unchanged, so the index is found again and nothing is rebuilt) |
+  | `source.contentFields: ['title', 'body']` | `source.content: ['title', 'body']` |
+  | `contentFields: ['*']` | `content` with every field named (a hand edit: only the author knows which fields may leave the row store) |
+  | `embedding`, `vectorStore`, `adapterConfig`, `refresh.cron` | delete the key: nothing read it |
+  | `source.kind: 'file'` or `'http'`, with `prefix`, `mimeTypes`, `urls`, `userAgent` | a source indexes the records of one object (`kind: 'object'`); a file or URL source has no replacement |
+  | `knowledge.indexDocument(…)`, `knowledge.deleteDocument(…)` | no call: the service builds every document from the records a source selects; `reindexSource` rebuilds a source |
+  | `KnowledgeServicePlugin({ sources: [{ id, … }] })`, `registerSource({ id, … })` | the same call with the 19 shape, or the source shipped as metadata in the stack's `knowledgeSources` |
+  
+  What changes:
+  
+  - **The type.** `knowledge_source` is registered in the metadata type registry with the one schema `KnowledgeSourceSchema`; a stack carries its sources in the new top-level collection `knowledgeSources`, in `*.knowledge-source.ts` or `.yml` files. An item can be created and changed at run time (Studio, MCP); it takes no environment overlay. Studio's menu lists the type, and the metadata form bundles carry its label in every locale. Two packages may each ship a source of one name (ADR-0150, addendum of 2026-11-25): each has its own index, and `search_knowledge` lists a package's source as `NAMESPACE-NAME` and takes that spelling in `sourceIds`.
+  - **The schema is strict.** An undeclared key is refused, never dropped. `content` is a non-empty list of field names; an empty-string member is refused, and `'*'` is refused with the instruction to list the fields: embedding is egress, and the wildcard sent every text field of a record to the embedder, including one added to the object later. Credential-class and `internal` fields stay unindexed even when named.
+  - **The loader.** `KnowledgeServicePlugin` reads the published items when it starts and follows the type while it runs: an added source is registered and built when a build is due; a changed one is registered again, and a changed `where` or `metadataFields` rebuilds inside the generation while a changed `content` or `split` builds a new one; a removed one is unregistered and its index dropped. The reap guard now follows the sources, so a retention delete on an object first indexed by a source added after boot de-indexes the row. A deployment that holds an item and mounts no knowledge service says so once at boot, naming the items.
+  - **`IKnowledgeAdapter.dropSource?(ctx)`** removes everything an adapter holds for a source: every generation, the one under construction included, and what it recorded about the index. `knowledge-memory`, `knowledge-pgvector` and `knowledge-turso` implement it, and the contract suite (`@objectstack/service-knowledge/testing`) takes a new `implements.dropSource` declaration. Over an adapter without it, a removed source's index is kept and the service says so once. An adapter is handed the source's index key as `ctx.source.name` (it was `ctx.source.id`): the bare name for a source no package holds, so an existing index is found under the same key.
+  - **A capability of its own.** New platform capability `manage_knowledge_sources`: a write of a `knowledge_source` through `/meta` (REST and the dispatcher: save, publish, rollback, delete) and through the MCP draft door needs it beside `manage_metadata`. Platform administrators hold it by default; a grant on the indexed object's records does not imply it. A caller without it is refused `403 PERMISSION_DENIED`, naming the capability. The package doors ask it too: every write to an existing package that holds a knowledge source (an item, a pending draft, or for the commit revert and the rollback a commit that touched one) needs the capability: enable, disable, publish, publish-drafts, discard-drafts, the commit revert, rollback, revert, adopt-orphans, duplicate, the manifest update and delete. A package that holds none is written as before. The install door is not asked, and neither is ensure-customization, which writes nothing of the base and creates an empty pair. For a caller without the capability the doors read the package's holding before their own request checks, so such a caller hears this `403` ahead of a `400`, `404` or `422` the door would have answered for the same request; a holding that cannot be read refuses `503` and changes nothing (a host with no metadata store holds none). A duplicate also admits each knowledge source it copies for the caller (source admission, below), and refuses the whole copy when one is refused.
+  - **Source admission at save.** Those same doors save a source only when its author may themselves search what it would index: an object of a disabled package, an object the API does not serve for `search`, a system object without `enable.aiReadable`, or a field the author may not query refuses the save `403`, naming the object or the field; a verdict that cannot be reached, or a knowledge service that is registered and cannot be resolved, refuses `503`. The fields judged are the ones the source serves and the ones its `where` reads, at save and at search: a source whose `where` reads a field a caller may not query is not searched for that caller. Over MCP it is the human who is judged. Where no knowledge service is mounted there is nothing to ask, and the save goes on.
+  - **One name, one source.** `KnowledgeServicePlugin({ sources })` and `registerSource` stay a door for the same schema and parse with it: a retired key is refused with its prescription (`400 VALIDATION_ERROR`), not converted. A source registered in code belongs to no package. It shares one slot with an environment-authored item of the same name, and the second of the two to arrive is refused `409 RESOURCE_CONFLICT`, naming both doors; a metadata item reloading its own earlier version is not a second arrival.
+  - **The push door leaves.** `IKnowledgeService.indexDocument` and `deleteDocument` are removed, with the `file` / `http` branches that served them. They are runtime-interface-only members with no metadata form, so the compiler reports each call (`TS2339`).
+  - **Removed exports**, twelve, all from `@objectstack/spec/ai`. The whole `embedding` module leaves with `embedding` and `vectorStore`, because the knowledge source was its only composer: `EmbeddingModelSchema`, `VectorStoreSchema`, `VectorStoreProviderSchema` and the types `EmbeddingModel`, `VectorStore`, `VectorStoreProvider`. The source kinds leave with `file` and `http`: `FileKnowledgeSourceSchema`, `HttpKnowledgeSourceSchema`, `KnowledgeSourceKindSchema` and the types `FileKnowledgeSource`, `HttpKnowledgeSource`, `KnowledgeSourceKind`. None has a replacement; an import of one is a compile error.
+  - **CLI.** `os knowledge status` prints the package that holds a source and no longer prints a source kind.
+- 6679160: fix(metadata)!: a version the platform registered is never restored into a package's row, and adopting orphans leaves the platform's own record where the platform keeps it
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no `skills/` page teaches restoring a platform-registered version, adopting orphans over the platform's record, or `listPackageBindings`
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No schema key, accepted value or metadata type is added, removed, renamed or re-shaped, and no stored row is rewritten. What moves is that the three restore doors refuse a restore they wrote before, and that the adoption of orphans leaves one kind of row it rebound before; there is nothing for a migration to rewrite and no tombstone. -->
+  
+  **BREAKING**, in two places, each a write that happened before and is now refused or left out:
+  
+  - **A version the platform registered is never restored into a package's row**, at all three restore doors: the metadata service's `rollback`, and the metadata protocol's `rollbackMetaItem` and the restore limb of `revertCommit`. Refused with `409 RESOURCE_CONFLICT`, naming the fix, nothing written (`revertCommit` reports the item in `failed[]` and still reverts the commit's other items). Before, once the platform had withdrawn its record of a name, the name's one remaining holder was a package, a version attributed to the environment counted as that package's, and a rollback (naming the package or bare) wrote the platform's body into the package's row; `revertCommit` of a package's commit did the same wherever the commit's version was one the platform registered.
+    What to do: to make that body the package's item, save it again naming the package.
+  - **`POST /api/v1/packages/:id/adopt-orphans` (`reassignOrphanedMetadata`) leaves the platform's own record**, the package-less row whose body carries the platform's mark: it is the record the platform registers at every boot, not an orphan. Before, the adoption rebound it to the target package, mark and all. Every other orphan is adopted as before.
+    What to do: nothing.
+  
+  Also in `@objectstack/metadata`:
+  
+  - `isPlatformRecordRow(row)` is exported: the one reader of whether a stored row is the platform's own record (its package column names no package, its body carries the platform's mark and names none), asked by `refusePlatformRecordRestore`, the metadata protocol's overlay census and its adoption of orphans, so they cannot disagree. `refusePlatformRecordRestore` now reads a row bound to a package by its column as that package's, whatever its body keeps, and takes an optional fourth argument, the version a restore would write and the package whose row it writes.
+  - The refusal of a restore whose row is the platform's own record now says that re-saving a version's body as the environment's own item holds until the platform's next registration at boot writes its record back.
+  - `listPackageBindings` names a loader that the read lost once in `errors`, and does not read that loader's rows a second time.
+- 9609c13: feat(spec)!: retire the `ask_ai` action type — the shell's 「问 AI」 entry is the one way into the assistant
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #37857
+  
+  <!-- adr-0087: registered action-type-ask-ai-removed, ui-action-type-ask-ai-retired -->
+  
+  **BREAKING** enum value removal on `ActionType` (`@objectstack/spec/ui`), ADR-0160 D7 as its seventh amendment rules. `ask_ai` was published only on the 19 prerelease line (`19.0.0-next.0`) and in no stable release; it leaves before 19.0.0 with no compatibility shim. A button per page is a second entry to the assistant, and the shell's 「问 AI」 entry in the page header already opens on the record in view. The accepted cost: a list row has no ask-AI action of its own.
+  
+  | FROM | TO |
+  |:--|:--|
+  | `{ name: 'ask_about_case', type: 'ask_ai', locations: ['record_page'] }` | nothing: delete the action and every reference to it; the shell's 「问 AI」 entry opens on the record |
+  | `{ type: 'action:button', properties: { actionType: 'ask_ai' } }` | nothing: delete the row |
+  
+  The one-line fix: delete each `ask_ai` action and every name that points at it (a page header's `actions`, a list view's `rowActions` / `bulkActions`, a related list's `actions`, a quick-actions list, a record alert's `actionName`, an app navigation entry). `os migrate meta --from 18` lists the edits; `--write` deletes an `ask_ai` action that nothing in the stack names and every inline row and container member that spells it, and leaves a named one, with its references, for you to delete by hand.
+  
+  - **`@objectstack/spec`**: every slot that takes an action type refuses `ask_ai` with one prescription: a declared or inline action's `type`, an `action:button` / `action:icon` row's `actionType`, an `action:group` / `action:menu` member's `type`, and a dashboard header action's `actionType`. The D2 conversion `action-type-ask-ai-removed` (retired from the load path) deletes, over sources, only what nothing names and, at rest (stored rows, built artifacts), every `ask_ai` action, row and member. The D3 entry `ui-action-type-ask-ai-retired` names what is done by hand. `applyConversionsToStoredItem` now answers `undefined` when the chain leaves no item of a row, which a stored `action` row of this type is; `ConversionContext` gains `atRest`. `ActionSchema`'s ask_ai refinements and the dashboard's record-less refusal leave with the type.
+  - **`@objectstack/metadata-protocol`**, **`@objectstack/metadata`**, **`@objectstack/core`**, **`@objectstack/service-datasource`**: a stored row the seam yields no item of is registered and served as nothing. The database loader still finds it by name, so `DELETE /api/v1/meta/action/<name>` removes it, and `migrateStoredMetadata` lists it `skipped` with that instruction instead of re-saving it.
+  - **`@objectstack/runtime`**: the action-execution branches for `ask_ai` are gone.
+  - **`@object-ui/core`**: `ActionRunner.setAssistantFocusHandler`, `ActionRunner.drawsAction`, `ActionRunner.bulkRefusal`, `isAskAiAction` and the `AssistantFocus` / `AssistantFocusHandler` types are removed; `ActionEngine` no longer filters undrawn actions or refuses a bulk run of one.
+  - **`@object-ui/react`**: `<ActionProvider onAskAi>` and `useDrawsAction()` are removed.
+  - **`@object-ui/components`**, **`@object-ui/plugin-grid`**, **`@object-ui/plugin-detail`**: the renderers drop their drawn-action gates.
+  - **`@object-ui/app-shell`**: `setChatFocus` and its `follow` option are removed; the conversation's record pin is set from the composer chip only. `useAskAiHandler`, `AiSurfaceState.focusServed` and the catalog `focus` lookup behind them leave with the type. This also closes #37827, the record page that dropped the shell's ask-AI handler: there is no handler left to drop.
+  
+  Correction to two prerelease notes already published in `19.0.0-next.0` (`.changeset/pre/37142-ask-ai-action-type.md` and the `setChatFocus` line of `.changeset/pre/36999-conversation-focus.md`): the `ask_ai` action type and the `setChatFocus` setter they announce do not ship in 19.0.0. The in-composer record pin from #36999 stays.
+- 9a13387: fix(deps): the fixed releases for seven advisories, and better-auth 1.7.29
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A downstream install now resolves the fixed release of every dependency these packages declare that `pnpm audit` flagged:
+  
+  - `fast-xml-parser` 5.12.1 (GHSA-7cfw-w2rf-f3jc): `@objectstack/driver-odata` declares `^5.12.1`; `@objectstack/plugin-auth` keeps its exact pin, now `5.12.1`, the same release `@better-auth/sso` resolves.
+  - `glob` 14.0.6 (GHSA-qxr8-q827-836c): `@objectstack/metadata` and `@object-ui/cli` declare `^14.0.6`.
+  
+  The same release refreshes four runtime dependencies to their latest patch level:
+  
+  - `better-auth` and the `@better-auth/*` family 1.7.12 → 1.7.29 (`@objectstack/plugin-auth`, `@object-ui/auth`), still exact. The upstream releases in between include stricter session revocation (a revoke or sign-out that a hook vetoes now fails instead of reporting success, and revoking a session expires its cookies), an origin check on anonymous sign-in, headers and cookies set by a `hooks.before` hook now reaching the response, and stricter organization role and invitation handling. Every symbol `@objectstack/plugin-auth` imports is still exported.
+  
+    What changes for an auth client, from the vendor:
+    - The address-change link (`GET /verify-email` with a change-email token) no longer signs anyone in. The new address is marked verified only when the address being left was verified.
+    - A refused authorization-code exchange whose session has ended now leaves the code unspent. The same code keeps answering `400 invalid_request` (`session no longer exists`) until it expires, and it can never mint a token.
+    - Registering a native OAuth client with a plain-http, non-loopback redirect URI is still refused `400 OAUTH_REGISTER_FAILED`. `details.upstreamError` now names `invalid_redirect_uri`.
+    - Only an organization role that may create invitations may list them. `GET /organization/list-invitations` refuses every other role `403 YOU_ARE_NOT_ALLOWED_TO_LIST_INVITATIONS`, and `get-full-organization` answers it no invitations; this includes `member` and `external`. A pending invitation id works as a join link, so it is shown only to roles that could mint one. A person's own received invitations stay on `GET /organization/list-user-invitations`.
+  
+    What `@objectstack/plugin-auth` keeps as it was:
+    - The texted sign-in and reset codes are read under the vendor's new identifiers. A password reset by texted code completes, and the checks that read those codes still apply: the account a reset names, and a code texted before a credential change being ended.
+    - A blank invitation role or an empty entry in a role list (`"member,"`) is still refused `400 ROLE_NOT_FOUND` with the sentence that says the role is empty. The vendor now drops empty entries itself.
+    - A locked account's address-change link is still refused with the lockout answer, and the address does not move.
+    - An address-change link opened without signing in, for an account enrolled in a second factor, still does not move the address: it is refused `401 UNAUTHENTICATED` ("Sign in to confirm the address change"), and no session is issued. Before, the link met the second-factor challenge; it no longer signs anyone in. Signed in, the link works as before; an account with no second factor follows the vendor's link.
+    - The remove-member owner guard reads both roles the way the vendor now does: trimmed, with empty entries dropped.
+  - `nodemailer` `^10.6.2` (`@objectstack/plugin-email`).
+  - `@modelcontextprotocol/sdk` `^1.32.2` (`@objectstack/mcp`, `@objectstack/connector-mcp`).
+  
+  The transitive `ws`, `cross-spawn` and `minimatch` advisories, and `undici` 8.14.0, are fixed in this repository's own install only; nothing published declares them. No API or export of these packages changes.
+- de8d2c3: fix(metadata): the platform's withdrawal of a stored row asks the one reader of the platform's own record
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an environment whose `sys_metadata` holds a row bound to a package by its column while its body still carries the platform's mark (a row an earlier adoption rebound).
+  
+  - **Before:** the platform's withdrawal of an item outside the by-package types read the mark off the stored body only, so it deleted such a row, which is the package's.
+  - **Now:** the withdrawal, the by-package withdrawal and the write that judges whether a package's first row takes over the platform's row ask `isPlatformRecordRow`, the reader the restore refusal already asks: a row bound to a package by its column is that package's and stays.
+- 2ef8735: fix(metadata): metadata is served from the compiled artifact and stored metadata, and a metadata file read or written by name stays inside the loader's root
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  **BREAKING** for an app that keeps metadata as loose files in directories named after a metadata type: FROM `MetadataPlugin` reading those files by default TO reading them only with `filesystemLoader: true`.
+  
+  **What changes for you.** An app's metadata is served from its compiled artifact (`objectstack.json`, built from the app's TypeScript source) and from stored metadata (what Studio and the save doors write). `MetadataPlugin` no longer reads metadata files placed under a directory of your project named after a metadata type (for example `view/my_view.json`) unless you opt in with the new `filesystemLoader: true` option. `os serve`, `os start`, `os dev` and `os verify` do not opt in.
+  
+  **How to migrate.** If your app kept metadata as loose files in such directories, move each one into your TypeScript source (for example into `defineStack({ views: [...] })` or a `*.view.ts` file) and run `os build`. To keep reading the files for now, construct `MetadataPlugin` with `filesystemLoader: true`.
+  
+  When files are read, by the opt-in or by a `NodeMetadataManager` you construct yourself, an item is read or written by name only under the directory of its type inside the root:
+  
+  - A type is one directory name with no glob characters. A name may contain `/` to reach a nested file under its type directory.
+  - No part of a type or name may be empty, absolute, contain a backslash or NUL, begin with `.`, consist only of dots and spaces, or be `node_modules`.
+  - A file is read only at its real path, and only when that path is inside the root after symbolic links are followed. A file is written only in a directory that is inside the root after symbolic links are followed, and a by-name save writes only a target (and, when asked for, a backup) that does not exist yet or is inside the root after symbolic links are followed; its temporary file never reuses a name a file already holds.
+  - A `NodeMetadataManager` that has a type registry reads a directory as metadata only for a type it knows exactly. A manager with no type registry reads every type. Its `filesystemLoader: false` option makes it read and watch no metadata files at all, even with `watch: true`.
+  
+  A read that breaks these rules is answered as not found, the same as a missing item. A by-name save that breaks them is refused before anything is written. An explicit `path` passed to `FilesystemLoader.save()` is used as given. The file-system metadata repository (`@objectstack/metadata-fs`) follows the same name rules.
+  
+  <!-- adr-0087: not-required (runtime-interface-only packages/metadata/src/plugin.ts#MetadataPluginOptions) the changed default belongs to a runtime plugin option with no metadata surface, so the ledger has nothing to rewrite; the opt-in and the move into source are stated above -->
+- 29588f4: fix(metadata): `RemoteLoader` sends `type` and `name` each as exactly one encoded path segment
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) a runtime loader's accepted request names narrow; no metadata key, value or stored row changes, so there is nothing for an upgrader to migrate -->
+  
+  **BREAKING** (runtime loader, no metadata surface): FROM `RemoteLoader` accepting any `type` / `name` string TO each sent as exactly one percent-encoded path segment under the configured base URL, with an empty, `.` or `..` value refused before any request.
+  
+  - An item name can now only address its own item on the configured server. Every by-name request (`load`, `exists`, `stat`, `save`), the collection request (`loadMany`, `list`) and the `path` a save reports are spelled from one shared helper.
+  - A refused value is a miss for a read (`load` answers `{ data: null }`, `exists` answers `false`, `stat` answers `null`, `loadMany` / `list` answer `[]`) and a thrown refusal for `save`.
+  - Ordinary names (letters, digits, `_`, `-`, `.` inside a name) are requested at exactly the URL they were before. A name carrying a reserved character is now sent percent-encoded as one segment; a remote server reads it back with its ordinary path decoding.
+- Updated dependencies [2fa5aec]
+- Updated dependencies [18cba2c]
+- Updated dependencies [1a55571]
+- Updated dependencies [c7478b3]
+- Updated dependencies [0296d97]
 - Updated dependencies [8236d9b]
 - Updated dependencies [1d28405]
 - Updated dependencies [b02484e]
 - Updated dependencies [7a3f86c]
 - Updated dependencies [9abc732]
+- Updated dependencies [80ff391]
 - Updated dependencies [52a2398]
+- Updated dependencies [b503291]
+- Updated dependencies [f38a3ca]
+- Updated dependencies [1cbcf46]
 - Updated dependencies [1c05546]
+- Updated dependencies [38f702c]
 - Updated dependencies [42b4d09]
+- Updated dependencies [22e1089]
 - Updated dependencies [4ffe9d3]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
+- Updated dependencies [c2a3e61]
 - Updated dependencies [b38e133]
+- Updated dependencies [34f7078]
 - Updated dependencies [f796089]
 - Updated dependencies [8f49499]
 - Updated dependencies [b68f9ae]
@@ -634,7 +387,10 @@
 - Updated dependencies [8e46424]
 - Updated dependencies [f4dbcc2]
 - Updated dependencies [9c29d73]
+- Updated dependencies [4d5cfa9]
 - Updated dependencies [0739dee]
+- Updated dependencies [0b539b6]
+- Updated dependencies [bb76b8c]
 - Updated dependencies [89364b4]
 - Updated dependencies [dfc6bbf]
 - Updated dependencies [97b9d1e]
@@ -648,8 +404,13 @@
 - Updated dependencies [4b1eb0e]
 - Updated dependencies [c0716ed]
 - Updated dependencies [7bd5d28]
+- Updated dependencies [cf4d9b2]
 - Updated dependencies [8856afc]
+- Updated dependencies [d9bc148]
 - Updated dependencies [9062756]
+- Updated dependencies [c42a045]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
 - Updated dependencies [cdb327f]
 - Updated dependencies [6ffa816]
 - Updated dependencies [09ba0c7]
@@ -657,6 +418,7 @@
 - Updated dependencies [e75a528]
 - Updated dependencies [5dd856f]
 - Updated dependencies [5dd856f]
+- Updated dependencies [be2df75]
 - Updated dependencies [61722e9]
 - Updated dependencies [8384d18]
 - Updated dependencies [f6902e9]
@@ -677,7 +439,9 @@
 - Updated dependencies [f7b172f]
 - Updated dependencies [a0b01fa]
 - Updated dependencies [5d2ce34]
+- Updated dependencies [ab04434]
 - Updated dependencies [59392ed]
+- Updated dependencies [74a15cb]
 - Updated dependencies [c99156e]
 - Updated dependencies [c8e9bec]
 - Updated dependencies [7ee7a61]
@@ -692,6 +456,7 @@
 - Updated dependencies [4fb7169]
 - Updated dependencies [d953558]
 - Updated dependencies [af566c2]
+- Updated dependencies [81f2ff8]
 - Updated dependencies [cedc094]
 - Updated dependencies [bb1c55d]
 - Updated dependencies [d7c257e]
@@ -708,16 +473,22 @@
 - Updated dependencies [8df7bf2]
 - Updated dependencies [170ca48]
 - Updated dependencies [d33bf5a]
+- Updated dependencies [ad3d04f]
 - Updated dependencies [236c804]
 - Updated dependencies [c261a7c]
+- Updated dependencies [58570d8]
 - Updated dependencies [f548bdc]
 - Updated dependencies [e72f2aa]
 - Updated dependencies [f2a990b]
 - Updated dependencies [a23164e]
 - Updated dependencies [8c5a81e]
+- Updated dependencies [81c68b3]
 - Updated dependencies [6db1dc2]
 - Updated dependencies [78437e2]
+- Updated dependencies [751e839]
 - Updated dependencies [ed4d322]
+- Updated dependencies [eb683b8]
+- Updated dependencies [c06dac7]
 - Updated dependencies [0628e08]
 - Updated dependencies [b7fe94a]
 - Updated dependencies [0b2118f]
@@ -729,6 +500,7 @@
 - Updated dependencies [ad92dfd]
 - Updated dependencies [bb89b2d]
 - Updated dependencies [8da2b7e]
+- Updated dependencies [abf1eeb]
 - Updated dependencies [ec545de]
 - Updated dependencies [7c9b22b]
 - Updated dependencies [9742142]
@@ -740,7 +512,9 @@
 - Updated dependencies [70d07fd]
 - Updated dependencies [73f2cf4]
 - Updated dependencies [60e79ed]
+- Updated dependencies [561fe12]
 - Updated dependencies [595844b]
+- Updated dependencies [f722411]
 - Updated dependencies [28588d0]
 - Updated dependencies [3b58921]
 - Updated dependencies [c45dd80]
@@ -748,6 +522,8 @@
 - Updated dependencies [cb2d6aa]
 - Updated dependencies [d463c46]
 - Updated dependencies [7501d0c]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
 - Updated dependencies [45ef94e]
 - Updated dependencies [573a376]
 - Updated dependencies [cbc06ff]
@@ -755,13 +531,25 @@
 - Updated dependencies [d24e4ab]
 - Updated dependencies [f66340a]
 - Updated dependencies [fed637c]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
+- Updated dependencies [37c9ccb]
 - Updated dependencies [7a7ab47]
+- Updated dependencies [c23e556]
 - Updated dependencies [08f4bad]
+- Updated dependencies [c3a4a30]
 - Updated dependencies [70f454a]
 - Updated dependencies [8644ce7]
 - Updated dependencies [8aecf6d]
+- Updated dependencies [b4c99b8]
 - Updated dependencies [8ddadc1]
 - Updated dependencies [a03bc4e]
+- Updated dependencies [a56e1da]
+- Updated dependencies [27ee984]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [b1c41e5]
+- Updated dependencies [ea1b70a]
+- Updated dependencies [10321fa]
 - Updated dependencies [021524c]
 - Updated dependencies [129e637]
 - Updated dependencies [13f5466]
@@ -778,11 +566,13 @@
 - Updated dependencies [4f9a3f8]
 - Updated dependencies [1cda7ea]
 - Updated dependencies [9c57bd2]
+- Updated dependencies [43ae80e]
 - Updated dependencies [5078f2f]
 - Updated dependencies [01967c3]
 - Updated dependencies [5078f2f]
 - Updated dependencies [8b1841f]
 - Updated dependencies [012f0a1]
+- Updated dependencies [dedc16c]
 - Updated dependencies [227e952]
 - Updated dependencies [422df61]
 - Updated dependencies [06c1f54]
@@ -792,14 +582,20 @@
 - Updated dependencies [0439a04]
 - Updated dependencies [5bf7242]
 - Updated dependencies [f92d271]
+- Updated dependencies [adb65d1]
+- Updated dependencies [adb65d1]
 - Updated dependencies [3d4f423]
 - Updated dependencies [d7f299c]
 - Updated dependencies [f9fda2a]
 - Updated dependencies [91138ec]
 - Updated dependencies [9981f27]
+- Updated dependencies [87af66e]
 - Updated dependencies [3801775]
 - Updated dependencies [40570d6]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
 - Updated dependencies [2a6f26a]
+- Updated dependencies [ddd5941]
 - Updated dependencies [b7dee0e]
 - Updated dependencies [68250f6]
 - Updated dependencies [fd462c5]
@@ -807,22 +603,277 @@
 - Updated dependencies [6831e04]
 - Updated dependencies [efaafe3]
 - Updated dependencies [875ae40]
+- Updated dependencies [1de73c0]
 - Updated dependencies [da50177]
+- Updated dependencies [fe0473d]
 - Updated dependencies [7e9c50c]
+- Updated dependencies [6f82fd0]
 - Updated dependencies [5cf9941]
 - Updated dependencies [204356a]
 - Updated dependencies [59571b2]
 - Updated dependencies [c94191d]
 - Updated dependencies [ebac615]
+- Updated dependencies [d58bf7a]
+- Updated dependencies [dbe0716]
+- Updated dependencies [3550665]
 - Updated dependencies [98b17fe]
+- Updated dependencies [148c6eb]
+- Updated dependencies [bebc2cf]
 - Updated dependencies [8d60333]
 - Updated dependencies [db46566]
+- Updated dependencies [0a71cde]
 - Updated dependencies [66452df]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [038ccf5]
 - Updated dependencies [2776e88]
+- Updated dependencies [c3da753]
+- Updated dependencies [191235b]
+- Updated dependencies [9a65a48]
+- Updated dependencies [9b99640]
+- Updated dependencies [712df42]
+- Updated dependencies [33a0d4f]
 - Updated dependencies [083e040]
+- Updated dependencies [579b857]
+- Updated dependencies [50b4bf8]
+- Updated dependencies [6b7b305]
+- Updated dependencies [91875c7]
+- Updated dependencies [520cf3f]
+- Updated dependencies [1bc265f]
+- Updated dependencies [39fafc0]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [b1490f2]
+- Updated dependencies [44ccf94]
+- Updated dependencies [1dbf19a]
+- Updated dependencies [7d6742a]
+- Updated dependencies [14badad]
+- Updated dependencies [f4d6bc5]
+- Updated dependencies [3e87d7b]
+- Updated dependencies [8071f35]
+- Updated dependencies [f07d63a]
+- Updated dependencies [709a087]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [54dc93a]
+- Updated dependencies [3c53b85]
+- Updated dependencies [56c9cae]
+- Updated dependencies [5df10ec]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [c826e8a]
+- Updated dependencies [8fbae19]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [b620c4b]
+- Updated dependencies [7870900]
+- Updated dependencies [98099ea]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [0b87f12]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [da08375]
+- Updated dependencies [b316afa]
+- Updated dependencies [8b47659]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [d769237]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [a145e24]
+- Updated dependencies [d59478f]
+- Updated dependencies [6e2a8f2]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [d085e6c]
+- Updated dependencies [bd46e3d]
+- Updated dependencies [9da8804]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [216524a]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [a549983]
+- Updated dependencies [61cde6d]
+- Updated dependencies [ba2d960]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [6c5a317]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f5f77c8]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [f19ee34]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [a5fe764]
+- Updated dependencies [d042837]
+- Updated dependencies [af457fe]
+- Updated dependencies [c35318c]
+- Updated dependencies [1dccbb1]
+- Updated dependencies [babd67f]
+- Updated dependencies [62eecbc]
+- Updated dependencies [b993a58]
+- Updated dependencies [e542b7b]
+- Updated dependencies [a5e71ae]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [2d6102c]
+- Updated dependencies [4b57756]
+- Updated dependencies [0346b57]
+- Updated dependencies [f13adae]
+- Updated dependencies [e6b424b]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [94b3463]
+- Updated dependencies [5704d13]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [643519b]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [3872243]
+- Updated dependencies [147f389]
+- Updated dependencies [d7d4605]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [f950e92]
+- Updated dependencies [fc198b2]
+- Updated dependencies [44d0f88]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d78a817]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [fc7534a]
+- Updated dependencies [77d1564]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [f28c39f]
+- Updated dependencies [7341b89]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [0c45d66]
+- Updated dependencies [c19307a]
+- Updated dependencies [b706ec6]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1e0063f]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [724b369]
+- Updated dependencies [c9ea363]
+- Updated dependencies [8c023b2]
+- Updated dependencies [d07ece7]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [726956e]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d6508b1]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [54e71e9]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [011532e]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [3adf532]
+- Updated dependencies [d99b3da]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [2475dac]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [2affdcd]
+- Updated dependencies [28d9947]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [91734b2]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [860fa47]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [33a4274]
+- Updated dependencies [b82e007]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [5c80f89]
+- Updated dependencies [00347b5]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [a071255]
+- Updated dependencies [01e2725]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [5d8d69d]
 - Updated dependencies [66c854d]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [98a4b0c]
 - Updated dependencies [372ce7c]
 - Updated dependencies [c059e60]
+- Updated dependencies [398a798]
+- Updated dependencies [57357ab]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [fd06b7a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [2ef8735]
+- Updated dependencies [babd660]
 - Updated dependencies [df8a1b8]
 - Updated dependencies [75925e1]
 - Updated dependencies [7d50dc8]
@@ -830,16 +881,20 @@
 - Updated dependencies [20d025f]
 - Updated dependencies [64b278e]
 - Updated dependencies [695b9db]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
 - Updated dependencies [ecd4b2b]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
 - Updated dependencies [d280de9]
 - Updated dependencies [f9dd033]
 - Updated dependencies [6296909]
 - Updated dependencies [660e7cd]
-  - @objectstack/spec@19.0.0-next.0
-  - @objectstack/types@19.0.0-next.0
-  - @objectstack/core@19.0.0-next.0
-  - @objectstack/metadata-core@19.0.0-next.0
-  - @objectstack/metadata-fs@19.0.0-next.0
+  - @objectstack/spec@19.0.0
+  - @objectstack/types@19.0.0
+  - @objectstack/core@19.0.0
+  - @objectstack/metadata-core@19.0.0
+  - @objectstack/metadata-fs@19.0.0
 
 ## 18.6.0
 

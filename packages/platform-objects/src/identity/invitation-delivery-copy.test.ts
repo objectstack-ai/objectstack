@@ -121,6 +121,19 @@ describe('the invite actions answer by delivery outcome', () => {
     expect(copy.link_only).toContain(INVITEE);
   });
 
+  // The answer leaves before a queued send is delivered, and an inline send
+  // that fails is swallowed by the vendor's callback: the `sent` copy cannot
+  // know the mail went out, so it never says it did, and it sends the admin to
+  // the invitation's own delivery status instead.
+  it.each([
+    ['invite_user', INVITE_USER_OUTCOME_MESSAGES],
+    ['resend_invitation', RESEND_INVITATION_OUTCOME_MESSAGES],
+  ] as const)('%s: the sent copy does not claim delivery before the send result is known', (_name, copy) => {
+    expect(copy.sent).not.toMatch(/^Invitation (re)?sent\b/i);
+    expect(copy.sent).toMatch(/being sent/);
+    expect(copy.sent).toMatch(/delivery status/);
+  });
+
   // Accepting needs a verified address, so without mail the copied link admits
   // the sign-up only: the link_only copy never hands the admin Copy Invite Link
   // as the way in, in English or in any translated bundle.
@@ -244,6 +257,7 @@ describe('the new copy in the translated bundles', () => {
     const invite = (object: string) => bundleAction(bundle, object, 'invite_user')?.outcomeMessages;
     const resend = bundleAction(bundle, 'sys_invitation', 'resend_invitation')?.outcomeMessages;
     const copy = bundleAction(bundle, 'sys_invitation', 'copy_invitation_link');
+    const delivery = (bundle as Record<string, { fields?: Record<string, any> }>)?.sys_invitation?.fields;
     return [
       ...MIRRORS.flatMap(([name]) => [
         [`${name}.invite_user.outcomeMessages.sent`, invite(name)?.sent],
@@ -256,6 +270,9 @@ describe('the new copy in the translated bundles', () => {
       ['copy_invitation_link.resultDialog.description', copy?.resultDialog?.description],
       ['copy_invitation_link.resultDialog.acknowledge', copy?.resultDialog?.acknowledge],
       ['copy_invitation_link.resultDialog.fields.acceptUrl', copy?.resultDialog?.fields?.acceptUrl],
+      ...['label', 'help'].map((k) => [`fields.delivery_status.${k}`, delivery?.delivery_status?.[k]]),
+      ...['sending', 'sent', 'failed', 'not_sent'].map((v) => [`fields.delivery_status.options.${v}`, delivery?.delivery_status?.options?.[v]]),
+      ...['label', 'help'].map((k) => [`fields.delivery_error.${k}`, delivery?.delivery_error?.[k]]),
     ] as Array<[string, unknown]>;
   };
   const english = new Map(leaves(enObjects));
@@ -273,4 +290,131 @@ describe('the new copy in the translated bundles', () => {
       }
     });
   }
+});
+
+// ── sys_invitation.admit_invitation (ADR-0093 D1 amendment, ruling record
+// 7520317234): the row action that posts plugin-auth's
+// `organization/admit-invitation` for a pending invitation whose invitee
+// already has an account. The door runs add-member's platform-admin gate, so
+// the action is offered to that standing alone, on the rows
+// `copy_invitation_link` is offered on.
+
+describe('sys_invitation.admit_invitation', () => {
+  const admit = action(SysInvitation, 'admit_invitation');
+  const slot = (v: unknown) => templateSlotSource(v) ?? v;
+  // The session payload emits `isPlatformAdmin` for every principal (ADR-0095
+  // D3), `false` below the rung, so the refused grades carry it too.
+  const PLATFORM_ADMIN = { ...user([]), isPlatformAdmin: true };
+  const below = (subject: Record<string, unknown>) => ({ ...subject, isPlatformAdmin: false });
+  const pending = () => ({ id: 'inv_1', status: 'pending', expires_at: inADay(), email: 'b@example.com' });
+
+  it('posts the admit door with the row id as invitationId, on the row menu and the record header', () => {
+    expect(admit.type).toBe('api');
+    expect(admit.target).toBe('/api/v1/auth/organization/admit-invitation');
+    expect(admit.recordIdParam).toBe('invitationId');
+    expect(admit.locations).toEqual(['record']);
+    expect(admit.variant).toBe('primary');
+  });
+
+  it('declares the door\'s platform-admin gate where both action doors read it, and no membership reach', () => {
+    expect(admit.requiredPermissions).toEqual(action(SysMember, 'add_member').requiredPermissions);
+    expect(admit.requiresMembershipReach).toBeUndefined();
+  });
+
+  it('asks before running, and its toast reads the address the door answers', () => {
+    expect(slot(admit.confirmText)).toEqual(expect.any(String));
+    expect(slot(admit.confirmText)).toContain('{{ record.email }}');
+    // plugin-auth's door answers `{ success, data: { email, invitation, member } }`
+    // and the console unwraps `data`, so the toast's hole is `result.email`.
+    expect(slot(admit.successMessage)).toContain('{{ result.email }}');
+    expect(admit.refreshAfter).toBe(true);
+  });
+
+  it('declares no ai block: added after the ADR-0011 assessment, human-only until a ruling assesses it', () => {
+    expect(admit.ai).toBeUndefined();
+  });
+
+  it('is offered on a pending, unexpired row to a platform administrator', () => {
+    expect(offered(pending(), PLATFORM_ADMIN, ON, 'admit_invitation')).toBe(true);
+  });
+
+  it.each([
+    ['owner', below(OWNER)],
+    ['admin', below(ADMIN)],
+    ['delegated_admin', below(DELEGATE)],
+    ['member', below(MEMBER)],
+  ])('is not offered to an organization %s without platform-admin standing (the door refuses 403)', (_grade, current) => {
+    expect(offered(pending(), current, ON, 'admit_invitation')).toBe(false);
+  });
+
+  it.each(['accepted', 'rejected', 'canceled', 'expired'])('is not offered on a %s row', (status) => {
+    expect(offered({ ...pending(), status }, PLATFORM_ADMIN, ON, 'admit_invitation')).toBe(false);
+  });
+
+  it('is not offered on a row still pending after its expires_at, or without one', () => {
+    expect(offered({ ...pending(), expires_at: aDayAgo() }, PLATFORM_ADMIN, ON, 'admit_invitation')).toBe(false);
+    expect(offered({ id: 'inv_1', status: 'pending' }, PLATFORM_ADMIN, ON, 'admit_invitation')).toBe(false);
+    expect(offered({ ...pending(), expires_at: null }, PLATFORM_ADMIN, ON, 'admit_invitation')).toBe(false);
+  });
+
+  it('is hidden while cloud-managed and when the organization capability is off', () => {
+    expect(offered(pending(), PLATFORM_ADMIN, { organization: true, cloudManaged: true }, 'admit_invitation')).toBe(false);
+    expect(offered(pending(), PLATFORM_ADMIN, { organization: false, cloudManaged: false }, 'admit_invitation')).toBe(false);
+  });
+
+  const leaves = (bundle: unknown) => {
+    const a = bundleAction(bundle, 'sys_invitation', 'admit_invitation');
+    return [
+      ['label', a?.label],
+      ['confirmText', a?.confirmText],
+      ['successMessage', a?.successMessage],
+    ] as Array<[string, unknown]>;
+  };
+  const english = new Map(leaves(enObjects));
+
+  it('en carries every leaf', () => {
+    for (const [path, value] of english) expect(value, path).toBeTruthy();
+  });
+
+  for (const [locale, bundle] of TRANSLATED) {
+    it(`${locale} translates every leaf, keeping both template holes`, () => {
+      const got = new Map(leaves(bundle));
+      for (const [path, value] of got) {
+        expect(value, `${locale} ${path} missing`).toBeTruthy();
+        expect(value, `${locale} ${path} is the English source`).not.toBe(english.get(path));
+      }
+      expect(got.get('confirmText'), `${locale} confirmText`).toContain('{{ record.email }}');
+      expect(got.get('successMessage'), `${locale} successMessage`).toContain('{{ result.email }}');
+    });
+  }
+});
+
+// ── The invitation's mail delivery: `delivery_status` / `delivery_error`,
+// mirrored by plugin-auth from the invitation mail's `sys_email` row
+// (`invitation-delivery-outcome.ts`; the failed send that reaches them is
+// pinned on a real engine in plugin-auth `invitation-delivery-state.test.ts`).
+describe('sys_invitation shows its mail\'s delivery', () => {
+  const fields = (SysInvitation as unknown as { fields: Record<string, any> }).fields;
+  const views = (SysInvitation as unknown as { listViews: Record<string, any> }).listViews;
+
+  it('declares the delivery state with the four values plugin-auth writes, read-only', () => {
+    expect(fields.delivery_status.type).toBe('select');
+    expect(fields.delivery_status.readonly).toBe(true);
+    expect(fields.delivery_status.options.map((o: { value: string }) => o.value)).toEqual(['sending', 'sent', 'failed', 'not_sent']);
+    expect(fields.delivery_status.options.find((o: { value: string }) => o.value === 'failed').color).toBe('red');
+    expect(fields.delivery_error.readonly).toBe(true);
+  });
+
+  it('the Pending list shows the delivery state, on a desktop row and on a phone card', () => {
+    expect(views.pending.columns).toContain('delivery_status');
+    // A phone draws each row as a card whose subtitle reads `highlightFields`
+    // in order (the email is the title), not the view's columns.
+    const highlights = (SysInvitation as unknown as { highlightFields: string[] }).highlightFields;
+    expect(highlights.slice(0, 2)).toEqual(['email', 'delivery_status']);
+  });
+
+  it('Resend and Copy Invite Link are both offered on the record page', () => {
+    expect(action(SysInvitation, 'resend_invitation').locations).toContain('record');
+    expect(action(SysInvitation, 'copy_invitation_link').locations).toContain('record');
+  });
 });

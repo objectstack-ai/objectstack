@@ -53,6 +53,9 @@ export function ForgotPasswordPage() {
           }),
           phoneLabel: t('auth.forgotPassword.phoneLabel', { defaultValue: 'Phone number' }),
           phonePlaceholder: t('auth.forgotPassword.phonePlaceholder', { defaultValue: '+1 555 000 0000' }),
+          phoneDescription: t('auth.forgotPassword.phoneDescription', {
+            defaultValue: "Enter your phone number and we'll text you a verification code.",
+          }),
           otpCodeLabel: t('auth.forgotPassword.otpCodeLabel', { defaultValue: 'Verification code' }),
           otpCodePlaceholder: t('auth.forgotPassword.otpCodePlaceholder', { defaultValue: '6-digit code' }),
           sendOtpButton: t('auth.forgotPassword.sendOtpButton', { defaultValue: 'Get code' }),
@@ -64,6 +67,20 @@ export function ForgotPasswordPage() {
           newPasswordLabel: t('auth.forgotPassword.newPasswordLabel', { defaultValue: 'New password' }),
           newPasswordPlaceholder: t('auth.forgotPassword.newPasswordPlaceholder', {
             defaultValue: 'Enter a new password',
+          }),
+          // The served length rule's sentences, with the form's own `{min}` /
+          // `{max}` holes put back for it to fill.
+          newPasswordRuleHint: t('auth.passwordRule.atLeast', {
+            defaultValue: 'Use at least {{min}} characters.',
+            min: '{min}',
+          }),
+          newPasswordTooShortError: t('auth.passwordRule.tooShort', {
+            defaultValue: 'This password is too short. Use at least {{min}} characters.',
+            min: '{min}',
+          }),
+          newPasswordTooLongError: t('auth.passwordRule.tooLong', {
+            defaultValue: 'This password is too long. Use at most {{max}} characters.',
+            max: '{max}',
           }),
           resetButton: t('auth.forgotPassword.resetButton', { defaultValue: 'Reset Password' }),
           usePhoneResetText: t('auth.forgotPassword.usePhoneResetText', {
@@ -84,6 +101,12 @@ export function ForgotPasswordPage() {
           noDeliveryDescription: t('auth.forgotPassword.noDeliveryDescription', {
             defaultValue:
               "This deployment doesn't send email, so no password reset link can reach you. Ask an administrator: they can set a new password for you from Setup → Users & Organization → Users.",
+          }),
+          noDeliveryAdminHint: t('auth.forgotPassword.noDeliveryAdminHint', {
+            defaultValue: 'Are you the administrator? On the computer that runs the system, run:',
+          }),
+          noDeliveryAdminCommand: t('auth.forgotPassword.noDeliveryAdminCommand', {
+            defaultValue: 'objectstack user set-password <your email>',
           }),
           rememberPasswordText: t('auth.forgotPassword.rememberPasswordText', {
             defaultValue: 'Remember your password?',

@@ -2331,3 +2331,411 @@ describe('ADR-0150 D4 — an action route runs the handler of the item whose dec
         expect(ran).toEqual(['platform']);
     });
 });
+
+/**
+ * An addressed call (`/actions/_env/:object/:action`) is judged as the item
+ * its resolved owner key names, never as an item matched by name alone: the
+ * handler its dispatch reaches answers with the gates of every OTHER
+ * declaration that owns it (ADR-0066 D4), whatever name the routed object
+ * declares.
+ *
+ * Real: `ObjectQL` (registry and action engine), the protocol's execution
+ * read, the runtime's `HttpDispatcher` `/actions` door and the admitted
+ * sequence every door shares. Doubled: the row store under the protocol, the
+ * engine's store read, and the caller's execution context.
+ */
+describe('an addressed action call is judged as the item its resolved owner key names', () => {
+    const PREFIX = '/api/v1';
+    const body = { language: 'js', source: 'return 1;', capabilities: [] };
+    /** Which handlers ran, in order. */
+    let ran: string[] = [];
+    const freshEngine = () => {
+        engine = new ObjectQL();
+        engine.registry.logLevel = 'silent';
+        (protocol as any).engine.registry = engine.registry;
+        storedRows = [];
+        ran = [];
+        (engine as any).find = async (object: string, query: any) => {
+            if (object !== 'sys_metadata') return [];
+            const where: Record<string, any> = query?.where ?? {};
+            return storedRows.filter((row) => Object.keys(where).every((field) => {
+                if (field.startsWith('$')) throw new Error(`engine store double: combinator ${field} is not implemented`);
+                return row[field] === where[field];
+            }));
+        };
+    };
+    /** Package A's `account`, declaring `approve` gated on `owner_gate`, and A's handler for it. */
+    const packagedObject = () => {
+        packagedObjectDeclaration();
+        engine.registerAction('account', 'approve', () => { ran.push('alpha'); return 'ran alpha'; }, `app:${A}`);
+    };
+    /** {@link packagedObject}'s declaration alone: A binds no handler of its own for it. */
+    const packagedObjectDeclaration = () => {
+        install(A);
+        engine.registry.registerObject({
+            name: 'account', label: 'Account', fields: { name: { name: 'name', type: 'text', label: 'Name' } },
+            actions: [{ name: 'approve', label: 'alpha', type: 'script', target: 'approve', requiredPermissions: ['owner_gate'], body }],
+        } as never, A);
+    };
+    /** The environment's own object-less `approve`: registered and stored. */
+    const environmentItem = (shape: 'body' | 'target') => {
+        const def = { name: 'approve', label: 'env', type: 'script', ...(shape === 'target' ? { target: 'approve' } : {}) };
+        engine.registry.registerItem('action', { ...def, ...(shape === 'body' ? { body } : {}) } as never, 'name' as never);
+        storedRows = [{ id: 'env-approve', type: 'action', name: 'approve', state: 'active', package_id: null, metadata: JSON.stringify(def) }];
+    };
+    /** {@link environmentItem}, with the handler the authored-action resync binds for it in the environment's slot. */
+    const environmentItemWithHandler = () => {
+        environmentItem('body');
+        engine.registerAction('global', 'approve', () => { ran.push('env'); return 'ran env'; }, 'metadata-service');
+    };
+    /** Package B's object-less `approve`, exposed to agents, and B's own handler for it. */
+    const packagedObjectLess = () => {
+        install(B);
+        engine.registry.registerItem('action', {
+            name: 'approve', label: 'beta', type: 'script', target: 'approve', body,
+            ai: { exposed: true, description: 'Approve the record this action is invoked on, for an agent.' },
+        } as never, 'name' as never, B);
+        engine.registerAction('global', 'approve', () => { ran.push('beta'); return 'ran beta'; }, `app:${B}`);
+    };
+    /** `POST /api/v1/<path>` through the runtime's dispatcher, as the caller `ec`. */
+    const post = async (path: string, ec: Record<string, unknown>) => {
+        const services: Record<string, unknown> = { objectql: engine, data: engine, protocol };
+        const get = (name: string) => services[name] ?? null;
+        const kernel: any = { context: { getService: get }, getService: get, getServiceAsync: async (name: string) => get(name) };
+        const dispatcher = new HttpDispatcher(kernel);
+        (dispatcher as any).timedResolveExecutionContext = async () => ({ ...ec });
+        const request = new Request(`http://localhost${PREFIX}${path}`, {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+        });
+        const res: any = await dispatcher.dispatch('POST', path, {}, {}, { request } as any, PREFIX);
+        return res.response as { status: number; body: any };
+    };
+    const noGate = { userId: 'u_none', isSystem: false, systemPermissions: [] };
+    const ownerGate = { userId: 'u_owner', isSystem: false, systemPermissions: ['owner_gate'] };
+    const bothOrders = (steps: Array<() => unknown>): Array<[string, () => void]> => [
+        ['registered in order', () => steps.forEach((step) => step())],
+        ['registered in reverse', () => [...steps].reverse().forEach((step) => step())],
+    ];
+
+    for (const shape of ['body', 'target'] as const) {
+        it(`the handler an addressed call reaches answers with its owning declaration's gate, and a caller it refuses runs nothing (${shape})`, async () => {
+            for (const [order, register] of bothOrders([packagedObject, () => environmentItem(shape)])) {
+                freshEngine();
+                register();
+                const declaration = await resolveAddressedRouteActionDeclaration(deps, { request: {} } as any, {
+                    ql: engine, objectName: 'account', actionName: 'approve', qualifier: { environment: true },
+                });
+                expect([declaration.action?.label, declaration.ownerKey], order).toEqual(['env', 'global']);
+                const response = await post('/actions/_env/account/approve', noGate);
+                expect([response.status, response.body?.error?.code], `${order}: ${JSON.stringify(response.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+                expect(ran, order).toEqual([]);
+            }
+        });
+
+        it(`CONTROL — a caller the owning declaration admits runs the call (${shape})`, async () => {
+            for (const [order, register] of bothOrders([packagedObject, () => environmentItem(shape)])) {
+                freshEngine();
+                register();
+                const response = await post('/actions/_env/account/approve', ownerGate);
+                expect([response.status, response.body?.data], `${order}: ${JSON.stringify(response.body)}`).toEqual([200, 'ran alpha']);
+                expect(ran, order).toEqual(['alpha']);
+            }
+        });
+    }
+
+    it('a declaration is an owner only of a handler its own dispatch reaches: the environment\'s item runs its own handler, gated by its own requirements alone', async () => {
+        for (const [order, register] of bothOrders([packagedObject, environmentItemWithHandler])) {
+            freshEngine();
+            register();
+            const response = await post('/actions/_env/account/approve', noGate);
+            expect([response.status, response.body?.data], `${order}: ${JSON.stringify(response.body)}`).toEqual([200, 'ran env']);
+            expect(ran, order).toEqual(['env']);
+        }
+    });
+
+    it('a declaration is an owner only of a handler its own dispatch reaches: a package\'s item runs its own handler, gated by its own requirements alone, on every address', async () => {
+        for (const [order, register] of bothOrders([packagedObject, packagedObjectLess])) {
+            for (const route of ['/actions/beta/account/approve', '/actions/beta/global/approve']) {
+                freshEngine();
+                register();
+                const response = await post(route, noGate);
+                expect([response.status, response.body?.data], `${order}, ${route}: ${JSON.stringify(response.body)}`).toEqual([200, 'ran beta']);
+                expect(ran, `${order}, ${route}`).toEqual(['beta']);
+            }
+        }
+    });
+
+    it('a declaration is an owner only of a handler its own dispatch reaches: the MCP qualified call on an object runs the package item\'s own handler', async () => {
+        for (const [order, register] of bothOrders([packagedObject, packagedObjectLess])) {
+            freshEngine();
+            register();
+            const answer: any = await invokeBusinessAction(deps, { request: {} } as any, 'approve', { namespace: 'beta', objectName: 'account' }, {
+                driver: engine, ec: noGate, getMeta: () => undefined,
+                readObjects: () => readMergedItems(protocol, 'object'),
+                readActions: () => readMergedItems(protocol, 'action'),
+                callData: async () => ({}),
+            } as any).catch((error: any) => ({ thrown: [error?.status, error?.code, error?.message] }));
+            expect([answer?.ok, answer?.result], `${order}: ${JSON.stringify(answer)}`).toEqual([true, 'ran beta']);
+            expect(ran, order).toEqual(['beta']);
+        }
+    });
+
+    it('CONTROL — the routed object\'s own declaration on the bare route keeps its own gate', async () => {
+        freshEngine();
+        packagedObject();
+        environmentItem('body');
+        const refused = await post('/actions/account/approve', noGate);
+        expect([refused.status, refused.body?.error?.code], JSON.stringify(refused.body)).toEqual([403, 'PERMISSION_DENIED']);
+        expect(ran).toEqual([]);
+        const admitted = await post('/actions/account/approve', ownerGate);
+        expect([admitted.status, admitted.body?.data], JSON.stringify(admitted.body)).toEqual([200, 'ran alpha']);
+    });
+
+    it('a call that names no package answers with the gates of a declaration whose own package\'s dispatch reaches the handler it runs', async () => {
+        const ZETA = 'com.acme.zeta';
+        /** Host code's object-less `approve` handler: no package owns it. */
+        const hostHandler = () => engine.registerAction('global', 'approve', () => { ran.push('host'); return 'ran host'; });
+        /** Another package's handler under A's object key, held in the unqualified slot. */
+        const otherPackageHandler = () => {
+            install(ZETA);
+            engine.registerAction('account', 'approve', () => { ran.push('zeta'); return 'ran zeta'; }, `app:${ZETA}`);
+        };
+        /** B's object-less `approve`, with no handler of B's own. */
+        const objectLessDeclaration = () => {
+            install(B);
+            engine.registry.registerItem('action', { name: 'approve', label: 'beta', type: 'script', target: 'approve', body } as never, 'name' as never, B);
+        };
+        for (const [order, register] of bothOrders([packagedObjectDeclaration, otherPackageHandler, hostHandler, objectLessDeclaration])) {
+            freshEngine();
+            register();
+            // A's declaration, called naming its package, reaches host code's handler.
+            const own = await executeRegisteredAction(deps, engine, 'account', ['approve'], {}, A);
+            expect(own, order).toEqual({ dispatched: true, result: 'ran host' });
+            ran = [];
+            const refused = await post('/actions/global/approve', noGate);
+            expect([refused.status, refused.body?.error?.code], `${order}: ${JSON.stringify(refused.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+            expect(ran, order).toEqual([]);
+            const admitted = await post('/actions/global/approve', ownerGate);
+            expect([admitted.status, admitted.body?.data], `${order}: ${JSON.stringify(admitted.body)}`).toEqual([200, 'ran host']);
+        }
+    });
+
+    it('a declaration owns the handler its own call naming no package runs, resolved the way that dispatch resolves it, also where a disabled package bound the key last', async () => {
+        const GAMMA = 'com.acme.gamma';
+        /** A disabled package's handler under the object-less key, registered after every other one. */
+        const disabledLastHandler = () => {
+            install(GAMMA);
+            engine.registerAction('global', 'approve', () => { ran.push('gamma'); return 'ran gamma'; }, `app:${GAMMA}`);
+            engine.registry.disablePackage(GAMMA);
+        };
+        for (const [order, register] of bothOrders([packagedObjectDeclaration, packagedObjectLess])) {
+            freshEngine();
+            register();
+            disabledLastHandler();
+            // A's declaration, called naming no package, rotates to the object-less key and runs B's handler.
+            const own = await executeRegisteredAction(deps, engine, 'account', ['approve'], {}, undefined);
+            expect(own, order).toEqual({ dispatched: true, result: 'ran beta' });
+            ran = [];
+            const refused = await post('/actions/beta/global/approve', noGate);
+            expect([refused.status, refused.body?.error?.code], `${order}: ${JSON.stringify(refused.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+            expect(ran, order).toEqual([]);
+            const admitted = await post('/actions/beta/global/approve', ownerGate);
+            expect([admitted.status, admitted.body?.data], `${order}: ${JSON.stringify(admitted.body)}`).toEqual([200, 'ran beta']);
+        }
+    });
+});
+
+/**
+ * ADR-0150 D4 — an action route runs the action on its own key, with its own
+ * gates. A package's `approve` on `account` and a package-less `approve` on
+ * `contact` (the environment's own, host code's, or a plugin's) are two items
+ * under two keys: every route to `account` — the bare pair, the package's
+ * address, MCP `run_action` — is judged on the package's declaration and runs
+ * the package's handler, and the package-less item on another object reaches
+ * none of them, in both registration orders, whether the package declares the
+ * action standalone or inside its object. When either item is withdrawn, the
+ * other key's route keeps its own declaration and the withdrawn one is never
+ * served from a stale copy.
+ *
+ * Real: `ObjectQL` (registry and action engine), the protocol's execution
+ * read, the runtime's `HttpDispatcher` `/actions` door and the admitted
+ * sequence every door shares. Doubled: the row store under the protocol, the
+ * engine's store read, and the caller's execution context.
+ */
+describe('ADR-0150 D4 — an action route runs the action on its own key, with its own gates', () => {
+    const PREFIX = '/api/v1';
+    const body = { language: 'js', source: 'return 1;', capabilities: [] };
+    /** Both items are exposed to agents, so MCP `run_action` reaches either. */
+    const ai = { exposed: true, description: 'Approve the record this action is invoked on, for an agent.' };
+    let ran: string[] = [];
+    const freshEngine = () => {
+        engine = new ObjectQL();
+        engine.registry.logLevel = 'silent';
+        (protocol as any).engine.registry = engine.registry;
+        storedRows = [];
+        ran = [];
+        (engine as any).find = async (object: string, query: any) => {
+            if (object !== 'sys_metadata') return [];
+            const where: Record<string, any> = query?.where ?? {};
+            return storedRows.filter((row) => Object.keys(where).every((field) => {
+                if (field.startsWith('$')) throw new Error(`engine store double: combinator ${field} is not implemented`);
+                return row[field] === where[field];
+            }));
+        };
+    };
+    /** Package A's `approve` on `account`, gated on `alpha_gate`, and A's handler for it. */
+    type Shape = 'standalone' | 'standalone on its registered object' | 'embedded';
+    const packageAction = (shape: Shape) => () => {
+        install(A);
+        if (shape !== 'standalone') {
+            engine.registry.registerObject({
+                name: 'account', label: 'Account', fields: { name: { name: 'name', type: 'text', label: 'Name' } },
+                ...(shape === 'embedded'
+                    ? { actions: [{ name: 'approve', label: 'alpha', type: 'script', target: 'approve', requiredPermissions: ['alpha_gate'], body, ai }] }
+                    : {}),
+            } as never, A);
+        }
+        if (shape !== 'embedded') {
+            engine.registry.registerItem('action', {
+                name: 'approve', label: 'alpha', type: 'script', objectName: 'account', target: 'approve',
+                requiredPermissions: ['alpha_gate'], body, ai,
+            } as never, 'name' as never, A);
+        }
+        engine.registerAction('account', 'approve', () => { ran.push('alpha'); return 'ran alpha'; }, `app:${A}`);
+    };
+    type Whose = 'environment' | 'host code' | 'a plugin';
+    /** A package-less, ungated `approve` on `contact`, and its handler there. */
+    const packagelessAction = (whose: Whose) => () => {
+        const def = { name: 'approve', label: 'packageless', type: 'script', objectName: 'contact', target: 'approve', ai };
+        engine.registry.registerItem('action', { ...def, body } as never, 'name' as never);
+        if (whose === 'environment') {
+            storedRows = [{ id: 'env-approve', type: 'action', name: 'approve', state: 'active', package_id: null, metadata: JSON.stringify(def) }];
+        }
+        const owner = whose === 'environment' ? 'metadata-service' : whose === 'a plugin' ? 'plugin.platform' : undefined;
+        engine.registerAction('contact', 'approve', () => { ran.push('packageless'); return 'ran packageless'; }, owner);
+    };
+    /** `POST /api/v1/<path>` through the runtime's dispatcher, as the caller `ec`. */
+    const post = async (path: string, ec: Record<string, unknown>) => {
+        const services: Record<string, unknown> = { objectql: engine, data: engine, protocol };
+        const get = (name: string) => services[name] ?? null;
+        const kernel: any = { context: { getService: get }, getService: get, getServiceAsync: async (name: string) => get(name) };
+        const dispatcher = new HttpDispatcher(kernel);
+        (dispatcher as any).timedResolveExecutionContext = async () => ({ ...ec });
+        const request = new Request(`http://localhost${PREFIX}${path}`, {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+        });
+        const res: any = await dispatcher.dispatch('POST', path, {}, {}, { request } as any, PREFIX);
+        return res.response as { status: number; body: any };
+    };
+    /** MCP `run_action` over the protocol's merged listings, as the bridge wires it. */
+    const runViaMcp = (ec: Record<string, unknown>, address: { namespace?: string; objectName: string }) =>
+        invokeBusinessAction(deps, { request: {} } as any, 'approve', address, {
+            driver: engine, ec, getMeta: () => undefined,
+            readObjects: () => readMergedItems(protocol, 'object'),
+            readActions: () => readMergedItems(protocol, 'action'),
+            callData: async () => ({}),
+        } as any).catch((error: any) => ({ thrown: [error?.status, error?.code, error?.message] }));
+    /** The bare route's declaration: the item, its gates, and the owner key the dispatch reaches a handler on. */
+    const declarationOn = async (objectName: string) => {
+        const d = await resolveRouteActionDeclaration(deps, { request: {} } as any, { ql: engine, objectName, actionName: 'approve' });
+        return [d.action?.label, d.action?.requiredPermissions, d.ownerKey, d.refusal?.reason, d.degraded];
+    };
+    const noGate = { userId: 'u_none', isSystem: false, systemPermissions: [] };
+    const alphaGate = { userId: 'u_alpha', isSystem: false, systemPermissions: ['alpha_gate'] };
+    const bothOrders = (steps: Array<() => unknown>): Array<[string, () => void]> => [
+        ['registered in order', () => steps.forEach((step) => step())],
+        ['registered in reverse', () => [...steps].reverse().forEach((step) => step())],
+    ];
+    const COMPOSITIONS = (['standalone', 'standalone on its registered object', 'embedded'] as const).flatMap((shape) =>
+        (['environment', 'host code', 'a plugin'] as const).map((whose) => ({ shape, whose })));
+    const ROUTES = ['/actions/account/approve', '/actions/alpha/account/approve'];
+
+    for (const { shape, whose } of COMPOSITIONS) {
+        const name = `${shape} package action, package-less action of ${whose} on another object`;
+
+        it(`${name}: the bare route to the package's key resolves the package's own declaration, on its own key`, async () => {
+            for (const [order, register] of bothOrders([packageAction(shape), packagelessAction(whose)])) {
+                freshEngine();
+                register();
+                expect(await declarationOn('account'), order).toEqual(['alpha', ['alpha_gate'], 'account', undefined, undefined]);
+                expect(await declarationOn('contact'), order).toEqual(['packageless', undefined, 'contact', undefined, undefined]);
+            }
+        });
+
+        it(`${name}: every route to the package's key is judged on the package's own gates, and a caller they refuse runs nothing`, async () => {
+            for (const route of ROUTES) {
+                for (const [order, register] of bothOrders([packageAction(shape), packagelessAction(whose)])) {
+                    freshEngine();
+                    register();
+                    const at = `${route}, ${order}`;
+                    const refused = await post(route, noGate);
+                    expect([refused.status, refused.body?.error?.code], `${at}: ${JSON.stringify(refused.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+                    expect(ran, at).toEqual([]);
+                    const admitted = await post(route, alphaGate);
+                    expect([admitted.status, admitted.body?.data], `${at}: ${JSON.stringify(admitted.body)}`).toEqual([200, 'ran alpha']);
+                    expect(ran, at).toEqual(['alpha']);
+                }
+            }
+        });
+
+        it(`${name}: MCP run_action on the package's key is judged on the package's own gates and runs the package's handler`, async () => {
+            for (const address of [{ objectName: 'account' }, { namespace: 'alpha', objectName: 'account' }]) {
+                for (const [order, register] of bothOrders([packageAction(shape), packagelessAction(whose)])) {
+                    freshEngine();
+                    register();
+                    const at = `${JSON.stringify(address)}, ${order}`;
+                    const refused: any = await runViaMcp(noGate, address);
+                    expect(refused?.ok === true, `${at}: ${JSON.stringify(refused)}`).toBe(false);
+                    expect(ran, at).toEqual([]);
+                    const admitted: any = await runViaMcp(alphaGate, address);
+                    expect([admitted?.ok, admitted?.result], `${at}: ${JSON.stringify(admitted)}`).toEqual([true, 'ran alpha']);
+                    expect(ran, at).toEqual(['alpha']);
+                }
+            }
+        });
+
+        it(`${name}: CONTROL — the package-less action's own route keeps its own declaration and runs its own handler`, async () => {
+            for (const [order, register] of bothOrders([packageAction(shape), packagelessAction(whose)])) {
+                freshEngine();
+                register();
+                const served = await post('/actions/contact/approve', noGate);
+                expect([served.status, served.body?.data], `${order}: ${JSON.stringify(served.body)}`).toEqual([200, 'ran packageless']);
+                expect(ran, order).toEqual(['packageless']);
+            }
+        });
+
+        it(`${name}: a withdrawn package-less action leaves the package's route on its own gates, and its own route serves no stale copy`, async () => {
+            for (const [order, register] of bothOrders([packageAction(shape), packagelessAction(whose)])) {
+                freshEngine();
+                register();
+                engine.registry.unregisterItem('action', 'approve');
+                storedRows = [];
+                const at = order;
+                expect((await post('/actions/account/approve', noGate)).status, at).toBe(403);
+                const admitted = await post('/actions/account/approve', alphaGate);
+                expect([admitted.status, admitted.body?.data], `${at}: ${JSON.stringify(admitted.body)}`).toEqual([200, 'ran alpha']);
+                ran = [];
+                const gone = await post('/actions/contact/approve', alphaGate);
+                expect(gone.status, `${at}: ${JSON.stringify(gone.body)}`).toBe(404);
+                expect(ran, at).toEqual([]);
+            }
+        });
+    }
+
+    it('a withdrawn package leaves the package-less action\'s route on its own declaration, and the package\'s route serves no stale copy', async () => {
+        for (const whose of ['environment', 'host code', 'a plugin'] as const) {
+            for (const [order, register] of bothOrders([packageAction('standalone'), packagelessAction(whose)])) {
+                freshEngine();
+                register();
+                engine.registry.unregisterItemsByPackage(A);
+                engine.removeActionsByPackage(`app:${A}`);
+                const at = `${whose}, ${order}`;
+                const gone = await post('/actions/account/approve', alphaGate);
+                expect(gone.status, `${at}: ${JSON.stringify(gone.body)}`).toBe(404);
+                expect(ran, at).toEqual([]);
+                const served = await post('/actions/contact/approve', noGate);
+                expect([served.status, served.body?.data], `${at}: ${JSON.stringify(served.body)}`).toEqual([200, 'ran packageless']);
+            }
+        }
+    });
+});

@@ -13,6 +13,24 @@
  */
 const zh = {
   marketplace: {
+    // objectstack#39798 — the install's question about an earlier install's sample rows, and the not-loaded notice.
+    earlierSampleData: {
+      title: "之前安装留下的示例数据还在",
+      body: "{{name}} 之前的安装留下了 {{count}} 条示例记录。本次安装还没有载入自己的示例数据。要怎么处理？",
+      body_one: "{{name}} 之前的安装留下了 {{count}} 条示例记录。本次安装还没有载入自己的示例数据。要怎么处理？",
+      body_other: "{{name}} 之前的安装留下了 {{count}} 条示例记录。本次安装还没有载入自己的示例数据。要怎么处理？",
+      bodyInLanguages: "{{name}} 之前的安装留下了 {{count}} 条示例记录（{{languages}}）。本次安装还没有载入自己的示例数据。要怎么处理？",
+      bodyInLanguages_one: "{{name}} 之前的安装留下了 {{count}} 条示例记录（{{languages}}）。本次安装还没有载入自己的示例数据。要怎么处理？",
+      bodyInLanguages_other: "{{name}} 之前的安装留下了 {{count}} 条示例记录（{{languages}}）。本次安装还没有载入自己的示例数据。要怎么处理？",
+      keep: "保留它们，同时载入新的示例数据",
+      clear: "删除这 {{count}} 条记录，再载入新的示例数据",
+      clear_one: "删除这 {{count}} 条记录，再载入新的示例数据",
+      clear_other: "删除这 {{count}} 条记录，再载入新的示例数据",
+      none: "不要示例数据",
+      notLoadedRestored: "数据库重置后，此应用已恢复，但没有载入示例数据。",
+      notLoadedHeld: "此应用安装时没有载入示例数据。",
+      load: "载入示例数据",
+    },
       title: '应用市场',
       subtitle: '浏览已通过审核、发布到 ObjectStack 目录中的应用。点击应用查看详情并安装到你的某个环境中。',
       searchPlaceholder: '按名称或标识搜索应用…',
@@ -197,7 +215,7 @@ const zh = {
         preview: {
           title: "安装 {{name}}？",
           reinstallTitle: "重新安装 {{name}}？",
-          keepsCustomizations: "此环境对 {{name}} 的定制会保留：重新安装只替换软件包自身的元数据，保存在其定制包中的更改保持不变。",
+          keepsCustomizations: "此环境对 {{name}} 的定制会保留：覆盖安装只替换软件包自身的元数据，保存在其定制包中的更改保持不变。",
           intro: "安装会向此运行时加入以下内容：",
           reading: "正在读取此软件包将加入的内容…",
           unreadable: "安装前无法读取此软件包将加入的内容。安装结果会说明加载了什么。",
@@ -210,6 +228,8 @@ const zh = {
           suggestsEveryone: "安装后会建议将「{{set}}」授予所有已登录用户（Everyone 岗位）。在你接受之前不会授予任何权限。",
           // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
           reinstallIntro: '重新安装会再次注册此软件包，包含以下内容：',
+          // objectstack#39472 — the opening line of an install over an OLDER version: the update's, not the reinstall's.
+          updateIntro: '更新会在已安装的 v{{from}} 之上安装 v{{version}}，包含以下内容：',
           sampleLanguage: '示例数据语言',
           sampleLanguageReading: '正在读取…',
           sampleLanguageAll: '应用自带的所有语言',
@@ -283,7 +303,7 @@ const zh = {
         confirm: '授予',
         confirming: '授予中…',
         dismiss: '忽略',
-        confirmedToast: '「{{set}}」已授予 {{anchor}}。',
+        confirmedToast: '「{{set}}」已授予所有已登录用户（Everyone 岗位）。',
         dismissedToast: '已忽略「{{set}}」的建议。',
         guestUnsupported: '此处无法授予：Guest 岗位的权限集不由已接受的建议派生。',
         acceptedState: '「{{set}}」已为所有已登录用户（Everyone 岗位）接受。',

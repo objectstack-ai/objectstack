@@ -10,10 +10,33 @@
 // keeps reporting both refused. Pinned in every cell: one holder and two
 // holders, each in both registration orders, on the runtime dispatcher, on
 // `RestServer`'s registered handler and in process (`protocol.getMetaItem`),
-// for both forms of the environment's entry (a stamp-less registration in the
-// registry's bare slot, and a package-less stored row hydrated as the
-// hydrator lays it when it reads the row before the artifacts). CONTROL: each
-// holder's exact address (`?package=X`) reads X's doc under X's envelope.
+// for every form of the environment's entry (a stamp-less registration in the
+// registry's bare slot, and a package-less stored row in both hydration
+// orders: registered before the artifacts then hydrated, and hydrated after
+// them). CONTROL: each holder's exact address (`?package=X`) reads X's doc
+// under X's envelope.
+//
+// [#38952, ruling 7380913307 (B), ADR-0131 D6, ADR-0150 D4] …except a
+// package-less STORED row beside exactly one enabled holder: it is that
+// holder's unserved leftover, not the environment's entry. In both hydration
+// orders every read naming no package (the plain read on the three
+// transports, `/layers` and `/published` on both, the registry's read and the
+// metadata facade's) answers the holder's doc under the holder's envelope, and
+// the row stays at rest. ⛔ The stamp-less registration (no stored row) and
+// every entry beside two or more holders keep the environment's envelope.
+//
+// [#40387, ruling 7520215027 (A)] …and the same holds when the holder set
+// changes AFTER the hydration: the leftover's entry is taken down inside the
+// registry verb that leaves one enabled holder, so every read answers the
+// holder's doc right after it, with no hydration between. Pinned for a late
+// install (the row hydrated while no package held the name), a late enable
+// (hydrated while the one holder was disabled: the entry no longer wears the
+// disabled holder's envelope) and an uninstall that leaves one of two holders,
+// and for a late install whose artifact run a later member refuses: the run
+// puts the entry back still recorded, so the retried install takes it down.
+// CONTROL: a stamp-less registration (no stored row) keeps the environment's
+// envelope across a late install. ⛔ A disable that leaves one of two holders
+// is not pinned: the registry announces no disable (reported on the card).
 //
 // Booted the way `createStandaloneStack` composes a compiled artifact, as the
 // sibling `meta-disabled-holder-artifact-door.test.ts` rig is.
@@ -26,6 +49,20 @@
 // carried no package envelope; the save naming no package answered `403
 // NOT_OVERRIDABLE` (and the delete, where a stored row exists), and the
 // envelope said `lock: full`, `editable` and `deletable` false.
+//
+// FROM (#40387, origin/main 6ebbd5cb4b on this rig, measured): late install,
+// the plain read and the registry's `getItem` and `resolveItem` answered the
+// stored row (`environment doc`, `_provenance` `org`) until the next
+// hydration; late enable, the registry's two reads answered the row's body
+// stamped `com.qa.alpha` (`_provenance` `package`), and a hydration did not
+// heal it; uninstall of one of two holders, the plain read and the registry's
+// two reads answered the row until the next hydration.
+//
+// FROM (#38952, origin/main 57357aba's hydration on this rig, measured by
+// reverting it): beside one holder, in both hydration orders, the plain read
+// on the three transports, `/layers` and `/published` answered the holder's
+// doc, while the registry's read served the stored row's body under the
+// holder's envelope (`environment doc` stamped `com.qa.alpha`).
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -37,9 +74,11 @@ import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { RestServer } from '@objectstack/rest';
 import { resolveThrownHttpError } from '@objectstack/types';
+import type { IMetadataService } from '@objectstack/spec/contracts';
 import { HttpDispatcher } from '../http-dispatcher.js';
 import { AppPlugin } from '../app-plugin.js';
 import { loadArtifactBundle } from '../load-artifact-bundle.js';
+import { createPackageDocMembers, packageDocsReadGate } from './mcp-package-docs.js';
 
 const CALLER = { userId: 'u_bare_read_envelope', tenantId: 'org_qa', isSystem: true, positions: [], permissions: [], systemPermissions: ['manage_metadata'] };
 const ALPHA = 'com.qa.alpha';
@@ -47,17 +86,22 @@ const BETA = 'com.qa.beta';
 const NAME = 'shared_doc';
 const labelOf = (id: string) => `${id.split('.').pop()} doc`;
 
-/** One package body; it ships the doc only when `ships` names it. */
-const docBodyOf = (ships: readonly string[]) => (id: string) => ({
+/** One package body; it ships the doc only when `ships` names it, and the books `books` gives it. */
+const docBodyOf = (ships: readonly string[], books: Readonly<Record<string, unknown[]>> = {}) => (id: string) => ({
     manifest: {
         id, name: id.split('.').pop(), namespace: id.split('.').pop(), version: '1.0.0', type: 'app',
         docs: ships.includes(id) ? [{ name: NAME, label: labelOf(id), content: `# ${id.split('.').pop()}` }] : [],
+        ...(books[id] ? { books: books[id] } : {}),
     },
 });
 
 interface Booted { kernel: ObjectKernel; engine: ObjectQL; root: string }
 
-async function bootArtifactKernel(order: readonly string[], ships: readonly string[]): Promise<Booted> {
+async function bootArtifactKernel(
+    order: readonly string[],
+    ships: readonly string[],
+    books: Readonly<Record<string, unknown[]>> = {},
+): Promise<Booted> {
     const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
     const root = mkdtempSync(join(tmpdir(), 'os-meta-bare-read-envelope-'));
     const engine = new ObjectQL();
@@ -66,7 +110,7 @@ async function bootArtifactKernel(order: readonly string[], ships: readonly stri
     writeFileSync(artifact, JSON.stringify({
         manifest: { id: 'com.qa.host', name: 'host', version: '0.0.1', type: 'app' },
         objects: [], views: [], apps: [], flows: [], requires: [],
-        packages: order.map(docBodyOf(ships)),
+        packages: order.map(docBodyOf(ships, books)),
     }));
     await kernel.use(new MetadataPlugin({ watch: false, artifactWatch: false, artifactSource: { mode: 'local-file', path: artifact }, rootDir: root } as any));
     await kernel.use(new ObjectQLPlugin({ ql: engine }));
@@ -79,9 +123,9 @@ async function bootArtifactKernel(order: readonly string[], ships: readonly stri
 
 const errorCodeOf = (body: any): unknown => (body?.error && typeof body.error === 'object' ? body.error.code : body?.code);
 
-/** The plain read on the runtime dispatcher. */
-async function viaDispatcher(kernel: ObjectKernel, query: Record<string, string>) {
-    const path = `/meta/doc/${NAME}`;
+/** The plain read (or, with `suffix`, its `/layers` or `/published` twin) on the runtime dispatcher. */
+async function viaDispatcher(kernel: ObjectKernel, query: Record<string, string>, suffix = '') {
+    const path = `/meta/doc/${NAME}${suffix}`;
     const dispatcher = new HttpDispatcher(kernel as any, undefined, { enforceProjectMembership: false });
     (dispatcher as any).timedResolveExecutionContext = async () => ({ ...CALLER });
     try {
@@ -93,8 +137,8 @@ async function viaDispatcher(kernel: ObjectKernel, query: Record<string, string>
     }
 }
 
-/** The plain read on `RestServer`, through its registered handler. */
-async function viaRest(booted: Booted, query: Record<string, string>) {
+/** The plain read (or, with `suffix`, its `/layers` or `/published` twin) on `RestServer`, through its registered handler. */
+async function viaRest(booted: Booted, query: Record<string, string>, suffix = '') {
     const noop = () => {};
     const server = { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} };
     const rest: any = new RestServer(server as any, booted.kernel.getService('protocol') as any, { api: { requireAuth: false } } as any);
@@ -102,13 +146,13 @@ async function viaRest(booted: Booted, query: Record<string, string>) {
     rest.objectQLProvider = async () => booted.engine;
     rest.metadataServiceProvider = async () => booted.kernel.getService('metadata');
     rest.registerRoutes();
-    const handler = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === '/api/v1/meta/:type/:name')?.handler;
-    expect(handler, 'precondition: RestServer registers GET /meta/:type/:name').toBeTruthy();
+    const handler = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === `/api/v1/meta/:type/:name${suffix}`)?.handler;
+    expect(handler, `precondition: RestServer registers GET /meta/:type/:name${suffix}`).toBeTruthy();
     const res: any = { statusCode: 200, body: undefined };
     res.status = (code: number) => { res.statusCode = code; return res; };
     res.json = (out: unknown) => { res.body = out; return res; };
     res.header = () => res; res.setHeader = noop; res.send = () => res; res.end = () => res;
-    await handler({ method: 'GET', path: `/api/v1/meta/doc/${NAME}`, params: { type: 'doc', name: NAME }, headers: {}, query }, res);
+    await handler({ method: 'GET', path: `/api/v1/meta/doc/${NAME}${suffix}`, params: { type: 'doc', name: NAME }, headers: {}, query }, res);
     return { status: res.statusCode as number, body: res.body?.data ?? res.body };
 }
 
@@ -133,6 +177,16 @@ async function plainReads(booted: Booted, query: Record<string, string> = {}) {
     ];
 }
 
+/** The `/layers` and `/published` doors of the doc, naming no package, on both transports. */
+async function layerAndPublishedReads(booted: Booted) {
+    const answers: Array<{ door: string; status: number | undefined; body: any }> = [];
+    for (const suffix of ['/layers', '/published'] as const) {
+        answers.push({ door: `dispatcher doc/${NAME}${suffix}`, ...(await viaDispatcher(booted.kernel, {}, suffix)) });
+        answers.push({ door: `rest doc/${NAME}${suffix}`, ...(await viaRest(booted, {}, suffix)) });
+    }
+    return answers;
+}
+
 /** What an answer says about whose item it is: its body's stamp and its envelope. */
 const envelopeOf = (answer: { status: number | undefined; body: any }) => {
     const item = answer.body?.item;
@@ -154,6 +208,20 @@ const settle = (write: Promise<unknown>) => write.then(
     (e: any) => ({ ok: false as const, code: e?.code, status: e?.status }),
 );
 
+/** The environment's package-less `sys_metadata` row of the name. */
+async function storeEnvironmentRow(booted: Booted): Promise<void> {
+    await booted.engine.insert('sys_metadata', {
+        type: 'doc', name: NAME, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1,
+        metadata: JSON.stringify({ name: NAME, label: 'environment doc', content: '# env' }),
+    }, { context: { isSystem: true } } as any);
+}
+
+/** The boot hydration of the stored rows (`loadMetaFromDb`), run after the artifacts as a boot runs it. */
+async function hydrate(booted: Booted): Promise<void> {
+    const load = await booted.kernel.getService<any>('protocol').loadMetaFromDb();
+    expect(load.errors, 'the boot hydration').toBe(0);
+}
+
 /** The environment's own entry, in each form it takes in the registry's bare slot. */
 const ENTRY_FORMS = [
     {
@@ -166,19 +234,36 @@ const ENTRY_FORMS = [
         },
     },
     {
-        form: 'a package-less stored row, hydrated before the artifacts',
+        form: 'a package-less stored row, registered before the artifacts, then the boot hydration',
         label: 'environment doc',
         provenance: 'org',
         storedRow: true,
         lay: async (booted: Booted) => {
-            await booted.engine.insert('sys_metadata', {
-                type: 'doc', name: NAME, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1,
-                metadata: JSON.stringify({ name: NAME, label: 'environment doc', content: '# env' }),
-            }, { context: { isSystem: true } } as any);
+            await storeEnvironmentRow(booted);
             booted.engine.registry.registerItem('doc', { name: NAME, label: 'environment doc', content: '# env', _provenance: 'org' } as never, 'name' as never);
+            await hydrate(booted);
+        },
+    },
+    {
+        form: 'a package-less stored row, hydrated after the artifacts',
+        label: 'environment doc',
+        provenance: 'org',
+        storedRow: true,
+        lay: async (booted: Booted) => {
+            await storeEnvironmentRow(booted);
+            await hydrate(booted);
         },
     },
 ] as const;
+
+/**
+ * [#38952, ruling 7380913307 (B)] Which doc a read naming no package answers
+ * for a form: beside exactly ONE enabled holder a package-less stored row is
+ * that holder's unserved leftover (ADR-0131 D6, ADR-0150 D4), so the holder's
+ * doc answers; the stamp-less registration (no stored row) and every entry
+ * beside two or more holders stay the environment's entry.
+ */
+const servesHolder = (form: { storedRow: boolean }, ships: readonly string[]): boolean => form.storedRow && ships.length === 1;
 
 async function clearEntry(booted: Booted): Promise<void> {
     (booted.engine.registry as unknown as { metadata: Map<string, Map<string, unknown>> }).metadata.get('doc')?.delete(NAME);
@@ -203,9 +288,45 @@ describe.each([
         rmSync(booted.root, { recursive: true, force: true });
     });
 
-    it.each(ENTRY_FORMS)('$form: every transport serves the entry under the environment\'s envelope, never a holder\'s', async ({ label, provenance, lay }) => {
+    it.each(ENTRY_FORMS)('$form: every transport serves the entry under the environment\'s envelope, or [#38952] beside one holder a stored row is unserved and the holder\'s doc answers', async (form) => {
+        const { label, provenance, lay } = form;
         await lay(booted!);
         try {
+            if (servesHolder(form, ships)) {
+                const holder = ships[0]!;
+                for (const answer of await plainReads(booted!)) {
+                    const seen = envelopeOf(answer);
+                    expect([answer.door, seen.status, seen.label, seen.itemPackageId, seen.itemProvenance, seen.packageId, seen.provenance], JSON.stringify(answer.body))
+                        .toEqual([answer.door, 200, labelOf(holder), holder, 'package', holder, 'package']);
+                    expect(JSON.stringify(answer.body), answer.door).not.toContain('environment doc');
+                }
+                // `/layers` and `/published` naming no package answer the holder's
+                // doc too: its code layer is the effective one, under its envelope.
+                // `/layers` still reports the row at rest as its stored overlay
+                // layer, the stored fact it reads whether or not a read adopts it.
+                for (const answer of await layerAndPublishedReads(booted!)) {
+                    const served = answer.door.endsWith('/layers') ? answer.body?.effective : answer.body;
+                    expect([answer.door, answer.status, served?.label, served?._packageId, served?._provenance], JSON.stringify(answer.body))
+                        .toEqual([answer.door, 200, labelOf(holder), holder, 'package']);
+                    if (answer.door.endsWith('/layers')) {
+                        expect([answer.door, answer.body?.code?.label, answer.body?.packageId, answer.body?.provenance, answer.body?.overlay?.label])
+                            .toEqual([answer.door, labelOf(holder), holder, 'package', 'environment doc']);
+                    }
+                }
+                // The registry's own read and the facade read agree with the doors.
+                const direct: any = booted!.engine.registry.getItem('doc', NAME);
+                expect([direct?.label, direct?._packageId], 'registry.getItem').toEqual([labelOf(holder), holder]);
+                const facade = await booted!.kernel.getService<IMetadataService>('metadata').get('doc', NAME) as { label?: unknown; _packageId?: unknown } | undefined;
+                expect([facade?.label, facade?._packageId], 'metadata facade get').toEqual([labelOf(holder), holder]);
+                // The row is declined by the judgment the sealed sibling types'
+                // rows are declined by, the reads' own predicate.
+                const protocol = booted!.kernel.getService<any>('protocol');
+                expect(protocol.declinesStoredRow('doc', NAME, { type: 'doc', package_id: null, metadata: { name: NAME, label: 'environment doc' } }), 'declinesStoredRow').toBe(true);
+                // The row stays at rest, untouched.
+                const rows: any[] = await booted!.engine.find('sys_metadata', { where: { type: 'doc', name: NAME }, context: { isSystem: true } });
+                expect(rows.map((r) => [r.package_id ?? null, r.state, JSON.parse(String(r.metadata)).label]), 'the stored row').toEqual([[null, 'active', 'environment doc']]);
+                return;
+            }
             for (const answer of await plainReads(booted!)) {
                 expect([answer.door, envelopeOf(answer)], JSON.stringify(answer.body)).toEqual([answer.door, {
                     status: 200,
@@ -274,4 +395,448 @@ describe.each([
             }
         }
     });
+});
+
+// [#38977, ruling 6942962369, maintainer's answer B "list it"] The list door
+// (`GET /meta/doc`, no `?package=`) lists the environment's own doc entry
+// beside one and beside two enabled holders of its name, under the
+// ENVIRONMENT's envelope (no `_packageId` or `_packageVersion`, the entry's
+// own `_provenance`), as the bare by-name read above serves it; each holder's
+// doc keeps its own envelope in the same list (#22024), and a list scoped to a
+// holder (`?package=X`) is unchanged. Pinned on the runtime dispatcher, on
+// `RestServer`'s registered handler and in process (`protocol.getMetaItems`
+// and its execution face), for both forms of the entry, except the stored row
+// beside ONE holder: under ruling 7380913307 (B) that row is the holder's
+// unserved leftover, not the environment's entry, and the list read's own
+// hydration still stamps it as the holder's (#38952), so that cell is
+// #38952's. CONTROL: another sealed type (`book`) keeps declining the same
+// arrangement, as it does today.
+//
+// FROM (origin/main c524352c, this rig, every cell pinned here, measured):
+// each transport's list left the environment's entry out — only the holders'
+// docs, each under its own envelope — while the bare by-name read served it.
+
+/** The plain list read on the runtime dispatcher. */
+async function listViaDispatcher(kernel: ObjectKernel, type: string, query: Record<string, string>) {
+    const path = `/meta/${type}`;
+    const dispatcher = new HttpDispatcher(kernel as any, undefined, { enforceProjectMembership: false });
+    (dispatcher as any).timedResolveExecutionContext = async () => ({ ...CALLER });
+    const out: any = await dispatcher.dispatch('GET', path, {}, query, { request: new Request(`http://localhost/api/v1${path}`) } as any, '/api/v1');
+    return { status: out.response?.status as number | undefined, body: out.response?.body?.data ?? out.response?.body };
+}
+
+/** The plain list read on `RestServer`, through its registered handler. */
+async function listViaRest(booted: Booted, type: string, query: Record<string, string>) {
+    const noop = () => {};
+    const server = { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} };
+    const rest: any = new RestServer(server as any, booted.kernel.getService('protocol') as any, { api: { requireAuth: false } } as any);
+    rest.resolveExecCtx = async () => ({ ...CALLER });
+    rest.objectQLProvider = async () => booted.engine;
+    rest.metadataServiceProvider = async () => booted.kernel.getService('metadata');
+    rest.registerRoutes();
+    const handler = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === '/api/v1/meta/:type')?.handler;
+    expect(handler, 'precondition: RestServer registers GET /meta/:type').toBeTruthy();
+    const res: any = { statusCode: 200, body: undefined };
+    res.status = (code: number) => { res.statusCode = code; return res; };
+    res.json = (out: unknown) => { res.body = out; return res; };
+    res.header = () => res; res.setHeader = noop; res.send = () => res; res.end = () => res;
+    await handler({ method: 'GET', path: `/api/v1/meta/${type}`, params: { type }, headers: {}, query }, res);
+    return { status: res.statusCode as number, body: res.body?.data ?? res.body };
+}
+
+/** The list read of `type` on the three transports, and the in-process execution face. */
+async function listReads(booted: Booted, type: string, query: Record<string, string> = {}) {
+    const at = query.package ? `?package=${query.package}` : '';
+    const protocol = booted.kernel.getService<any>('protocol');
+    return [
+        { door: `dispatcher ${type}${at}`, ...(await listViaDispatcher(booted.kernel, type, query)) },
+        { door: `rest ${type}${at}`, ...(await listViaRest(booted, type, query)) },
+        { door: `in-process getMetaItems ${type}${at}`, status: 200, body: await protocol.getMetaItems({ type, ...(query.package ? { packageId: query.package } : {}) }) },
+        { door: `in-process getMetaItemsForExecution ${type}${at}`, status: 200, body: await protocol.getMetaItemsForExecution({ type, ...(query.package ? { packageId: query.package } : {}) }) },
+    ];
+}
+
+/** Each listed item of the name, as whose item the list says it is, in a stable order. */
+const listedOf = (answer: { body: any }, name: string) => {
+    const items: any[] = Array.isArray(answer.body) ? answer.body : (answer.body?.items ?? []);
+    return items
+        .filter((it) => it?.name === name)
+        .map((it) => ({ label: it.label, packageId: it._packageId, packageVersion: it._packageVersion, provenance: it._provenance }))
+        .sort((x, y) => String(x.packageId ?? '').localeCompare(String(y.packageId ?? '')));
+};
+
+describe.each([
+    { cell: 'one holder, registered first', order: [ALPHA, BETA], ships: [ALPHA] },
+    { cell: 'one holder, registered last', order: [BETA, ALPHA], ships: [ALPHA] },
+    { cell: 'two holders, alpha registered first', order: [ALPHA, BETA], ships: [ALPHA, BETA] },
+    { cell: 'two holders, beta registered first', order: [BETA, ALPHA], ships: [ALPHA, BETA] },
+])('[#38977] the doc list lists the environment\'s own entry: $cell', ({ order, ships }) => {
+    let booted: Booted | undefined;
+
+    beforeAll(async () => {
+        booted = await bootArtifactKernel(order, ships);
+    }, 120_000);
+
+    afterAll(async () => {
+        if (!booted) return;
+        if (booted.kernel.getState() === 'running') await booted.kernel.shutdown();
+        rmSync(booted.root, { recursive: true, force: true });
+    });
+
+    const holderEntries = () => ships.map((holder) => ({ label: labelOf(holder), packageId: holder, packageVersion: '1.0.0', provenance: 'package' }));
+
+    // The stored-row form beside one holder is #38952's cell (header).
+    const forms = ENTRY_FORMS.filter((form) => !form.storedRow || ships.length > 1);
+
+    it.each(forms)('$form: every transport lists the entry under the environment\'s envelope, beside each holder\'s own', async ({ label, provenance, lay }) => {
+        await lay(booted!);
+        try {
+            const entry = { label, packageId: undefined, packageVersion: undefined, provenance };
+            for (const answer of await listReads(booted!, 'doc')) {
+                expect([answer.door, answer.status, listedOf(answer, NAME)], JSON.stringify(answer.body))
+                    .toEqual([answer.door, 200, [entry, ...holderEntries()]]);
+            }
+            // The same envelope the bare by-name read serves the entry under.
+            const byName = envelopeOf(await inProcess(booted!, {}));
+            expect([byName.label, byName.itemPackageId, byName.itemPackageVersion, byName.itemProvenance])
+                .toEqual([entry.label, entry.packageId, entry.packageVersion, entry.provenance]);
+        } finally {
+            await clearEntry(booted!);
+        }
+    });
+
+    it.each(ENTRY_FORMS)('CONTROL ($form present): each holder\'s `?package=` list holds its own doc under its own envelope, and no entry', async ({ lay }) => {
+        await lay(booted!);
+        try {
+            for (const holder of ships) {
+                for (const answer of await listReads(booted!, 'doc', { package: holder })) {
+                    expect([answer.door, answer.status, listedOf(answer, NAME)], JSON.stringify(answer.body))
+                        .toEqual([answer.door, 200, [{ label: labelOf(holder), packageId: holder, packageVersion: '1.0.0', provenance: 'package' }]]);
+                }
+            }
+        } finally {
+            await clearEntry(booted!);
+        }
+    });
+
+    it('CONTROL (no entry): the list holds each holder\'s doc under its own envelope, and nothing else of the name', async () => {
+        for (const answer of await listReads(booted!, 'doc')) {
+            expect([answer.door, answer.status, listedOf(answer, NAME)], JSON.stringify(answer.body))
+                .toEqual([answer.door, 200, holderEntries()]);
+        }
+    });
+});
+
+describe('[#38977] CONTROL: another sealed type keeps declining the environment\'s bare-slot entry in its list', () => {
+    const BOOK = 'shared_book';
+    let booted: Booted | undefined;
+
+    beforeAll(async () => {
+        const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
+        const root = mkdtempSync(join(tmpdir(), 'os-meta-list-sealed-book-'));
+        const engine = new ObjectQL();
+        engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }) as any, true);
+        const artifact = join(root, 'objectstack.json');
+        writeFileSync(artifact, JSON.stringify({
+            manifest: { id: 'com.qa.host', name: 'host', version: '0.0.1', type: 'app' },
+            objects: [], views: [], apps: [], flows: [], requires: [],
+            packages: [ALPHA].map((id) => ({
+                manifest: {
+                    id, name: id.split('.').pop(), namespace: id.split('.').pop(), version: '1.0.0', type: 'app',
+                    books: [{ name: BOOK, label: 'alpha book', groups: [] }],
+                },
+            })),
+        }));
+        await kernel.use(new MetadataPlugin({ watch: false, artifactWatch: false, artifactSource: { mode: 'local-file', path: artifact }, rootDir: root } as any));
+        await kernel.use(new ObjectQLPlugin({ ql: engine }));
+        const bundle = await loadArtifactBundle(artifact, { tag: '[#38977 rig]', unwrapEnvelope: true });
+        await kernel.use(new AppPlugin(bundle, undefined, { skipSeedData: true, securityMetadataRegistrar: 'artifact-door' }));
+        await kernel.bootstrap();
+        await engine.syncSchemas();
+        booted = { kernel, engine, root };
+    }, 120_000);
+
+    afterAll(async () => {
+        if (!booted) return;
+        if (booted.kernel.getState() === 'running') await booted.kernel.shutdown();
+        rmSync(booted.root, { recursive: true, force: true });
+    });
+
+    it('a stamp-less `book` entry beside its one holder is not listed; the holder\'s book is, under its own envelope', async () => {
+        booted!.engine.registry.registerItem('book', { name: BOOK, label: 'bare entry', groups: [] } as never, 'name' as never);
+        expect(booted!.kernel.getService<any>('protocol').isStoredEntryOfDeclinedName('book', { name: BOOK }), 'precondition: the book entry is declined').toBe(true);
+        for (const answer of await listReads(booted!, 'book')) {
+            expect([answer.door, answer.status, listedOf(answer, BOOK)], JSON.stringify(answer.body))
+                .toEqual([answer.door, 200, [{ label: 'alpha book', packageId: ALPHA, packageVersion: '1.0.0', provenance: 'package' }]]);
+        }
+    });
+});
+
+// [#38977, ruling 6942962369, maintainer's ruling B] The MCP docs door
+// (`read_package_doc`, `search_package_docs`) reads the same list, so with no
+// `package` sent it answers the environment's own entry beside one and beside
+// two enabled holders, as the bare by-name read does; `package` still reads
+// each holder's own page; a search hit for the entry reads back as the entry.
+// Driven through the members the `/mcp` door builds, over this rig's protocol
+// and the `/meta` read gate as this caller. CONTROL: with no entry, one
+// holder's page is read with no package and two holders' name is refused
+// until `package` names one, the refusal naming only the holders.
+//
+// FROM (f207f62d, this rig, measured): beside one holder plus the entry the
+// read with no package answered 400 VALIDATION_ERROR naming the holder and
+// '(none)'; beside two holders it answered the same 400 naming all three.
+
+/** The MCP docs members over a booted rig, as `/mcp` builds them for {@link CALLER}. */
+function mcpDocsOf(booted: Booted) {
+    const protocol = booted.kernel.getService<any>('protocol');
+    return createPackageDocMembers(async () => ({
+        protocol,
+        readGate: packageDocsReadGate(protocol, { ...CALLER }, async (name) => {
+            try { return booted.kernel.getService(name); } catch { return undefined; }
+        }),
+    }));
+}
+
+const MCP_MAX = { maxResults: 10, maxContents: 50 };
+
+describe.each([
+    { cell: 'one holder, registered first', order: [ALPHA, BETA], ships: [ALPHA] },
+    { cell: 'one holder, registered last', order: [BETA, ALPHA], ships: [ALPHA] },
+    { cell: 'two holders, alpha registered first', order: [ALPHA, BETA], ships: [ALPHA, BETA] },
+    { cell: 'two holders, beta registered first', order: [BETA, ALPHA], ships: [ALPHA, BETA] },
+])('[#38977] the MCP docs door answers the environment\'s own entry first: $cell', ({ order, ships }) => {
+    let booted: Booted | undefined;
+
+    beforeAll(async () => {
+        booted = await bootArtifactKernel(order, ships);
+    }, 120_000);
+
+    afterAll(async () => {
+        if (!booted) return;
+        if (booted.kernel.getState() === 'running') await booted.kernel.shutdown();
+        rmSync(booted.root, { recursive: true, force: true });
+    });
+
+    // The stored-row form beside one holder is #38952's cell (the list pin's header).
+    const forms = ENTRY_FORMS.filter((form) => !form.storedRow || ships.length > 1);
+
+    it.each(forms)('$form: read_package_doc with no package answers the entry; package reads each holder\'s own page', async ({ label, lay }) => {
+        await lay(booted!);
+        try {
+            const docs = mcpDocsOf(booted!);
+            const read = await docs.readPackageDoc({ name: NAME });
+            expect([read.name, read.title, 'package' in read, 'url' in read]).toEqual([NAME, label, false, false]);
+            for (const holder of ships) {
+                const own = await docs.readPackageDoc({ name: NAME, package: holder });
+                expect([own.package, own.title]).toEqual([holder, labelOf(holder)]);
+            }
+        } finally {
+            await clearEntry(booted!);
+        }
+    });
+
+    it.each(forms)('$form: a search_package_docs hit for the entry, read back with read_package_doc, is the entry', async ({ label, lay }) => {
+        await lay(booted!);
+        try {
+            const docs = mcpDocsOf(booted!);
+            const found = await docs.searchPackageDocs({ terms: [label] }, MCP_MAX);
+            const hits = found.results.filter((hit: any) => hit.name === NAME);
+            expect(hits.map((hit: any) => [hit.title, hit.package])).toEqual([[label, undefined]]);
+            const [hit] = hits;
+            const read = await docs.readPackageDoc({ name: hit.name, ...(hit.package ? { package: hit.package } : {}) });
+            expect([read.name, read.title, 'package' in read]).toEqual([NAME, label, false]);
+        } finally {
+            await clearEntry(booted!);
+        }
+    });
+
+    it('CONTROL (no entry): one holder\'s page is read with no package; two holders\' name is refused 400 naming only the holders', async () => {
+        const docs = mcpDocsOf(booted!);
+        const outcome = await docs.readPackageDoc({ name: NAME }).then(
+            (read: any) => ({ ok: true, package: read.package }),
+            (e: any) => ({ ok: false, code: e?.code, status: e?.status, message: String(e?.message) }),
+        );
+        if (ships.length === 1) {
+            expect(outcome).toEqual({ ok: true, package: ships[0] });
+        } else {
+            expect(outcome).toMatchObject({ ok: false, code: 'VALIDATION_ERROR', status: 400 });
+            const { message } = outcome as { message: string };
+            for (const holder of ships) expect(message).toContain(holder);
+            expect(message).not.toContain('(none)');
+        }
+    });
+});
+
+// [#38977, ruling 7511624561 on ADR-0046 §6.2.1 / ADR-0048 §3.3] The book tree
+// reads the same doc list, so beside the environment's entry a book of a
+// package that ships the name shows that package's own doc: its pinned page
+// keeps the package's label and its implicit book lists the name once. A
+// package that ships no doc of the name still gets the entry in its implicit
+// book, as every package-less doc does.
+//
+// FROM (b0f81eac, this rig, measured): the pinned page read the entry's label
+// and the holder's implicit book listed the name twice.
+describe.each([
+    { cell: 'one holder', order: [ALPHA, BETA], ships: [ALPHA] },
+    { cell: 'two holders', order: [BETA, ALPHA], ships: [ALPHA, BETA] },
+])('[#38977] the book tree shows a package\'s own doc beside the environment\'s entry: $cell', ({ order, ships }) => {
+    const MANUAL = 'alpha_manual';
+    let booted: Booted | undefined;
+
+    beforeAll(async () => {
+        booted = await bootArtifactKernel(order, ships, {
+            [ALPHA]: [{ name: MANUAL, label: 'Alpha manual', audience: 'org', groups: [{ key: 'start', label: 'Start', pages: [NAME] }] }],
+        });
+    }, 120_000);
+
+    afterAll(async () => {
+        if (!booted) return;
+        if (booted.kernel.getState() === 'running') await booted.kernel.shutdown();
+        rmSync(booted.root, { recursive: true, force: true });
+    });
+
+    async function treeOf(name: string) {
+        const path = `/meta/book/${name}/tree`;
+        const dispatcher = new HttpDispatcher(booted!.kernel as any, undefined, { enforceProjectMembership: false });
+        (dispatcher as any).timedResolveExecutionContext = async () => ({ ...CALLER });
+        const out: any = await dispatcher.dispatch('GET', path, {}, {}, { request: new Request(`http://localhost/api/v1${path}`) } as any, '/api/v1');
+        const tree = out.response?.body?.data ?? out.response?.body;
+        return [out.response?.status, Object.fromEntries((tree?.groups ?? []).map((g: any) => [g.key, g.entries.map((e: any) => e.label)]))];
+    }
+
+    const forms = ENTRY_FORMS.filter((form) => !form.storedRow || ships.length > 1);
+
+    it.each(forms)('$form: each holder\'s book shows its own doc; a non-holder\'s implicit book shows the entry', async ({ label, lay }) => {
+        await lay(booted!);
+        try {
+            expect(await treeOf(MANUAL)).toEqual([200, { start: [labelOf(ALPHA)] }]);
+            for (const holder of ships) expect(await treeOf(holder)).toEqual([200, { all: [labelOf(holder)] }]);
+            if (!ships.includes(BETA)) expect(await treeOf(BETA)).toEqual([200, { all: [label] }]);
+        } finally {
+            await clearEntry(booted!);
+        }
+    });
+
+    it('CONTROL (no entry): the same trees', async () => {
+        expect(await treeOf(MANUAL)).toEqual([200, { start: [labelOf(ALPHA)] }]);
+        for (const holder of ships) expect(await treeOf(holder)).toEqual([200, { all: [labelOf(holder)] }]);
+    });
+});
+
+/**
+ * [#40387, ruling 7520215027 (A)] The holder set changes after the hydration.
+ * Each cell boots its own kernel: the transition is the thing under test.
+ */
+describe('[#40387] a package-less stored doc row is taken down when a late install, enable or uninstall leaves one enabled holder', () => {
+    const live: Booted[] = [];
+    const bootCell = async (order: readonly string[], ships: readonly string[]) => {
+        const booted = await bootArtifactKernel(order, ships);
+        live.push(booted);
+        return booted;
+    };
+
+    afterAll(async () => {
+        for (const booted of live) {
+            if (booted.kernel.getState() === 'running') await booted.kernel.shutdown();
+            rmSync(booted.root, { recursive: true, force: true });
+        }
+    });
+
+    /** Alpha's package body, shipping the doc, as a late install door hands it to the engine. */
+    const alphaBody = () => docBodyOf([ALPHA])(ALPHA).manifest;
+
+    /** Every read naming no package answers alpha's doc under alpha's envelope, and the row stays at rest. */
+    async function expectHolderServed(booted: Booted, transition: string): Promise<void> {
+        for (const answer of await plainReads(booted)) {
+            const seen = envelopeOf(answer);
+            expect([transition, answer.door, seen.status, seen.packageId, seen.provenance], JSON.stringify(answer.body))
+                .toEqual([transition, answer.door, 200, ALPHA, 'package']);
+            expect(JSON.stringify(answer.body), `${transition} ${answer.door}`).not.toContain('environment doc');
+        }
+        const direct: any = booted.engine.registry.getItem('doc', NAME);
+        expect([transition, 'registry.getItem', direct?.label, direct?._packageId]).toEqual([transition, 'registry.getItem', labelOf(ALPHA), ALPHA]);
+        const resolved: any = booted.engine.registry.resolveItem('doc', NAME);
+        expect([transition, 'registry.resolveItem', resolved?.label, resolved?._packageId]).toEqual([transition, 'registry.resolveItem', labelOf(ALPHA), ALPHA]);
+        const rows: any[] = await booted.engine.find('sys_metadata', { where: { type: 'doc', name: NAME }, context: { isSystem: true } });
+        expect(rows.map((r) => [r.package_id ?? null, r.state, JSON.parse(String(r.metadata)).label]), `${transition}: the stored row`).toEqual([[null, 'active', 'environment doc']]);
+    }
+
+    it('late install: a row hydrated while no package held the name is taken down inside the install', async () => {
+        const booted = await bootCell([BETA], []);
+        await storeEnvironmentRow(booted);
+        await hydrate(booted);
+        // Precondition: no holder, the environment's own doc.
+        const before: any = booted.engine.registry.getItem('doc', NAME);
+        expect([before?.label, before?._provenance, before?._packageId]).toEqual(['environment doc', 'org', undefined]);
+        booted.engine.registerApp(alphaBody());
+        await expectHolderServed(booted, 'after the install');
+        // The metadata facade is not asserted here: it does not see a body
+        // registered after the boot through the engine (it answers no doc of
+        // the name, row or none), which is no part of this card.
+    }, 120_000);
+
+    it('late install refused by a later member of its artifact, then installed again: the put-back entry is still taken down', async () => {
+        // An artifact registers its packages in ONE run (the `manifest`
+        // service): alpha's install announces inside it and the heal takes the
+        // entry down, then a later member is refused and the run puts the
+        // entry back. The retried install must still find it to heal.
+        const booted = await bootCell([BETA], []);
+        await storeEnvironmentRow(booted);
+        await hydrate(booted);
+        const manifests = booted.kernel.getService<{ register(artifact: unknown): unknown }>('manifest');
+        const alphaWithObject = () => ({ ...alphaBody(), objects: [{ name: 'qa_alpha_thing', label: 'Thing', fields: { title: { name: 'title', label: 'Title', type: 'text' } } }] });
+        const colliding = { id: 'com.qa.alpha.extra', name: 'alpha_extra', namespace: 'alpha', version: '1.0.0', type: 'app',
+            objects: [{ name: 'qa_alpha_thing', label: 'Thing (extra)', fields: { size: { name: 'size', label: 'Size', type: 'number' } } }] };
+        const refused = await settle(Promise.resolve().then(() => manifests.register({ packages: [{ manifest: alphaWithObject() }, { manifest: colliding }] })));
+        expect(refused, 'the later member is refused, and the run with it').toEqual({ ok: false, code: 'DUPLICATE_ARTIFACT_OBJECT_NAME', status: 422 });
+        // Precondition: the refused run left nothing of alpha, and the entry back as it was.
+        expect(booted.engine.registry.getPackage(ALPHA), 'alpha after the refused run').toBeUndefined();
+        const putBack: any = booted.engine.registry.getItem('doc', NAME);
+        expect([putBack?.label, putBack?._provenance, putBack?._packageId], 'the entry after the refused run').toEqual(['environment doc', 'org', undefined]);
+        // The artifact, corrected, is installed again.
+        await manifests.register({ packages: [{ manifest: alphaWithObject() }] });
+        await expectHolderServed(booted, 'after the retried install');
+    }, 120_000);
+
+    it('late enable: a row hydrated while the one holder was disabled wears no envelope, and is taken down inside the enable', async () => {
+        const booted = await bootCell([ALPHA, BETA], [ALPHA]);
+        booted.engine.registry.disablePackage(ALPHA);
+        try {
+            await storeEnvironmentRow(booted);
+            await hydrate(booted);
+            // While the holder is disabled it holds no name (ADR-0150 D3): the
+            // registry answers the environment's row as its own, never stamped
+            // as the disabled holder's doc.
+            const disabled: any = booted.engine.registry.getItem('doc', NAME);
+            expect([disabled?.label, disabled?._provenance, disabled?._packageId]).toEqual(['environment doc', 'org', undefined]);
+        } finally {
+            booted.engine.registry.enablePackage(ALPHA);
+        }
+        await expectHolderServed(booted, 'after the enable');
+        const facade = await booted.kernel.getService<IMetadataService>('metadata').get('doc', NAME) as { label?: unknown; _packageId?: unknown } | undefined;
+        expect([facade?.label, facade?._packageId], 'metadata facade get').toEqual([labelOf(ALPHA), ALPHA]);
+    }, 120_000);
+
+    it('uninstall of one of two holders: the environment\'s entry becomes the remaining holder\'s leftover and is taken down inside the uninstall', async () => {
+        const booted = await bootCell([ALPHA, BETA], [ALPHA, BETA]);
+        await storeEnvironmentRow(booted);
+        await hydrate(booted);
+        // Precondition: beside two holders the row is the environment's own entry.
+        const before: any = booted.engine.registry.getItem('doc', NAME);
+        expect([before?.label, before?._provenance, before?._packageId]).toEqual(['environment doc', 'org', undefined]);
+        booted.engine.registry.uninstallPackage(BETA);
+        await expectHolderServed(booted, 'after the uninstall');
+    }, 120_000);
+
+    it('CONTROL: a stamp-less registration (no stored row) keeps the environment\'s envelope across a late install', async () => {
+        const booted = await bootCell([BETA], []);
+        booted.engine.registry.registerItem('doc', { name: NAME, label: 'bare entry', content: '# bare' } as never, 'name' as never);
+        booted.engine.registerApp(alphaBody());
+        for (const answer of await plainReads(booted)) {
+            const seen = envelopeOf(answer);
+            expect([answer.door, seen.status, seen.label, seen.packageId], JSON.stringify(answer.body)).toEqual([answer.door, 200, 'bare entry', undefined]);
+        }
+        const direct: any = booted.engine.registry.getItem('doc', NAME);
+        expect(direct?.label, 'registry.getItem').toBe('bare entry');
+    }, 120_000);
 });

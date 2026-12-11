@@ -7,6 +7,7 @@ import {
   AuthEndpointSchema,
   AuthEndpointAliases,
   AuthFeaturesConfigSchema,
+  EmailPasswordConfigPublicSchema,
   GetAuthConfigResponseSchema,
   EndpointMapping,
   getAuthEndpointUrl,
@@ -14,6 +15,7 @@ import {
   OneTimeTokenVerifyRequestSchema,
   OneTimeTokenVerifyResponseSchema,
   OrganizationEditionChoiceSchema,
+  SignUpOfferTextSchema,
 } from './auth-endpoints.zod';
 import {
   PUBLIC_AUTH_CONFIG_NON_FLAG_KEYS,
@@ -243,6 +245,7 @@ describe('AuthFeaturesConfig declares every classified served key', () => {
     developerEditionCreate: true,
     hostOrganizationMenu: true,
     organizationEditions: [{ edition: 'developer', label: 'Host label', hint: 'Host hint', memberLimit: 5 }],
+    signUpOffer: { title: 'Host title', lines: ['Host line one', 'Host line two'] },
     termsUrl: 'https://objectstack.ai/terms',
     privacyUrl: 'https://objectstack.ai/privacy',
     turnstileSiteKey: '0x4AAAAAAA',
@@ -356,6 +359,68 @@ describe('OrganizationEditionChoice', () => {
     expect(description).toMatch(/unchecked/);
     expect(description).toMatch(/request language/);
     expect(description).toMatch(/appears once/);
+  });
+});
+
+// The host-resolved sign-up offer (objectui ADR-0060 contract door): a title
+// and one to three short items in the host's words (each at most 40
+// characters, ruling A on #40020: one line of small text), which the register
+// page draws as given.
+describe('SignUpOfferText', () => {
+  const offer = { title: 'Host title, «quoted»', lines: ['Host line one', 'Host line two — 3 members'] };
+  const three = ['1', '2', '3'].map((n) => `Host line ${n}`);
+  const forty = 'x'.repeat(40);
+
+  it('keeps a well-formed offer, words and order unchanged, through a parse', () => {
+    expect(SignUpOfferTextSchema.parse(offer)).toEqual(offer);
+    expect(AuthFeaturesConfigSchema.parse({ signUpOffer: offer }).signUpOffer).toEqual(offer);
+  });
+
+  it('CONTROL: one line, three lines and 40-character texts all pass', () => {
+    expect(SignUpOfferTextSchema.parse({ title: 'T', lines: ['one'] }).lines).toEqual(['one']);
+    expect(SignUpOfferTextSchema.parse({ title: 'T', lines: three }).lines).toEqual(three);
+    expect(SignUpOfferTextSchema.parse({ title: forty, lines: [forty] })).toEqual({ title: forty, lines: [forty] });
+    // 40 CJK characters are 40, not 120 bytes.
+    const cjk = '免'.repeat(40);
+    expect(SignUpOfferTextSchema.parse({ title: cjk, lines: [cjk] }).lines).toEqual([cjk]);
+  });
+
+  it.each([
+    ['a blank title', { ...offer, title: '   ' }, ['title'], 'custom'],
+    ['an empty title', { ...offer, title: '' }, ['title'], 'custom'],
+    ['a blank line', { ...offer, lines: ['Host line one', ' '] }, ['lines', 1], 'custom'],
+    ['no lines', { ...offer, lines: [] }, ['lines'], 'too_small'],
+    ['more than three lines', { ...offer, lines: [...three, 'Host line 4'] }, ['lines'], 'too_big'],
+    ['a 41-character title', { ...offer, title: `${forty}x` }, ['title'], 'too_big'],
+    ['a 41-character line', { ...offer, lines: ['Host line one', `${forty}x`] }, ['lines', 1], 'too_big'],
+    ['a non-string line', { ...offer, lines: [3] }, ['lines', 0], 'invalid_type'],
+  ])('refuses %s', (_name, value, path, code) => {
+    const result = SignUpOfferTextSchema.safeParse(value);
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.issues).toEqual([expect.objectContaining({ code, path })]);
+  });
+
+  it.each(['title', 'lines'])('requires `%s`', (key) => {
+    const { [key as keyof typeof offer]: _dropped, ...rest } = offer;
+    const result = SignUpOfferTextSchema.safeParse(rest);
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.issues).toEqual([expect.objectContaining({ code: 'invalid_type', path: [key] })]);
+  });
+
+  it('features.signUpOffer refuses a malformed offer at its own path', () => {
+    const result = AuthFeaturesConfigSchema.safeParse({ signUpOffer: { ...offer, title: '' } });
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.issues.map((issue) => issue.path)).toEqual([['signUpOffer', 'title']]);
+  });
+
+  it('states the request-language resolution and the ordinary-sign-up-only rule in its describe', () => {
+    const description = AuthFeaturesConfigSchema.shape.signUpOffer.description ?? '';
+    expect(description).toMatch(/request language/);
+    expect(description).toMatch(/invitation/);
+    expect(description).toMatch(/first account/);
   });
 });
 
@@ -517,5 +582,38 @@ describe('mobile sign-in hand-off (one-time token)', () => {
     };
     const result = OneTimeTokenVerifyResponseSchema.safeParse(body);
     expect(result.success).toBe(true);
+  });
+});
+
+// The password length range the server enforces, served beside the other
+// email/password facts so the console password forms can state it before
+// submit. Optional both ways: a host that predates the keys serves neither.
+describe('EmailPasswordConfigPublic password length range', () => {
+  it('keeps a served range through the whole GET /auth/config response parse', () => {
+    const parsed = GetAuthConfigResponseSchema.parse({
+      emailPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 64 },
+      socialProviders: [],
+      features: { twoFactor: false, organization: true },
+    });
+    expect(parsed.emailPassword.minPasswordLength).toBe(12);
+    expect(parsed.emailPassword.maxPasswordLength).toBe(64);
+  });
+
+  it('CONTROL: an absent range stays absent (no default is invented)', () => {
+    const parsed = EmailPasswordConfigPublicSchema.parse({ enabled: true });
+    expect(parsed).not.toHaveProperty('minPasswordLength');
+    expect(parsed).not.toHaveProperty('maxPasswordLength');
+  });
+
+  it.each([
+    ['minPasswordLength', 0],
+    ['minPasswordLength', 7.5],
+    ['minPasswordLength', '12'],
+    ['maxPasswordLength', -1],
+  ])('refuses %s: %j (a length is a positive whole number)', (key, value) => {
+    const result = EmailPasswordConfigPublicSchema.safeParse({ enabled: true, [key]: value });
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.issues.map((issue) => issue.path)).toEqual([[key]]);
   });
 });

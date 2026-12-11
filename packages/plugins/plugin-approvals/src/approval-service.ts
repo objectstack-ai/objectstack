@@ -3,18 +3,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
   APPROVAL_BRANCH_LABELS,
-  APPROVAL_REVISE_NODE_TYPE,
-  approverTypeIsOrgScoped,
   canonicalApproverType,
   normalizeDecisionOutputs,
   type ApprovalNodeConfig,
 } from '@objectstack/spec/automation';
-import {
-  ExpressionEngine,
-  WorkCalendarUnresolvedError,
-  collectCelRootIdentifiers,
-  isWorkCalendarRefusal,
-} from '@objectstack/formula';
 // [#10101] The SHARED platform-row organization resolver — the cloud#1395
 // ruling ("A platform row's organization is the SUBJECT record's organization;
 // actor context is the fallback, never the primary"), implemented once in
@@ -27,20 +19,11 @@ import {
   type ObjectSchemaReadDelegate,
   type RecordOrganizationResolver,
 } from '@objectstack/metadata-core';
-import { declaredUserMessage, isObjectAbsentError, keysetWalk, strandedDecisionFailure } from '@objectstack/types';
-// [#15981 / #16166] Every built-in identity NAME is deliberately absent here:
-// both arms of `isOverrideActor` read an ADR-0095 capability rung, never a name.
-// `BUILTIN_IDENTITY_PLATFORM_ADMIN` went with the platform arm's name read and
-// `BUILTIN_IDENTITY_ORG_OWNER` / `_ORG_ADMIN` with the tenant arm's — see that
-// predicate's doc block.
-import {
-  ADMIN_FULL_ACCESS,
-} from '@objectstack/spec/identity';
+import { keysetWalk } from '@objectstack/types';
 import type {
   IApprovalService,
   ApprovalRequestRow,
   ApprovalActionRow,
-  ApprovalActionAttachment,
   ApprovalDecisionAdmission,
   ApprovalDecisionInput,
   ApprovalDecisionResult,
@@ -51,9 +34,7 @@ import type {
   ApprovalResubmitInput,
   ApprovalResubmitResult,
   ApprovalStatus,
-  ApprovalCancelReason,
   ResumeFailureReport,
-  SecurityContext,
 } from '@objectstack/spec/contracts';
 // [#7135] The full `resolveAuthzContext` envelope — what `IApprovalService`
 // declares for every one of these context parameters since commit aa4b90d9a (the
@@ -67,21 +48,13 @@ import {
   decisionDelegationOf,
   delegatedContinuationRefusal,
   deletionDelegationOf,
-  deletionWakeForRunOwner,
   refuseDelegatedMoveOfAnotherPersonsRun,
   refuseDelegatedSendBack,
   requestDelegationOf,
-  type ApprovalDecisionDelegation,
-  type DeletionWake,
 } from './approval-service/decision-delegation.js';
-import { FlowInnerRefusalSchema } from '@objectstack/spec/api';
-import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
 import { DecisionAdmissions } from './decision-admission.js';
 import type { IWorkCalendarService } from '@objectstack/spec/contracts';
-import {
-  canServeApiOperation, isFileIdToken, referenceTargetOf, SINGLE_OPTION_TYPES, MULTI_OPTION_TYPES,
-} from '@objectstack/spec/data';
-import type { EnableLike, EngineQueryOptions, ObjectCapabilitiesParsed } from '@objectstack/spec/data';
+import type { EngineQueryOptions, ObjectCapabilitiesParsed } from '@objectstack/spec/data';
 // [#11993] The SANCTIONED renderer for OPERATION-level refusal copy. The
 // Operation Message Catalog is the ONE seat for these sentences — its own
 // header bars both a package-local string table and a second rendering
@@ -89,24 +62,8 @@ import type { EnableLike, EngineQueryOptions, ObjectCapabilitiesParsed } from '@
 // (`approval_recall_not_submitter`) into it ahead of this consumer half.
 import { renderOperationMessage, type ValidationMessageTranslator } from '@objectstack/spec/system';
 import {
-  hasPlatformAdminStanding,
-  holdsPlatformPermissionSet,
-  isGrantActive,
   omitInternalFieldsFromWriteResponse,
-  PackageScopedNameRefusedError,
-  resolveReadableParentIds,
-  resolveUserAuthzGrants,
-  vetOrganizationClaim,
-  withoutOperationPrivateKeys,
 } from '@objectstack/core';
-import type { TenancyPosture } from '@objectstack/spec/security';
-import { normalizeTenancyPosture, postureEnforcesWall } from '@objectstack/spec/security';
-import {
-  filterApproversWhoCanRead,
-  resolveApproverDirectoryOrg,
-  type ApproverOrgScopeDeps,
-  type ApproverOrgScopeEngine,
-} from './approver-org-scope.js';
 // The ONE equivalence between a slot address and the caller's identity — read
 // by the acting path, the "My Pending" filter, the participant gate, the
 // decision methods' slot test and `can_act` alike (`approver-address.ts`).
@@ -117,90 +74,68 @@ import {
   equivalentApproverAddresses,
   heldSlot,
   isPlatformAdminAddress,
-  pendingSlateAsDoorsRead,
-  readStoredSlate,
-  readsAsPlatformAdminAddress,
-  slateHoldsPlatformAdminAddress,
   withoutPlatformAdminAddress,
-  PLATFORM_ADMIN_ADDRESS,
-  positionAddresses,
   slateNamesAPerson,
   type ActingCaller,
 } from './approver-address.js';
-import { labelOrMachineName, requestDisplayLabels, slateLabelOf } from './display-labels.js';
+import { labelOrMachineName } from './display-labels.js';
 import { flowHostsChildRuns, flowRoute, type RouteFlowGraph } from './approval-route.js';
-import { ranArmedBody as runRanArmedBody } from './run-body-witness.js';
 import {
   ADMIN_RESCUE_NOTE_SNAPSHOT_KEY,
-  adminRescueNoteOf,
   adminRescueNoteText,
-  adminRescuePositions,
   adminRescueReason,
   slatePositions,
   type AdminRescueNote,
 } from './admin-rescue-note.js';
 import {
   SUBMITTER_EXCLUSION_NOTE_SNAPSHOT_KEY,
-  submitterExclusionNoteOf,
   submitterExclusionNoteText,
   type SubmitterExclusionNote,
 } from './submitter-exclusion-note.js';
 import {
   NO_APPROVER_NOTE_SNAPSHOT_KEY,
   namesNoOneBut,
-  noApproverNoteOf,
   noApproverNoteText,
   noApproverNotice,
   noApproverPositions,
   noApproverSlots,
   noApproverWho,
+  remindThrottledUserMessage,
   submitterRefusalUserMessage,
   type NoApproverNote,
   type SubmitterApprovalRefusal,
 } from './no-approver-note.js';
+import { reassignSubmitterRefusalUserMessage, type ReassignSubmitterRefusal } from './reassign-refusal-user-message.js';
 import { RECORD_DELETED_CANCEL_REASON, recordDeletedCancelNoteText } from './record-deleted-cancel-note.js';
 import {
   flowNameOfProcess,
   localizeRequestLabels,
   negotiatedReaderLocale,
-  readerLabelsFor,
   type ReaderLabelI18n,
   type ReaderLabels,
 } from './reader-locale-labels.js';
 import type { SlotLabelSource } from './display-label-backfill.js';
 import { recordsHeldByLockingApproval } from './lifecycle-hooks.js';
-import {
-  redactSnapshot,
-  resolveReadableSnapshotFields,
-  type FieldVisibilitySource,
-} from './payload-redaction.js';
+import type { FieldVisibilitySource } from './payload-redaction.js';
 import { APPROVAL_REQUEST_CHILD_OBJECTS, type RequestVisibilitySource } from './request-read-gate.js';
 import {
-  ABANDONED_SNAPSHOT_KEY, detailRowHeldByLockingApproval, detailRowsHeldByLockingApproval, nodeConfigLocksRecord,
+  detailRowHeldByLockingApproval, detailRowsHeldByLockingApproval,
   recordHeldByLockingApproval,
 } from './lifecycle-hooks.js';
 import { PendingApproverReadGrantSource, type PendingApproverReadGrants } from './pending-approver-read-grant.js';
 // The ADR-0043 pages — the ONE copy of their text, rendered by the plugin's
 // self-hosted mount and by `handleActionPage` alike.
-import { APPROVALS_INBOX_PATH, renderConfirmPage, renderResultPage } from './action-link-pages.js';
-import { consolePageLink, type ConsolePageComposer } from './public-base-url.js';
-import { APPROVAL_EMAIL_CHANNELS, EMAILED_APPROVAL_TOPICS } from './approval-email-templates.js';
-import { enMessages } from './translations/messages.js';
+import { renderConfirmPage, renderResultPage } from './action-link-pages.js';
 import { closedValuesOf, judgeApprovalOpening, type OpeningFlow } from './approval-opening-check.js';
 import { approvalStepLabels, flowBodyReadable, openBranchAtEnd, openBranchWhy, runFlowBody } from './approval-fanout-judge.js';
 import { gapsAreAboutTheField, openingRefusalText } from './approval-opening-refusal.js';
 import { closeRequestForEndedRun, type EndedRunCloseAnswer, type EndedRunStatus } from './approval-ended-run-close.js';
 import {
-  APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY, APPROVER_ORIGINS_SNAPSHOT_KEY, approverOriginRef, approverOriginsOnSlate,
-  originLabelsFor, pendingApproverOriginLabelsOf, pendingApproverOriginsOf, recordApproverOrigin, recordOriginLabel,
-  resolveQueueOriginLabel,
+  APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY, APPROVER_ORIGINS_SNAPSHOT_KEY, approverOriginsOnSlate,
+  originLabelsFor,
 } from './approver-origins.js';
 import {
-  approvalMessageKey,
   approvalNotificationText,
-  subjectParams,
-  type ApprovalKeyedText,
-  type ApprovalNotificationText,
   type ApprovalSubjectParams,
 } from './approval-notification-text.js';
 import type {
@@ -210,11 +145,7 @@ import type {
   ApprovalResumeSurface,
   ApprovalServiceOptions,
   ApproverQueueSource,
-  BatchLookup,
-  ObjectReadAdmission,
   ObjectReadAdmissionSource,
-  ResumeRefusal,
-  SubflowParentStrandReport,
 } from './approval-service/options.js';
 import {
   ESCALATION_ENABLED_FLIP_CUTOFF_MS,
@@ -240,26 +171,9 @@ import {
 } from './approval-service/actors.js';
 import {
   ADMIN_RESCUE_GROUP,
-  APPROVER_EXPRESSION_ROOTS,
-  ApproverDirectoryUnreadableError,
-  type ApproverExpressionContext,
-  CHILD_UNIT_PAGE_ROWS,
-  crossOrgFilterReadFailure,
-  DIRECTORY_REFUSING_APPROVER_TYPES,
-  GRAPH_APPROVER_TYPES,
-  HOLDER_PAGE_ROWS,
-  holderReadRefusal,
-  holdsTenantAdminRung,
-  MEMBER_SCREEN_READ_LIMIT,
-  OOO_MAX_CHAIN,
   type OooSubstitution,
-  PERSON_APPROVER_TYPES,
 } from './approval-service/approver-directory.js';
-import {
-  isWithdrawnRequestFlow,
-  type WithdrawnRequestFlow,
-  withdrawnRequestFlowRefusal,
-} from './approval-service/package-scoped-refusal.js';
+import { isWithdrawnRequestFlow } from './approval-service/package-scoped-refusal.js';
 import {
   type ApprovalContinuationResult,
   classifyStrandedRunState,
@@ -272,6 +186,84 @@ import {
   type StrandedRunState,
   TERMINAL_RUN_STATUSES,
 } from './approval-service/run-liveness.js';
+import {
+  ABANDONED_APPROVAL_TOPIC,
+  ABANDONED_KEY,
+  FLOW_NOT_CONTINUED_TOPIC,
+  LATER_STEP_NOT_OPENED_KEY,
+  MIRRORED_REQUEST_STATUSES,
+  type MirrorRefusal,
+  type MirrorRequestRef,
+  REFUSED_MIRROR_TOPIC,
+  STATUS_NOT_MIRRORED,
+} from './approval-service/status-mirror.js';
+import {
+  ADVANCING_RUN_STATUSES,
+  type ChildRunRef,
+  childOfCorrelation,
+  childRunsOf,
+  instantOf,
+  loggedAfterEnd,
+  MAX_RUNS_READ_PER_APPROVAL,
+  REACHED_AN_END,
+  RECONCILER_AGE_BOUND_MS,
+  type RunStepRead,
+  stepLogCut,
+  stopOf,
+} from './approval-service/run-step-log.js';
+import { parseJson } from './approval-service/parse-json.js';
+import { ApprovalActors } from './approval-service/approval-actors.js';
+import { ApproverHolders } from './approval-service/approver-holders.js';
+import { ApproverResolver } from './approval-service/approver-resolver.js';
+import { ApprovalRuns } from './approval-service/approval-runs.js';
+import { ApprovalDisplay } from './approval-service/approval-display.js';
+import { ApprovalNotifier } from './approval-service/approval-notifier.js';
+import {
+  type ApprovalJudgement,
+  type ApprovalRunRead,
+  BLIND,
+  KEEP_RUNS_READ_ATTEMPTS,
+  type keptAsEnded,
+  noRunsFound,
+  passedWithNoRow,
+  RUNS_READ_KEY,
+  type RunsRead,
+  runsReadAfter,
+  runsReadOf,
+  sameRunsRead,
+  stoodState,
+} from './approval-service/runs-read.js';
+import {
+  abandonedNoteText,
+  declaredOptionValues,
+  holdsDeclaredValues,
+  isMarked,
+  refusedMirrorNoteText,
+  type StampedNode,
+  stampOf,
+  standsBetweenSteps,
+} from './approval-service/between-steps.js';
+import {
+  approvalNotice,
+} from './approval-service/notice.js';
+import { teamOrganizationOf, uid } from './approval-service/ids.js';
+import { DECISION_OUTPUT_VALUE_NOUN, isBlankDecisionOutput } from './approval-service/decision-outputs.js';
+import {
+  PLATFORM_ADMIN_SLOT_SNAPSHOT_KEY,
+  pendingSlateOf,
+  platformAdminSlotOpened,
+  rowFromAction,
+  rowFromRequest,
+} from './approval-service/rows.js';
+import { type ParticipantProbe, SCHEMA_READ_DELEGATED_OBJECTS } from './approval-service/read-doors.js';
+import { RECORD_DELETE_CANCEL_LIMIT } from './approval-service/limits.js';
+import type { ApprovalNodeAutoOutcome, ApprovalRecordRun, ApprovalRootRun } from './approval-service/node-runs.js';
+import { type RunStepRecord, runStoredLabel } from './approval-service/run-step-record.js';
+export {
+  HISTORY_STEPS_KEPT,
+  MAX_RUNS_READ_PER_APPROVAL,
+  RECONCILER_AGE_BOUND_MS,
+} from './approval-service/run-step-log.js';
 export { RUN_STATUS_LIVENESS, REQUEST_STATUS_STRANDABILITY } from './approval-service/run-liveness.js';
 export type {
   StrandedRunState,
@@ -303,83 +295,15 @@ export { ACTION_TOKEN_TTL_MS, actionRedemptionPage } from './approval-service/ac
 export type { ActionTokenOutcome } from './approval-service/action-page.js';
 export { ApproverDirectoryUnreadableError } from './approval-service/approver-directory.js';
 export type { ApproverExpressionContext } from './approval-service/approver-directory.js';
-
-/**
- * What an approval notification hands to the messaging service: the
- * `EmitInput` payload fields the delivered notification is built from.
- *
- * `body` is the text the recipient reads under the title. Messaging builds the
- * inbox row's `body_md`, and each channel's fallback rendering, from
- * `payload.body` and no other field, so the text is declared here rather than
- * left to a free-form bag: a call site that spells it any other way does not
- * compile. Spelled `message`, it once reached every recipient as an empty body.
- *
- * ⛔ [#24564] No field carries a bearer credential: no ADR-0043 action link and
- * no raw action token, in any spelling. Messaging KEEPS this payload — verbatim
- * on the `sys_notification` event row, and snapshotted onto every
- * `sys_notification_delivery` row it enqueues — so anything in it is in the
- * database for as long as those rows live. ADR-0043's storage axis is that the
- * database holds no usable link (`sys_approval_token` stores digests only),
- * and a raw link here is a usable link at rest. The shape is closed so that a
- * call site handing one over does not compile; {@link ApprovalService.issueActionTokens}
- * says where a raw token may travel instead.
- */
-type ApprovalNotificationPayload = {
-  /** The headline. */
-  readonly title: string;
-  /** The text under the headline. */
-  readonly body: string;
-  /** Where opening it lands; `notify()` narrows the approvals inbox to the request. */
-  readonly actionUrl: string;
-  /**
-   * [#30509] The same request page as `actionUrl`, prefixed with the
-   * deployment's public origin when one resolves (`publicBaseUrl`) and
-   * [#34862] the Console's mount (`consolePageLink`), for a
-   * channel read outside the Console: the approval e-mail's link
-   * (`approval-email-templates.ts`). Set by `notify()` beside the
-   * deep-linked `actionUrl` on the notices that go by e-mail
-   * (`EMAILED_APPROVAL_TOPICS`); `actionUrl` stays relative because the
-   * Console routes on it. It opens the request page for a signed-in reader and decides
-   * nothing: not an ADR-0043 action link.
-   */
-  readonly approvalUrl?: string;
-};
-
-/**
- * [#24978] An approval notification's payload and its keys, from the ONE
- * {@link approvalNotificationText} call that builds both: the literal `title` /
- * `body` the payload has always carried, and beside it the catalog keys the
- * messaging service renders per recipient at delivery.
- */
-function approvalNotice(text: ApprovalNotificationText): {
-  payload: ApprovalNotificationPayload;
-  keyedText: ApprovalKeyedText;
-} {
-  return {
-    payload: { title: text.title, body: text.body, actionUrl: '/system/approvals' },
-    keyedText: text.keyedText,
-  };
-}
-
-/**
- * [#26181] What an approval notification says, as `notify()` takes it:
- *
- *  - a notice that names no record (a person's own words under a keyed
- *    headline) — its {@link approvalNotice} as built;
- *  - a notice about a record — the record (`about`) and the sentence built
- *    around the name each recipient reads for it (`text`). The name is the
- *    recipient's to read (ruling A′): the record's title as they may read it,
- *    else its id ({@link ApprovalService.subjectNamesFor}), so the sentence is
- *    built once per name, never once for everyone.
- */
-type ApprovalNoticeInput =
-  | (ReturnType<typeof approvalNotice> & { readonly about?: never; readonly text?: never })
-  | {
-    readonly about: { readonly object: string; readonly recordId: string };
-    readonly text: (subject: ApprovalSubjectParams) => ApprovalNotificationText;
-    readonly payload?: never;
-    readonly keyedText?: never;
-  };
+export type { ApprovalRootRun, ApprovalRecordRun, ApprovalNodeAutoOutcome } from './approval-service/node-runs.js';
+// ADR-0157 (D2, D9) cites the wall-clock deadline as this file's `slaDueAt`:
+// it lives in its leaf module and is re-exported here, where the sweep and the
+// `sla_due_at` read projection reach it through `ApprovalService.slaDeadline`.
+export { slaDueAt } from './approval-service/sla-due.js';
+// ADR-0162 cites the stored-label rule beside this file's `runStepRecord` as
+// `#runStoredLabel`: it lives in its leaf module and is re-exported here, where
+// the class names a run's route and steps with it.
+export { runStoredLabel } from './approval-service/run-step-record.js';
 
 /**
  * System-elevated context for this service's own metadata reads and writes.
@@ -392,1131 +316,6 @@ type ApprovalNoticeInput =
  * provoked it.
  */
 const SYSTEM_CTX: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
-
-/**
- * [decision 6840464379] The objects whose definition this service serves, as
- * their `schemaReadDelegate`, to the callers its door admits
- * ({@link ApprovalService.authorizeSchemaRead}). Both declare
- * `schemaReadDelegate: 'approvals'`; the service refuses every other name.
- */
-const SCHEMA_READ_DELEGATED_OBJECTS: ReadonlySet<string> = new Set(['sys_approval_request', 'sys_approval_action']);
-
-/**
- * One read of the participant rule ({@link ApprovalService.participantProbes}):
- * the table, its filter, the column holding the request id, and whether the
- * filter already carries the caller's organization.
- */
-interface ParticipantProbe {
-  object: 'sys_approval_approver' | 'sys_approval_request' | 'sys_approval_action';
-  where: Record<string, unknown>;
-  key: 'id' | 'request_id';
-  orgScoped: boolean;
-}
-
-/**
- * [#13568] Bound on the pending requests one deleted record can carry into
- * {@link ApprovalService.cancelForDeletedRecord}.
- *
- * Not a safety valve like `lifecycle-hooks.ts`' `PENDING_LOCK_LIMIT` — that one
- * fails a WRITE closed when it cannot decide row by row, and there is no such
- * decision here: the delete has already landed, and going over the bound
- * cancels fewer rows rather than refusing anything. It exists so a pathological
- * row set cannot turn one delete into an unbounded write loop. In practice a
- * record carries one pending request (`sys_approval_request`'s own guard on
- * submit), so this is two orders of magnitude of headroom over the real shape.
- */
-const RECORD_DELETE_CANCEL_LIMIT = 200;
-
-/**
- * [#37763] Bound on the walk {@link ApprovalService.voidedRunChain} takes down
- * a chain of parked runs, so a corrupt correlation cannot loop it. Equal to the
- * engine's own bound on a run's links to its parents (`MAX_DERIVATION_HOPS` in
- * service-automation's `root-run.ts`): a chain the engine can place is one
- * this walk can read.
- */
-const VOIDED_RUN_CHAIN_MAX_HOPS = 32;
-
-/**
- * [ADR-0162 Execution item 7] The root run of a run, as the automation service
- * hands it to a node (`AutomationEngine.rootRunOf`, its `RootRun`): mirrored
- * here because this plugin deliberately does not depend on service-automation.
- * A request records the id and the start ({@link ApprovalService.openNodeRequest}).
- */
-export interface ApprovalRootRun {
-  /** The root run's id; the request's own `flow_run_id` when its run is the root. */
-  runId: string;
-  /** The key the automation service files the root run's flow under. */
-  flowName: string;
-  /** The object the root run was started on (with or without a record id); `null` for a root run that names none. */
-  object: string | null;
-  /** When the root run started (ISO 8601). */
-  startedAt: string;
-}
-
-/**
- * [ADR-0162 Execution item 7] The run that carries a run's record, as the
- * automation service hands it (`AutomationEngine.recordRunOf`, its
- * `RecordRun`): the root run, or a `map` item run whose item is a record.
- * Mirrored for the reason {@link ApprovalRootRun} is.
- */
-export interface ApprovalRecordRun {
-  /** The record run's id. */
-  runId: string;
-  /** The object the record run names (with or without a record id); `null` when it names none. */
-  object: string | null;
-  /** The id of the record it carries; `null` for a run on no record. */
-  recordId: string | null;
-}
-
-/**
- * Non-request outcome of {@link ApprovalService.openNodeRequest}: the node
- * resolved an empty approver slate and its `onEmptyApprovers: 'auto_approve'`
- * policy waved it through (#3447 P2). No `sys_approval_request` row exists —
- * nobody was ever asked — so the node must complete down its `approve` edge
- * instead of suspending.
- */
-export interface ApprovalNodeAutoOutcome {
-  autoApproved: true;
-  reason: 'empty_approvers';
-}
-
-function uid(prefix: string): string {
-  const g: any = globalThis as any;
-  if (g.crypto?.randomUUID) return `${prefix}_${g.crypto.randomUUID()}`;
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function parseJson<T = any>(raw: unknown, fallback: T): T {
-  if (raw == null || raw === '') return fallback;
-  if (typeof raw === 'string') {
-    try { return JSON.parse(raw) as T; } catch { return fallback; }
-  }
-  return raw as T;
-}
-
-/** [#24577] What {@link ApprovalService.mirroredStatusValue} answers when a transition writes nothing. */
-const STATUS_NOT_MIRRORED = Symbol('status-not-mirrored');
-
-/**
- * [ADR-0162 D5] The statuses the mirror writes for a request of an approval:
- * a closed value outside these was not written by the approval.
- */
-const MIRRORED_REQUEST_STATUSES: ReadonlySet<string> = new Set(['pending', 'returned', 'approved', 'rejected']);
-
-/**
- * [ADR-0162 Execution item 8] The request a write of the status mirror is
- * about, so that a refusal on a field the object closes on can be told on that
- * request (`ApprovalService.reportRefusedMirror`). `opening` is set by the one
- * caller that answers the refusal itself: the `pending` of an approval's first
- * request, whose refusal refuses the opening.
- */
-interface MirrorRequestRef {
-  readonly request: any;
-  readonly step?: string | null;
-  readonly opening?: boolean;
-}
-
-/** A write of the status mirror refused on a field the object closes on. */
-interface MirrorRefusal {
-  readonly refused: unknown;
-  readonly message: string;
-}
-
-/**
- * [ADR-0162 Execution item 8] The topic of the notice the organization's
- * administrators get when a rule or a hook of the app refuses a write of the
- * status mirror on a field the object closes on.
- */
-const REFUSED_MIRROR_TOPIC = 'approval.status_mirror_refused';
-
-/**
- * [ADR-0162 D5, Execution item 8] The topic of the notice the submitter gets
- * when the approval of their record ended between two of its steps and the
- * plugin put the record back.
- */
-const ABANDONED_APPROVAL_TOPIC = 'approval.abandoned';
-
-/**
- * [ADR-0162 Execution item 8, ruling B2 on #37767] The topic of the notice
- * the organization's administrators get when an approval was decided at its
- * last step and its outcome written, while its flow could not be seen through
- * to its end after that step: it did not go on, or the plugin could not read
- * all of it.
- */
-const FLOW_NOT_CONTINUED_TOPIC = 'approval.flow_not_continued';
-
-/**
- * [ADR-0162 Execution item 8] The keys of a request's config snapshot that the
- * judgement of an approval leaves: the approval was abandoned (`__abandoned`),
- * and a later step of it could not open (`__laterStepNotOpened`). Internal
- * stamps, like `__round`: the snapshot is not authored config. The first is
- * read by the hold as well (`lifecycle-hooks.ts`), which owns its spelling.
- */
-const ABANDONED_KEY = ABANDONED_SNAPSHOT_KEY;
-const LATER_STEP_NOT_OPENED_KEY = '__laterStepNotOpened';
-
-/** The run statuses a run reports while it is being advanced, or is about to be. */
-const ADVANCING_RUN_STATUSES: ReadonlySet<string> = new Set(['pending', 'running', 'retrying']);
-
-/**
- * [ADR-0162 Execution item 8] The terminal statuses of a run that reached an
- * `end` the flow declares: `completed`, and `refused` (an `end` with
- * `outcome: 'refused'`, a successful evaluation that said no). Such a run
- * stopped nowhere between two steps, so the door reads it as finished, a
- * failure it routed on the way apart. An `end` logs no step of its own, so
- * the last step of a refused run is the node before it, often the approval
- * that was just decided, and must not be read as where the run stopped.
- */
-const REACHED_AN_END: ReadonlySet<string> = new Set(['completed', 'refused']);
-
-/**
- * [ADR-0162 Execution item 8] Where a terminal run stopped, read off its step
- * log: the last step at the top level of the run (one that ran in no
- * `loop`, `parallel` or `try_catch` region), else the last step. An
- * unrouted failure is the last step a run logs, and a run that was cancelled,
- * failed by a child's failure or settled as unresumable logs nothing after
- * the node it stood on, so the last step names that node; an earlier failure
- * that the flow routed on is not where the run stopped. That sentence rests
- * on the engine writing such a run from its suspension as it was at the
- * pause: a durable store copies the run as it saves it, and a suspension held
- * in memory is copied at the pause too (#38988). Steps another branch of a
- * fan-out logged during the pause are in the run's live log, never in the one
- * it ends with. Two failures log no step for the node the run died on: the
- * engine's re-entry guard, and a suspension refused inside a region. There
- * the last step logged is the node before it, and the run is placed by that
- * node. `undefined` for a run that reached an `end` ({@link REACHED_AN_END}).
- *
- * [#38691] "The last step" is a convention of log order, and a top-level
- * fan-out breaks it: the engine runs a node's unconditional out-edges
- * together, and when one branch fails, the others are not stopped and go on
- * appending their steps to the run's log after the run has ended. So the
- * steps read here are those the run logged by its end, `endedAt` (its
- * `completedAt`; {@link loggedAfterEnd}); a step completed after it is
- * another branch's, and never where the run stood. A late step is left out
- * wherever it sits in the log, and where every step is late (which one clock
- * does not produce: see {@link loggedAfterEnd}) the whole log is read, so the
- * run is still placed. {@link childRunsOf} leaves late steps out the same way
- * and has no such fallback: there a log of late steps only passes no step,
- * which errs toward undetermined.
- */
-function stopOf(
-  log: ReadonlyArray<{ nodeId?: unknown; parentNodeId?: unknown; completedAt?: unknown }>,
-  status: string,
-  endedAt?: unknown,
-): string | undefined {
-  if (REACHED_AN_END.has(status)) return undefined;
-  const ended = instantOf(endedAt);
-  const inRun = log.filter((s) => !loggedAfterEnd(s, ended));
-  const read = inRun.length > 0 ? inRun : log;
-  const last = [...read].reverse().find((s) => !s?.parentNodeId) ?? read[read.length - 1];
-  return last && typeof last.nodeId === 'string' ? last.nodeId : undefined;
-}
-
-/**
- * [#38691] Whether `step` of a terminal run was completed after the run had
- * ended at `ended` (its `completedAt`, as an instant): a branch of a
- * top-level fan-out that the engine did not stop when another branch failed
- * (see {@link stopOf}). Strictly after: a step completed within the same
- * millisecond as the run is read as the run's, as every step was before, and
- * a run or step with no readable instant has nothing logged after its end.
- *
- * [#38988] It assumes both instants come from one clock that does not step
- * back: each is the `new Date()` of the process that wrote it. A step the run
- * really logged reads as late only when the wall clock steps back between the
- * step and the run's end, or when another process writes the end (a cancel, a
- * child's failure or an unresumable settle of a run another instance parked)
- * with a clock behind by more than the run was parked. Then the readers
- * place the run at an earlier node and pass fewer steps, toward undetermined.
- * The plugin relies on the same clock where it compares a run's end with when
- * a request opened.
- */
-function loggedAfterEnd(step: { completedAt?: unknown } | null | undefined, ended: number): boolean {
-  const at = instantOf(step?.completedAt);
-  return Number.isFinite(ended) && Number.isFinite(at) && at > ended;
-}
-
-/** [ADR-0162 Execution item 8] One step of a run's log, as the door reads it. */
-type RunStepRead = {
-  nodeId?: unknown; nodeType?: unknown; status?: unknown; parentNodeId?: unknown; startedAt?: unknown; completedAt?: unknown;
-  childRunIds?: unknown; childRunIdsTruncated?: unknown;
-};
-
-/**
- * [ADR-0162 Execution item 8] How many runs one judgement of an approval
- * reads, at most, beside those it kept as ended and does not read again. It
- * is also how many runs each list of the kept reading holds
- * ({@link RunsRead}).
- *
- * A tree of more runs is read over several judgements, each reading on from
- * what the approval kept. Within the age bound such a judgement answers that
- * it cannot tell, and the approval keeps its mark. Past the bound it answers
- * so only while it keeps a run the approval had not kept; the judgement that
- * keeps none cannot finish the tree, and the approval is placed by the step
- * last decided, as a tree the judgement before it met too
- * ({@link RECONCILER_AGE_BOUND_MS}; S11 of contract review 7266979193). The
- * kept list only grows and holds this many runs, so the judgements that
- * read on are numbered: at most this many passes of the reconciler.
- *
- * The tree it does not finish is placed without being finished, which is
- * the cost the seat accepted with that rule (L1 7269166540). It is not only
- * a tree of more runs than the two kept lists hold: the walk reads the runs
- * it starts from before the runs below them, so a `map` of 199 items that
- * each call a `subflow`, about 399 runs, is already one no reading finishes
- * (N26 of delta review 7269135624). And the placement follows from the
- * flow's shape, so an approval submitted again on the same flow meets the
- * same end (N27 of that review).
- *
- * It is also how many child runs the engine names on one step before it
- * marks the step (`childRunIdsTruncated`); the suite ties the two on a real
- * run (N21 of that review), for which it is exported from this module.
- */
-export const MAX_RUNS_READ_PER_APPROVAL = 200;
-
-/**
- * [ADR-0162 Execution item 8] How long an approval's marks stand before the
- * reconciler reads a run in one of six states as stopped. It is measured
- * from the marks: every mark of the approval has stood this long. Within it
- * nothing is written for any of the six states it governs, at the
- * approval's last step as at any other (ruling 3 on #37767).
- *
- * Past it, a state says the run has stopped only where two judgements in a
- * row read it, for the same run (S14 of delta review 7269135624;
- * {@link stoodState}). The hour is counted from the marks and not from the
- * run's last movement, so an approval that waits longer than the hour
- * between two steps by design (a `wait` node, a batch over records whose
- * items are approved one by one, a child parked outside the set) is past
- * the bound from the first instant of every later resume; and a run the
- * engine is resuming reads as paused with its pause gone, or as a run with
- * no row. Only an approval that holds nothing back can wait so: the check
- * at its opening refuses each of the three between two steps of an approval
- * whose object closes on the step's field (ADR-0162 D5, condition 5), so a
- * placement inside such a passage ends a hold early and writes nothing
- * (N31 of delta review 7270552441). That state clears within the passage,
- * and the one a dead process left is read again by the next judgement. The
- * judgement that reads a state for the first time answers that it cannot
- * tell, and keeps what it read; a judgement within the bound keeps it too,
- * so an approval that was read within the hour is placed by the first
- * judgement past it. The six:
- *
- *  - a run that reports paused while its pause is gone has stopped at the
- *    last step it logged;
- *  - a run parked at a `subflow` or a `map` whose child run has ended, has
- *    no row, or will not go on itself, has stopped at that node. An item
- *    run of a `map` that carries another record is such a child once it is
- *    in a terminal status (S12 of contract review 7266979193);
- *  - a run with no row that no run the plugin read speaks for,
- *  - a run whose step log does not name every child run it started
- *    ({@link stepLogCut}; seat ruling 7258590209),
- *  - a tree of more runs than one judgement reads, once a judgement keeps
- *    no run the approval had not kept ({@link MAX_RUNS_READ_PER_APPROVAL};
- *    S11 of that review: the runs it does not get to are runs the plugin
- *    never read, and the cost is the one ruling 7258590209 accepted for a
- *    truncated step), and
- *  - the latest request's own run still parked at the step its decision was
- *    recorded on, have each stopped at the step last decided (rulings A3 and
- *    B2 on #37767, one rule).
- *
- * One hour: far past any passage a live process completes (a passage is the
- * work between a decision and the next step, run in the same call), and
- * short enough that a record a dead process left held is released the same
- * working session. A passage that begins after the hour is what the second
- * reading is for. Two judgements in a row that each fall inside a passage
- * of the same run, one passage or two, still read it as stopped: the sweep
- * clock sets how far apart two passes of one process are, and nothing sets
- * it for two processes or for a pass at boot.
- */
-export const RECONCILER_AGE_BOUND_MS = 60 * 60 * 1000;
-
-/**
- * How many steps the engine keeps of a terminal run's log before the history
- * row bounds it by bytes (its `MAX_PERSISTED_HISTORY_STEPS`). Only read by
- * {@link stepLogCut}: were the engine to keep fewer, more logs would read as
- * cut, which is the safe side. Were it to keep more, a row cut to a length
- * between the two numbers would compare as whole, so the suite pins this
- * number to the engine's (N21 of contract review 7266979193), for which it
- * is exported from this module.
- */
-export const HISTORY_STEPS_KEPT = 200;
-
-/**
- * [ADR-0162 Execution item 8; seat ruling 7258590209 on M5 of review record
- * 7258563513] Why a run's step log does not name every child run its steps
- * started, or `undefined` where it does. Such a log cannot be judged from:
- * the runs it leaves out are not read, and it does not speak for the runs
- * it does name.
- *
- *  - A step carries `childRunIdsTruncated`: its links to child runs were
- *    shed. Its execution started more child runs than the 200 the engine
- *    names on a step, or the history row shed the step's list to fit its
- *    size.
- *  - The history row of a run in a terminal status keeps fewer steps than
- *    the run logged. The row bounds the log by bytes: over the bound it
- *    keeps a tail of it, or stores none. The run's summary is folded before
- *    that, and counts one execution or one skip for every step logged, so
- *    the two are compared. A log of more steps than the engine keeps
- *    ({@link HISTORY_STEPS_KEPT}) is compared with that number: the engine's
- *    own compaction of a long log is not a cut of the row. A summary that
- *    is absent, or that dropped its per-node detail, gives nothing to
- *    compare, and the log is read as cut.
- *
- * [Ruling 7268216330 on #37767, its question q1: as built] The mark is the
- * only one the engine leaves. A log that loses whole steps carries none:
- * the engine's compaction of a log of more than {@link HISTORY_STEPS_KEPT}
- * steps, the row's halving over its size cap, a row stored as null. The
- * plugin reads what the log kept. The second case above tells a halved row
- * and a null row from the summary; a compacted log gives nothing to tell it
- * by, and a child run named only by a step the compaction dropped reads as
- * one the run went past. That is a stated limit of this release.
- *
- * A run that has not ended is read from its pause, whose step log is not
- * bounded, so only the mark applies to it.
- */
-function stepLogCut(
-  run: { summary?: { nodes?: ReadonlyArray<{ runs?: unknown; skipped?: unknown }>; detailOmitted?: unknown } | null },
-  steps: readonly RunStepRead[],
-  terminal: boolean,
-): string | undefined {
-  const marked = steps.find((s) => s?.childRunIdsTruncated === true);
-  if (marked) return `its step '${String(marked.nodeId)}' started more child runs than it names`;
-  if (!terminal) return undefined;
-  const nodes = run.summary?.detailOmitted ? undefined : run.summary?.nodes;
-  if (!Array.isArray(nodes)) return 'its summary does not say how many steps it logged';
-  let logged = 0;
-  for (const n of nodes) logged += (Number(n?.runs) || 0) + (Number(n?.skipped) || 0);
-  return steps.length < Math.min(logged, HISTORY_STEPS_KEPT)
-    ? `its history keeps ${steps.length} of the ${logged} steps it logged`
-    : undefined;
-}
-
-/**
- * [ADR-0162 Execution item 8] A child run a step names, whether a `map` step
- * started it, and whether the run that names it went on past that step
- * (`passed`, {@link childRunsOf}).
- */
-interface ChildRunRef {
-  readonly id: string;
-  readonly item: boolean;
-  readonly passed: boolean;
-}
-
-/**
- * [ADR-0162 Execution item 8] The child runs a run's steps name
- * (`childRunIds`), to read next: every child of a `subflow` step, and every
- * item run of a `map` step, which the walk reads to tell whether it carries
- * another record (an item that is a record carries an approval of its own).
- *
- * `passed` (the seat's reading 7257555103 of ruling A3): the run went on
- * past the step that names the child. The step succeeded, and the run
- * reached an end of its flow (`reachedAnEnd`) or logged a later step by the
- * time it ended. The engine logs one step for each visit of a node, a visit
- * that paused and was resumed included, and by convention a run stands at
- * the last step it logged (as {@link stopOf} reads it), so a later step says
- * the visit is over and every child of it has ended. The convention is one of
- * log order: in a top-level fan-out a later step can be another branch's, so
- * a step a terminal run completed after its end, `endedAt`, is no later step
- * ({@link loggedAfterEnd}, #38691). Nor is such a step passed itself, on a
- * run that reached an end included (#38988): an `end` that refuses unwinds
- * the fan-out as a failure does, and the other branches go on, so the end the
- * run reached says nothing of a step completed after it. Two things are never
- * passed:
- *
- *  - the latest visit of the node a paused run is parked at (`parkedAt`),
- *    whatever was logged after it: a step on another branch of the flow can
- *    be logged after the visit that parked the run;
- *  - a step that failed, also where the flow routed its failure and went on
- *    (the maintainer's pin on that reading): what such a run did after the
- *    step says nothing of the child.
- *
- * And a log that is cut ({@link stepLogCut}, `speaks` false) passes none:
- * it does not speak for the runs it names.
- */
-function childRunsOf(
-  steps: readonly RunStepRead[], reachedAnEnd: boolean, parkedAt?: string, speaks = true, endedAt?: unknown,
-): ChildRunRef[] {
-  const out: ChildRunRef[] = [];
-  const parkedVisit = parkedAt === undefined ? -1 : steps.map((s) => s?.nodeId).lastIndexOf(parkedAt);
-  const ended = instantOf(endedAt);
-  let lastInRun = steps.length - 1;
-  while (lastInRun >= 0 && loggedAfterEnd(steps[lastInRun], ended)) lastInRun -= 1;
-  steps.forEach((s, i) => {
-    if (!Array.isArray(s?.childRunIds)) return;
-    const passed = speaks && s.status === 'success' && i !== parkedVisit && !loggedAfterEnd(s, ended)
-      && (reachedAnEnd || i < lastInRun);
-    for (const id of s.childRunIds) {
-      if (typeof id !== 'string' || !id) continue;
-      out.push({ id, item: s.nodeType === 'map', passed });
-    }
-  });
-  return out;
-}
-
-/** [ADR-0162 Execution item 8] The child run a parked `subflow` or `map` waits on, from its correlation. */
-function childOfCorrelation(correlation: string): string | undefined {
-  for (const prefix of ['subflow:', 'map:']) {
-    if (correlation.startsWith(prefix)) return correlation.slice(prefix.length) || undefined;
-  }
-  return undefined;
-}
-
-/**
- * [ADR-0162 Execution item 8, ruling A3 on #37767] The key of a request's
- * config snapshot that keeps what the plugin read of its approval's runs, at
- * each door and as each request opens, so that a later judgement does not
- * depend on run histories the automation engine is free to trim.
- */
-const RUNS_READ_KEY = '__runsRead';
-
-/** How many times {@link ApprovalService.keepRunsRead} tries its conditional write. */
-const KEEP_RUNS_READ_ATTEMPTS = 3;
-
-/**
- * [ADR-0162 Execution item 8, ruling A3 on #37767] What the plugin kept of
- * an approval's runs, in the thin form:
- *
- *  - `ended`: the runs a later judgement does not read again. A run enters
- *    it only once it was read to an end and every child run its steps name
- *    is in it too ({@link keptAsEnded}), so a run kept here never hides a
- *    run that was not read. An end is a terminal status, also for an item
- *    run of a `map` that carries another record, whose steps are not read;
- *    and a run with no row that a run the plugin read went on past
- *    ({@link childRunsOf});
- *  - `open`: the runs read in a terminal status that are not in `ended`
- *    yet, because a child they name was not read to such an end. The next
- *    judgement starts from them as well, so they are read again while their
- *    row lasts; and one whose row is gone by then is not taken as passed,
- *    since nothing can name its children any more;
- *  - `between`: a failure between two steps found in a run that ended, with
- *    its instant, which counts while no later request of the approval
- *    opened after it (an instant it could not read always counts);
- *  - `stood`: the states the last judgement read that say a run has stopped
- *    only once they stand ({@link stoodState}), each with its run. It is
- *    what that one judgement read and no more: the next judgement places a
- *    run only where its state is in this list, and writes its own list in
- *    its place (S14 of delta review 7269135624). It holds at most two
- *    states for each run one judgement reads, and one for the tree.
- *
- * A run that has not ended is not kept: the engine does not trim it, and
- * the walk reaches it again from the runs above it.
- */
-interface RunsRead {
-  readonly ended: readonly string[];
-  readonly open: readonly string[];
-  readonly between?: { readonly why: string; readonly at: string | null };
-  readonly stood?: readonly string[];
-}
-
-/**
- * [ADR-0162 Execution item 8, S14 of delta review 7269135624] A state of a
- * run that says the run has stopped only once it stands: a judgement past
- * the age bound places it only where the judgement before read the same
- * state for the same run ({@link RunsRead}, `stood`). While the engine
- * advances a run, the run has no pause and has not parked again or ended,
- * so every reader sees it as paused with its pause gone, or as a run with
- * no row; and between a child's end and the resume of the run parked on it,
- * that run is parked on a child that has ended. Each of these is also what
- * a dead process leaves. The first clears within the passage that causes
- * it, and the second stands.
- *
- *  - `pause_gone`: the run reports paused, and no pause of it can be found;
- *  - `on_ended`: the run is parked at a `subflow` or a `map` on the child
- *    `on`, which has ended or has no row;
- *  - `own_node`: the latest request's own run is still parked at the step
- *    its decision was recorded on;
- *  - `cut`: the run's step log does not name every child run it started;
- *  - `no_row`: the run has no row, and no run that was read speaks for it;
- *  - `tree`: the approval's runs number more than one judgement reads (on
- *    the run that carries the record);
- *  - `body`: the run ended without completing, and the flow body it ran
- *    cannot be read, so whether a branch of it was open cannot be told.
- *
- * Spelled with spaces, kind first: it is compared as a whole and never
- * parsed, and it is not of the `<type>:<value>` shape this package keeps for
- * approver addresses.
- */
-function stoodState(kind: 'pause_gone' | 'on_ended' | 'own_node' | 'cut' | 'no_row' | 'tree' | 'body', runId: string, on?: string): string {
-  return on === undefined ? `${kind} ${runId}` : `${kind} ${runId} ${on}`;
-}
-
-/** What the fan-out judge answers where the run's flow body cannot be read ({@link ApprovalService} `placeApprovalRun`). */
-const BLIND: unique symbol = Symbol('flow body cannot be read');
-
-/** The instant of an ISO date, or `NaN`. */
-function instantOf(v: unknown): number {
-  return v == null || v === '' ? NaN : new Date(v as string).getTime();
-}
-
-/**
- * [ruling A3] What the requests of one approval kept of its runs, merged
- * ({@link RUNS_READ_KEY}); `approval` is read oldest first. `stood` is not
- * merged: it is the list on the approval's latest request, where every
- * judgement keeps its reading, and no other. A request that opened since
- * the last judgement carries none, so the states are read anew after it.
- */
-function runsReadOf(approval: readonly any[]): RunsRead {
-  const ended = new Set<string>();
-  const open = new Set<string>();
-  let between: RunsRead['between'];
-  let stood: string[] = [];
-  const latest = approval[approval.length - 1];
-  for (const r of approval) {
-    const kept = parseJson<Record<string, unknown>>(r?.node_config_json, {})[RUNS_READ_KEY] as Partial<RunsRead> | undefined;
-    if (!kept || typeof kept !== 'object') continue;
-    if (r === latest && Array.isArray(kept.stood)) stood = kept.stood.filter((v): v is string => typeof v === 'string' && v !== '');
-    for (const id of Array.isArray(kept.ended) ? kept.ended : []) if (typeof id === 'string' && id) ended.add(id);
-    for (const id of Array.isArray(kept.open) ? kept.open : []) if (typeof id === 'string' && id) open.add(id);
-    const b = kept.between;
-    if (b && typeof b === 'object' && typeof b.why === 'string') {
-      const at = typeof b.at === 'string' ? b.at : null;
-      // The latest kept failure: the one a later opening is least likely to have answered.
-      if (!between || !(instantOf(at) <= instantOf(between.at))) between = { why: b.why, at };
-    }
-  }
-  // A run one request kept as open and a later one as ended has ended.
-  return {
-    ended: [...ended], open: [...open].filter((id) => !ended.has(id)), ...(between ? { between } : {}),
-    ...(stood.length > 0 ? { stood } : {}),
-  };
-}
-
-/** Whether two kept readings say the same, whatever the order of their lists. */
-function sameRunsRead(a: RunsRead, b: RunsRead): boolean {
-  const same = (x: readonly string[], y: readonly string[]) => x.length === y.length && [...x].sort().join('\n') === [...y].sort().join('\n');
-  return same(a.ended, b.ended) && same(a.open, b.open) && same(a.stood ?? [], b.stood ?? [])
-    && JSON.stringify(a.between ?? null) === JSON.stringify(b.between ?? null);
-}
-
-/**
- * [ADR-0162 Execution item 8, M4 of contract review 7257527251] Of the runs
- * one reading found at an end (`over`), those it may keep as ended. A run
- * kept as ended is not read again, and so the child runs its steps name are
- * never reached through it again: it is kept only where every child it
- * names is kept as ended too, in this reading or an earlier one
- * (`settled`). A child whose read threw, a child the reading did not get to
- * (the cap), a child that has not ended and a child with no row that no run
- * went on past each leave the runs above them to be read again.
- */
-function keptAsEnded(
-  over: ReadonlySet<string>,
-  childrenOf: ReadonlyMap<string, readonly string[]>,
-  settled: ReadonlySet<string>,
-): Set<string> {
-  const keep = new Set(over);
-  for (let changed = true; changed;) {
-    changed = false;
-    for (const id of keep) {
-      const children = childrenOf.get(id);
-      if (!children || children.some((c) => !keep.has(c) && !settled.has(c))) {
-        keep.delete(id);
-        changed = true;
-      }
-    }
-  }
-  return keep;
-}
-
-/**
- * [ADR-0162 Execution item 8] What one reading of an approval's runs found,
- * for {@link runsReadAfter}: the runs read in a terminal status
- * (`terminal`), the item runs of another record that are in a terminal
- * status (`foreign`), the runs with no row (`noRow`), the runs a run that
- * was read went on past (`passed`), the child runs each run that was read
- * names (`childrenOf`), and the states it read that say a run has stopped
- * only once they stand (`stood`, {@link stoodState}).
- */
-interface RunsFound {
-  readonly terminal: Set<string>;
-  readonly foreign: Set<string>;
-  readonly noRow: Set<string>;
-  readonly passed: Set<string>;
-  readonly childrenOf: Map<string, string[]>;
-  readonly stood: Set<string>;
-}
-
-const noRunsFound = (): RunsFound => ({
-  terminal: new Set(), foreign: new Set(), noRow: new Set(), passed: new Set(), childrenOf: new Map(), stood: new Set(),
-});
-
-/**
- * [the seat's reading 7257555103 of ruling A3] The runs with no row that a
- * run the plugin read speaks for: it went on past the step that names them,
- * so they count as passed at that step. Not one the plugin kept as `open`:
- * it read that run to its end over a child it could not read, and a row
- * that is gone no longer names that child.
- */
-function passedWithNoRow(prior: RunsRead, found: RunsFound): Set<string> {
-  const open = new Set(prior.open);
-  return new Set([...found.noRow].filter((id) => found.passed.has(id) && !open.has(id)));
-}
-
-/**
- * [ADR-0162 Execution item 8, ruling A3 on #37767] The kept reading after
- * one more reading: what was kept before (`prior`) with what this one found.
- * `ended` only grows, by the runs {@link keptAsEnded} allows; `open` is the
- * runs read in a terminal status, now or before, that are not ended.
- *
- * Each of the two lists holds at most {@link MAX_RUNS_READ_PER_APPROVAL}
- * runs. A run left out of `ended` is read again, which costs a read and
- * changes no answer.
- *
- * A reading whose `open` would not fit keeps both lists as they were (N25
- * of delta review 7269135624: this is what the rule does). The runs it read
- * in a terminal status beyond them are then in neither list: they are not
- * kept as open, so one of them whose row is gone by a later reading can be
- * taken as passed where a run that was read went on past it
- * ({@link passedWithNoRow}). The rule does not prevent that. It does not
- * change the answer either, by two facts nothing pins: a list holds as many
- * runs as one judgement reads, and the walk reads the runs it starts from,
- * the `open` runs among them, before the runs below them (the child a
- * parked run waits on excepted). So `open` passes the bound only where the
- * approval already holds nearly that many open runs, and from then on every
- * reading spends its reads on them and cannot finish the tree: the approval
- * is cannot tell and, past the age bound, placed.
- *
- * `stood` is not merged: it is what this reading read ({@link RunsRead}).
- */
-function runsReadAfter(prior: RunsRead, found: RunsFound, between: RunsRead['between']): RunsRead {
-  const settled = new Set(prior.ended);
-  const gone = passedWithNoRow(prior, found);
-  const childrenOf = new Map(found.childrenOf);
-  for (const id of [...found.foreign, ...gone]) childrenOf.set(id, []);
-  const now = keptAsEnded(new Set([...found.terminal, ...found.foreign, ...gone]), childrenOf, settled);
-  const open = [...new Set([...prior.open, ...found.terminal])].filter((id) => !settled.has(id) && !now.has(id));
-  const rest = { ...(between ? { between } : {}), ...(found.stood.size > 0 ? { stood: [...found.stood] } : {}) };
-  if (open.length > MAX_RUNS_READ_PER_APPROVAL) return { ended: prior.ended, open: prior.open, ...rest };
-  const ended = [...prior.ended, ...[...now].filter((id) => !settled.has(id))].slice(0, MAX_RUNS_READ_PER_APPROVAL);
-  return { ended, open, ...rest };
-}
-
-/**
- * [ADR-0162 Execution item 8] What one run of an approval's tree answered
- * when the door read it (`ApprovalService.readApprovalRun`):
- *
- *  - `undetermined`: it cannot be read or placed now;
- *  - `no_row`: the engine holds no row for it;
- *  - `foreign`: an item run of a `map` that carries another record. Its
- *    steps are an approval of that record and are not read; `over`: it is
- *    in a terminal status, so the batch parked on it has nothing left to
- *    wait for;
- *  - `in_progress`: parked at a node of the set, on nothing the walk reads;
- *  - `waits`: parked at a node of the set (`node`) on a child run (`on`),
- *    which says what this run says (`ApprovalService.waitingRun`);
- *  - `own_node`: the latest request's own run, parked at that request's node;
- *  - `read`: everything else. `over`: it is in a terminal status. `stopped`:
- *    it reports paused at a pause that is gone, past the age bound and as
- *    the judgement before read it ({@link stoodState}), so it will not go
- *    on. `endedWhy`: it ended, or stopped, between two steps.
- *
- * `cut`, on any of the last four: why its step log does not name every
- * child run it started ({@link stepLogCut}).
- */
-type ApprovalRunRead =
-  | { answer: 'undetermined'; why: string }
-  | { answer: 'no_row' }
-  | { answer: 'foreign'; over: boolean }
-  | { answer: 'in_progress'; children: ChildRunRef[]; cut?: string }
-  | { answer: 'waits'; on: string; item: boolean; node: string; children: ChildRunRef[]; cut?: string }
-  | { answer: 'own_node'; flow?: string; children: ChildRunRef[]; cut?: string }
-  | { answer: 'read'; over: boolean; stopped?: boolean; endedWhy?: string; endedAt?: string; children: ChildRunRef[]; cut?: string };
-
-/**
- * [ADR-0162 Execution item 8] What the door answered for an approval after it
- * resumed or cancelled one of its runs (`ApprovalService.judgeApprovalAfterDoor`).
- * `unstamped`: the approval was not stamped, and nothing is judged. `judged`:
- * no request of it carries the mark, or a writer that recalled its latest
- * request already wrote what it leaves. `ended`: it ended between two steps
- * and held nothing back, so only the mark was cleared.
- */
-type ApprovalJudgement = 'unstamped' | 'judged' | 'in_progress' | 'undetermined' | 'finished' | 'abandoned' | 'ended';
-
-/** One node of the between-two-steps set a request carries (`between_steps_json`). */
-interface StampedNode {
-  readonly flow: string;
-  readonly node: string;
-}
-
-/**
- * [ADR-0162 Execution item 8] The between-two-steps set `row` carries, or
- * `undefined` where its approval was not stamped: no step of it can act on an
- * object that declares `closedStates`, or the plugin could not place it. An
- * empty set (`[]`) is a stamp: such an approval is judged like any other.
- */
-function stampOf(row: any): StampedNode[] | undefined {
-  const raw = row?.between_steps_json;
-  if (typeof raw !== 'string' || raw === '') return undefined;
-  const parsed = parseJson<unknown>(raw, undefined);
-  if (!Array.isArray(parsed)) return undefined;
-  return parsed
-    .filter((n): n is { flow?: unknown; node?: unknown } => !!n && typeof n === 'object')
-    .map((n) => ({ flow: String(n.flow ?? ''), node: String(n.node ?? '') }))
-    .filter((n) => n.node !== '');
-}
-
-/**
- * [ADR-0162 Execution item 8] Whether the node `nodeId` of the flow `flow`
- * stands in `stamp`. The set names each flow by the key the engine files it
- * under; where the run's own flow key is unknown, or names no flow of the set,
- * the node is matched by its id alone, which can only read more stops as
- * between two steps (a resubmission), never fewer (a closed document on an
- * unfinished approval).
- */
-function standsBetweenSteps(stamp: readonly StampedNode[], flow: string | undefined, nodeId: string): boolean {
-  if (flow && stamp.some((n) => n.flow === flow)) return stamp.some((n) => n.flow === flow && n.node === nodeId);
-  return stamp.some((n) => n.node === nodeId);
-}
-
-/** [ADR-0162 Execution item 8] Whether `row` carries the mark: it was decided, and what follows is not judged yet. */
-function isMarked(row: any): boolean {
-  return row?.unjudged_since != null && row.unjudged_since !== '';
-}
-
-/** The timeline line an approval that ended between two steps leaves on its latest request. */
-function abandonedNoteText(why: string, left: string): string {
-  return `The approval did not go on: ${why} ${left}`;
-}
-
-/** The timeline line a refused write of the status mirror leaves on its request. */
-function refusedMirrorNoteText(status: string, reason: string): string {
-  return `The approval status '${status}' could not be written to the record: ${reason}`;
-}
-
-/**
- * [#24577] The values a status field declares, read as the engine's record
- * validator reads a select's options (objectql `record-validator.ts`,
- * `optionValues`): the option codes of an option-typed field. `undefined` when
- * the field declares no value set — text, any type that is not an option type,
- * an option type authored without options (free-form `tags`), a field the
- * registry does not hold — and then every status is written as it is.
- */
-function declaredOptionValues(def: unknown): string[] | undefined {
-  if (!def || typeof def !== 'object') return undefined;
-  const { type, options } = def as { type?: unknown; options?: unknown };
-  if (typeof type !== 'string' || (!SINGLE_OPTION_TYPES.has(type) && !MULTI_OPTION_TYPES.has(type))) return undefined;
-  if (!Array.isArray(options) || options.length === 0) return undefined;
-  return options.map((o) => (typeof o === 'object' && o !== null ? String((o as { value?: unknown }).value) : String(o)));
-}
-
-/** [#24577] A held value (one code, or a multi-value field's codes) every part of which the field declares. */
-function holdsDeclaredValues(value: unknown, declared: readonly string[]): boolean {
-  const values = Array.isArray(value) ? value : [value];
-  return values.length > 0 && values.every((v) => v != null && declared.includes(String(v)));
-}
-
-/**
- * Does `body` hold `node` itself (the same object, at any depth: a top-level
- * node or one inside a region)? Identity, never shape: two bodies may carry
- * equal nodes.
- */
-function bodyHoldsNode(body: unknown, node: object): boolean {
-  const seen = new Set<object>();
-  const stack: unknown[] = [body];
-  while (stack.length) {
-    const cur = stack.pop();
-    if (cur === node) return true;
-    if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
-    seen.add(cur);
-    for (const value of Array.isArray(cur) ? cur : Object.values(cur)) {
-      if (value && typeof value === 'object') stack.push(value);
-    }
-  }
-  return false;
-}
-
-/**
- * Split a comma-joined text (or an array) into its trimmed, non-empty parts.
- * It is {@link readStoredSlate}, the one reading of a stored slate
- * (`pending_approvers`) every door takes, so a rule judged on a slate's
- * addresses there is judged on what these readers read.
- */
-const csvSplit: (raw: unknown) => string[] = readStoredSlate;
-
-/**
- * [#34218] The record a request's config snapshot (`node_config_json`)
- * carries, `true`, when the step that opened it named the platform
- * administrators (approver type `platform_admin`, admitted at node entry) and
- * the slate it opened on holds their slot. Only the open path writes it, from
- * that judgement alone: a key of this name handed in with the step's config is
- * dropped, and `ApprovalNodeConfigSchema` declares no such key.
- */
-const PLATFORM_ADMIN_SLOT_SNAPSHOT_KEY = '__platformAdminSlotOpened';
-
-/**
- * Does a request's config snapshot (the stored `node_config_json`, or that
- * text parsed) record that a `platform_admin` approver opened its platform
- * administrators' slot ({@link PLATFORM_ADMIN_SLOT_SNAPSHOT_KEY})?
- */
-function platformAdminSlotOpened(snapshot: unknown): boolean {
-  const cfg = typeof snapshot === 'string' ? parseJson<unknown>(snapshot, undefined) : snapshot;
-  return !!cfg && typeof cfg === 'object' && (cfg as Record<string, unknown>)[PLATFORM_ADMIN_SLOT_SNAPSHOT_KEY] === true;
-}
-
-/**
- * [#34218] A stored request's pending slate as every door reads it: the
- * decision and override admissions, the per-viewer flags, the served request
- * and the approver index behind the inbox. Only the approver type that names
- * the platform administrators opens their slot, so the slot stands on it
- * only for a request that records a `platform_admin` step opened it
- * ({@link platformAdminSlotOpened}); on any other request no door reads it.
- */
-function pendingSlateOf(row: { pending_approvers?: unknown; node_config_json?: unknown } | null | undefined): string[] {
-  return pendingSlateAsDoorsRead(row?.pending_approvers, platformAdminSlotOpened(row?.node_config_json));
-}
-
-/**
- * [ADR-0131] The organization a value names, or `null` for none — `NULL`,
- * absent or blank. The normalization `grantOrganizationOf`
- * (`@objectstack/core`, `resolve-authz-context.ts`) gives a stored grant row's
- * organization; `null` names no organization and matches none, its own
- * included. Read by {@link ApprovalService.lookupActiveDelegation} on both
- * sides of its comparison: the delegation row's and the request's.
- */
-function organizationNamed(value: unknown): string | null {
-  if (value === null || value === undefined || value === '') return null;
-  return String(value);
-}
-
-/**
- * Is a submitted decision output blank — i.e. does it fail a `required`
- * declaration (objectui#2955)?
- *
- * "Present but empty" has to count as missing: a decision UI sends whatever
- * its widget holds, and an untouched picker/text box is `''` or `[]`. Letting
- * those through would satisfy `required` with a value the downstream
- * `expression` approver then resolves to nobody — the exact stall the flag
- * exists to prevent. `false` and `0` are real values and pass.
- */
-function isBlankDecisionOutput(value: unknown): boolean {
-  if (value === undefined || value === null) return true;
-  if (typeof value === 'string') return value.trim() === '';
-  if (Array.isArray(value)) return value.filter(v => v !== null && v !== undefined && String(v).trim() !== '').length === 0;
-  return false;
-}
-
-/** The organization a `sys_team` row names, or `''` when it carries none (or there is no row). */
-function teamOrganizationOf(row: any): string {
-  return row?.organization_id ? String(row.organization_id) : '';
-}
-
-/**
- * What one value of each picker kind of decision output is (#28658): the
- * thing the picker commits, and the thing an `expression` approver with the
- * matching `resolveAs` reads downstream. `text` is absent: free text has no
- * resolver, so only its shape (`multiple`) is judged.
- */
-const DECISION_OUTPUT_VALUE_NOUN: Readonly<Record<string, string>> = {
-  user: 'user id',
-  department: 'department id',
-  team: 'team id',
-  position: 'position machine name',
-};
-
-function rowFromRequest(row: any): ApprovalRequestRow {
-  // Display labels by the ONE chain (`display-labels.ts`, #23889) the open
-  // write and the boot backfill use: the row's column, else the node-config
-  // snapshot (`__flowLabel` / `__nodeLabel`), else the humanized machine name.
-  const cfg = parseJson<any>(row.node_config_json, undefined);
-  const labels = requestDisplayLabels(row);
-  // [#34218] The slate as every door reads it ({@link pendingSlateOf}).
-  const pending = pendingSlateAsDoorsRead(row.pending_approvers, platformAdminSlotOpened(cfg));
-  const origins = pendingApproverOriginsOf(cfg, pending);
-  const originLabels = pendingApproverOriginLabelsOf(cfg, origins);
-  return {
-    id: String(row.id),
-    organization_id: row.organization_id ?? undefined,
-    process_name: String(row.process_name ?? ''),
-    object_name: String(row.object_name ?? ''),
-    record_id: String(row.record_id ?? ''),
-    submitter_id: row.submitter_id ?? undefined,
-    submitter_comment: row.submitter_comment ?? undefined,
-    status: (row.status as ApprovalStatus) ?? 'pending',
-    // [#13568] Why a cancelled row was cancelled. Surfaced on every read for
-    // the same reason `status` is: a client that can see the terminal state and
-    // not the machine-readable cause is back to guessing from prose.
-    cancel_reason: (row.cancel_reason as ApprovalCancelReason) ?? undefined,
-    current_step: row.current_step ?? undefined,
-    current_step_index: row.current_step_index ?? undefined,
-    pending_approvers: pending,
-    payload: parseJson(row.payload_json, undefined),
-    flow_run_id: row.flow_run_id ?? undefined,
-    flow_node_id: row.flow_node_id ?? undefined,
-    completed_at: row.completed_at ?? undefined,
-    created_at: row.created_at ?? undefined,
-    updated_at: row.updated_at ?? undefined,
-    // The row is created at submission time; expose the stable inbox-facing name.
-    submitted_at: row.created_at ?? undefined,
-    process_label: labels.process_label,
-    step_label: labels.current_step_label,
-    // [#24281] The same step label under the column's own name: a page bound
-    // to `sys_approval_request` names the object's declared fields, and
-    // `step_label` is not one, so the record page's step chip lists this.
-    // `step_label` stays for the inbox and the action-link pages.
-    current_step_label: labels.current_step_label,
-    sla_due_at: slaDueAt(row.created_at, cfg),
-    // ADR-0044 revision round (rides the config snapshot; absent ⇒ round 1).
-    round: typeof cfg?.__round === 'number' ? cfg.__round : undefined,
-    // objectui#2902: the node's record-lock policy. The lock is enforced
-    // server-side in `lifecycle-hooks.ts` off THIS SAME snapshot by the SAME
-    // judgement (`nodeConfigLocksRecord`, #26314), so the flag a client renders
-    // and the rule the server applies can never drift. Without it a console can
-    // only see "a pending request exists" and has to assume the record is
-    // locked — which mislabels every `lockRecord: false` node as locked and
-    // hides an edit the server would have accepted.
-    lock_record: nodeConfigLocksRecord(cfg),
-    // The queue or position each still-pending slot was expanded from at node
-    // entry (`approver-origins.ts`), off the same open-time snapshot.
-    ...(origins ? { pending_approver_origins: origins } : {}),
-    ...(originLabels ? { pending_approver_origin_labels: originLabels } : {}),
-    // #3447 P2: the node's author-declared decision outputs, surfaced so a
-    // decision UI can render input fields for them and POST `outputs` on
-    // approve/reject. Per-request (each node declares its own), which is why
-    // this rides the row instead of the static action params. Two shapes for
-    // version skew: `decision_outputs` stays the bare KEY list an older
-    // console renders as text inputs; `decision_output_defs` carries the
-    // normalized typed declarations a picker-aware console prefers.
-    ...(() => {
-      const defs = normalizeDecisionOutputs(cfg?.decisionOutputs);
-      return defs.length
-        ? { decision_outputs: defs.map(d => d.key), decision_output_defs: defs }
-        : {};
-    })(),
-  } as any;
-}
-
-/**
- * `created_at + escalation.timeoutHours`, when the node declares an SLA on the
- * `wall_clock` clock (the default, and every snapshot stored before
- * `escalation.clock` existed).
- *
- * Wall-clock hours, by construction: the hours are added as elapsed
- * milliseconds, so the deadline does not skip nights, weekends or holidays.
- * This is the one runtime site that turns the declared number into a
- * wall-clock deadline; the sweep and the `sla_due_at` read projection both
- * reach it through {@link ApprovalService.slaDeadline}, and
- * `approval-service-sla-calendar-clock.test.ts` pins the clock (a request
- * opened Friday 17:00 with `timeoutHours: 4` is due Friday 21:00; a 168-hour
- * deadline spans the weekend; a DST transition changes nothing, because the
- * arithmetic is elapsed time, not local calendar time). The same sentence
- * lives in the declaration's `describe` text on `ApprovalEscalationSchema`.
- *
- * A `working_time` escalation has no wall-clock deadline: it answers
- * `undefined` here, and only the working calendar counts it (ADR-0157 D2 — no
- * silent fallback to wall-clock time).
- */
-function slaDueAt(createdAt: unknown, cfg: any): string | undefined {
-  if (escalationCountsWorkingTime(cfg)) return undefined;
-  const hours = cfg?.escalation?.timeoutHours;
-  if (typeof hours !== 'number' || hours <= 0 || !createdAt) return undefined;
-  const t = Date.parse(String(createdAt));
-  if (Number.isNaN(t)) return undefined;
-  return new Date(t + hours * 3600_000).toISOString();
-}
-
-/**
- * [ADR-0157 D5] Does the escalation count its hours on a working calendar? Only
- * an explicit `clock: 'working_time'`: a snapshot stored before the key existed
- * carries none, and the schema default is `wall_clock`.
- */
-function escalationCountsWorkingTime(cfg: any): boolean {
-  return cfg?.escalation?.clock === 'working_time';
-}
-
-/** [ADR-0157 D9] What a request's read serves when its calendar cannot count the deadline. */
-type SlaDueRefusal = NonNullable<ApprovalRequestRow['sla_due_refusal']>;
-
-/** The SLA deadline of one stored request, or why its working calendar cannot count it. */
-type SlaDeadline = { due: string } | { refusal: SlaDueRefusal };
-
-/** The served form of a calendar refusal (`isWorkCalendarRefusal`): its code and the facts it names. */
-function slaDueRefusalOf(err: { code: SlaDueRefusal['code']; message: string }): SlaDueRefusal {
-  const e = err as { reason?: unknown; calendar?: unknown; date?: unknown };
-  return {
-    code: err.code,
-    ...(typeof e.reason === 'string' ? { reason: e.reason as SlaDueRefusal['reason'] } : {}),
-    ...(typeof e.calendar === 'string' ? { calendar: e.calendar } : {}),
-    ...(typeof e.date === 'string' ? { date: e.date } : {}),
-    message: err.message,
-  };
-}
-
-/**
- * Normalize one raw `attachments` entry into an {@link ApprovalActionAttachment}.
- *
- * `sys_approval_action.attachments` is a `Field.file` (multiple), so the column
- * **stores opaque `sys_file` ids** — that is the stored form of every media
- * field (ADR-0104 D3). What arrives here is whichever of three forms the read
- * path produced:
- *
- *  1. the **expanded** `{ id, name, size, mimeType, url }` the ObjectQL read
- *     path resolves a stored id into — the normal case;
- *  2. a **bare id**, when there was nothing to expand it into (storage service
- *     absent, file not committed);
- *  3. a **legacy inline blob** (`{ file_id, name, mime_type, url, … }`) written
- *     before file-as-reference, until the backfill converts it.
- *
- * The original mapping did `String(entry)`, which turned form 1 into the
- * literal `"[object Object]"` — so the inbox timeline showed a nameless,
- * un-openable attachment chip (#3266 follow-up; caught by browser verification).
- *
- * Note the casing: the expanded form carries `mimeType`, the legacy blob
- * `mime_type`. Both are accepted for the duration of the migration window.
- */
-function normalizeActionAttachment(entry: any): ApprovalActionAttachment | undefined {
-  if (entry == null) return undefined;
-  // Form 2 — a bare reference. `isFileIdToken` is the platform's single arbiter
-  // of "is this string an opaque file id, or a URL?", shared with the engine's
-  // read resolver, so the two cannot disagree about what counts as an id.
-  if (typeof entry === 'string') {
-    const id = entry.trim();
-    if (!id) return undefined;
-    return isFileIdToken(id) ? { id } : { id, url: id };
-  }
-  if (typeof entry === 'object') {
-    // Forms 1 and 3 — `file_id` is the legacy blob's key for the same thing.
-    const id = entry.id ?? entry.file_id;
-    if (id == null || String(id) === '') return undefined;
-    const mimeType = entry.mimeType ?? entry.mime_type;
-    return {
-      id: String(id),
-      name: typeof entry.name === 'string' ? entry.name : undefined,
-      url: typeof entry.url === 'string' ? entry.url : undefined,
-      mimeType: typeof mimeType === 'string' ? mimeType : undefined,
-      size: typeof entry.size === 'number' ? entry.size : undefined,
-    };
-  }
-  return undefined;
-}
-
-function rowFromAction(row: any): ApprovalActionRow {
-  const attachments = Array.isArray(row.attachments)
-    ? row.attachments.map(normalizeActionAttachment).filter((a: ApprovalActionAttachment | undefined): a is ApprovalActionAttachment => !!a)
-    : [];
-  return {
-    id: String(row.id),
-    request_id: String(row.request_id),
-    step_name: row.step_name ?? undefined,
-    step_index: row.step_index ?? undefined,
-    action: row.action,
-    actor_id: row.actor_id ?? undefined,
-    comment: row.comment ?? undefined,
-    // Structured reassign hand-off parties (#4365).
-    reassign_from: row.reassign_from ?? undefined,
-    reassign_to: row.reassign_to ?? undefined,
-    // #4466 — surfaced so a timeline can SAY "overridden the approver slate"
-    // rather than render an override identically to an ordinary approval.
-    // `null` (a row written before the column existed) stays `undefined`:
-    // "not recorded" is not the same claim as "not an override".
-    via_override: row.via_override == null ? undefined : row.via_override === true,
-    // #21411 / #21458 — the slot the action was taken as, beside the person in
-    // `actor_id`, so the action log shows both: "who" and "as which slot". A
-    // row no slot admitted (the submitter's own actions, a system action, an
-    // override) — or one recorded before the column, whose slot nothing kept —
-    // omits it: the contract's "not recorded" case, never an empty string.
-    acted_as: typeof row.acted_as === 'string' && row.acted_as !== '' ? row.acted_as : undefined,
-    // Decision attachments (#3266): rich descriptors carrying the display name +
-    // download URL, so consumers label/open them without reading `sys_file`.
-    attachments: attachments.length ? attachments : undefined,
-    created_at: row.created_at ?? undefined,
-  };
-}
 
 /**
  * The stored row request `requestId` names inside `tenantOrg` (every
@@ -1620,23 +419,16 @@ export function requestVisibilitySourceOf(service: ApprovalService): RequestVisi
 }
 
 /**
- * [#38837] What a request's run recorded, for naming its route and steps
- * (`ApprovalService.runStepRecord`): its request rows, the label each stored
- * for its node, and whether the run provably ran the body armed now.
+ * [#39155] The timeline line an SLA auto-decision that was not applied leaves
+ * after its `escalate` marker: the configured action, the reason the decision
+ * was refused (the failure's own sentence, its machine code prefix dropped),
+ * and what the sweep did instead, worded as the `reassign` fallback's.
  */
-interface RunStepRecord {
-  rows: any[];
-  stored: Map<string, string>;
-  ranArmed: boolean;
-}
-
-/**
- * [#38837] The label a request of the run stored for `nodeId`, served first
- * only while the run is not known to have run the armed body; `undefined`
- * otherwise, so a run that did is named by the armed node as before.
- */
-function runStoredLabel(run: RunStepRecord | undefined, nodeId: string): string | undefined {
-  return run && !run.ranArmed ? run.stored.get(nodeId) : undefined;
+function autoDecisionNotAppliedText(action: string, failure: unknown): string {
+  const raw = String((failure as { message?: unknown } | null)?.message ?? failure ?? '').trim();
+  const reason = raw.replace(/^[A-Z][A-Z_]*:\s*/, '') || 'the decision failed before it was recorded.';
+  const sentence = /[.!?。！？]$/.test(reason) ? reason : `${reason}.`;
+  return `SLA escalation ${action} — not applied: ${sentence} The pending approvers were kept and notified.`;
 }
 
 export class ApprovalService implements IApprovalService, ObjectSchemaReadDelegate {
@@ -1655,7 +447,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   private strandScanCursor: string | null = null;
   /** [ADR-0162 Execution item 8] Where the reconciler's walk over the marked requests stopped ({@link reconcileMarkedApprovals}). */
   private reconcileScanCursor: string | null = null;
-  private readonly getConsoleUrl?: ConsolePageComposer;
   private tenancyPosture?: () => string | undefined;
   private fieldVisibility?: FieldVisibilitySource;
   /** [#23637] Lazily-resolved object-level read admission ({@link attachObjectReadAdmission}). */
@@ -1664,12 +455,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   private messageTranslator?: () => ValidationMessageTranslator | undefined;
   /** [decision 6840464379] {@link authorizeSchemaRead}'s verdict, kept per request context. */
   private readonly schemaReadVerdicts = new WeakMap<object, Promise<boolean>>();
-  /** {@link platformAdminStanding}'s answers, kept per request context and user. */
-  private readonly platformAdminStandings = new WeakMap<object, Map<string, Promise<boolean>>>();
   /** [#24863] Lazily-resolved `i18n` service for the reader-locale display labels. */
   private i18nServiceSource?: () => ReaderLabelI18n | undefined;
-  /** [#35418] A position's declared label, for a note that names an unheld position. */
-  private positionLabelSource?: (positionName: string) => Promise<string | undefined>;
   /** [ADR-0142 D6] Lazily-resolved `ownership-queue` service a `queue` approver expands through. */
   private ownershipQueues?: () => ApproverQueueSource | undefined;
   /** [ADR-0157 D5] Lazily-resolved working-calendar service a `working_time` escalation counts through. */
@@ -1695,13 +482,107 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * context and engine write epoch ({@link ApprovalService.pendingApproverReadGrants}).
    */
   private readonly pendingApproverReads: PendingApproverReadGrantSource;
+  /**
+   * Who the caller is, and when a request's SLA falls due: the one
+   * {@link ApprovalActors} every door asks. One instance per service, so its
+   * per-context platform-administrator memo is shared by every reader.
+   */
+  private readonly actors: ApprovalActors;
+  /**
+   * Who holds a group an approver names: the one {@link ApproverHolders}
+   * every slot expansion asks. One instance per service.
+   */
+  private readonly holders: ApproverHolders;
+  /**
+   * Who an approver slot resolves to around the group reads: the one
+   * `ApproverResolver` every slate resolution asks. One instance per
+   * service, over the service's one {@link ApprovalService.holders}.
+   */
+  private readonly resolver: ApproverResolver;
+  /**
+   * The automation engine's reads around a request's run (its flow's slot,
+   * body and package, the armed-body witness, the revise edge and pause a
+   * continuation needs, how a refused resume is read) and the resume itself
+   * (its pre-flight, the one service-authority resume, the resume of a
+   * recorded outcome): the one `ApprovalRuns` every door asks. One instance per service, over the
+   * service's own automation slot.
+   */
+  private readonly runs: ApprovalRuns;
+  /**
+   * How a request is shown to a reader, the leaves (the fields served and the
+   * snapshot redacted to them, a record's title, the names behind ids and
+   * slots, an action row, the labels): the one `ApprovalDisplay` every reader
+   * asks. One instance per service, over the service's own field-visibility
+   * and tenancy-posture slots.
+   */
+  private readonly display: ApprovalDisplay;
+  /**
+   * How a request is told to people: the one notification fan-out, the
+   * submitter's outcome notice and the action-link pages' inbox link: the one
+   * `ApprovalNotifier` every door sends through. One instance per service, over
+   * the service's own messaging slot and its one display module.
+   */
+  private readonly notifier: ApprovalNotifier;
 
   constructor(opts: ApprovalServiceOptions) {
     this.engine = opts.engine;
+    // The late-bound slots are read through getters on every call, so a
+    // provider attached after construction (`attachTenancyPosture`) is the one
+    // the module asks.
+    this.actors = new ApprovalActors({
+      engine: opts.engine,
+      logger: opts.logger,
+      tenancyPosture: () => this.tenancyPosture?.(),
+      workCalendar: () => this.workCalendar?.(),
+      accountEmail: (userId) => this.callerAccountEmail(userId),
+    });
+    // The host's one system context is handed over, never declared twice; the
+    // queue service is asked through its slot on every call.
+    this.holders = new ApproverHolders({
+      engine: opts.engine,
+      logger: opts.logger,
+      systemContext: SYSTEM_CTX,
+      ownershipQueues: () => this.ownershipQueues?.(),
+      approverIndexCap: ApprovalService.APPROVER_INDEX_CAP,
+    });
+    // The same system context and the one holders instance are handed over;
+    // the tenancy posture and the clock are asked through their slots on every
+    // call (the clock is assigned below).
+    this.resolver = new ApproverResolver({
+      engine: opts.engine,
+      logger: opts.logger,
+      systemContext: SYSTEM_CTX,
+      holders: this.holders,
+      tenancyPosture: () => this.tenancyPosture?.(),
+      clock: () => this.clock,
+    });
+    // The automation slot is asked on every read, so an engine attached after
+    // construction (`attachAutomation`) is the one the module reads. The
+    // stranded-continuation journal writes under the host's system context, so
+    // it stays the host's and the module calls back into it.
+    this.runs = new ApprovalRuns({
+      automation: () => this.automation,
+      logger: opts.logger,
+      journalStrandedContinuation: (requestId, signal) => this.journalStrandedContinuation(requestId, signal),
+    });
+    // The host's one system context is handed over for the display's system
+    // reads, never declared twice; the field-visibility and tenancy-posture
+    // slots are asked on every read, so a source attached after construction
+    // (`attachFieldVisibility`, `attachTenancyPosture`) is the one it reads.
+    this.display = new ApprovalDisplay({
+      engine: opts.engine,
+      logger: opts.logger,
+      systemContext: SYSTEM_CTX,
+      fieldVisibility: () => this.fieldVisibility,
+      tenancyPosture: () => this.tenancyPosture?.(),
+      objectReadAdmission: () => this.objectReadAdmission,
+      i18nServiceSource: opts.i18nServiceSource,
+      positionLabelSource: opts.positionLabelSource,
+    });
     this.recordOrgResolver = createRecordOrganizationResolver(opts.engine);
     this.pendingApproverReads = new PendingApproverReadGrantSource({
       engine: opts.engine,
-      isOverrideActor: (context, organizationId) => this.isOverrideActor(context, organizationId),
+      isOverrideActor: (context, organizationId) => this.actors.isOverrideActor(context, organizationId),
       accountEmail: (userId) => this.callerAccountEmail(userId),
       logger: opts.logger,
     });
@@ -1710,12 +591,22 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     this.automation = opts.automation;
     this.messaging = opts.messaging;
     this.publicBaseUrl = (opts.publicBaseUrl ?? '').replace(/\/$/, '');
-    this.getConsoleUrl = opts.getConsoleUrl;
+    // The host's one system context and the one display module are handed
+    // over; the messaging slot is asked on every send, so a surface attached
+    // after construction (`attachMessaging`) is the one it sends through.
+    this.notifier = new ApprovalNotifier({
+      engine: opts.engine,
+      logger: opts.logger,
+      systemContext: SYSTEM_CTX,
+      messaging: () => this.messaging,
+      publicBaseUrl: this.publicBaseUrl,
+      getConsoleUrl: opts.getConsoleUrl,
+      display: this.display,
+    });
     this.tenancyPosture = opts.tenancyPosture;
     this.fieldVisibility = opts.fieldVisibility;
     this.messageTranslator = opts.messageTranslator;
     this.i18nServiceSource = opts.i18nServiceSource;
-    this.positionLabelSource = opts.positionLabelSource;
     this.ownershipQueues = opts.ownershipQueues;
     this.workCalendar = opts.workCalendar;
     this.recordReaderVisibleObjects = new Set(
@@ -1746,7 +637,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // by id: the request it belongs to is the anchor, as `authorizeFileRead`
     // reads it — `findChildRequestId`, shared with that method.
     SLOT_LABELS.set(this, {
-      slotLabels: (slots) => this.slotLabels(slots),
+      slotLabels: (slots) => this.display.slotLabels(slots),
     });
     REQUEST_VISIBILITY.set(this, {
       visibleRequestIdsFor: async (context, target) => {
@@ -1754,7 +645,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         const tenantOrg = (context as any)?.organizationId ?? context?.tenantId ?? null;
         // The same first question `visibleRequestIds` asks, asked before the
         // by-id anchor is fetched so the unrestricted answer costs no read.
-        if (this.isOverrideActor(context, tenantOrg)) return null;
+        if (this.actors.isOverrideActor(context, tenantOrg)) return null;
         let anchor: { object?: string | null; recordId?: string | null } = {
           object: target?.object, recordId: target?.recordId,
         };
@@ -1774,7 +665,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // index holds rows only while a request is pending.
       waitingOnCallerIds: async (context) => {
         const tenantOrg = (context as any)?.organizationId ?? context?.tenantId ?? null;
-        const who = await this.actingCaller(context);
+        const who = await this.actors.actingCaller(context);
         if (!who) return [];
         return (await this.approverRequestIds(actingAddresses(who), tenantOrg)) ?? [];
       },
@@ -1788,7 +679,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *
    * While a request is pending, each resolved person on its current step's
    * slate (the caller's user id or account email in a slot) and the override
-   * holder ({@link ApprovalService.isOverrideActor}) may read the one record
+   * holder ({@link ApprovalActors.isOverrideActor}) may read the one record
    * it is about. Derived from the slate this service resolved, never declared;
    * fenced to the caller's active organization; ends when the step resolves.
    * plugin-sharing ORs the ids into its read filter and names the requests in
@@ -1816,106 +707,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   /**
    * [#23637] Attach (or replace) the resolver of the security service whose
    * object-level read admission (`canReadObject`) is asked before a lookup
-   * target is read as the reader ({@link ApprovalService.admittedTargetObjects}).
+   * target is read as the reader (`ApprovalDisplay.admittedTargetObjects`).
    * Resolved on every read, as {@link attachFieldVisibility}'s source is: the
    * security plugin may register after this one.
    */
   attachObjectReadAdmission(source: ObjectReadAdmissionSource | undefined): void {
     this.objectReadAdmission = source;
-  }
-
-  /**
-   * [#10749 / #23594] The subject fields the READING caller may be served, per
-   * subject object of `rows` — {@link ApprovalService.servedFields} for the
-   * rows' subject objects.
-   *
-   * It is the ONE answer both serve-time narrowings of a row read: the payload
-   * snapshot ({@link ApprovalService.redactPayloads}) and the subject's title
-   * ({@link ApprovalService.resolveSubjectDisplays}). One ask per object covers
-   * a whole page of same-object requests, and the two can never disagree about
-   * what a reader may see. `undefined` for an object is that seam's deliberate
-   * pass-through, and it passes the title through exactly as it passes the
-   * snapshot.
-   */
-  private servedSubjectFields(
-    rows: readonly ApprovalRequestRow[],
-    context: ExecutionContext,
-  ): Promise<Map<string, string[] | undefined>> {
-    return this.servedFields(rows.map((r) => String((r as any).object_name ?? '')), context);
-  }
-
-  /**
-   * [#10749 / #23594 / #23618] The fields the READING caller may be served on
-   * each of `objects`: {@link resolveReadableSnapshotFields}' answer (readable,
-   * and not masked for this caller), asked as the caller — the one place a row
-   * read asks it.
-   *
-   * `served` holds the answers this read has already asked; an object in it is
-   * not asked again. So one read asks once per object, whether that object is a
-   * request's subject or the target of a lookup in a snapshot
-   * ({@link ApprovalService.enrichRows}), and a target that is also a subject
-   * object is narrowed by the same answer as the subject.
-   */
-  private async servedFields(
-    objects: Iterable<string>,
-    context: ExecutionContext,
-    served: Map<string, string[] | undefined> = new Map(),
-  ): Promise<Map<string, string[] | undefined>> {
-    for (const object of objects) {
-      if (served.has(object)) continue;
-      served.set(object, await resolveReadableSnapshotFields(
-        this.fieldVisibility, object, context, this.logger,
-      ));
-    }
-    return served;
-  }
-
-  /**
-   * [#10749] Redact each row's payload snapshot down to the fields the READING
-   * caller may see on that row's subject object — `served`, from
-   * {@link ApprovalService.servedSubjectFields}.
-   *
-   * Runs BEFORE {@link ApprovalService.enrichRows}, and that ordering is
-   * load-bearing rather than incidental: `enrichRows` derives `payload_display`
-   * (lookup foreign keys inside the snapshot resolved to referenced record
-   * titles) and `payload_labels` (a label per snapshot key) by WALKING THE
-   * SNAPSHOT'S OWN KEYS. Redact first and both derived maps are clean for free;
-   * redact after and a restricted field's name, its authored label and the
-   * title of the record it points at all still ship — the value would be gone
-   * and the disclosure would not. The snapshot is also where the title falls
-   * back to for a deleted subject, so that fallback is narrowed here too.
-   */
-  private redactPayloads(rows: ApprovalRequestRow[], served: ReadonlyMap<string, string[] | undefined>): void {
-    for (const r of rows as any[]) {
-      if (r?.payload == null) continue;
-      const readable = served.get(String(r.object_name ?? ''));
-      if (readable === undefined) continue;
-      r.payload = redactSnapshot(r.payload, readable).payload;
-    }
-  }
-
-  /** Deps bundle for the ADR-0105 D9 org-scope helpers. */
-  private get orgScopeDeps(): ApproverOrgScopeDeps {
-    return {
-      engine: this.engine as unknown as ApproverOrgScopeEngine,
-      posture: this.tenancyPosture,
-      logger: this.logger,
-    };
-  }
-
-  /**
-   * [ADR-0105 D9] Which organization's directory resolves ONE approver spec.
-   * Absent declaration ⇒ the request's own organization (unchanged, no reads).
-   */
-  private async directoryOrgFor(a: any, requestOrgId: string | null | undefined): Promise<string | null | undefined> {
-    const rawType = String(a?.type ?? '');
-    return resolveApproverDirectoryOrg(
-      this.orgScopeDeps,
-      a?.organization,
-      requestOrgId,
-      rawType,
-      approverTypeIsOrgScoped(rawType),
-    );
   }
 
   /** Attach (or replace) the automation surface used to resume flow runs. */
@@ -1962,122 +759,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
-   * Best-effort notification fan-out — failures only log.
-   *
-   * The event's actor is `sys_notification.actor_id` (and, downstream, each
-   * `sys_inbox_message.actor_id`), a `sys_user` lookup. So a caller hands in
-   * the CONTEXT of the action — `actorContext` — never an actor string, and
-   * the actor forwarded is the person that context vouches for
-   * ({@link recordedActor}), or nothing (ADR-0118 D1). There is no string
-   * input to pass a slot address or a machine sentinel through: an address the
-   * caller acted under (`position:<p>`, an email) is not a person, and a
-   * machine sweep vouches for nobody, so it passes no context at all.
-   */
-  private async notify(input: {
-    topic: string;
-    audience: string[];
-    /**
-     * [#23284] The organization of the request the notification is about —
-     * the request row's own `organization_id` (`requestOrg` while the request
-     * opens). A REQUIRED key, `null` included, so no call site can send an
-     * approval notification without having said whose it is: before it
-     * existed every approval notification reached `sys_notification` with
-     * `organization_id` NULL, a user-driven `approval.requested` included,
-     * because nothing here passed one. ⛔ Never the actor's organization: an
-     * approver acting from another organization does not move the request.
-     */
-    organizationId: string | null | undefined;
-    dedupKey?: string;
-    source?: { object: string; id: string };
-    actorContext?: ExecutionContext;
-  } & ApprovalNoticeInput): Promise<number> {
-    // [#24978] The text is REQUIRED in one of its two shapes, each carrying the
-    // catalog keys beside the literal (`approvalNotificationText` builds both),
-    // so no call site can send an approval notification that only ever reads
-    // in English.
-    const { actorContext, organizationId, about, text, payload: built, keyedText, ...event } = input;
-    const organization =
-      organizationId != null && String(organizationId) !== '' ? String(organizationId) : undefined;
-    const audience = event.audience.filter(a => a && !a.includes(':'));
-    if (!this.messaging || !audience.length) return 0;
-    const person = actorContext ? recordedActor(actorContext) : null;
-    // [#26181] A notice about a record goes out once per NAME its recipients
-    // read for it: the recipients who read the same name share one emit, and a
-    // recipient never receives a text built around another recipient's title.
-    const parts: Array<{ audience: string[]; payload: ApprovalNotificationPayload; keyedText: ApprovalKeyedText }> = [];
-    if (about && text) {
-      const names = await this.subjectNamesFor(about, audience, organization);
-      const byName = new Map<string, string[]>();
-      for (const recipient of audience) {
-        const name = names.get(recipient) ?? about.recordId;
-        byName.set(name, [...(byName.get(name) ?? []), recipient]);
-      }
-      const label = this.objectLabelOf(about.object);
-      for (const [name, recipients] of byName) {
-        parts.push({ audience: recipients, ...approvalNotice(text(subjectParams(about.object, label, name))) });
-      }
-    } else if (built && keyedText) {
-      parts.push({ audience, payload: built, keyedText });
-    }
-    let notified = 0;
-    for (const part of parts) {
-      // Deep-link the inbox (#2678 P1.5): a notification about one request should
-      // land on that request, not the bare inbox. Rewritten centrally so every
-      // call site — and any future one — inherits it; the query param is read by
-      // the console inbox to auto-open the drawer.
-      let payload = part.payload;
-      if (
-        payload.actionUrl === '/system/approvals'
-        && event.source?.object === 'sys_approval_request'
-        && event.source.id
-      ) {
-        const actionUrl = `/system/approvals?request=${encodeURIComponent(event.source.id)}`;
-        payload = {
-          ...payload,
-          actionUrl,
-          // [#30509] The e-mail's link: only the notices that go by e-mail carry it.
-          // [#34862] A Console page, so under the Console's mount as well.
-          ...(EMAILED_APPROVAL_TOPICS.has(event.topic)
-            ? { approvalUrl: consolePageLink(this.publicBaseUrl, this.getConsoleUrl, actionUrl) }
-            : {}),
-        };
-      }
-      // A dedup key names ONE event: a notice split per name keys each part by
-      // its first recipient, so messaging never folds one part into another.
-      const dedupKey = event.dedupKey && parts.length > 1 ? `${event.dedupKey}-${part.audience[0]}` : event.dedupKey;
-      try {
-        await this.messaging.emit({
-          severity: 'info', ...event, payload, keyedText: part.keyedText, audience: part.audience,
-          // [#30509] The approval lifecycle's own notices also go by e-mail;
-          // every other approval topic stays inbox-only. Preferences filter as
-          // for any channel. [#34730] A request also goes by Slack DM to an
-          // approver who connected Slack (anyone else is skipped, not failed),
-          // asked only while the composition mounts the channel: without
-          // connector-slack, asking would log a refusal on every request.
-          ...(EMAILED_APPROVAL_TOPICS.has(event.topic)
-            ? {
-              channels: [
-                ...APPROVAL_EMAIL_CHANNELS,
-                ...(event.topic === 'approval.requested'
-                  && this.messaging.getChannel?.('slack') ? ['slack'] : []),
-              ],
-            }
-            : {}),
-          ...(dedupKey ? { dedupKey } : {}),
-          ...(person ? { actorId: person } : {}),
-          ...(organization ? { organizationId: organization } : {}),
-        });
-        notified += part.audience.length;
-      } catch (err: any) {
-        this.logger?.warn?.('[approvals] notification failed', {
-          topic: event.topic, error: err?.message ?? String(err),
-        });
-      }
-    }
-    return notified;
-  }
-
-  /**
    * Load a request row for a door acting on it as `context` and assert it is
    * still pending. A request that caller may not read answers as an id that
    * names no request ({@link refuseUnreadableRequest}).
@@ -2092,132 +773,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     await this.refuseUnreadableRequest(raw, requestId, context);
     if (raw.status !== 'pending') throw new Error(`INVALID_STATE: request is ${raw.status}`);
     return raw;
-  }
-
-  /**
-   * Privileged-override gate (#3424). A stuck approval — one routed to a
-   * position/team with no holders (so its `pending_approvers` is only an
-   * unresolvable `type:value` literal) or to approvers who have all since left —
-   * is otherwise undecidable: no concrete user is in the slate, so every normal
-   * `decide` / `reassign` / `recall` is `FORBIDDEN` and (with `lockRecord`) the
-   * record stays locked forever with no in-product recovery. A platform or
-   * tenant admin — the same posture the engine's superuser bypass already
-   * trusts — may always act on a PENDING request to release it: approve, reject,
-   * reassign it to a real approver, or recall it.
-   *
-   * A platform admin crosses the tenant wall (matching the unscoped
-   * `admin_full_access` evidence); a tenant admin may override only within their
-   * own org. A request that carries no organization belongs to no organization's
-   * administrator: under a walled posture only a platform admin or a system
-   * context acts on it, and under `single` a tenant admin still may
-   * ({@link ApprovalService.organizationWallStands}). A system context always passes. Signals are
-   * read defensively off the resolved exec context (`permissions` and the derived
-   * `posture`, ADR-0095) so any transport that resolves through the shared authz
-   * resolver lights this up without extra wiring. ⛔ NOT `positions` — on BOTH
-   * rungs now: that array carries names, and a name is not an authority (see the
-   * two blocks inside).
-   *
-   * [#34218] `pendingSlate` is passed by the override ADMISSIONS only (decide,
-   * reassign, recall and the `viewer.can_override` flag they agree with), never
-   * by a read grant. A slate holding the platform administrators' slot
-   * (`platform_admin:*`) closes the TENANT arm: such a step exists so that
-   * someone outside the request's organization decides it, and an override
-   * finalizes the whole request (it is not one vote among the slate), so an
-   * organization administrator overriding it would decide the platform's step
-   * for their own organization, on a mixed slate as on a pure one. The platform
-   * arm and the system context are unchanged.
-   */
-  private isOverrideActor(
-    context: ExecutionContext,
-    requestOrg?: string | null,
-    pendingSlate?: readonly string[],
-  ): boolean {
-    if (!context) return false;
-    if (context.isSystem) return true;
-    const perms = Array.isArray(context.permissions) ? context.permissions : [];
-    // [#7135] A DECLARED read. `posture` (ADR-0095 D2) is resolved by
-    // `resolveAuthzContext` and is a field of the envelope the contract has
-    // named here since commit aa4b90d9a — the doc block above already says it is the
-    // intended signal. Until this parameter widened, reading it meant an
-    // unchecked `as any` on an enforcement input: a typo (`postures`,
-    // `'PLATFORM-ADMIN'`) would have compiled and silently denied every
-    // override, leaving a stuck approval with no in-product recovery.
-    //
-    // ⛔ [#15981] The rung and the capability name are the whole platform test:
-    // there is NO `positions.includes(BUILTIN_IDENTITY_PLATFORM_ADMIN)` arm any
-    // more, and reading the rung FIRST never made one safe — an OR is only as
-    // strong as its weakest arm. `positions[]` is the security axis and carries
-    // ADR-0057 D4 `sys_user_position` names; that table is `apiEnabled` with
-    // unconstrained `position` values, so a tenant could mint a row spelling
-    // that built-in and `resolveUserAuthzGrants` §4 would push it onto the
-    // array. `resolve-authz-context.ts` states the rule at
-    // `hasPlatformAdminStanding`, whose answer IS `posture === 'PLATFORM_ADMIN'`.
-    //
-    // This arm is the one that CROSSES THE TENANT WALL (the tenant-admin arm
-    // below is confined to the actor's own org), so the minted row bought a
-    // member of one tenant the power to decide another tenant's pending
-    // request. Driven in `approval-positions-name-authority.test.ts`.
-    const posture = context.posture;
-    // [ADR-0150 D3] The name read is the PLATFORM's `admin_full_access` only.
-    const held = { permissions: perms, permissionSetAddresses: context.permissionSetAddresses };
-    const isPlatformAdmin = posture === 'PLATFORM_ADMIN'
-      || holdsPlatformPermissionSet(this.engine, held, ADMIN_FULL_ACCESS);
-    if (isPlatformAdmin) return true;
-    // ⛔ [#16166] The tenant counterpart of the platform rule above — and
-    // deliberately NOT the same expression. ADR-0095 D3 derives `TENANT_ADMIN`
-    // in `derivePosture` from `ORGANIZATION_ADMIN_GRANTS.some(n =>
-    // permissions.includes(n))` and from nothing else, and
-    // `packages/spec/src/identity/eval-user.zod.ts` declares those two grants
-    // the source of truth for that rung. So the two arms below are ONE authority
-    // read in two spellings — kept apart only so a transport that never resolved
-    // `posture` still reads the held capability — and neither of them is the
-    // platform side's literal copied across.
-    //
-    // There is NO `positions.includes(BUILTIN_IDENTITY_ORG_OWNER | _ORG_ADMIN)`
-    // arm any more, for the same reason the platform arm lost its name read:
-    // ADR-0068 D2 declares those names a normalized PROJECTION into `positions`
-    // whose sources of truth are elsewhere (`sys_member.role`), while the same
-    // array also carries ADR-0057 D4 `sys_user_position` values — so a stored
-    // row spelling one arrived here with no authority behind it, and an OR is
-    // only as strong as its weakest arm. The write door refuses such a row today
-    // (`plugin-security`'s `reserved_identity_position` rule), but that ruling
-    // refused new writes WITHOUT a migration, so rows predating it still resolve
-    // on every request — and a reader that trusts a name is not an invariant in
-    // any case. Driven in `approval-tenant-positions-name-authority.test.ts`.
-    // [#22824] `holdsTenantAdminRung` is that same grant read, shared with the
-    // administrators' slate an empty `admin_rescue` request opens on.
-    const isTenantAdmin = posture === 'TENANT_ADMIN'
-      || holdsTenantAdminRung(this.engine, held);
-    if (!isTenantAdmin) return false;
-    if (pendingSlate !== undefined && slateHoldsPlatformAdminAddress(pendingSlate)) return false;
-    // A tenant admin's authority stops at their own org. [ADR-0131 D1] NULL is
-    // not a state and names no owner, so a request with no organization is no
-    // organization administrator's to act on: under a walled posture it is the
-    // platform admin's or the system's alone (the arms above). Under `single`
-    // there is no wall and one organization's administrators administer the
-    // deployment, so the tenant admin keeps it there.
-    if (requestOrg == null) return !this.organizationWallStands();
-    // Only the `tenantId` half of this read lost its cast: `tenantId` is a
-    // declared field of the envelope, `organizationId` is not a field of it at
-    // ALL. That spelling has its own history (#5858 / `check:org-identifier`)
-    // and was explicitly held out of this change (#7070) — so it stays cast,
-    // and the asymmetry is now the visible marker of which of the two names
-    // the contract actually knows.
-    const actorTenant = context.tenantId ?? (context as any).organizationId ?? null;
-    return actorTenant != null && String(requestOrg) === String(actorTenant);
-  }
-
-  /**
-   * [ADR-0105 D1] Does the posture in force enforce an organization wall?
-   * `postureEnforcesWall` over the tenancy service's posture — the shared
-   * predicate, never a second spelling of it. A stack with no tenancy service
-   * has no wall anywhere, so an absent posture answers `false` — the reading
-   * `vetOrganizationClaim` takes for an absent posture. An unrecognised value
-   * answers `false` too, which `normalizeTenancyPosture` returns as absent.
-   */
-  private organizationWallStands(): boolean {
-    const posture = normalizeTenancyPosture(this.tenancyPosture?.());
-    return posture !== undefined && postureEnforcesWall(posture);
   }
 
   /**
@@ -2275,90 +830,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
-   * Pin the acting identity to the AUTHENTICATED CALLER (#3800).
-   *
-   * Every public entrypoint accepts an `actorId`, and the REST routes fill it
-   * from `body.actorId ?? body.actor_id ?? context.userId` — so before this
-   * gate the body won. The authorization checks downstream all read that value
-   * (`pending_approvers.includes(input.actorId)`, `submitter_id === actorId`),
-   * which made the body-supplied string not merely the audit label but the key
-   * that opens the door: any authenticated user could name a pending approver
-   * and have that approver's decision recorded and the owning flow resumed.
-   * #3783 drew this line for the data-write identity ({@link actingUserId});
-   * this closes the authorization half.
-   *
-   * A caller may still name an identity OTHER than their bare user id, because
-   * a slot legitimately can be keyed by one: `resolveApproverSpec` stores the
-   * `type:value` literal when a graph lookup yields nothing, and an author may
-   * write an email as a `user` approver. So the rule is not "actorId must equal
-   * userId" — it is **"actorId must be an identity the SERVER can prove belongs
-   * to the caller"**. Anything else is `FORBIDDEN`.
-   *
-   * A system context is exempt and keeps its explicit actor: the SLA sweep
-   * passes its acting identity {@link SLA_ACTOR_ID}, and the ADR-0043 action
-   * link passes the approver slot its single-use token is cryptographically
-   * bound to (having put the person behind that slot on the context —
-   * `personForTokenSlot`). Those are the only two callers that hold a
-   * trustworthy actor with no session behind them. The actor is the ADDRESS
-   * acted under; the person an action row records is the context's
-   * ({@link recordedActor}) — `null` for the sweep, which vouches for nobody.
-   *
-   * A caller with NO identity at all cannot act. Belt-and-suspenders: the REST
-   * anonymous-deny now denies every anonymous request (#3963), but this service
-   * must not rely on a caller upstream — an anonymous actor could otherwise
-   * decide approvals outright by naming one.
-   */
-  private async resolveActor(
-    actorId: string | undefined,
-    context: ExecutionContext,
-  ): Promise<string> {
-    // The machine callers — their actor is server-minted, not caller-supplied.
-    if (context?.isSystem) {
-      if (!actorId) throw new Error('VALIDATION_FAILED: actorId is required');
-      return actorId;
-    }
-    const uid = actingUserId(context);
-    if (!uid) {
-      throw new Error('FORBIDDEN: an approval action requires an authenticated caller');
-    }
-    // The common case: no actor named, or the caller named themselves.
-    if (!actorId || String(actorId) === uid) return uid;
-
-    // Named something else — allow it ONLY if the server can prove the caller
-    // holds that identity. `positions` is resolved by the shared authz resolver
-    // (never client-supplied), and a held position is named `position:<p>`:
-    // the address comes from `positionAddresses` — the one equivalence every
-    // reader takes (`approver-address.ts`). `role:<p>` names no position
-    // (ADR-0090 D3, no alias window), so it is refused here like any other
-    // identity the caller cannot prove. Which SLOT the admitted actor then
-    // takes is the decision methods' question (`takenSlot`).
-    const named = String(actorId);
-    for (const position of context.positions ?? []) {
-      if (positionAddresses(position).includes(named)) return named;
-    }
-    // The platform administrators' slot: admitted only while the server finds
-    // the caller in that standing, asked now (`hasPlatformAdminStanding`, the
-    // one per-user predicate), never read off the envelope.
-    if (isPlatformAdminAddress(named) && await this.platformAdminStanding(context, uid)) return named;
-    // Email last — it costs a read, so only when nothing cheaper matched.
-    if (named.includes('@') && await this.callerHasEmail(uid, named)) return named;
-
-    throw new Error(
-      `FORBIDDEN: cannot act as '${named}' — an approval action is recorded against the authenticated caller`,
-    );
-  }
-
-  /** Does `userId`'s own account carry `email`? (Slots keyed by email, #3800.) */
-  private async callerHasEmail(userId: string, email: string): Promise<boolean> {
-    const own = await this.callerAccountEmail(userId);
-    return !!own && own.toLowerCase() === email.toLowerCase();
-  }
-
-  /**
    * The email `userId`'s own `sys_user` row carries, or `null` — the server's
    * proof of a caller's email, read by `resolveActor`'s named-email arm and by
-   * the email half of {@link ApprovalService.actingCaller}. A failed read
+   * the email half of {@link ApprovalActors.actingCaller}. A failed read
    * answers `null`, so the email arm admits nothing: it fails closed.
+   *
+   * It stays here, beside {@link SYSTEM_CTX}, because it reads the account as
+   * the system; {@link ApprovalActors} reaches it through the `accountEmail`
+   * callback the constructor hands it.
    */
   private async callerAccountEmail(userId: string): Promise<string | null> {
     try {
@@ -2373,1235 +852,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
-   * [#25573] The slate slots a step that sets `excludeSubmitter: true` keeps
-   * its submitter out of: the addresses the submitter acts under without
-   * naming one (`actingAddresses`: the user id and the account's email). None
-   * when the step does not set it, or the request has no submitter. Read by
-   * every writer of a slate — the open, the reassign door and the SLA
-   * escalation — so the three keep the same person off it.
-   */
-  private async excludedSubmitterSlots(
-    config: { excludeSubmitter?: unknown } | null | undefined,
-    submitterId: unknown,
-  ): Promise<string[]> {
-    if (config?.excludeSubmitter !== true) return [];
-    return this.submitterSlots(submitterId);
-  }
-
-  /**
-   * The slate slots the submitter `submitterId` acts under without naming one
-   * (`actingAddresses`: the user id and the account's email), or none for a
-   * request with no submitter. {@link excludedSubmitterSlots} reads it for a
-   * step that sets `excludeSubmitter: true`, and the reassign door reads it
-   * for a hand-off admitted only through the override
-   * ({@link assertReassignTargetIsNotSubmitter}).
-   */
-  private async submitterSlots(submitterId: unknown): Promise<string[]> {
-    if (submitterId == null || String(submitterId) === '') return [];
-    const userId = String(submitterId);
-    return actingAddresses({ userId, email: await this.callerAccountEmail(userId) });
-  }
-
-  /**
-   * The caller's server-resolved acting identity (`approver-address.ts`'s
-   * `ActingCaller`): the context's user id, the email that user's own account
-   * carries, and `context.positions` — or `null` for a context with no user id,
-   * which acts under nothing. The one context that names a user beside the
-   * system flag — the ADR-0043 action link, which puts the token's bound
-   * approver on it — reads that approver's own account, which is the identity
-   * the token proves.
-   */
-  private async actingCaller(context: ExecutionContext): Promise<ActingCaller | null> {
-    const userId = context?.userId != null ? String(context.userId) : '';
-    if (!userId) return null;
-    const email = await this.callerAccountEmail(userId);
-    const platformAdmin = await this.platformAdminStanding(context, userId);
-    return { userId, email, positions: context?.positions ?? [], platformAdmin };
-  }
-
-  /**
-   * Is `userId` in platform-administrator standing right now? The answer of
-   * `hasPlatformAdminStanding` (`@objectstack/core`), the platform's one
-   * per-user predicate: the stored cross-tenant grant and the verified
-   * configured owner both meet there. It is read from the stored rows, never
-   * from the envelope's `posture`, so a revoked administrator holding a
-   * session opened before the revocation acts under nothing, and it decides
-   * whether the caller acts under {@link PLATFORM_ADMIN_ADDRESS}.
-   *
-   * Asked once per execution context (the object a transport builds per
-   * request) and user: the inbox read, the decision's actor check and its slot
-   * test share one answer. Fail-closed: the predicate answers `false` on any
-   * unreadable lookup, and on no user.
-   *
-   * ⚠️ The memo has no time bound. It is right only because every transport
-   * builds a fresh execution context per request, so an answer lives as long
-   * as the request that asked it. A context object kept across requests would
-   * carry one request's answer into the next, a revocation included, and must
-   * not reach this service.
-   */
-  private async platformAdminStanding(context: ExecutionContext, userId: string): Promise<boolean> {
-    if (!userId) return false;
-    const key = context && typeof context === 'object' ? (context as object) : undefined;
-    const memo = key ? this.platformAdminStandings.get(key) : undefined;
-    const known = memo?.get(userId);
-    if (known) return known;
-    const asked = hasPlatformAdminStanding(this.engine, userId);
-    if (key) {
-      const perUser = memo ?? new Map<string, Promise<boolean>>();
-      perUser.set(userId, asked);
-      if (!memo) this.platformAdminStandings.set(key, perUser);
-    }
-    return asked;
-  }
-
-  /**
-   * The pending slot `actorId` takes on `pending`, or `undefined` — the ONE
-   * slot test (`heldSlot`, `approver-address.ts`) every decision method reads,
-   * with `actorId` exactly as {@link ApprovalService.resolveActor} returned it.
-   *
-   * The default actor (the caller's own user id) takes a slot under their user
-   * id, their account's email or the `position:<p>` address of a position they
-   * hold; a named position address takes its position's slot. That is the set
-   * `resolveActor` already admitted — a holder could always decide a
-   * `position:<p>` slot by naming that exact spelling — so this widens nobody:
-   * it makes the default actor reach the same slot. A user who holds a
-   * different position takes nothing.
-   *
-   * ⭐ What a slot-gated action records: TWO facts, each in its own column.
-   * `sys_approval_action.acted_as` is the slot it was admitted under — the
-   * slot's own stored spelling — and `actor_id` is the person
-   * ({@link recordedActor}). The slot has to be recorded in its stored
-   * spelling: the multi-approver tally (`decideNode`, `attachDecisionProgress`)
-   * counts approvals by matching `acted_as` against the slate's slots, so a
-   * decision recorded under any other spelling would leave its slot pending
-   * after its holder approved. The already-acted probe in `visibleRequestIds`
-   * reads the same addresses back from `acted_as`. ⛔ No slot reader falls back
-   * to `actor_id` (#21411).
-   */
-  private async takenSlot(
-    pending: readonly string[],
-    actorId: string,
-    context: ExecutionContext,
-    caller?: ActingCaller | null,
-  ): Promise<string | undefined> {
-    // `caller`: the {@link actingCaller} a method already resolved for this
-    // context, so a method that reads it twice (reassign) asks once.
-    return heldSlot(pending, actorId, caller !== undefined ? caller : await this.actingCaller(context));
-  }
-
-  /**
-   * Expand the approvers on an Approval node into user IDs by querying the
-   * graph tables for `team:` / `department:` / `position:` /
-   * `org_membership_level:` / `manager:` approver types. A GROUP type whose
-   * lookup produces nothing falls back to a prefixed literal (`type:value`) —
-   * for `position` that literal is the address a holder staffed later decides
-   * under. A PERSON type (`manager`, `field`) that resolves to nobody adds no
-   * slot at all ({@link PERSON_APPROVER_TYPES}, #22558): its literal could be
-   * taken by no one.
-   *
-   * **Graph semantics:**
-   *   - `team`       → flat members of `sys_team` (better-auth; no BFS)
-   *   - `department` → recursive BFS of `sys_business_unit.parent_business_unit_id`
-   *                    → members of every descendant via `sys_business_unit_member`
-   *   - `position`   → holders via `sys_user_position` ∪ `sys_member.role`
-   *                    transition source (ADR-0090 D3 / ADR-0057 D4)
-   *   - `org_membership_level`
-   *                  → users with `sys_member.role = value` in tenant — the
-   *                    better-auth MEMBERSHIP TIER (owner/admin/member), not a
-   *                    position; author `position` for org positions
-   *   - `queue`      → the queue's members at node entry, through the
-   *                    `ownership-queue` service (ADR-0142 D6); an empty
-   *                    expansion adds no slot, like a PERSON type
-   *   - `manager`    → `sys_user.manager_id` of `record[value] ?? record.owner_id`
-   *   - `field`      → literal user id stored in `record[value]`
-   *   - `user`       → literal value
-   *
-   * `role` is accepted as the deprecated spelling of `org_membership_level`
-   * (ADR-0090 D3) for one window: it resolves identically — the empty-lookup
-   * fallback literal included — and logs a warning.
-   *
-   * **Out-of-office (#1322 M1):** individually-routed approvers — the ones that
-   * resolve to a specific person (`user` / `field` / `manager`) — are passed
-   * through {@link ApprovalService.applyOooDelegation}, which reroutes them onto
-   * an active delegate when the resolved user has declared OOO. Group/graph
-   * approvers (`team` / `department` / `position` / `org_membership_level`) are
-   * left untouched: a group still has its other members, and position-routed
-   * leave is already covered by ADR-0091 job delegation. Pass an `opts.now` /
-   * `opts.substitutions` collector to record the hops for audit + notification.
-   */
-  private async expandApprovers(
-    step: any,
-    record?: any,
-    organizationId?: string | null,
-    opts?: {
-      now?: number;
-      substitutions?: OooSubstitution[];
-      groups?: Record<string, string[]>;
-      /**
-       * Collector: the `queue` / `position` reference each expanded slot came
-       * from (`approver-origins.ts`), snapshotted as the request opens.
-       */
-      origins?: Record<string, string[]>;
-      /** Collector: the label each queue origin resolved to for the step (`approver-origins.ts`). */
-      originLabels?: Record<string, string | null>;
-      /** #3447 P2: `trigger`/`vars` roots for `expression` approvers. */
-      exprCtx?: ApproverExpressionContext;
-      /**
-       * #3447 P2 audit collector: what each dynamic spec resolved FROM (the
-       * live field value / the expression's intermediate values), snapshotted
-       * as `__resolvedFrom` so "why these people" stays answerable later.
-       */
-      resolvedFrom?: Record<string, unknown>;
-      /**
-       * [ADR-0142 D6 as amended] What a failed directory read behind a
-       * `queue` / `team` / `position` approver does: `'refuse'` (the default)
-       * throws {@link ApproverDirectoryUnreadableError}, so a node never opens on
-       * a slate it could not read; `'literal'` keeps the slot's `type:value`
-       * literal, for the one reader that re-resolves a slate AFTER a decision
-       * was recorded and must not fail it (`decide`'s pre-snapshot tally).
-       */
-      onDirectoryFailure?: 'refuse' | 'literal';
-      /**
-       * [ADR-0150 D3] The package the step is declared in — its flow's
-       * ({@link flowPackageOf}) — which a `queue` approver's name is read
-       * from. `null` / omitted: environment-wide, as before.
-       */
-      callerPackageId?: string | null;
-    },
-  ): Promise<string[]> {
-    if (!step || !Array.isArray(step.approvers)) return [];
-    const onDirectoryFailure = opts?.onDirectoryFailure ?? 'refuse';
-    const now = opts?.now ?? this.clock.now().getTime();
-    const out: string[] = [];
-    // A person is a member of a per_group group once (#28684): the tally sizes
-    // each group and counts each approval by these tags, so a repeated tag let
-    // one signature count twice toward `minApprovals`.
-    const tag = (id: string, group: string): void => {
-      if (!opts?.groups) return;
-      const tags = (opts.groups[id] ??= []);
-      if (!tags.includes(group)) tags.push(group);
-    };
-    const specs: any[] = step.approvers;
-    for (let idx = 0; idx < specs.length; idx++) {
-      const a = specs[idx];
-      if (!a) continue;
-      // #28684: the slate ONE spec builds names each resolved person once, in
-      // first-appearance order, and only AFTER resolution, so out-of-office
-      // delegation is included: an expression yielding `['u2', 'u2']`, a field
-      // holding `'u2,u2'`, two ids delegated to the same delegate, or one
-      // member of two departments a `resolveAs` expression returned, each
-      // opens one slot. Every group the person resolved into is still tagged.
-      // Across specs the slate is unchanged: a person two specs name stands
-      // once per spec, as `pending_approvers` always recorded.
-      const named = new Set<string>();
-      // Approvers without an explicit `group` each form their own group keyed
-      // by position (#3266), so a plain per-approver list behaves predictably.
-      const groupKey = a.group != null && String(a.group) !== '' ? String(a.group) : `#${idx}`;
-
-      // #3447 P2: `expression` approvers resolve OUTSIDE resolveApproverSpec —
-      // a graph-expanded expression (resolveAs: department/…) must key each
-      // intermediate value as its own per_group group, which the flat string[]
-      // contract of resolveApproverSpec cannot carry.
-      if (canonicalApproverType(String(a.type)) === 'expression') {
-        const resolved = await this.resolveExpressionApprovers(
-          a, record, organizationId, now, opts?.substitutions, opts?.exprCtx, onDirectoryFailure,
-        );
-        if (opts?.resolvedFrom) opts.resolvedFrom[`expression#${idx}`] = resolved.raw;
-        const kept = resolved.slots.filter((entry) => !!entry.id);
-        // The platform administrators' slot, judged on the slate as the doors
-        // read it back ({@link withoutPlatformAdminAddress}).
-        const opened = withoutPlatformAdminAddress(kept.map((entry) => entry.id));
-        if (opened.length !== kept.length) this.warnPlatformSlotNotOpened('expression', idx);
-        for (const entry of kept) {
-          if (!opened.includes(entry.id)) continue;
-          tag(entry.id, entry.subGroup ? `${groupKey}:${entry.subGroup}` : groupKey);
-          if (named.has(entry.id)) continue;
-          named.add(entry.id);
-          out.push(entry.id);
-        }
-        continue;
-      }
-
-      if (opts?.resolvedFrom && canonicalApproverType(String(a.type)) === 'field' && a.value != null) {
-        opts.resolvedFrom[`field:${a.value}`] = (record as any)?.[a.value] ?? null;
-      }
-      const resolvedIds = await this.resolveApproverSpec(
-        a, record, organizationId, now, opts?.substitutions, onDirectoryFailure, opts?.callerPackageId ?? null,
-      );
-      // The platform administrators' slot is opened by the approver type that
-      // names them, and by nothing else: the slot is judged on the slate as
-      // every door reads it back once stored ({@link readStoredSlate}), not on
-      // the string a resolution produced. An entry that reads back as the slot
-      // adds nothing. Who may name the type itself is judged at node entry
-      // ({@link platformAdminApproverRefusal}).
-      const ids = canonicalApproverType(String(a.type)) === 'platform_admin'
-        ? resolvedIds
-        : withoutPlatformAdminAddress(resolvedIds);
-      if (ids.length !== resolvedIds.length) this.warnPlatformSlotNotOpened(canonicalApproverType(String(a.type)), idx);
-      // per_group (#3266): tag each resolved id with this spec's group.
-      for (const u of ids) {
-        if (!u) continue;
-        tag(u, groupKey);
-        recordApproverOrigin(opts?.origins, canonicalApproverType(String(a.type)), a.value, u);
-        if (named.has(u)) continue;
-        named.add(u);
-        out.push(u);
-      }
-      if (opts?.originLabels && canonicalApproverType(String(a.type)) === 'queue' && ids.some((u) => !!u && !u.includes(':'))) {
-        recordOriginLabel(opts.originLabels, approverOriginRef('queue', a.value), await resolveQueueOriginLabel(
-          this.queueSource(), String(a.value), (await this.directoryOrgFor(a, organizationId)) ?? null, opts.callerPackageId ?? null,
-        ));
-      }
-    }
-    return out.filter(Boolean);
-  }
-
-  /** One warning for an approver entry whose resolution reached the platform administrators' slot. */
-  private warnPlatformSlotNotOpened(type: string, index: number): void {
-    this.logger?.warn?.(
-      `[approvals] approver #${index} ('${type}') resolved to the platform administrators' slot, which only an `
-      + `approver of type 'platform_admin' opens. It adds no slot to this request; a slate left naming no one is `
-      + `decided by the node's onEmptyApprovers.`,
-      { type, index },
-    );
-  }
-
-  /**
-   * Resolve ONE approver spec to concrete approver identities, applying OOO
-   * substitution (#1322) to individually-routed types. Extracted from
-   * {@link ApprovalService.expandApprovers} so the caller can tag each spec's
-   * resolved ids with a group (#3266) without duplicating the resolution logic.
-   * Returns the `type:value` literal as a single-element fallback when a GROUP
-   * lookup yields nothing, and an empty list when a PERSON type
-   * ({@link PERSON_APPROVER_TYPES}) does (#22558) or a `user` names no
-   * account (#27397).
-   */
-  private async resolveApproverSpec(
-    a: any,
-    record: any,
-    organizationId: string | null | undefined,
-    now: number,
-    substitutions?: OooSubstitution[],
-    onDirectoryFailure: 'refuse' | 'literal' = 'refuse',
-    callerPackageId: string | null = null,
-  ): Promise<string[]> {
-    // ADR-0090 D3: `role` is the deprecated spelling of `org_membership_level`.
-    // Resolve on the canonical type, and write the canonical type in the
-    // `type:value` fallback below too: no path writes a `role:` slot, a
-    // spelling no reader addresses (`approver-address.ts`). A slot stored under
-    // it by a 15.x-era request stays as stored, decidable by the privileged
-    // override — no stored slot is rewritten.
-    const type = canonicalApproverType(String(a.type));
-    if (type !== a.type) {
-      this.logger?.warn?.(
-        `[approvals] approver type '${a.type}' is deprecated (ADR-0090 D3) — author '${type}' instead`,
-        { deprecated: a.type, canonical: type },
-      );
-    }
-    // [ADR-0105 D9] WHERE this approver is looked up — the request's own
-    // organization unless the spec targets another one in the same group.
-    //
-    // Resolved HERE, above the `user` / `field` / `manager` early returns,
-    // because refusing a declaration on a directory-less type is one of the
-    // things this resolution DOES (those types name a person outright, so
-    // `organization` on them cannot narrow anything and an author who wrote it
-    // misunderstood the field). Resolving it after those returns made the
-    // refusal unreachable and the declaration silently inert — exactly the
-    // "ignored, not refused" behaviour ADR-0105 D9 rules out, and what the
-    // cloud group-posture dogfood caught.
-    //
-    // Costs nothing on the overwhelmingly common path: with no `organization`
-    // declared, the resolver returns the request org without reading anything.
-    const directoryOrg = await this.directoryOrgFor(a, organizationId);
-    const crossOrg = directoryOrg !== organizationId;
-
-    // The platform administrators: ONE address slot, never the people in it.
-    // Who may name this type is judged once, at node entry, before any slate
-    // is resolved ({@link platformAdminApproverRefusal}); who takes the slot
-    // is judged per caller, live, at the inbox and at each decision.
-    if (type === 'platform_admin') return [PLATFORM_ADMIN_ADDRESS];
-
-    if (type === 'user') {
-      // #27397: the value is the slot only when an account carries it — asked
-      // through the ONE "does this address resolve to a person" predicate the
-      // reassign door asks ({@link reassignTargetRefusal}): a `sys_user` row
-      // carries the id (or the email, as stored). Asked with NO organization,
-      // so the predicate's tenancy screen does not run: `user` is
-      // directory-less and ADR-0105 D9 leaves it untouched — a person of
-      // another organization's directory named outright stays named. A banned
-      // account still resolves, as a banned team or unit member does (neither
-      // expansion reads the flag). What is asked is the slot the route ENDS
-      // on: an out-of-office hop that carries the request to a delegate has
-      // named someone (a removed account's delegation still routes, #24065;
-      // a delegate no account carries routes back here, #27752).
-      // One that resolves to no one falls through to the graph types'
-      // "expanded to nobody" warning below and adds no slot, so a slate it
-      // leaves empty reaches the node's onEmptyApprovers. A failed read proves
-      // nothing, so the slot stays: this file's addressing-path posture (fail
-      // open, never empty a live slate on a hiccup). A value spelled as a
-      // `type:value` literal is not asked: `slateNamesAPerson` already reads it
-      // as naming no one.
-      const value = String(a.value);
-      const routed = await this.applyOooDelegation(value, now, organizationId, substitutions);
-      if (routed.length !== 1 || routed[0] !== value || value.includes(':')) return routed;
-      if (!await this.namesNoAccount(value)) return routed;
-    }
-    if (type === 'field' && record) {
-      // #3447: a record field can name MANY approvers — a multi-select user
-      // field arrives as an array (or a legacy CSV string). Fan each out into
-      // its own slot and OOO-substitute per person; collapsing to `String(...)`
-      // (→ `'u1,u2'`) would mint one bogus approver id and skip every delegate.
-      //
-      // #27752: each id takes the `user` treatment above — the slot is the id
-      // only when an account carries it. One that resolves to no one warns as
-      // `user` does and adds no slot, so a slate it leaves empty reaches the
-      // node's onEmptyApprovers; a failed read keeps the slot.
-      const out: string[] = [];
-      for (const id of csvSplit((record as any)[a.value])) {
-        const routed = await this.applyOooDelegation(id, now, organizationId, substitutions);
-        if (routed.length === 1 && routed[0] === id && !id.includes(':') && await this.namesNoAccount(id)) {
-          this.logger?.warn?.(
-            `[approvals] approver 'field:${a.value}' id '${id}' expanded to nobody — the slot names no one, so no `
-            + `one is asked through it. Staff it or re-point the approver; a slate left naming no one is decided `
-            + `by the node's onEmptyApprovers.`,
-            { type, value: a.value, id, organizationId: organizationId ?? null },
-          );
-          continue;
-        }
-        out.push(...routed);
-      }
-      return out;
-    }
-    // `directoryOrg` / `crossOrg` were resolved at the TOP of this method, so
-    // the refusal reaches directory-less types too. Resolution failures
-    // propagate: they are routing bugs, and that call sits OUTSIDE the
-    // swallowing try below on purpose (see the catch's comment).
-    //
-    // A cross-org slate is filtered to the people who can actually READ the
-    // request (D2 union); same-org routing is untouched and does no extra read.
-    //
-    // [#29604] A failure of the read filter itself is named as that read, not
-    // as the directory's, so the warning and the node's refusal below say which
-    // read could not be done.
-    const bounded = async (users: string[]): Promise<string[]> => {
-      if (!crossOrg) return users;
-      try {
-        return await filterApproversWhoCanRead(this.orgScopeDeps, users, organizationId, {
-          approverType: type, value: a.value != null ? String(a.value) : undefined,
-          directoryOrgId: directoryOrg,
-        });
-      } catch (err) {
-        throw Object.assign(new Error(crossOrgFilterReadFailure(directoryOrg, organizationId, err)), { cause: err });
-      }
-    };
-
-    // The user a `manager` approver resolved FROM, kept for the warning below
-    // when no manager comes back.
-    let managerSubject: unknown;
-    // [#29362] The directory failure the catch below took, kept so the warning
-    // can say the read FAILED rather than that the slot expanded to nobody.
-    let directoryFailure: string | undefined;
-    try {
-      if (type === 'team') {
-        // #10230: the request's OWN organization, not `directoryOrg`. They are
-        // provably equal on this branch (`team` is not org-scoped, so an
-        // `organization` declaration is refused above), and naming the request
-        // org says what the screen asserts: tenancy of the record being
-        // approved, never an ADR-0105 D9 retarget this type does not have.
-        const users = await this.expandTeamUsers(String(a.value), organizationId);
-        if (users.length) return users;
-      } else if (type === 'department' || type === 'business_unit' || type === 'bu') {
-        const users = await bounded(await this.expandBusinessUnitUsers(String(a.value), directoryOrg));
-        if (users.length) return users;
-      } else if (type === 'position') {
-        const users = await bounded(await this.expandPositionUsers(String(a.value), directoryOrg));
-        if (users.length) return users;
-      } else if (type === 'org_membership_level') {
-        const users = await bounded(await this.expandMembershipTierUsers(String(a.value), directoryOrg));
-        if (users.length) return users;
-      } else if (type === 'queue') {
-        // [ADR-0142 D6] The queue's members at node entry, in the directory
-        // organization (a queue is an organization's: APPROVER_ORG_SCOPED), on
-        // the ADDRESSING purpose — the slate routes work, so the holders of a
-        // switched-off position stay on it (D2).
-        const users = await bounded(await this.expandQueueUsers(String(a.value), directoryOrg, callerPackageId));
-        if (users.length) return users;
-      } else if (type === 'manager' && record) {
-        const subject = (record as any)[a.value] ?? (record as any).owner_id;
-        managerSubject = subject;
-        if (subject) {
-          // #10153: the request's OWN organization, not `directoryOrg`. They are
-          // provably equal on this branch (`manager` is not org-scoped, so a
-          // `organization` declaration is refused above), and naming the request
-          // org says what the screen asserts: tenancy of the request, never an
-          // ADR-0105 D9 retarget this type does not have.
-          const mgr = await this.lookupManager(String(subject), organizationId);
-          if (mgr) return this.applyOooDelegation(mgr, now, organizationId, substitutions);
-        }
-      }
-    } catch (err) {
-      // A directory lookup failed → handled below as resolving to nobody, and
-      // the graph-type warning names the failure (#29362).
-      directoryFailure = err instanceof Error ? err.message : String(err);
-      // [ADR-0142 D6 as amended; ruling record 6599731698, letter B] …unless
-      // the approver names a directory SET: then the node refuses to open,
-      // before any `onEmptyApprovers` policy can act on a slate missing the
-      // people who could not be read. Ahead of the `queue` branch's "expanded to
-      // nobody" return below, which would otherwise answer an unreadable queue
-      // as an empty one.
-      if (onDirectoryFailure === 'refuse' && DIRECTORY_REFUSING_APPROVER_TYPES.has(type)) {
-        throw new ApproverDirectoryUnreadableError({
-          type, value: a.value, organizationId: directoryOrg, failedRead: directoryFailure, cause: err,
-        });
-      }
-    }
-    // #22558: a PERSON type that resolved to nobody contributes NO slot — see
-    // PERSON_APPROVER_TYPES for why its `type:value` literal could never be
-    // taken. With nothing else on the slate, the request reaches the node's
-    // `onEmptyApprovers` policy on an EMPTY `pending_approvers`; beside other
-    // entries, those entries carry it.
-    //
-    // `field` is silent, exactly as it already is when the record is present
-    // and the field is empty (that path returns `[]` above): it reaches here
-    // only without a record. `manager` keeps the warning it had as a graph
-    // type, because an unset `sys_user.manager_id` is the common cause and
-    // nothing else on the request names it.
-    if (PERSON_APPROVER_TYPES.has(type)) {
-      if (type === 'manager') {
-        this.logger?.warn?.(
-          `[approvals] approver 'manager' resolved to nobody, so it adds no slot to this request — no manager `
-          + `could be resolved for the record's subject user (sys_user.manager_id is unset, the manager is outside `
-          + `this organization, or the directory could not be read). The node's onEmptyApprovers policy decides `
-          + `a slate this leaves empty; declare onEmptyApprovers: 'fallback' with fallbackApprovers to route it `
-          + `to named people instead.`,
-          {
-            type, value: a.value ?? null,
-            subject: managerSubject != null ? String(managerSubject) : null,
-            organizationId: organizationId ?? null,
-          },
-        );
-      }
-      return [];
-    }
-    // [ADR-0142 D6] A queue that expanded to nobody warns as the graph types
-    // do and then contributes NO slot, as the person types do — a combination
-    // of its own. The `queue:<name>` literal is never written: no acting path
-    // admits a caller under it (`approver-address.ts`), and the queue's members
-    // are read at node entry, so a member who joins later is not owed this
-    // request. A `queue:` slot a stored request already holds stays as stored,
-    // decidable by the override (the ADR-0090 D3 `role:` precedent).
-    //
-    // A queue whose read FAILED reaches here only on the `'literal'` reader (a
-    // refusing one threw above); it still writes no slot, and its warning says
-    // the read failed rather than that the queue is empty.
-    if (type === 'queue') {
-      if (directoryFailure !== undefined) {
-        this.logger?.warn?.(
-          `[approvals] approver 'queue:${a.value}' could not be expanded — a directory or read-filter lookup failed. `
-          + `It adds no slot to this slate, as an empty queue adds none; fix the read (see error).`,
-          { type, value: a.value ?? null, organizationId: directoryOrg ?? null, error: directoryFailure },
-        );
-        return [];
-      }
-      this.logger?.warn?.(
-        `[approvals] approver 'queue:${a.value}' expanded to nobody — `
-        + (this.queueSource()
-          ? `the queue has no members in this organization, or no queue of that name exists there`
-          : `no ownership-queue service is registered, so no queue can be expanded`)
-        + `. It adds no slot to this request; a slate left naming no one is decided by the node's onEmptyApprovers.`,
-        { type, value: a.value ?? null, organizationId: directoryOrg ?? null },
-      );
-      return [];
-    }
-    if (GRAPH_APPROVER_TYPES.has(type) || type === 'user') {
-      // #3807 follow-up — every OTHER way to land here is a graph type whose
-      // lookup produced nobody, and the literal below is a slot no user can
-      // ever act on. That silence is what let #3807 hide: a `department`
-      // approver pointing at a seeded (env-wide) unit resolved to
-      // `department:<id>` on every request, the request opened with an empty
-      // slate, and nothing in the logs said so — the first symptom was a
-      // permanently stuck approval (#3424). The fallback itself stays (a
-      // literal keeps 15.x slots and substring fixtures working); it just
-      // stops being invisible.
-      //
-      // [#23556] The line states the SLOT, never the request's fate. This
-      // resolver sees one approver entry, not the slate: whether the request
-      // opens on the slate's other people, or the slate names no one and the
-      // node's `onEmptyApprovers` decides (by default `admin_rescue`, which
-      // opens on the organization's administrators, #22824), is only known
-      // to `openNodeRequest`, which logs that decision itself on the line that
-      // follows. The old ending ("the request cannot advance until someone is
-      // added") restated a fate this resolver cannot know, and was false on
-      // the default path.
-      if (directoryFailure !== undefined) {
-        // [#29362] A failed read is not an unstaffed approver: say which one
-        // this is, and carry the error, so an operator does not go staffing a
-        // position whose holders simply could not be read. The try above also
-        // wraps the cross-org read filter (`bounded`), so the line names both.
-        this.warnExpansionFailed(type, a.value, organizationId, directoryFailure);
-      } else {
-        this.logger?.warn?.(
-          `[approvals] approver '${type}:${a.value}' expanded to nobody — the slot names no one, so no one is `
-          + `asked through it. Staff it or re-point the approver; a slate left naming no one is decided by the `
-          + `node's onEmptyApprovers.`,
-          { type, value: a.value, organizationId: organizationId ?? null },
-        );
-      }
-    }
-    // #27397: a `user` that resolved to no one adds no slot — `user:<value>`
-    // is no acting address (`approver-address.ts`), and the bare value is the
-    // phantom slot the existence check above exists to keep off the slate.
-    if (type === 'user') return [];
-    return [`${type}:${a.value}`];
-  }
-
-  /**
-   * [#29362, #29606] The one warning an approver slot logs when its expansion
-   * FAILED — a directory or read-filter lookup threw — rather than came back
-   * empty: the slot falls back to its literal, and the line carries the error.
-   * Shared by the static graph types ({@link resolveApproverSpec}) and an
-   * `expression` approver's `resolveAs` values ({@link resolveExpressionApprovers},
-   * which passes its source as `expression`), so the two cannot drift.
-   */
-  private warnExpansionFailed(
-    type: string,
-    value: unknown,
-    organizationId: string | null | undefined,
-    error: string,
-    expression?: string,
-  ): void {
-    this.logger?.warn?.(
-      `[approvals] approver '${type}:${value}' could not be expanded — a directory or read-filter lookup failed, so the `
-      + `slot falls back to its literal rather than route to part of its people. Fix the read (see error); `
-      + `a slate left naming no one is decided by the node's onEmptyApprovers.`,
-      {
-        type, value, organizationId: organizationId ?? null, error,
-        ...(expression === undefined ? {} : { expression }),
-      },
-    );
-  }
-
-  /**
-   * Resolve an `expression` approver (#3447 P2): evaluate its CEL source at
-   * node entry against the three explicit roots — `current` (live record),
-   * `trigger` (submit snapshot), `vars` (flow variables) — then expand the
-   * result into people per `resolveAs`.
-   *
-   * Every failure here THROWS (config/parse errors as `VALIDATION_FAILED`,
-   * evaluation faults as `EXPRESSION_FAILED`) so the approval node fails
-   * loudly instead of opening a request routed to nobody — an approver
-   * expression that cannot run is a routing bug, never "condition not met".
-   * Error messages carry the correct spelling because their primary reader is
-   * the AI author fixing the flow on the next validate pass.
-   *
-   * Returns `slots` (approver id + optional per_group sub-key) and `raw` (the
-   * expression's own values, pre-expansion) for the `__resolvedFrom` audit.
-   */
-  private async resolveExpressionApprovers(
-    a: any,
-    liveRecord: any,
-    organizationId: string | null | undefined,
-    now: number,
-    substitutions?: OooSubstitution[],
-    exprCtx?: ApproverExpressionContext,
-    onDirectoryFailure: 'refuse' | 'literal' = 'refuse',
-  ): Promise<{ slots: Array<{ id: string; subGroup?: string }>; raw: string[] }> {
-    const source = String(a.value ?? '').trim();
-    if (!source) {
-      throw new Error('VALIDATION_FAILED: expression approver has an empty expression');
-    }
-
-    // Closed-root pre-check. The runtime env resolves ANY unknown root as dyn →
-    // null, so `record.x` / a bare field would silently yield an empty slate;
-    // reject it here with the correct spelling instead.
-    const parsed = collectCelRootIdentifiers(source);
-    if (!parsed.ok) {
-      throw new Error(`VALIDATION_FAILED: expression approver does not parse: ${parsed.error} — source: \`${source}\``);
-    }
-    const illegal = parsed.roots.filter(r => !APPROVER_EXPRESSION_ROOTS.has(r));
-    if (illegal.length) {
-      const hint = illegal.includes('record') || illegal.includes('previous')
-        ? `\`record\`/\`previous\` are not bound here — write \`current.<field>\` for the record's live state `
-          + `at node entry, or \`trigger.<field>\` for the submit-time snapshot (\`vars.previous\` carries the pre-update row)`
-        : `did you mean \`current.<field>\` (live record), \`trigger.<field>\` (submit snapshot), or \`vars.<name>\` (flow variable)?`;
-      throw new Error(
-        `VALIDATION_FAILED: expression approver references \`${illegal.join('`, `')}\` — `
-        + `only \`current.*\`, \`trigger.*\` and \`vars.*\` are available; ${hint}. Source: \`${source}\``,
-      );
-    }
-
-    const result = ExpressionEngine.evaluate(
-      { dialect: 'cel', source },
-      { extra: { current: liveRecord ?? {}, trigger: exprCtx?.trigger ?? {}, vars: exprCtx?.vars ?? {} } },
-    );
-    if (!result.ok) {
-      throw new Error(
-        `EXPRESSION_FAILED: expression approver failed to evaluate (${result.error.kind}): `
-        + `${result.error.message} — source: \`${source}\``,
-      );
-    }
-
-    // Normalize to a string list: a user-id/CSV string, an array of ids, or
-    // null/empty (an EMPTY slate — legal, handled by onEmptyApprovers). Any
-    // other shape is a config bug, rejected loudly.
-    const value = result.value as unknown;
-    let raw: string[];
-    if (value == null || value === '') {
-      raw = [];
-    } else if (typeof value === 'string') {
-      raw = csvSplit(value);
-    } else if (Array.isArray(value)) {
-      const bad = value.find(v => v != null && typeof v !== 'string' && typeof v !== 'number');
-      if (bad !== undefined) {
-        throw new Error(
-          `EXPRESSION_FAILED: expression approver must yield ids (string / CSV / string array), `
-          + `got an array containing ${typeof bad} — source: \`${source}\``,
-        );
-      }
-      raw = value.map(v => String(v ?? '').trim()).filter(Boolean);
-    } else {
-      throw new Error(
-        `EXPRESSION_FAILED: expression approver must yield ids (string / CSV / string array), `
-        + `got ${typeof value} — source: \`${source}\``,
-      );
-    }
-
-    // `resolveAs` expansion. `user` (default): each value IS a person —
-    // individually routed, so OOO delegation applies (#1322). Graph kinds
-    // re-expand each value through the same lookups the static types use; a
-    // group still has its other members, so like the static graph types they
-    // are NOT OOO-substituted, and with per_group each intermediate value
-    // forms its own sub-group (one sign-off per returned department). A value
-    // whose expansion is empty keeps a `<kind>:<value>` literal slot — same
-    // unstaffed-target behaviour (and #3424 admin rescue) as the static types.
-    const resolveAs = String(a.resolveAs ?? 'user');
-    if (resolveAs === 'user') {
-      // #27879: each value takes the `field` treatment (#27752) — the slot is
-      // the id only when an account carries it. One that resolves to no one
-      // warns and adds no slot, so a slate it leaves empty reaches the node's
-      // onEmptyApprovers; a failed read keeps the slot.
-      const slots: Array<{ id: string }> = [];
-      for (const id of raw) {
-        const routed = await this.applyOooDelegation(id, now, organizationId, substitutions);
-        if (routed.length === 1 && routed[0] === id && !id.includes(':') && await this.namesNoAccount(id)) {
-          this.logger?.warn?.(
-            `[approvals] approver 'expression' id '${id}' expanded to nobody — the slot names no one, so no `
-            + `one is asked through it. Staff it or re-point the expression; a slate left naming no one is decided `
-            + `by the node's onEmptyApprovers.`,
-            { type: 'expression', value: source, id, organizationId: organizationId ?? null },
-          );
-          continue;
-        }
-        for (const r of routed) slots.push({ id: r });
-      }
-      return { slots, raw };
-    }
-    // [ADR-0105 D9] An expression that re-expands into a graph kind consults the
-    // same org-scoped directories the static types do, so it honours the same
-    // targeting. Resolved once for the whole slate, before the per-value loop —
-    // the declaration is a property of the spec, not of what the CEL returned.
-    const directoryOrg = await this.directoryOrgFor(a, organizationId);
-    const crossOrg = directoryOrg !== organizationId;
-    const slots: Array<{ id: string; subGroup: string }> = [];
-    for (const key of raw) {
-      let users: string[] = [];
-      try {
-        if (resolveAs === 'department') users = await this.expandBusinessUnitUsers(key, directoryOrg);
-        else if (resolveAs === 'position') users = await this.expandPositionUsers(key, directoryOrg);
-        // #10230: `directoryOrg` and NOT the request org, the opposite of the
-        // static `team` branch — and deliberately so. `expression` IS org-scoped
-        // (APPROVER_ORG_SCOPED), so a declaration here resolves to a legitimately
-        // retargeted sibling organization and the team must belong to the
-        // directory actually being consulted. `filterApproversWhoCanRead` below
-        // then applies the D2 read screen to what comes back, exactly as it
-        // already does for the other `resolveAs` kinds.
-        else if (resolveAs === 'team') users = await this.expandTeamUsers(key, directoryOrg);
-        else {
-          throw new Error(
-            `VALIDATION_FAILED: expression approver has unknown resolveAs '${resolveAs}' — `
-            + `use 'user', 'department', 'position', or 'team'`,
-          );
-        }
-      } catch (err: any) {
-        if (String(err?.message ?? '').startsWith('VALIDATION_FAILED')) throw err;
-        // [ADR-0142 D6 as amended; ruling record 6599731698, letter B] A
-        // `team` or `position` value is read through the same expanders as the
-        // static types, and refuses the node the same way.
-        if (onDirectoryFailure === 'refuse' && DIRECTORY_REFUSING_APPROVER_TYPES.has(resolveAs)) {
-          throw new ApproverDirectoryUnreadableError({
-            type: resolveAs, value: key, organizationId: directoryOrg,
-            failedRead: err instanceof Error ? err.message : String(err), expression: source, cause: err,
-          });
-        }
-        // [#29606] The literal slot below is the same fallback the static graph
-        // types take, and it says why exactly as they do: a failed read is not
-        // an unstaffed value, so an operator is pointed at the read rather than
-        // at staffing it.
-        this.warnExpansionFailed(resolveAs, key, organizationId, err instanceof Error ? err.message : String(err), source);
-        users = [];
-      }
-      if (crossOrg && users.length) {
-        try {
-          users = await filterApproversWhoCanRead(this.orgScopeDeps, users, organizationId, {
-            approverType: resolveAs, value: key, directoryOrgId: directoryOrg,
-          });
-        } catch (err) {
-          // [#29604] The read filter is a read behind a `team` or `position`
-          // value as much as the expansion is: it refuses the node the same
-          // way, naming the filter's read as the static resolver's `bounded`
-          // does. Every other case fails as it always did.
-          if (onDirectoryFailure === 'refuse' && DIRECTORY_REFUSING_APPROVER_TYPES.has(resolveAs)) {
-            throw new ApproverDirectoryUnreadableError({
-              type: resolveAs, value: key, organizationId: directoryOrg,
-              failedRead: crossOrgFilterReadFailure(directoryOrg, organizationId, err), expression: source, cause: err,
-            });
-          }
-          throw err;
-        }
-      }
-      if (!users.length) {
-        slots.push({ id: `${resolveAs}:${key}`, subGroup: key });
-        continue;
-      }
-      for (const u of users) slots.push({ id: u, subGroup: key });
-    }
-    return { slots, raw };
-  }
-
-  /**
-   * Flat team — `sys_team` is better-auth's collaboration grouping (no hierarchy).
-   *
-   * Takes an organization for the reason every sibling expansion does
-   * ({@link expandBusinessUnitUsers}, {@link expandPositionUsers},
-   * {@link expandMembershipTierUsers}): an approver expansion answers "who, in
-   * THIS organization". Before #10230 this one did not ask, and it was the last
-   * expansion that did not — a `team` approver naming ANOTHER organization's
-   * team routed that organization's people an approval over a record they are
-   * not a tenant of.
-   *
-   * TWO screens run here, and they assert different things (#10230, #10547):
-   *
-   *   1. the TEAM must not provably belong to another organization
-   *      ({@link teamIsProvablyOutsideOrg}) — `sys_team` carries
-   *      `organization_id` outright
-   *      (`packages/platform-objects/src/identity/sys-team.object.ts`), so a
-   *      team id transitively names exactly one organization and ONE row
-   *      answers the question;
-   *   2. each expanded MEMBER must not provably hold membership only in other
-   *      organizations ({@link dropMembersProvablyOutsideOrg}) —
-   *      `sys_team_member` carries `team_id` and `user_id` and NO tenancy
-   *      column at all, so passing (1) says nothing whatever about the people
-   *      it lists.
-   *
-   * #10230 landed (1) alone and deferred (2) on purpose. What closed the
-   * deferral is that (1) does not imply (2) even a little: a member removed
-   * from the organization but left on the team, a team re-parented across
-   * organizations (`/organization/update-team` accepts `organizationId` in its
-   * partial body), or a `sys_team_member` row written by a seed rather than
-   * through better-auth all produce a team that passes (1) carrying a user who
-   * is provably a tenant of somewhere else. Measured on this tree, not read off
-   * the schema — the probe is quoted in `team-member-org-screen.test.ts`.
-   *
-   * (2) is the SAME assertion as {@link managerIsProvablyOutsideOrg}, one hop
-   * further out, and it is asserted the same way: `sys_user` carries no tenancy
-   * fact, so `sys_member` rows are the only evidence that a person is placed
-   * anywhere. Like that screen, this one grants no reads and applies no read
-   * screen to any approver type that lacks one today, so it decides nothing
-   * #7497 (does approver routing imply record read visibility?) asks.
-   */
-  private async expandTeamUsers(teamId: string, organizationId?: string | null): Promise<string[]> {
-    if (!teamId) return [];
-    if (await this.teamIsProvablyOutsideOrg(teamId, organizationId)) return [];
-    // [#29503] Every member, read to completion — or a refusal that
-    // {@link resolveApproverSpec}'s directory catch reports as a failed read,
-    // never "expanded to nobody". A stack with no `sys_team_member` has none.
-    const users = await this.readHoldersToCompletion(
-      'sys_team_member', { team_id: teamId }, `the members of team '${teamId}'`,
-    );
-    // #10547: the TEAM proved its tenancy above; its members have not proved
-    // theirs, and `sys_team_member` holds no fact that could. One read.
-    return await this.dropMembersProvablyOutsideOrg(teamId, users, organizationId);
-  }
-
-  /**
-   * Is `teamId` PROVABLY a team of a DIFFERENT organization? (#10230)
-   *
-   * "Provably" carries the same posture the sibling screen states at length in
-   * {@link managerIsProvablyOutsideOrg}, for the same reasons:
-   *
-   *   - the team row carries an `organization_id` and it is not the request's
-   *       ⇒ the tenancy fact is present and NEGATIVE ⇒ screen it out;
-   *   - the row carries no `organization_id`, does not exist, or the read failed
-   *       ⇒ the tenancy fact is ABSENT ⇒ leave routing exactly as it was.
-   *
-   * The `organization_id = null` limb is not timidity — it is the reading
-   * {@link businessUnitOrgScope} held for the identical shape until ADR-0131
-   * D8 retired its NULL arm: null on a platform object meant "owned by no organization", which is
-   * what a seed writes because a seed cannot know the organization id the
-   * runtime mints at boot. Treating null as "not mine" would delete every
-   * seeded team approver at once — a larger behaviour change than the hole
-   * being closed. Measured, and not hypothetically: this package's own
-   * `team_ok` expansion fixture is exactly such a stack (it has
-   * `sys_team_member` rows, a request carrying an organization, and no
-   * `sys_team` row at all).
-   *
-   * Screening the TEAM before reading its members is also what keeps the cost
-   * at one row: a team that fails the screen never fans out.
-   */
-  private async teamIsProvablyOutsideOrg(
-    teamId: string,
-    organizationId?: string | null,
-  ): Promise<boolean> {
-    const requestOrg = organizationId ? String(organizationId) : '';
-    // No organization on the request ⇒ nothing to screen against, and no read.
-    // The ordinary single-organization / embedded stack costs nothing here.
-    if (!requestOrg) return false;
-    let row: any;
-    try {
-      row = await this.readTeamRow(teamId);
-    } catch { return false; } // team unreadable — see the fail-open note above
-    const teamOrg = teamOrganizationOf(row);
-    if (!teamOrg) return false;                  // no tenancy fact on this team
-    if (teamOrg === requestOrg) return false;    // it is this org's team — route as before
-    this.logger?.warn?.(
-      `[approvals] team '${teamId}' was dropped from the approver slate — `
-      + `'sys_team.organization_id' is '${teamOrg}', not the request's organization `
-      + `'${requestOrg}', so routing this approval to its members would put approval `
-      + `authority over the record outside its tenant. Point the approver at a team in `
-      + `this organization, or route this step with an approver type that names someone in it.`,
-      { teamId, teamOrganizationId: teamOrg, requestOrganizationId: requestOrg },
-    );
-    return true;
-  }
-
-  /**
-   * The `sys_team` row `teamId` names, or `null` when none does. The one read
-   * behind {@link teamIsProvablyOutsideOrg} and the check a `team` decision
-   * output's value passes (#28658). A failed read throws: each caller decides
-   * what an unreadable directory means.
-   */
-  private async readTeamRow(teamId: string): Promise<any | null> {
-    // No `as any` on this options bag — #4918's ratchet grandfathers this
-    // file for its EXISTING erasures only, and a NEW one must carry the
-    // declared type. `ApprovalEngine.find` already accepts it as written.
-    const rows = await this.engine.find('sys_team', {
-      where: { id: teamId },
-      fields: ['id', 'organization_id'],
-      limit: 1,
-      context: SYSTEM_CTX,
-    });
-    return Array.isArray(rows) && rows[0] ? rows[0] : null;
-  }
-
-  /**
-   * Drop the expanded team members who are PROVABLY tenants of other
-   * organizations and not of `organizationId`. (#10547)
-   *
-   * Returns the survivors, in the order they were expanded.
-   *
-   * Posture — identical to {@link managerIsProvablyOutsideOrg} and
-   * {@link teamIsProvablyOutsideOrg}, deliberately, because it is the same
-   * assertion about the same table:
-   *
-   *   - membership rows exist for this user, none in `organizationId`
-   *       ⇒ the tenancy fact is present and NEGATIVE ⇒ drop him;
-   *   - no membership rows at all for him, the read failed, or the request
-   *     carries no organization
-   *       ⇒ the tenancy fact is ABSENT ⇒ leave routing exactly as it was.
-   *
-   * The absent limb is load-bearing rather than timid, and #3807 is the recorded
-   * cost of getting it wrong: a stack that stamps an organization on requests
-   * but never materializes `sys_member` rows would otherwise lose EVERY team
-   * approver at once. This package's own `team_ok` expansion fixture and
-   * #10230's T2/T3 fixtures are exactly such stacks — they carry team rows and
-   * a request organization and no `sys_member` table at all — so the absent
-   * limb is exercised by neighbours on every run of this suite.
-   *
-   * ONE read for the whole slate, never one per person: the expansion is capped
-   * at 10000 members and a per-user query would turn a single team approver
-   * into 10000 round trips.
-   *
-   * ⚠️ A TRUNCATED read fails open, and that is the subtle half. This read is
-   * the only evidence that a member IS a tenant here, so a result cut off at
-   * the limit could be missing the very row that keeps a legitimate approver on
-   * the slate — screening him out on missing evidence, which inverts the
-   * posture into fail-CLOSED precisely where it must not. When the read comes
-   * back at the cap it is treated as no evidence at all.
-   */
-  private async dropMembersProvablyOutsideOrg(
-    teamId: string,
-    userIds: string[],
-    organizationId?: string | null,
-  ): Promise<string[]> {
-    const requestOrg = organizationId ? String(organizationId) : '';
-    // No organization on the request ⇒ nothing to screen against, and no read.
-    // The ordinary single-organization / embedded stack costs nothing here.
-    if (!requestOrg || !userIds.length) return userIds;
-    let rows: any[] = [];
-    try {
-      // No `as any` on this options bag — #4918's ratchet grandfathers this
-      // file for its EXISTING erasures only, and a NEW one must carry the
-      // declared type. `ApprovalEngine.find` already accepts it as written.
-      rows = await this.engine.find('sys_member', {
-        where: { user_id: { $in: userIds } },
-        fields: ['user_id', 'organization_id'],
-        limit: MEMBER_SCREEN_READ_LIMIT,
-        context: SYSTEM_CTX,
-      });
-    } catch { return userIds; } // membership unreadable — see the fail-open note
-    if ((rows?.length ?? 0) >= MEMBER_SCREEN_READ_LIMIT) {
-      // Possibly truncated ⇒ the evidence is incomplete ⇒ no evidence.
-      this.logger?.warn?.(
-        `[approvals] the membership screen for team '${teamId}' read `
-        + `${rows.length} 'sys_member' rows, at or above its ${MEMBER_SCREEN_READ_LIMIT}-row `
-        + `cap, so the result may be truncated. Routing is left unchanged rather than risk `
-        + `dropping a member whose proof of membership fell outside the read.`,
-        { teamId, requestOrganizationId: requestOrg, rowsRead: rows.length },
-      );
-      return userIds;
-    }
-    const orgsByUser = new Map<string, string[]>();
-    for (const r of rows ?? []) {
-      const uid = String((r as any)?.user_id ?? '');
-      const org = String((r as any)?.organization_id ?? '');
-      if (!uid || !org) continue;
-      const seen = orgsByUser.get(uid);
-      if (seen) seen.push(org); else orgsByUser.set(uid, [org]);
-    }
-    const kept: string[] = [];
-    const dropped: Array<{ userId: string; organizationIds: string[] }> = [];
-    for (const uid of userIds) {
-      const orgs = orgsByUser.get(uid);
-      if (!orgs?.length) { kept.push(uid); continue; }        // no tenancy fact recorded
-      if (orgs.includes(requestOrg)) { kept.push(uid); continue; } // a member here
-      dropped.push({ userId: uid, organizationIds: orgs });
-    }
-    if (dropped.length) {
-      this.logger?.warn?.(
-        `[approvals] ${dropped.length} member(s) of team '${teamId}' were dropped from `
-        + `the approver slate — ${dropped.map(d => `'${d.userId}'`).join(', ')} hold membership `
-        + `in other organization(s), none of them the request's organization '${requestOrg}', so `
-        + `routing this approval to them would put approval authority over the record outside its `
-        + `tenant. The TEAM itself belongs to this organization; its 'sys_team_member' rows carry `
-        + `no organization of their own. Remove them from the team, grant them a membership in `
-        + `this organization, or route this step with an approver type that names someone in it.`,
-        {
-          teamId,
-          requestOrganizationId: requestOrg,
-          droppedUserIds: dropped.map(d => d.userId),
-          droppedMemberOrganizationIds: dropped.map(d => d.organizationIds),
-        },
-      );
-    }
-    return kept;
-  }
-
-  /**
-   * Tenant scope for a `sys_business_unit` read: the request's organization,
-   * a STRICT equality.
-   *
-   * [ADR-0131 D1/D8] This was "this org ∪ env-wide" (#3807): an `$or` with an
-   * `organization_id = null` arm, because an app's org tree was seeded before
-   * the runtime minted the organization id, so every seeded unit carried no
-   * organization and a strict equality resolved every department approver to
-   * nobody. The organization-ownership ceremony attributes `sys_business_unit`
-   * before a deployment is certified (D10), and from then on a write with no
-   * organization is stamped with the derivable one or refused (D9) — a fresh
-   * install's seed included. No layer keeps a NULL arm (D8), so the unit
-   * screen is the same equality as the member screen below.
-   *
-   * No `organizationId` (a request with no directory organization) keeps the
-   * unfiltered read: there is no organization to screen by.
-   */
-  private businessUnitOrgScope(
-    filter: Record<string, unknown>,
-    organizationId?: string | null,
-  ): Record<string, unknown> {
-    if (!organizationId) return filter;
-    return { ...filter, organization_id: organizationId };
-  }
-
-  /**
-   * Tenant scope for the `sys_business_unit_member` read — a STRICT equality
-   * (#14946).
-   *
-   * The two screens answer different questions, and both are strict now. The
-   * UNIT is the anchor the approver NAMES ({@link businessUnitOrgScope}, which
-   * admitted a NULL organization until ADR-0131 retired that arm). The MEMBER
-   * rows are the SET BEING ROUTED TO — enumerated by the platform, never named
-   * by anyone — and a seeded unit id exists identically in every tenant. Before this screen the
-   * member read carried no organization predicate at all, under
-   * {@link SYSTEM_CTX} which carries no tenant either, so tenant A's request
-   * resolved the shared unit and then collected EVERY tenant's membership rows
-   * hanging off it: approval authority over A's record, routed to B's users.
-   *
-   * Why the null arm is NOT copied here — measured on this tree:
-   *   - `sys_business_unit_member` declares no `organization_id`; the column
-   *     is injected (`applySystemFields`) and the tenancy census lists it in;
-   *   - REST / session writes fill it (`SqlDriver.injectTenantOnInsert`);
-   *   - seed replay and elevated system-context inserts fill it too since
-   *     ADR-0131: the seed loader stamps every seed row with the resolved
-   *     organization (C1), and an organization-less system insert on any
-   *     object with a tenant column takes the derived organization or is
-   *     refused (D9, `Engine.resolveSystemInsertOrganization`) — judged by
-   *     the schema, with no per-table exemption left (D13);
-   *   - so a NULL on a member row is residue written before 18.0 (which the
-   *     ownership ceremony attributes) or a lean composition that registers
-   *     no organization object at all.
-   * Either way a NULL means UNKNOWN tenancy, not "platform-global", and
-   * unknown tenancy is not a member of this organization. This is the
-   * ruling `plugin-sharing`'s `memberScope` already applies to the same rows
-   * (#14547 / #14949), and the posture this file already takes for
-   * `sys_team_member` and `sys_user_position`.
-   *
-   * The cost is declared, not hidden: an organization whose MEMBERSHIP rows
-   * still carry no organization expands to nobody even on a unit it can
-   * see. That is not silent — the graph-type fallback in `expandApprover`
-   * warns `expanded to nobody` (#3807) and `onEmptyApprovers` governs the
-   * request as for any unstaffed target — and the repair is to stamp the
-   * membership rows, never to widen this screen. ⛔ Keep the two screens two
-   * methods: they guard different reads, and a change to one must not
-   * silently move the other.
-   */
-  private businessUnitMemberScope(
-    filter: Record<string, unknown>,
-    organizationId?: string | null,
-  ): Record<string, unknown> {
-    if (!organizationId) return filter;
-    return { ...filter, organization_id: organizationId };
-  }
-
-  /**
-   * Recursive department — walks `sys_business_unit.parent_business_unit_id`.
-   *
-   * Two tenant screens, both strict: the UNIT rows (seed check and descent)
-   * go through {@link businessUnitOrgScope}; the MEMBER read goes through
-   * {@link businessUnitMemberScope}. `organizationId` is the DIRECTORY
-   * organization the approver resolves in (ADR-0105 D9), for both.
-   */
-  private async expandBusinessUnitUsers(businessUnitId: string, organizationId?: string | null): Promise<string[]> {
-    if (!businessUnitId) return [];
-    const inOrg = organizationId ? ` in organization '${organizationId}'` : '';
-    // Seed sanity check: skip if dept doesn't exist or is inactive within tenant.
-    // [#29655] A failed seed read refuses — the slot then says the read failed
-    // rather than "expanded to nobody". A stack with no `sys_business_unit`
-    // has no departments.
-    let live: boolean;
-    try {
-      live = await this.businessUnitIsLive(businessUnitId, organizationId);
-    } catch (err) {
-      if (isObjectAbsentError(err, 'sys_business_unit')) return [];
-      throw holderReadRefusal(`business unit '${businessUnitId}'${inOrg}`, err);
-    }
-    if (!live) return [];
-
-    const seen = new Set<string>([businessUnitId]);
-    const queue: string[] = [businessUnitId];
-    while (queue.length) {
-      const parent = queue.shift()!;
-      // [#29655] Every active child unit, read to completion — or a refusal.
-      // It read once at a 1,000-row bound and answered `[]` on any failure:
-      // a child past the bound, or every child of a parent whose read failed,
-      // left the slate with its members and no signal.
-      const kids = await this.readRowsToCompletion(
-        'sys_business_unit',
-        this.businessUnitOrgScope({ parent_business_unit_id: parent, active: { $ne: false } }, organizationId),
-        [],
-        `the child units of business unit '${parent}'${inOrg}`,
-        CHILD_UNIT_PAGE_ROWS,
-      );
-      for (const k of kids ?? []) {
-        const kid = String(k?.id ?? '');
-        if (kid && !seen.has(kid)) { seen.add(kid); queue.push(kid); }
-      }
-    }
-    // [#29606] Every member of the subtree, read to completion — or a refusal
-    // that {@link resolveApproverSpec}'s directory catch reports as a failed
-    // read, never "expanded to nobody". It read once at a 10,000-row bound and
-    // answered `[]` on any failure: past the bound the slate silently lost the
-    // rest, and a failed read logged as an unstaffed unit. A stack with no
-    // `sys_business_unit_member` has no members.
-    return this.readHoldersToCompletion(
-      'sys_business_unit_member',
-      // #14946: tenant-screened — {@link businessUnitMemberScope} is STRICT
-      // on purpose and is not {@link businessUnitOrgScope}. The units above
-      // proved their tenancy; these rows have not, and the
-      // shared seeded unit id is exactly where other tenants' rows sit.
-      this.businessUnitMemberScope({ business_unit_id: { $in: Array.from(seen) } }, organizationId),
-      `the members of business unit '${businessUnitId}' and its descendant units${inOrg}`,
-    );
-  }
-
-  /**
-   * Does `businessUnitId` name an active department of `organizationId`'s
-   * directory? The seed check of {@link expandBusinessUnitUsers}, and the
-   * check a `department` decision output's value passes (#28658). A failed
-   * read throws: each caller decides what an unreadable directory means.
-   */
-  private async businessUnitIsLive(businessUnitId: string, organizationId?: string | null): Promise<boolean> {
-    const seed = await this.engine.find('sys_business_unit', {
-      where: this.businessUnitOrgScope({ id: businessUnitId }, organizationId),
-      fields: ['id', 'active'],
-      limit: 1,
-      context: SYSTEM_CTX,
-    });
-    const seedRow: any = Array.isArray(seed) ? seed[0] : null;
-    return !!seedRow && seedRow.active !== false;
-  }
-
-  /**
-   * [ADR-0142 D6] The live `ownership-queue` service, or `undefined` when none
-   * is registered (or the registered one has no `expandMembers`).
-   */
-  private queueSource(): ApproverQueueSource | undefined {
-    try {
-      const svc = this.ownershipQueues?.();
-      return svc && typeof svc.expandMembers === 'function' ? svc : undefined;
-    } catch {
-      return undefined;
-    }
-  }
-
-  /**
-   * [ADR-0142 D6] A `queue` approver's slate: the members of the queue named
-   * `queueName` in `organizationId`, through the queue service's one expander
-   * on the ADDRESSING purpose (D2 — the approver slate routes work, so the
-   * holders of a switched-off position are kept; dropping them would be
-   * fail-open). The service resolves the name registry-first, then the
-   * organization's own `sys_queue` row, and answers `[]` for a name that
-   * resolves nowhere. With no service registered there is nothing to expand.
-   *
-   * [#29604] `onFailedRead: 'refuse'` (D2 as amended): a failed read behind the
-   * queue rejects instead of answering "nobody", and {@link resolveApproverSpec}'s
-   * catch turns that rejection into the node's {@link ApproverDirectoryUnreadableError},
-   * so the slate is never opened without the people who could not be read. An
-   * axis of its own beside `purpose`.
-   *
-   * [ADR-0150 D3] `callerPackageId` is the package the step is declared in
-   * ({@link flowPackageOf}): the name resolves from it — its own queue, else
-   * the one holder in its declared dependencies — through the queue service,
-   * the one resolver. A name it cannot pick rejects under `'refuse'` with the
-   * refusal naming every candidate, which the node answers as it answers a
-   * failed read: the slate is never opened on a guess. No package: the
-   * environment-wide read, as before.
-   */
-  private async expandQueueUsers(queueName: string, organizationId?: string | null, callerPackageId?: string | null): Promise<string[]> {
-    if (!queueName) return [];
-    const queues = this.queueSource();
-    if (!queues) return [];
-    return queues.expandMembers(queueName, organizationId ?? null, {
-      purpose: 'addressing', onFailedRead: 'refuse', ...(callerPackageId ? { callerPackageId } : {}),
-    });
-  }
-
-  /**
    * Why an approval step may NOT name the platform administrators, or
    * `undefined` when it may (or names no `platform_admin` approver at all, in
    * `approvers` or `fallbackApprovers`).
    *
    * It may only in the running body of a flow a package ships, when that
    * package came from the deployment's own code: `callerPackageId` is the
-   * armed body's package ({@link flowPackageOf}, the engine's
+   * armed body's package (`ApprovalRuns.flowPackageOf`, the engine's
    * `armedFlowPackage`), and the registry row the registering door wrote for
    * it says `source: 'code'`. A residual owner, which has no row, counts only
    * when the door that registered it recorded it as `code`
@@ -3622,32 +879,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const names = (list: unknown): boolean => Array.isArray(list)
       && list.some((a) => canonicalApproverType(String((a as { type?: unknown } | null)?.type ?? '')) === 'platform_admin');
     return names(config?.approvers) || names(config?.fallbackApprovers);
-  }
-
-  /**
-   * Is the step being opened a node of the body armed under the flow's key,
-   * the body {@link flowPackageOf} answers the origin of? The executor hands
-   * the node object it runs; the armed body is read under the same key the
-   * origin is read under (the run's slot, else the bare name), so the origin
-   * answered is the origin of the body whose step is being opened, in every
-   * run state. `false` when no node was handed, the engine cannot name the
-   * armed body, or the read fails: fail closed.
-   */
-  private async stepRunsInArmedBody(
-    node: unknown,
-    flowSlot: { packageId: string | null; key: string } | undefined,
-    flowName: string | undefined,
-  ): Promise<boolean> {
-    if (!node || typeof node !== 'object' || !flowName) return false;
-    const automation = this.automation;
-    let body: unknown = null;
-    try {
-      if (flowSlot && typeof automation?.getFlowSlot === 'function') body = automation.getFlowSlot(flowSlot.packageId, flowName);
-      else if (typeof automation?.getFlow === 'function') body = await automation.getFlow(flowName);
-    } catch {
-      return false;
-    }
-    return bodyHoldsNode(body, node);
   }
 
   private platformAdminApproverRefusal(
@@ -3684,586 +915,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       ? `the body that runs is package '${callerPackageId}''s, which was installed from the marketplace.`
       : `the body that runs is package '${callerPackageId}''s, which no registration in this runtime records as `
         + 'the deployment\'s own.';
-  }
-
-  /**
-   * [ADR-0150 D3] The package the approval step of flow `flowName` is
-   * written in: the package of the body the engine runs for the flow, as the
-   * engine answers it (`armedFlowPackage`, the reader its own subflow
-   * addressing takes the caller's package from) — the shipping package for
-   * its own body, and `null` for an environment-authored override of it, a
-   * flow authored in this deployment, a request with no flow, and an engine
-   * that cannot say. ⛔ Not `packagedFlowOwner`: it names the package that
-   * ships the NAME, whichever body is armed under it. [#31696] Asked by the
-   * key the request's flow is filed under ({@link requestFlowSlot}), the
-   * name itself while it is its one slot's key.
-   */
-  private flowPackageOf(flowKey: string | null | undefined): string | null {
-    if (!flowKey || typeof this.automation?.armedFlowPackage !== 'function') return null;
-    const owner = this.automation.armedFlowPackage(flowKey);
-    return typeof owner === 'string' && owner !== '' ? owner : null;
-  }
-
-  /**
-   * [ADR-0150 D4, D8 row R7, #31696] The engine slot of a request's flow
-   * `name`: by the package stamped when the request opened
-   * (`process_package`), else by its run's key (`runKey`, or read from
-   * `runId`: its suspension, else its record), the run doors' lookup: the
-   * one slot filed under that key. `undefined` when the engine cannot say,
-   * or nothing names exactly one slot: the bare name is all a reader has,
-   * and the bare read refuses a name two packages hold, naming every holder.
-   * ⛔ Never a pick between holders.
-   *
-   * [ADR-0150 D8 row R7, #32647] A request stamped with a package belongs to
-   * that package's flow and to no other: when the stamped package holds no
-   * slot of `name` (it was uninstalled, or stopped shipping the flow), the
-   * answer is {@link WithdrawnRequestFlow}, naming the slots that DO hold the
-   * name — never the run's key and never the bare name, both of which would
-   * read another package's flow (the run's key is the bare name again once a
-   * second package holds it alone).
-   */
-  private async requestFlowSlot(
-    name: string,
-    request: { packageId?: unknown; runId?: unknown; runKey?: string },
-  ): Promise<{ packageId: string | null; key: string } | WithdrawnRequestFlow | undefined> {
-    const automation = this.automation;
-    if (typeof automation?.getFlowSlots !== 'function' || typeof automation.flowSlotKey !== 'function') return undefined;
-    const slots = automation.getFlowSlots(name)
-      .map(({ packageId }) => ({ packageId, key: automation.flowSlotKey!(packageId, name) ?? '' }));
-    const own = slots.find((slot) => slot.packageId !== null && slot.packageId === request.packageId);
-    if (own) return own;
-    if (typeof request.packageId === 'string' && request.packageId !== '') {
-      return { withdrawnPackageId: request.packageId, holders: slots.map((slot) => slot.packageId) };
-    }
-    let key = request.runKey;
-    if (key === undefined && typeof request.runId === 'string' && request.runId !== '') {
-      try {
-        key = (await automation.suspensionOf?.(request.runId))?.flowName ?? (await automation.getRun?.(request.runId))?.flowName;
-      } catch { /* unread: the bare name decides */ }
-    }
-    const filed = slots.filter((slot) => slot.key === key);
-    return filed.length === 1 ? filed[0] : undefined;
-  }
-
-  /**
-   * [ADR-0150 D4, D8 row R7, #31696] The flow body the request `raw` belongs
-   * to: its own slot's ({@link requestFlowSlot}), else the bare read of
-   * `name`, which answers a one-holder name as before and refuses a name two
-   * packages hold, naming every holder. The caller has checked `getFlow`.
-   *
-   * [ADR-0150 D8 row R7, #32647] A request whose stamped package holds no
-   * slot of `name` ({@link WithdrawnRequestFlow}): `null` while no slot holds
-   * the name either, the answer the bare read gives a deleted flow; else
-   * refused, `409 RESOURCE_CONFLICT` naming every holder, and nothing read.
-   */
-  private async requestFlow(raw: any, name: string): Promise<any | null> {
-    const slot = await this.requestFlowSlot(name, { packageId: raw?.process_package, runId: raw?.flow_run_id });
-    if (isWithdrawnRequestFlow(slot)) {
-      if (slot.holders.length === 0) return null;
-      throw new PackageScopedNameRefusedError(withdrawnRequestFlowRefusal(name, slot));
-    }
-    if (slot && typeof this.automation?.getFlowSlot === 'function') return this.automation.getFlowSlot(slot.packageId, name);
-    return this.automation!.getFlow!(name);
-  }
-
-  /**
-   * [#31696] The key the request `raw`'s flow is filed under ({@link requestFlowSlot}), else its name; `null` for none.
-   * [#32647] `null` too for a request whose stamped package holds no slot of
-   * the name ({@link WithdrawnRequestFlow}): its flow is gone, and the key
-   * another package's slot is filed under is not its key.
-   */
-  private async requestFlowKey(raw: any): Promise<string | null> {
-    const name = typeof raw?.process_name === 'string' && raw.process_name.startsWith('flow:') ? raw.process_name.slice('flow:'.length) : '';
-    if (!name) return null;
-    const slot = await this.requestFlowSlot(name, { packageId: raw.process_package, runId: raw.flow_run_id });
-    if (isWithdrawnRequestFlow(slot)) return null;
-    return slot?.key ?? name;
-  }
-
-  /**
-   * Position holders (ADR-0090 D3): `sys_user_position` is the platform-owned
-   * assignment table, keyed by the position's machine name (ADR-0057 D4),
-   * unioned with the better-auth membership string (`sys_member.role`) as a
-   * transition source.
-   *
-   * ⚠️ This is a ROUTING read (approver slates and escalation targets), and it
-   * is deliberately NOT the same read as `PositionGraphService` in
-   * `plugin-sharing`, whatever the shared method name suggests. Both answer
-   * "who holds position P"; this one reads the directory RAW — neither the
-   * ADR-0091 D2 validity window nor the `sys_position.active` catalogue flag is
-   * applied. Maintainer ruling, 2026-08-15 (commit 04d03c3a0, inheriting #8613), verbatim:
-   *
-   * > Access-conferring paths filter deactivated positions; addressing paths
-   * > do not.
-   *
-   * Routing is an addressing path, so dropping a holder here is fail-OPEN, not
-   * fail-closed: an expansion that comes back empty does not narrow the slate,
-   * it falls through to the literal `position:` slot no user can ever act on —
-   * the permanently stuck request of #3807 / #3424. A step routing to nobody is
-   * worse than one routing to a lapsed holder, so the lapsed holder stays.
-   *
-   * Where the two implementations actually stand, per source. Both limbs are
-   * listed because a statement about one of them is not a statement about this
-   * method:
-   *
-   *  1. `sys_user_position` — sharing projects `valid_from` / `valid_until` and
-   *     drops rows on `isGrantActive` inside its own helper; we project
-   *     `user_id` alone, so an assignment that expired last month still routes.
-   *     This is the one real divergence, and it is the intended one.
-   *  2. `sys_member.role` — raw on BOTH sides (`TeamGraphService.expandRoleUsers`
-   *     projects `user_id` too). The table carries no window columns at all and
-   *     `isGrantActive` reads an absent bound as unbounded, so there is nothing
-   *     a filter could do here; membership tier names have no `sys_position`
-   *     row either (commit 04d03c3a0's "a name with no row is untouched" fallback), so no
-   *     catalogue flag either. This limb cannot be brought into parity by
-   *     adding a filter — see {@link expandMembershipTierUsers}.
-   *  3. `sys_position.active` — the sharing engine's gate for it lives at the
-   *     RULE EVALUATOR's call site (`positionConfersAccess` in
-   *     `sharing-rule-service.ts`), not inside `PositionGraphService`; the same
-   *     ruling gives it no counterpart on this path.
-   *
-   * The omission is per-READ, not a missing dependency: `isGrantActive` is
-   * imported in this file and IS applied to `sys_approval_delegation` in
-   * {@link lookupActiveDelegation}. ⛔ So do not "fix" this by adding the window
-   * filter here — that is the option the ruling (commit 04d03c3a0) rejected, on the reasoning above.
-   */
-  private async expandPositionUsers(positionName: string, organizationId?: string | null): Promise<string[]> {
-    if (!positionName) return [];
-    const filter: Record<string, unknown> = { position: positionName };
-    if (organizationId) filter.organization_id = organizationId;
-    // [#29503] Every assignment, read to completion — or a refusal, never the
-    // tier limb below alone (a shrunk slate that looks complete). A stack with
-    // no `sys_user_position` has no assignment holders; the union source below
-    // still applies.
-    const users = new Set<string>(await this.readHoldersToCompletion(
-      'sys_user_position', filter,
-      `the assignments of position '${positionName}'${organizationId ? ` in organization '${organizationId}'` : ''}`,
-    ));
-    // ADR-0057 D4 transition source: pre-migration stacks still carry the
-    // position name in better-auth's `sys_member.role` column, so the same
-    // lookup serves a position name here and a membership tier for
-    // `org_membership_level` — the column is one, the two concepts are not.
-    for (const uid of await this.expandMembershipTierUsers(positionName, organizationId)) users.add(uid);
-    return Array.from(users);
-  }
-
-  /**
-   * [#22824] The organization's administrators: the slate an empty
-   * `onEmptyApprovers: 'admin_rescue'` request opens on.
-   *
-   * "Administrator" has ONE meaning here, the authority the tenant arm of
-   * {@link ApprovalService.isOverrideActor} already trusts: a person holding
-   * the `TENANT_ADMIN` rung of THIS organization (ADR-0095 D3), which is
-   * {@link holdsTenantAdminRung} over the grants `resolveUserAuthzGrants`
-   * resolves for them with the organization as the active tenant. That is the
-   * resolver every authorization envelope comes from, so a grant window, a
-   * deactivated set, an organization-scoped grant of another organization and
-   * a position-bound set all answer here exactly as they answer when the
-   * person acts. Nothing reads a better-auth membership role as authority: the
-   * owner/admin role is only the provisioning source of the grant.
-   *
-   * ⛔ Platform administrators are not added for being platform
-   * administrators: that standing crosses the tenant wall, and a rescue slate
-   * is the organization's own. One who also holds this organization's rung
-   * (an owner of it, say) is on the slate for that rung.
-   *
-   * The candidates are the organization's members, `sys_member.organization_id`
-   * being this file's answer to "who is in this organization" (see
-   * {@link ApprovalService.lookupManager}); each is then asked the rung
-   * question. No organization means no tenant administrators: the request
-   * keeps the slate that names no one, for the override.
-   *
-   * A read that fails answers `{ failure }`, never an invented "nobody": the
-   * caller then opens the request on the slate that names no one and says the
-   * read failed. That is the rescue path's own fallback — killing the run here
-   * is the one outcome `admin_rescue` exists to avoid.
-   */
-  private async organizationAdministrators(
-    organizationId: string | null | undefined,
-  ): Promise<{ ids: string[] } | { failure: string }> {
-    if (!organizationId) return { ids: [] };
-    const org = String(organizationId);
-    try {
-      const rows = await this.engine.find('sys_member', {
-        where: { organization_id: org }, fields: ['user_id'],
-        limit: ApprovalService.APPROVER_INDEX_CAP, context: SYSTEM_CTX,
-      });
-      const list: any[] = Array.isArray(rows) ? rows : [];
-      if (list.length >= ApprovalService.APPROVER_INDEX_CAP) {
-        this.logger?.warn?.('[approvals] organization-administrator probe hit its window — results may be truncated', {
-          cap: ApprovalService.APPROVER_INDEX_CAP, organizationId: org,
-        });
-      }
-      const members = [...new Set(list.map((r) => String(r?.user_id ?? r?.userId ?? '')).filter(Boolean))];
-      const administrators: string[] = [];
-      // A few resolutions at a time: each is the full grant resolution an
-      // acting request pays, and an organization may have many members.
-      for (let at = 0; at < members.length; at += 8) {
-        const batch = members.slice(at, at + 8);
-        const verdicts = await Promise.all(batch.map(async (userId) => {
-          const grants = await resolveUserAuthzGrants(this.engine, userId, { tenantId: org });
-          return holdsTenantAdminRung(this.engine, grants);
-        }));
-        batch.forEach((userId, i) => { if (verdicts[i]) administrators.push(userId); });
-      }
-      return { ids: administrators };
-    } catch (err: any) {
-      return { failure: err?.message ?? String(err) };
-    }
-  }
-
-  /**
-   * better-auth org-membership tier (`sys_member.role`: owner/admin/member) —
-   * NOT positions. Named for the projection (`org_membership_level`, ADR-0057
-   * D7 / ADR-0090 D3), not for better-auth's column: the column name is theirs
-   * and stays, the platform-facing word does not.
-   *
-   * Read RAW, like every routing read here, and with nothing available to
-   * filter even if it were not: `sys_member` carries no ADR-0091 D2 window
-   * columns, and a tier name has no `sys_position` row to read `active` off.
-   * {@link expandPositionUsers} carries the ruling both reads inherit
-   * (#8613 / commit 04d03c3a0) — this method is also the second limb of that union, so a
-   * change here changes position routing too.
-   *
-   * [#29362] Read to COMPLETION, or refused — never a shortened or an invented
-   * empty slate. Pages of {@link HOLDER_PAGE_ROWS} through the platform's
-   * one keyset walk (`keysetWalk`, `@objectstack/types`), ordered by `id`, so a
-   * tier held past the bound routes to every holder rather than the first
-   * 10,000 rows. A read that fails, or a walk that cannot vouch for completion
-   * (a row without an `id`, a page that did not honour the cursor), THROWS:
-   * {@link resolveApproverSpec}'s directory catch then lets the slot fall back
-   * to its literal and says the read failed. Answering `[]` instead routed a
-   * `position` approver to its assignment holders alone — a shrunk slate that
-   * looks complete — and logged an `org_membership_level` one as "expanded to
-   * nobody", indistinguishable from a tier no one holds. A membership object
-   * that does not exist is the one failure that IS an answer (a stack that never
-   * materialises `sys_member` has no tier holders) and keeps answering `[]`;
-   * see {@link readHoldersToCompletion}.
-   */
-  private async expandMembershipTierUsers(tier: string, organizationId?: string | null): Promise<string[]> {
-    if (!tier) return [];
-    const filter: Record<string, unknown> = { role: tier };
-    if (organizationId) filter.organization_id = organizationId;
-    return this.readHoldersToCompletion(
-      'sys_member', filter,
-      `the holders of membership tier '${tier}'${organizationId ? ` in organization '${organizationId}'` : ''}`,
-    );
-  }
-
-  /**
-   * [#29362, #29503] The `user_id`s of every `object` row matching `where`,
-   * read to COMPLETION — or a refusal, never a shortened or an invented empty
-   * slate. The one read behind the membership tier, the position assignments,
-   * the team members and the business-unit members (#29606).
-   *
-   * Pages of {@link HOLDER_PAGE_ROWS} through the platform's one keyset walk
-   * (`keysetWalk`, `@objectstack/types`), ordered by `id`, so a group held past
-   * the bound routes to every holder rather than the first 10,000 rows. A read
-   * that fails, or a walk that cannot vouch for completion (a row without an
-   * `id`, a page that did not honour the cursor), THROWS:
-   * {@link resolveApproverSpec}'s directory catch then lets the slot fall back
-   * to its literal and says the read failed. An object that does not exist on
-   * this stack is the one failure that IS an answer (no holders through it) and
-   * answers `[]` — `isObjectAbsentError` (`@objectstack/types`) decides that,
-   * attributed to `object`, so an absence of another object is still loud.
-   */
-  private async readHoldersToCompletion(object: string, where: Record<string, unknown>, scope: string): Promise<string[]> {
-    const rows = await this.readRowsToCompletion(object, where, ['user_id'], scope, HOLDER_PAGE_ROWS);
-    const users = new Set<string>();
-    for (const row of rows ?? []) {
-      const uid = String(row?.user_id ?? '');
-      if (uid) users.add(uid);
-    }
-    return Array.from(users);
-  }
-
-  /**
-   * [#29362, #29503, #29655] Every `object` row matching `where` (its `id`
-   * plus `fields`), read to COMPLETION through the platform's one keyset walk
-   * — or a refusal; `null` when `object` does not exist on this stack, so each
-   * caller says what absence means for it. The one walk behind
-   * {@link readHoldersToCompletion} and the business-unit descent of
-   * {@link expandBusinessUnitUsers}.
-   */
-  private async readRowsToCompletion(
-    object: string,
-    where: Record<string, unknown>,
-    fields: readonly string[],
-    scope: string,
-    pageSize: number,
-  ): Promise<Record<string, unknown>[] | null> {
-    const rows: Record<string, unknown>[] = [];
-    const walk = keysetWalk<Record<string, unknown>>(
-      (page) => this.engine.find(object, { ...page, fields: ['id', ...fields], context: SYSTEM_CTX }),
-      { where, pageSize },
-    );
-    try {
-      for await (const page of walk.pages()) rows.push(...page);
-    } catch (err) {
-      if (isObjectAbsentError(err, object)) return null;
-      throw holderReadRefusal(scope, err);
-    }
-    if (walk.truncated) {
-      throw new Error(
-        `[approvals] ${scope} could not be read to completion: the read by id could not continue past a page `
-        + '(a row without an id, or a page that repeated the cursor). Routing to a shortened slate would leave '
-        + 'holders unasked, so the expansion refuses instead.',
-      );
-    }
-    return rows;
-  }
-
-  /**
-   * `sys_user.manager_id`, screened to the request's organization (#10153).
-   *
-   * Takes an organization argument for the same reason its siblings do
-   * ({@link expandPositionUsers}, {@link expandMembershipTierUsers}): an
-   * approver expansion answers "who, in THIS organization". Before #10153 this
-   * one did not ask, and it was the only expansion that did not — a
-   * `manager_id` pointing at a person in another organization routed that
-   * person an approval over a record they are not a tenant of.
-   *
-   * ⚠️ The screen reads `sys_member`, which LOOKS like the D2 read-visibility
-   * filter next to it ({@link filterApproversWhoCanRead}). It is not, and this
-   * comment exists so the next reader does not conclude that #7497 (does
-   * approver routing imply record read visibility?) was settled here. It was
-   * not. Two facts make this the SIBLING treatment rather than a
-   * read-visibility ruling:
-   *
-   *   1. Two of the three org-scoped expansions already screen on exactly this
-   *      column — `expandMembershipTierUsers` filters `sys_member.organization_id`
-   *      outright, and it is also the second limb of `expandPositionUsers`. So
-   *      `sys_member.organization_id` is already this file's answer to "which
-   *      organization is this person in", independent of what they may read.
-   *   2. `sys_user` carries no `organization_id` at all. It is a GLOBAL identity
-   *      table, so a membership row is the only tenancy fact that exists for a
-   *      user — there is no other read this screen could have been written with.
-   *
-   * This change grants no reads and applies no read screen to any type that
-   * lacks one today, so it decides nothing #7497 asks.
-   */
-  private async lookupManager(userId: string, organizationId?: string | null): Promise<string | null> {
-    try {
-      const rows = await this.engine.find('sys_user', {
-        where: { id: userId }, fields: ['id', 'manager_id'], limit: 1, context: SYSTEM_CTX,
-      } satisfies EngineQueryOptions);
-      const row: any = Array.isArray(rows) ? rows[0] : null;
-      const managerId = row?.manager_id ? String(row.manager_id) : null;
-      if (!managerId) return null;
-      if (await this.managerIsProvablyOutsideOrg(managerId, organizationId)) return null;
-      return managerId;
-    } catch { return null; }
-  }
-
-  /**
-   * Is `managerId` PROVABLY a member of other organizations and not of
-   * `organizationId`? (#10153)
-   *
-   * "Provably" is the whole shape of this screen, and it is deliberate rather
-   * than a weaker version of "must prove membership":
-   *
-   *   - membership rows exist for this user, none in the request's org
-   *       ⇒ the tenancy fact is present and NEGATIVE ⇒ screen him out;
-   *   - no membership rows at all, or the read failed
-   *       ⇒ the tenancy fact is ABSENT ⇒ leave routing exactly as it was.
-   *
-   * The fail-open half is not timidity, it is this file's ruled posture on
-   * addressing paths, stated twice already: {@link filterApproversWhoCanRead}
-   * refuses to empty a live slate on an infrastructure hiccup, and
-   * {@link expandPositionUsers} carries "a step routing to nobody is worse than
-   * one routing to a lapsed holder". It is also load-bearing in practice — a
-   * stack that stamps an organization on its requests but does not materialize
-   * `sys_member` rows would otherwise lose every manager approver at once,
-   * which is a bigger behaviour change than the hole being closed. Measured:
-   * this repo's own `type:manager` out-of-office fixture is such a stack.
-   *
-   * Screening the MANAGER only, before OOO delegation, is deliberate too: the
-   * delegate arrives from `sys_approval_delegation`, whose rows already carry
-   * (and are already filtered by) an `organization_id` in
-   * {@link lookupActiveDelegation}. This card is about `sys_user.manager_id`.
-   */
-  private async managerIsProvablyOutsideOrg(
-    managerId: string,
-    organizationId?: string | null,
-  ): Promise<boolean> {
-    const requestOrg = organizationId ? String(organizationId) : '';
-    // No organization on the request ⇒ nothing to screen against, and no read.
-    // The ordinary single-organization / embedded stack costs nothing here.
-    if (!requestOrg) return false;
-    let rows: any[] = [];
-    try {
-      // No `as any` on this options bag — #4918's ratchet grandfathers this
-      // file for its EXISTING erasures only, and a NEW one must carry the
-      // declared type. `ApprovalEngine.find` already accepts it as written.
-      rows = await this.engine.find('sys_member', {
-        where: { user_id: managerId },
-        fields: ['user_id', 'organization_id'],
-        limit: 1000,
-        context: SYSTEM_CTX,
-      });
-    } catch { return false; } // membership unreadable — see the fail-open note above
-    const orgs = (rows ?? [])
-      .map((r: any) => String(r?.organization_id ?? ''))
-      .filter(Boolean);
-    if (!orgs.length) return false;          // no tenancy fact recorded for this user
-    if (orgs.includes(requestOrg)) return false; // he is a member here — route as before
-    this.logger?.warn?.(
-      `[approvals] manager '${managerId}' was dropped from the approver slate — `
-      + `'sys_user.manager_id' points across an organization boundary. He holds membership in `
-      + `${orgs.length} organization(s), none of them the request's organization '${requestOrg}', `
-      + `so routing this approval to him would put approval authority over the record outside its `
-      + `tenant. Fix the 'manager_id' link, grant him a membership in this organization, or route `
-      + `this step with an approver type that names someone in it.`,
-      { managerId, requestOrganizationId: requestOrg, managerOrganizationIds: orgs },
-    );
-    return true;
-  }
-
-  /**
-   * Out-of-office auto-skip (#1322 M1). Given an individually-routed approver
-   * id, follow any active `sys_approval_delegation` chain and return the id the
-   * slot should actually go to — the delegate acts under their own identity, so
-   * no impersonation is involved. Returns `[userId]` unchanged when there is no
-   * active delegation. Each hop is appended to `collector` (when supplied) so
-   * the caller can audit + notify (M4).
-   *
-   * The chain (A out → B, B out → C, …) is bounded by {@link OOO_MAX_CHAIN} and
-   * stops on a self-reference or a cycle, so a mis-declared loop degrades to the
-   * last reachable delegate rather than hanging.
-   */
-  private async applyOooDelegation(
-    userId: string,
-    now: number,
-    organizationId?: string | null,
-    collector?: OooSubstitution[],
-  ): Promise<string[]> {
-    const start = String(userId ?? '').trim();
-    if (!start) return [];
-    const mark = collector?.length ?? 0;
-    let current = start;
-    const visited = new Set<string>([current]);
-    for (let hop = 0; hop < OOO_MAX_CHAIN; hop++) {
-      const del = await this.lookupActiveDelegation(current, now, organizationId);
-      if (!del) break;
-      const to = String(del.delegate_id ?? '').trim();
-      if (!to || to === current || visited.has(to)) break; // no-op / self / cycle
-      collector?.push({ from: current, to, reason: del.reason != null ? String(del.reason) : null });
-      visited.add(to);
-      current = to;
-    }
-    // #27752: a delegate no account carries is a slot no one can take. The
-    // original approver is a person the route already named, and delegation is
-    // only their convenience, so a broken one routes back to them — never to
-    // no slot — with the "expanded to nobody" warning, and its hops leave the
-    // collector so no substitution is audited or notified. A failed read
-    // proves nothing, so the delegate stays.
-    // A delegation hands a slot to a person. The platform administrators' slot
-    // is opened only by the approver type that names them, so the slot stays
-    // with the original approver and the hops are not audited.
-    if (current !== start && readsAsPlatformAdminAddress(current)) {
-      this.logger?.warn?.(
-        `[approvals] out-of-office delegate of '${start}' is the platform administrators' slot, which a delegation `
-        + `cannot hand a request to, so the slot stays with '${start}'. Point the delegation at a person, or `
-        + `delete it.`,
-        { delegatorId: start, organizationId: organizationId ?? null },
-      );
-      if (collector) collector.length = mark;
-      return [start];
-    }
-    if (current !== start && !current.includes(':') && await this.namesNoAccount(current)) {
-      this.logger?.warn?.(
-        `[approvals] out-of-office delegate '${current}' of '${start}' expanded to nobody — the delegation `
-        + `names no account, so the slot stays with '${start}'. Point the delegation at a current user, or `
-        + `delete it.`,
-        { delegatorId: start, delegateId: current, organizationId: organizationId ?? null },
-      );
-      if (collector) collector.length = mark;
-      return [start];
-    }
-    return [current];
-  }
-
-  /**
-   * Whether no account carries `value` — the {@link reassignTargetRefusal}
-   * predicate asked with NO organization, as a `user` approver asks it
-   * (#27397). A failed read proves nothing, so it answers `false`.
-   */
-  private async namesNoAccount(value: string): Promise<boolean> {
-    try { return (await this.reassignTargetRefusal(value, null)) !== undefined; } catch { return false; }
-  }
-
-  /**
-   * The active OOO delegation for a delegator at `now`, or null. Validity is the
-   * shared `isGrantActive` half-open window (ADR-0091 D2), enforced here at
-   * resolution time — never by a background job. When several rows are active,
-   * the one expiring soonest wins (the most specific coverage window).
-   *
-   * **A delegation applies only in its own organization (ADR-0131).** A row
-   * reroutes a request's approver only when the row's `organization_id` is the
-   * request's organization: the rule `grantAppliesInTenant`
-   * (`@objectstack/core`, `resolve-authz-context.ts`) applies to a stored
-   * position or permission-set grant, read the same way here.
-   *
-   *  - A delegation of another organization reroutes nothing in this one.
-   *  - An organization-less delegation reroutes nothing anywhere. "NULL means
-   *    every organization" is the reading ADR-0131 retired (D1: nothing reads a
-   *    NULL tenant value as an owner). Under a wall no write produces such a row
-   *    any more: a session insert is stamped with its active organization, an
-   *    elevated insert with none is refused (D9), and the write wall refuses an
-   *    update that empties the column. What remains is stored state from before.
-   *    The D10 ceremony attributes it to the Default Organization under
-   *    `single`; under a wall it has no anchor, so the ceremony reports it and
-   *    leaves it NULL. Such a row is reported here at `warn` with its remedy,
-   *    because its author still sees it in Setup and nothing else says it has
-   *    stopped applying.
-   *  - A request with no organization takes no delegation: a missing
-   *    organization has no "every organization" reading either.
-   *
-   * The rule is the same in every posture (ADR-0131 D11). Under `single`, D9
-   * stamps the Default Organization on the delegation its author writes and on
-   * the record a request is about, and the request takes its record's
-   * organization, so a delegation written there applies as it did before.
-   */
-  private async lookupActiveDelegation(
-    delegatorId: string,
-    now: number,
-    organizationId?: string | null,
-  ): Promise<any | null> {
-    if (!delegatorId) return null;
-    let rows: any[] = [];
-    try {
-      rows = await this.engine.find('sys_approval_delegation', {
-        where: { delegator_id: delegatorId },
-        fields: ['id', 'delegator_id', 'delegate_id', 'valid_from', 'valid_until', 'reason', 'organization_id'],
-        limit: 50,
-        context: SYSTEM_CTX,
-      } satisfies EngineQueryOptions);
-    } catch { return null; } // table absent on minimal stacks — no OOO, resolve as-is
-    const requestOrg = organizationNamed(organizationId);
-    const active: any[] = [];
-    for (const r of rows ?? []) {
-      if (!isGrantActive(r, now)) continue;
-      const rowOrg = organizationNamed(r?.organization_id);
-      if (rowOrg === null) {
-        this.logger?.warn?.(
-          `[approvals] out-of-office delegation '${r?.id}' (${delegatorId} → ${r?.delegate_id}) names no `
-          + `organization, so it reroutes no approval: a delegation applies only to approvals in the `
-          + `organization it belongs to. Create it again while signed in to the organization whose `
-          + `approvals it should cover, and delete this one; on a single-organization deployment, `
-          + `'os migrate organization-ownership --apply' attributes it to the Default Organization instead.`,
-          { delegationId: r?.id, delegatorId, delegateId: r?.delegate_id, requestOrganizationId: requestOrg },
-        );
-        continue;
-      }
-      if (rowOrg === requestOrg) active.push(r);
-    }
-    if (!active.length) return null;
-    active.sort((a: any, b: any) => {
-      const au = a.valid_until ? Date.parse(String(a.valid_until)) : Number.POSITIVE_INFINITY;
-      const bu = b.valid_until ? Date.parse(String(b.valid_until)) : Number.POSITIVE_INFINITY;
-      return au - bu;
-    });
-    return active[0];
   }
 
   /**
@@ -5423,7 +2074,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     try {
       // A put-back the reconciler tries again leaves its line once.
       if (!(await this.hasTimelineLine(String(latest.id), abandonedNoteText(why, left)))) {
-        await this.engine.insert('sys_approval_action', await this.actionRow(latest, {
+        await this.engine.insert('sys_approval_action', await this.display.actionRow(latest, {
           id: uid('aact'), request_id: latest.id, organization_id: org,
           step_name: step, step_index: 0, action: 'comment',
           actor_id: null,
@@ -5444,7 +2095,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     if (latest.submitter_id) {
       try {
-        await this.notify({
+        await this.notifier.notify({
           topic: ABANDONED_APPROVAL_TOPIC,
           organizationId: org,
           audience: [String(latest.submitter_id)],
@@ -5490,7 +2141,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       });
       return;
     }
-    const chain = await this.voidedRunChain(
+    const chain = await this.runs.voidedRunChain(
       String(latest.id), runId, latest.record_run_id ? String(latest.record_run_id) : undefined,
       'whose approval was abandoned when its run did not go on',
       { throughMap: true },
@@ -5531,9 +2182,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       { request: latest.id, object, record: recordId, run: latest.flow_run_id ?? null },
     );
     try {
-      const admins = await this.organizationAdministrators(org);
+      const admins = await this.holders.organizationAdministrators(org);
       if ('ids' in admins && admins.ids.length) {
-        await this.notify({
+        await this.notifier.notify({
           topic: FLOW_NOT_CONTINUED_TOPIC,
           organizationId: org,
           audience: admins.ids,
@@ -5858,7 +2509,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     try {
       const slots = typeof automation.getFlowSlots === 'function' ? automation.getFlowSlots(name) : [];
       if (slots.length > 1) {
-        const pkg = this.flowPackageOf(callerKey);
+        const pkg = this.runs.flowPackageOf(callerKey);
         if (!pkg || typeof automation.getFlowSlot !== 'function') return null;
         const body = automation.getFlowSlot(pkg, name);
         const key = automation.flowSlotKey?.(pkg, name) ?? name;
@@ -5914,7 +2565,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       completed_at: now, updated_at: now,
     }, { context: SYSTEM_CTX });
     await this.syncApproverIndex(row.id, [], requestOrg ?? null, now);
-    await this.engine.insert('sys_approval_action', await this.actionRow(row, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(row, {
       id: uid('aact'), request_id: row.id, organization_id: requestOrg ?? null,
       step_name: row.current_step ?? null, step_index: 0, action: 'comment',
       actor_id: null,
@@ -5938,7 +2589,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *  - a line with no actor on the request's timeline, carrying the refusal's
    *    own message, which everyone who can read the request sees;
    *  - a notice to the organization's administrators, who can change the rule
-   *    ({@link organizationAdministrators}).
+   *    ({@link ApproverHolders.organizationAdministrators}).
    */
   private async reportRefusedMirror(
     object: string,
@@ -5965,7 +2616,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // The reconciler tries a refused write again on each pass: the line is
       // left once for one refusal.
       if (!(await this.hasTimelineLine(requestId, refusedMirrorNoteText(status, reason)))) {
-        await this.engine.insert('sys_approval_action', await this.actionRow(request, {
+        await this.engine.insert('sys_approval_action', await this.display.actionRow(request, {
           id: uid('aact'), request_id: requestId, organization_id: requestOrg ?? null,
           step_name: about.step ?? request?.current_step ?? null, step_index: 0, action: 'comment',
           actor_id: null,
@@ -5979,9 +2630,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       });
     }
     try {
-      const admins = await this.organizationAdministrators(requestOrg);
+      const admins = await this.holders.organizationAdministrators(requestOrg);
       if ('ids' in admins && admins.ids.length) {
-        await this.notify({
+        await this.notifier.notify({
           topic: REFUSED_MIRROR_TOPIC,
           organizationId: requestOrg,
           audience: admins.ids,
@@ -6332,7 +2983,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *
    * An empty slate under the default `onEmptyApprovers: 'admin_rescue'` (and a
    * `fallback` that found nobody either) opens on a NAMED slate too: the
-   * request organization's administrators ({@link ApprovalService.organizationAdministrators}),
+   * request organization's administrators ({@link ApproverHolders.organizationAdministrators}),
    * through the same expansion. Only an organization with no administrator
    * leaves the request on the slate that names no one, for the #3424 override.
    *
@@ -6377,7 +3028,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
        * The node object the engine is executing, as the approval executor
        * receives it. Read only when the step names the platform administrators:
        * such a step opens only when this node belongs to the body armed under
-       * the flow's key, the body whose origin {@link flowPackageOf} answers.
+       * the flow's key, the body whose origin `ApprovalRuns.flowPackageOf` answers.
        */
       node?: unknown;
       /**
@@ -6499,16 +3150,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [ADR-0150 D3] The package this step is declared in — its flow's — which
     // every slate below reads a `queue` approver's name from. [#31696] Read
     // from the run's own slot, whose package the request records (D8 R7).
-    const runSlot = input.flowName ? await this.requestFlowSlot(input.flowName, { runKey: input.flowKey, runId: input.runId }) : undefined;
+    const runSlot = input.flowName ? await this.runs.requestFlowSlot(input.flowName, { runKey: input.flowKey, runId: input.runId }) : undefined;
     // No package is asked here, so no stamp can have withdrawn.
     const flowSlot = isWithdrawnRequestFlow(runSlot) ? undefined : runSlot;
-    const callerPackageId = this.flowPackageOf(flowSlot?.key ?? input.flowName);
+    const callerPackageId = this.runs.flowPackageOf(flowSlot?.key ?? input.flowName);
     // `platform_admin` addresses the deployment's platform administrators, so
     // only a flow body a `code` package ships may name it. Refused here, fail
     // closed and before any slate is read or any row written.
     let platformAdminRefused = this.platformAdminApproverRefusal(input.config, callerPackageId);
     if (!platformAdminRefused && this.namesPlatformAdminApprover(input.config)
-      && !(await this.stepRunsInArmedBody(input.node, flowSlot, input.flowName))) {
+      && !(await this.runs.stepRunsInArmedBody(input.node, flowSlot, input.flowName))) {
       platformAdminRefused = 'the body that runs is not the one armed under the flow\'s name, whose origin is the '
         + 'one this deployment records, so the origin of the running body cannot be answered.';
     }
@@ -6528,7 +3179,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // `field`, `manager`, `position`, `team`, `department`,
     // `org_membership_level`, `expression`) and an out-of-office hop that lands
     // on the submitter. The slots removed are the addresses the submitter acts
-    // under without naming one ({@link excludedSubmitterSlots}), never a
+    // under without naming one ({@link ApprovalActors.excludedSubmitterSlots}), never a
     // `position:<p>` literal, which other holders take. `approvers`, the `fallback` slate and the administrators an
     // `admin_rescue` opens on are all screened, because the ruled outcome is
     // "never approved by the submitter": a submitter who is also on the
@@ -6537,7 +3188,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // `onEmptyApprovers` route like any slate that names no one; that route is
     // never `auto_approve`, which the spec refuses beside `excludeSubmitter:
     // true`. Off (the default), no slate is touched and nothing is read.
-    const submitterSlots = await this.excludedSubmitterSlots(input.config, submitterId);
+    const submitterSlots = await this.actors.excludedSubmitterSlots(input.config, submitterId);
     /** The slates the exclusion took the submitter off, for the route note. */
     const excludedFrom = new Set<'approvers' | 'fallback' | 'administrators'>();
     const withoutSubmitter = (
@@ -6554,7 +3205,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     let slateSource: 'approvers' | 'fallback' | 'administrators' | 'no_one' = 'approvers';
     // `let`, not `const`: the `fallback` empty-slate policy below REPLACES this
     // slate with the node's declared fallback approvers.
-    let approvers = withoutSubmitter(await this.expandApprovers(
+    let approvers = withoutSubmitter(await this.resolver.expandApprovers(
       { approvers: input.config.approvers }, liveRecord, requestOrg, {
         now: nowDate.getTime(), substitutions, groups, origins, originLabels,
         exprCtx,
@@ -6617,7 +3268,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         // the policy was chosen to avoid.
         if (Array.isArray(declared) && declared.length) {
           const fallbackResolvedFrom: Record<string, unknown> = {};
-          const fallbackApprovers = withoutSubmitter(await this.expandApprovers(
+          const fallbackApprovers = withoutSubmitter(await this.resolver.expandApprovers(
             { approvers: declared }, liveRecord, requestOrg, {
               now: nowDate.getTime(), substitutions, groups, origins, originLabels,
               exprCtx,
@@ -6688,7 +3339,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // has already turned this into a normal request.
       if (!slateNamesAPerson(approvers)) {
         const reason = adminRescueReason(approvers, fallbackDegraded, excludedFrom.has('approvers'));
-        const found = await this.organizationAdministrators(requestOrg);
+        const found = await this.holders.organizationAdministrators(requestOrg);
         const administrators = 'ids' in found ? found.ids : [];
         // [#25573] Expanded into collectors of its own, and adopted only when
         // the slate still names someone once the submitter is off it: an
@@ -6698,7 +3349,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         const administratorGroups: Record<string, string[]> = {};
         const administratorSubstitutions: OooSubstitution[] = [];
         const administratorSlate = administrators.length
-          ? withoutSubmitter(await this.expandApprovers(
+          ? withoutSubmitter(await this.resolver.expandApprovers(
             {
               approvers: administrators.map((value) => ({ type: 'user', value, group: ADMIN_RESCUE_GROUP })),
             },
@@ -6857,7 +3508,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       current_step_label: labelOrMachineName(input.nodeLabel, input.nodeId) ?? null,
       current_step_index: 0,
       pending_approvers: approvers.join(','),
-      pending_approver_labels: await this.slateLabels(approvers),
+      pending_approver_labels: await this.display.slateLabels(approvers),
       payload_json: input.record != null ? JSON.stringify(this.snapshotRecord(input.object, input.record)) : null,
       flow_run_id: input.runId,
       flow_node_id: input.nodeId,
@@ -6878,7 +3529,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [ADR-0162 Execution item 8] A new request of the approval ends the
     // passage its earlier decisions began: their marks are cleared.
     await this.clearEarlierMarks(row);
-    await this.engine.insert('sys_approval_action', await this.actionRow(row, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(row, {
       id: uid('aact'), request_id: id, organization_id: requestOrg,
       step_name: input.nodeId, step_index: 0, action: 'submit',
       actor_id: submitterId, comment: null, created_at: now,
@@ -6892,7 +3543,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // one the snapshot's note names, which is how `listActions` finds the row
     // to render in the reader's language.
     if (adminRescueNote) {
-      await this.engine.insert('sys_approval_action', await this.actionRow(row, {
+      await this.engine.insert('sys_approval_action', await this.display.actionRow(row, {
         id: adminRescueNote.action_id, request_id: id, organization_id: requestOrg,
         step_name: input.nodeId, step_index: 0, action: 'comment',
         actor_id: null,
@@ -6903,7 +3554,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [#25573] Its sibling note, the same shape: no person took the submitter
     // off the slate, the node's `excludeSubmitter` did.
     if (exclusionNote) {
-      await this.engine.insert('sys_approval_action', await this.actionRow(row, {
+      await this.engine.insert('sys_approval_action', await this.display.actionRow(row, {
         id: exclusionNote.action_id, request_id: id, organization_id: requestOrg,
         step_name: input.nodeId, step_index: 0, action: 'comment',
         actor_id: null,
@@ -6913,7 +3564,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
     // And the remedy, when no one can decide it: the same shape again.
     if (noApproverNote) {
-      await this.engine.insert('sys_approval_action', await this.actionRow(row, {
+      await this.engine.insert('sys_approval_action', await this.display.actionRow(row, {
         id: noApproverNote.action_id, request_id: id, organization_id: requestOrg,
         step_name: input.nodeId, step_index: 0, action: 'comment',
         actor_id: null,
@@ -6967,19 +3618,19 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // trail of identities, served as written by the timeline and the action
     // lists. Display names belong in read-time `*_name` companions (the
     // `reassign` hand-off's shape), not frozen into an audit row.
-    const oooNames = await this.resolveUserNames(substitutions.flatMap((sub) => [sub.from, sub.to]));
+    const oooNames = await this.display.resolveUserNames(substitutions.flatMap((sub) => [sub.from, sub.to]));
     const oooPerson = (userId: string): string => oooNames.get(userId) || userId;
     // [#26181] The record each body names is the recipient's to read (`notify()`).
     const subjectRecord = { object: input.object, recordId: input.recordId };
     for (const sub of substitutions) {
-      await this.engine.insert('sys_approval_action', await this.actionRow(row, {
+      await this.engine.insert('sys_approval_action', await this.display.actionRow(row, {
         id: uid('aact'), request_id: id, organization_id: requestOrg,
         step_name: input.nodeId, step_index: 0, action: 'ooo_substitute',
         actor_id: null,
         comment: `${sub.from} → ${sub.to}${sub.reason ? ` — ${sub.reason}` : ''}`,
         created_at: now,
       }), { context: SYSTEM_CTX });
-      await this.notify({
+      await this.notifier.notify({
         topic: 'approval.ooo_substituted',
         organizationId: requestOrg,
         audience: [sub.to],
@@ -6991,7 +3642,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           params: { ...subject, person: oooPerson(sub.from) },
         }),
       });
-      await this.notify({
+      await this.notifier.notify({
         topic: 'approval.ooo_skipped',
         organizationId: requestOrg,
         audience: [sub.from],
@@ -7059,7 +3710,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [#24978] And it rides as catalog keys beside that literal, so each
     // approver reads it in their own language, rendered at delivery.
     for (const approver of openedOn) {
-      await this.notify({
+      await this.notifier.notify({
         topic: 'approval.requested',
         organizationId: requestOrg,
         audience: [approver],
@@ -7083,9 +3734,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // key the notice carries), else its declared label, else its name. The
     // declared half is read here, once, through the timeline's resolver.
     if (noApproverNote && submitterId) {
-      const declared = await this.notePositionLabels(noApproverPositions(noApproverNote), undefined);
+      const declared = await this.display.notePositionLabels(noApproverPositions(noApproverNote), undefined);
       const { id: body, params } = noApproverNotice(noApproverNote, (name) => declared.get(name));
-      await this.notify({
+      await this.notifier.notify({
         topic: 'approval.comment',
         organizationId: requestOrg,
         audience: [String(submitterId)],
@@ -7099,7 +3750,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
 
     const opened = rowFromRequest(row);
-    await this.projectWorkingTimeDue([row], [opened]);
+    await this.actors.projectWorkingTimeDue([row], [opened]);
     return opened;
   }
 
@@ -7220,15 +3871,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * lookup an `expression` approver with the same `resolveAs` asks, in the
    * request's organization:
    *
-   *  - `user`: a record id an account carries — {@link reassignTargetRefusal}
+   *  - `user`: a record id an account carries — {@link ApproverHolders.reassignTargetRefusal}
    *    asked with no organization, as a `user` approver asks it. A slot
    *    address (`kind:value`) or an email is not a record id.
    *  - `department`: an active department of the organization —
-   *    {@link businessUnitIsLive}, the seed check of the department expansion.
-   *  - `team`: a `sys_team` row ({@link readTeamRow}) not owned by another
+   *    {@link ApproverHolders.businessUnitIsLive}, the seed check of the department expansion.
+   *  - `team`: a `sys_team` row ({@link ApproverHolders.readTeamRow}) not owned by another
    *    organization.
    *  - `position`: a machine name someone in the organization holds —
-   *    {@link expandPositionUsers}, which matches `sys_user_position.position`
+   *    {@link ApproverHolders.expandPositionUsers}, which matches `sys_user_position.position`
    *    by name. A `sys_position` id names no holder there, so it is refused.
    *
    * A failed read proves nothing, so it answers `undefined`, as every
@@ -7242,21 +3893,21 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     try {
       if (kind === 'user') {
         if (value.includes(':') || value.includes('@')) return 'is not a user id';
-        return (await this.reassignTargetRefusal(value, null)) === undefined ? undefined : 'names no user';
+        return (await this.holders.reassignTargetRefusal(value, null)) === undefined ? undefined : 'names no user';
       }
       if (kind === 'department') {
-        return (await this.businessUnitIsLive(value, organizationId))
+        return (await this.holders.businessUnitIsLive(value, organizationId))
           ? undefined : 'names no active department in this request\'s organization';
       }
       if (kind === 'team') {
-        const row = await this.readTeamRow(value);
+        const row = await this.holders.readTeamRow(value);
         if (!row) return 'names no team';
         const teamOrg = teamOrganizationOf(row);
         return organizationId && teamOrg && teamOrg !== String(organizationId)
           ? 'is a team of another organization' : undefined;
       }
       if (kind === 'position') {
-        return (await this.expandPositionUsers(value, organizationId)).length
+        return (await this.holders.expandPositionUsers(value, organizationId)).length
           ? undefined : 'is not a position anyone holds in this request\'s organization (a position is named by its machine name)';
       }
     } catch {
@@ -7288,7 +3939,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (requestDelegationOf(context, decisionWhat) && !actingUserId(context)) {
       throw delegatedContinuationRefusal(decisionWhat);
     }
-    const actorId = await this.resolveActor(input?.actorId, context);
+    const actorId = await this.actors.resolveActor(input?.actorId, context);
     if (input.decision !== 'approve' && input.decision !== 'reject') {
       throw new Error('VALIDATION_FAILED: decision must be approve|reject');
     }
@@ -7306,8 +3957,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // A privileged admin may override a stuck request (#3424) even when they
     // hold no slot — the escape hatch for an approval routed to an unstaffed
     // position or to approvers who have all left.
-    const isOverride = this.isOverrideActor(context, raw.organization_id ?? null, pendingApprovers);
-    const slot = await this.takenSlot(pendingApprovers, actorId, context);
+    const isOverride = this.actors.isOverrideActor(context, raw.organization_id ?? null, pendingApprovers);
+    const slot = await this.actors.takenSlot(pendingApprovers, actorId, context);
     const isSlotHolder = slot !== undefined;
     if (!isSlotHolder && !isOverride) {
       throw new Error(`FORBIDDEN: actor '${actorId}' is not a pending approver`);
@@ -7347,9 +3998,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       refusal: SubmitterApprovalRefusal,
       message: (remedy: string | undefined) => string,
     ): Promise<never> => {
-      const reader = this.readerLabels(context);
+      const reader = this.display.readerLabels(context);
       const labels = noOneElse
-        ? await this.notePositionLabels(slatePositions(pendingApprovers), reader)
+        ? await this.display.notePositionLabels(slatePositions(pendingApprovers), reader)
         : undefined;
       const labelOf = (name: string): string | undefined => labels?.get(name);
       const remedy = noOneElse ? noApproverNoteText({ who: noApproverWho(pendingApprovers, labelOf) }) : undefined;
@@ -7436,9 +4087,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // Enforced for EVERY approve path, with no elevation bypass: a one-click
     // email action link cannot fill a form, and an `auto_approve` SLA
     // escalation has nobody to ask — both must fail rather than resume the run
-    // with the key missing. The escalation sweep already isolates a throwing
-    // request (it catches per-request), so that decision simply stays pending
-    // and visibly overdue instead of advancing into a broken node.
+    // with the key missing. The escalation sweep's auto-decision then takes
+    // the `notify` action instead (#39155): the request stays pending, its
+    // approvers and submitter are told the SLA lapsed, and the timeline says
+    // the automatic decision was not applied, instead of advancing into a
+    // broken node.
     if (input.decision === 'approve') {
       const missing = declaredDefs
         .filter(d => d.required === true && isBlankDecisionOutput(input.outputs?.[d.key]))
@@ -7470,7 +4123,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     //
     // Non-finalizing votes are checked too — a co-sign that can never reach a
     // resume is just as stuck, and catching it here keeps the tally honest.
-    await this.assertRunResumable(runId, requestId);
+    await this.runs.assertRunResumable(runId, requestId);
 
     // Rule: an agent never moves another person's run — refused before any write.
     await refuseDelegatedMoveOfAnotherPersonsRun(context, raw, this.automation, decisionWhat);
@@ -7485,7 +4138,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }, context);
 
     // Audit the decision first so the quorum/per_group tally below sees it.
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: requestId, organization_id: org,
       step_name: nodeId, step_index: 0, action: input.decision,
       // Two facts (#21411): the PERSON who decided, and the slot the decision
@@ -7534,13 +4187,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         // The decision is already recorded above, so a directory outage here
         // must not fail it: the legacy re-resolution keeps the literal slot it
         // always kept (ADR-0142 D6's refusal is the node's, at open time).
-        original = await this.expandApprovers(
+        original = await this.resolver.expandApprovers(
           { approvers: config.approvers }, parseJson(raw.payload_json, undefined), org,
           {
             onDirectoryFailure: 'literal',
             // [ADR-0150 D3] The step's flow is the row's `flow:<name>` process,
             // [#31696] read from the request's own slot.
-            callerPackageId: this.flowPackageOf(await this.requestFlowKey(raw)),
+            callerPackageId: this.runs.flowPackageOf(await this.runs.requestFlowKey(raw)),
           },
         );
         groupMap = {};
@@ -7550,7 +4203,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         const stillPending = original.filter(a => !approved.has(a));
         await this.engine.update('sys_approval_request', {
           id: requestId, pending_approvers: stillPending.join(','), updated_at: now,
-          pending_approver_labels: await this.slateLabels(stillPending),
+          pending_approver_labels: await this.display.slateLabels(stillPending),
           // #3447 P2: a mid-tally approval may carry outputs too (unanimous /
           // per_group co-sign, each approver contributing their declared keys)
           // — accumulate them on the snapshot so the FINALIZING decision hands
@@ -7594,152 +4247,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
     const fresh = await this.readBackRequest(requestId, context);
     return { request: fresh, runId, nodeId, finalized: true, decision: input.decision, outputs: mergedOutputs };
-  }
-
-  /**
-   * Continue the owning flow run after an outcome this service has already
-   * authorized and written down (#3801).
-   *
-   * The `approval` node declares `resumeAuthority: 'service'`, so the engine
-   * refuses any resume of an approval suspension that does not carry
-   * {@link RESUME_AUTHORITY_SERVICE}. Every approvals-side resume goes through
-   * here so the marker is stamped in ONE place — a new outcome path cannot
-   * quietly ship a resume that the gate then rejects at runtime, and nothing
-   * in this file hands the marker to a caller-supplied signal.
-   *
-   * Callers still guard on `typeof this.automation?.resume === 'function'`
-   * (approvals runs fine with no automation attached) and keep their own
-   * try/catch, because what a failed resume means differs per path.
-   *
-   * Throws when the engine REPORTS failure, not only when it throws one. The
-   * engine answers a lost run with `{ success: false, code: 'RUN_NOT_FOUND' }`
-   * — a plain return value that every caller here used to discard, which is
-   * how an approval could be recorded, reported as resumed, and leave its flow
-   * stranded forever (#4420). The thrown error carries {@link resumeCodeOf}'s
-   * `resumeCode` so callers can tell a benign duplicate from a dead run.
-   *
-   * [#15556; the #16472 family ruling] On the SUCCESS path this also asks
-   * {@link ApprovalResumeSurface.takeSubflowParentStrand} whether resuming
-   * `runId` bubbled into a parent that then stranded — a fact the engine's
-   * own `resume()` answer never carries (its `AutomationResult` is unchanged
-   * by this card, on purpose: that value can also reach a raw REST resume
-   * caller verbatim, and this is not a wire member). `undefined` on every
-   * other outcome, exactly like the surface member itself.
-   */
-  private async serviceResume(
-    runId: string,
-    signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string } & Partial<ApprovalDecisionDelegation>,
-  ): Promise<SubflowParentStrandReport | undefined> {
-    const result = await this.automation!.resume!(runId, { ...signal, [RESUME_AUTHORITY_SERVICE]: true });
-    const reported = result as
-      | ({ success?: boolean; code?: string; error?: string; status?: string } & ResumeRefusal)
-      | undefined;
-    // Only an explicit `success: false` is a failure. An engine (or a test
-    // double) that returns nothing is reporting nothing, and has always meant
-    // "it ran".
-    if (reported && typeof reported === 'object' && reported.success === false) {
-      const err = new Error(
-        `resume of run '${runId}' failed${reported.code ? ` [${reported.code}]` : ''}: ${reported.error ?? 'unknown error'}`,
-      ) as Error & { resumeCode?: string; resumeStatus?: string; resumeRefusal?: ResumeRefusal };
-      err.resumeCode = reported.code;
-      err.resumeStatus = reported.status;
-      // [#34579] The refusal the continuation met, as the engine reported it
-      // (`AutomationResult.innerRefusal` / `.userMessage`, ruling B′ on
-      // #24914) — kept beside the code and status instead of being dropped
-      // here, one line before the envelope is built, which is where #13807
-      // found `status` too. [#34638] Read here, once, through
-      // {@link recognisedRefusal}: two channels read this value — the thrown
-      // envelope (whose recogniser in `@objectstack/types` reads it again)
-      // and the success channel's own strand reports (`recall`,
-      // `resumeBatchOfRecalledItem`), which have no recogniser after this line.
-      const refusal = ApprovalService.recognisedRefusal(reported);
-      if (refusal.innerRefusal !== undefined || refusal.userMessage !== undefined) err.resumeRefusal = refusal;
-      throw err;
-    }
-    return this.automation?.takeSubflowParentStrand?.(runId);
-  }
-
-  /** The engine failure code behind a {@link serviceResume} rejection, if any. */
-  private static resumeCodeOf(err: unknown): string | undefined {
-    return (err as { resumeCode?: string } | undefined)?.resumeCode;
-  }
-
-  /**
-   * The engine's own run-state discriminator behind a {@link serviceResume}
-   * rejection — `AutomationResult.status` — if the engine reported one
-   * (#13807).
-   *
-   * Read as a SIBLING of {@link resumeCodeOf}, never as a substitute: the two
-   * answer different questions and the stranded exit proves they are not
-   * interchangeable. It reports `status: 'stranded'` and **no `code` at all**
-   * (`service-automation` `engine.ts`, the resume catch arm), so a door that
-   * reads only the code sees an unnamed failure and cannot tell a repairable
-   * strand from a dead run — which is how the platform's own repairability
-   * signal had a producer and zero consumers until this call site.
-   */
-  private static resumeStatusOf(err: unknown): string | undefined {
-    return (err as { resumeStatus?: string } | undefined)?.resumeStatus;
-  }
-
-  /**
-   * The refusal behind a {@link serviceResume} rejection — the engine's
-   * `innerRefusal` / `userMessage` — or `{}` when the engine reported none
-   * (#34579). A third sibling of {@link resumeCodeOf} and
-   * {@link resumeStatusOf}: `code` says why a resume was refused, `status`
-   * how the run ended, and this what the continuation's own data call was
-   * refused with. Read by the stranded-decision envelope and, on the success
-   * channel, by the recall door's own strand report (#34638).
-   */
-  private static resumeRefusalOf(err: unknown): ResumeRefusal {
-    return (err as { resumeRefusal?: ResumeRefusal } | undefined)?.resumeRefusal ?? {};
-  }
-
-  /**
-   * [#34638] The refusal pair an engine result or a subflow-parent strand
-   * carries, read the way the thrown `RESUME_FAILED` reads it
-   * (`strandedDecisionDetails`, `@objectstack/types`), so the two approvals
-   * channels answer one engine result the same way. The engine relays what
-   * a node executor returned unchecked, and node types are open to plugins:
-   *
-   *  - `innerRefusal` is kept only in its declared shape, read by the spec's
-   *    own `FlowInnerRefusalSchema` — a `code` in the closed ADR-0112 set and
-   *    a string `message`; anything else is dropped, never relayed;
-   *  - `userMessage` is kept only as `declaredUserMessage` reads a marking —
-   *    a blank or non-string value is no marking.
-   *
-   * A member that fails its read is dropped and the strand is still told.
-   * Applied where the pair is built for the success channel:
-   * {@link serviceResume} (a rejected resume) and {@link parentStrandReport}.
-   */
-  private static recognisedRefusal(source: { innerRefusal?: unknown; userMessage?: unknown }): ResumeRefusal {
-    const innerRefusal = source.innerRefusal === undefined
-      ? undefined
-      : FlowInnerRefusalSchema.safeParse(source.innerRefusal);
-    const userMessage = declaredUserMessage(source);
-    return {
-      ...(innerRefusal?.success ? { innerRefusal: innerRefusal.data } : {}),
-      ...(userMessage !== undefined ? { userMessage } : {}),
-    };
-  }
-
-  /**
-   * [#34638] The {@link ResumeFailureReport} for a subflow PARENT that
-   * stranded behind a resume this door issued — built in ONE place for the
-   * three doors that read such a strand (`resumeRecordedOutcome`, `recall`,
-   * `resumeBatchOfRecalledItem`), so they cannot drift on what the report
-   * carries: the parent's `runId` and `repairable`, and the refusal the
-   * parent's downstream step met when it met one (`{}` otherwise, so a
-   * fault-stranded parent reports neither member), read through
-   * {@link recognisedRefusal}.
-   */
-  private static parentStrandReport(strand: SubflowParentStrandReport): ResumeFailureReport {
-    return {
-      code: 'RESUME_FAILED',
-      runId: strand.runId,
-      status: 'stranded',
-      repairable: strand.repairable,
-      ...ApprovalService.recognisedRefusal(strand),
-    };
   }
 
   /**
@@ -7798,255 +4305,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
-   * Refuse an operation whose whole point is to advance a flow run when that
-   * run no longer exists — BEFORE anything is written down (#4420).
-   *
-   * The half-state this prevents is the one the issue reported: a request
-   * flipped to `approved`, a success toast, and a flow that never moves. Once
-   * the decision row is written there is nothing left to fail cleanly.
-   *
-   * Two questions, both the resume's own (#26477): does a suspension exist
-   * for the run at all, and can it be dispatched — is its flow still
-   * registered and the node it parked on still there? A parked row outlives
-   * its flow (a `DELETE /automation/:name`, an uninstall), so the first alone
-   * passed a run whose flow was deleted, and the decision was recorded before
-   * the resume failed with 500 `RESUME_FAILED`. Both answer the same 409
-   * `RESUME_TARGET_LOST`, with nothing written.
-   *
-   * Deliberately permissive at the edges:
-   *  - no automation attached, or an engine without `hasSuspendedRun` → no
-   *    pre-flight at all (standalone approvals compositions are unaffected);
-   *    an engine without `unresumableSuspensionCause` gets the first question
-   *    alone;
-   *  - the store cannot be READ → fail OPEN. A transient outage must not block
-   *    every decision in the tenant; the post-resume check still catches a real
-   *    failure and reports it loudly.
-   */
-  private async assertRunResumable(runId: string | null | undefined, requestId: string): Promise<void> {
-    if (!runId) return;
-    if (typeof this.automation?.resume !== 'function') return;
-    if (typeof this.automation?.hasSuspendedRun !== 'function') return;
-    let alive: boolean;
-    let lostCause: string | undefined;
-    try {
-      alive = await this.automation.hasSuspendedRun(runId);
-      if (alive && typeof this.automation.unresumableSuspensionCause === 'function') {
-        lostCause = await this.automation.unresumableSuspensionCause(runId);
-      }
-    } catch (err: any) {
-      this.logger?.warn?.('[approvals] could not verify the flow run is resumable — proceeding', {
-        request: requestId, run: runId, error: err?.message ?? String(err),
-      });
-      return;
-    }
-    if (!alive) {
-      throw new Error(
-        `RESUME_TARGET_LOST: the flow run '${runId}' behind request ${requestId} no longer exists ` +
-        `(it was cancelled, or it paused in a process that did not persist suspended runs). ` +
-        `Nothing was recorded. An administrator can recall the request to release the record.`,
-      );
-    }
-    if (lostCause !== undefined) {
-      throw new Error(
-        `RESUME_TARGET_LOST: the flow run '${runId}' behind request ${requestId} can never be resumed: ` +
-        `${lostCause} (the flow was deleted or edited while the run was paused). ` +
-        `Nothing was recorded. An administrator can recall the request to release the record.`,
-      );
-    }
-  }
-
-  /**
-   * The run named by a recorded outcome cannot be advanced at all, because no
-   * automation engine in THIS process implements the capability it needs
-   * (#4420). Returns the reason, or `undefined` when the capability is there
-   * and the caller should proceed.
-   *
-   * **Why this is not simply "not our problem".** Approvals is legitimately
-   * usable with no engine attached, and {@link assertRunResumable} deliberately
-   * stays out of the way for that reason. But "no engine is attached" and "no
-   * run is waiting" are different facts, and only the second is benign: a
-   * `flow_run_id` on the row is the request's OWN declaration that a run is
-   * parked on this decision. Deciding it in a process that cannot resume it
-   * reproduces #4420's reported half-state exactly — a durable decision, a
-   * mirrored status field frozen mid-workflow, a flow parked forever — while
-   * the caller is answered HTTP 200. The engine-less composition is the one
-   * path the #4420 fix left silent, because every guard it added hangs off an
-   * engine that is not there.
-   *
-   * **So the outcome stands, but it is never silent.** Rolling the decision
-   * back is not on the table (a human really did decide, and the row is
-   * already durable), and refusing every such call would break the standalone
-   * compositions the pre-flight protects. What is owed is the report: `error`
-   * level per AGENTS.md's durability rule — persisted state and runtime state
-   * disagree and nothing looks broken from the outside — plus a `resumeError`
-   * on the response, so `resumed: false` carries its reason instead of leaving
-   * the caller to guess whether a resume was even attempted.
-   *
-   * Reuses the registered `RESUME_FAILED` code (ADR-0112 ledger) and
-   * {@link serviceResume}'s message shape: the fact being reported — an
-   * outcome recorded whose run did not advance — is the same one, and this
-   * needs no new vocabulary of its own.
-   */
-  private missingRunCapability(
-    runId: string,
-    requestId: string,
-    what: string,
-    capability: 'resume' | 'cancelRun',
-  ): string | undefined {
-    const fn = capability === 'resume' ? this.automation?.resume : this.automation?.cancelRun;
-    if (typeof fn === 'function') return undefined;
-    this.logger?.error?.(
-      '[approvals] no automation engine to advance the recorded outcome — the run is stranded',
-      { request: requestId, run: runId, outcome: what, capability },
-    );
-    return (
-      `${capability} of run '${runId}' failed [RESUME_FAILED]: ${what} was recorded on request ${requestId}, ` +
-      `but no automation engine in this process can ${capability} its flow run — the run stays parked and the ` +
-      `record's mirrored status will not advance. Compose the automation service in this host, or recall the ` +
-      `request to release the record.`
-    );
-  }
-
-  /**
-   * Resume the run behind an outcome that has ALREADY been written down, and
-   * fail loudly when it cannot be (#4420).
-   *
-   * For the operations whose product is the resume — a finalised decision, a
-   * send-back, a resubmit. Their rows are durable by the time this runs, so a
-   * failure here cannot be undone; the one thing left worth doing is refusing
-   * to call it success. {@link assertRunResumable} is what keeps this rare:
-   * everything it catches never reaches a write.
-   *
-   * `RESUME_IN_PROGRESS` is the exception — a concurrent resume is already
-   * advancing the run, so the outcome stands and only `resumed` is false. So
-   * is a composition with no engine at all ({@link missingRunCapability}),
-   * which cannot throw without breaking every standalone deployment — it
-   * reports through `resumeError` instead.
-   *
-   * ## The throw is truthful, not merely loud (#13807)
-   *
-   * Maintainer ruling 2026-09-04 (decision batch #37, option B): this door
-   * KEEPS its status code — the effect landing while the run strands is still
-   * a failure and must still be reported as one — and stops discarding what
-   * the engine said. ⛔ Not "return 200", which the card forbids; ⛔ not
-   * atomic, because rolling a real human decision back is excluded by the
-   * #13937 shape-4 ruling, which binds this door's own writes too (a machine
-   * that re-armed strandings by itself would re-run the node that threw,
-   * forever, with nobody deciding it should).
-   *
-   * So the error carries {@link StrandedDecisionDetails} beside its prose:
-   * `finalized` (the decision stands), `decision`, `runId`, and `repairable`
-   * derived from the engine's `'stranded'` discriminator. Before this a caller
-   * had a 500 and a sentence — and 500 alone reads as "the rejection did not
-   * happen", which is the misreading that makes a caller retry or escalate
-   * against a decision that IS durable.
-   *
-   * ## A resume that SUCCEEDED can still carry a strand (#15556)
-   *
-   * #13807 above is about THIS run failing to resume. A DIFFERENT run can
-   * strand as a side effect of this one succeeding: `runId` parks inside a
-   * subflow, so resuming it can bubble into a PARENT that consumed ITS OWN
-   * suspension and then failed downstream (`AutomationEngine.bubbleToParent`,
-   * `service-automation`). Before the #16472 family ruling that fact reached
-   * nobody — `resumed: true`, no `resumeError`, and the `runId` this method
-   * returns names the run that is genuinely fine, never the stranded parent.
-   * The ruling (option A): the door's status code still does not move — this
-   * method still returns normally — but `resumeFailure` on the return value
-   * carries the PARENT's `runId` and `repairable`, read via
-   * {@link serviceResume}'s post-success
-   * {@link ApprovalResumeSurface.takeSubflowParentStrand} check, and
-   * `resumeError` carries the same event in prose. Absent on every OTHER
-   * success — a plain resume, or one whose subflow parent (if any) advanced
-   * cleanly — so a caller reading this member sees a report only when there
-   * is one to make, exactly {@link ApprovalDecisionResult.resumeFailure}'s
-   * absence rule.
-   *
-   * @param what - how the recorded outcome reads in the error, e.g.
-   *   `"the approve decision"`.
-   * @param decision - the outcome label for the machine-readable envelope
-   *   (`'approve'` / `'reject'` / `'revise'` / `'resubmit'`). Passed
-   *   explicitly rather than parsed back out of `what` or the signal: the
-   *   prose is for humans and `output` is the flow's, and neither is a place
-   *   to keep a wire value.
-   */
-  private async resumeRecordedOutcome(
-    runId: string,
-    requestId: string,
-    what: string,
-    signal: { output?: Record<string, unknown>; branchLabel?: string; resumedBy?: string; impersonatedBy?: string } & Partial<ApprovalDecisionDelegation>,
-    decision: string,
-  ): Promise<{ resumed: boolean; resumeError?: string; resumeFailure?: ResumeFailureReport }> {
-    const missing = this.missingRunCapability(runId, requestId, what, 'resume');
-    if (missing) return { resumed: false, resumeError: missing };
-    try {
-      const bubbleStrand = await this.serviceResume(runId, signal);
-      if (bubbleStrand) {
-        // #15556: this door's OWN resume succeeded — `runId` really did
-        // advance — but the subflow parent it bubbled into did not. Told on
-        // BOTH halves of the ONE telling (spec docblock, `ApprovalDecisionResult`):
-        // `resumeFailure` for a machine, `resumeError` for a human, never
-        // gated on `resumed`, which stays `true` here. ⛔ No NEW log line: the
-        // #16472 ruling left logging alone — `bubbleToParent`'s own `error`
-        // line (`service-automation`) already said this ONCE, with the
-        // consequence and the fix, per AGENTS.md's "say it once" durability
-        // rule; a second statement here would be the same event twice.
-        return {
-          resumed: true,
-          resumeError:
-            `RESUME_FAILED: ${what} was recorded on request ${requestId} and its own flow run '${runId}' ` +
-            `resumed, but the subflow parent above it — run '${bubbleStrand.runId}' — consumed its ` +
-            `suspension and is now stranded: ${bubbleStrand.error}`,
-          resumeFailure: ApprovalService.parentStrandReport(bubbleStrand),
-        };
-      }
-      return { resumed: true };
-    } catch (err: any) {
-      const reason = err?.message ?? String(err);
-      if (ApprovalService.resumeCodeOf(err) === 'RESUME_IN_PROGRESS') {
-        this.logger?.warn?.('[approvals] resume skipped — already in progress', {
-          request: requestId, run: runId, outcome: what,
-        });
-        return { resumed: false, resumeError: reason };
-      }
-      // #13807: the engine's own discriminator decides `repairable`, never
-      // this door and never the message text. `'stranded'` is the ONE exit
-      // that journalled a repair snapshot, so it is the one exit an operator
-      // can act on; every other failure (a lost run, an engine too old to
-      // report a status) is honestly `false`.
-      const status = ApprovalService.resumeStatusOf(err);
-      const repairable = status === 'stranded';
-      this.logger?.error?.('[approvals] resume failed — the run is stranded', {
-        request: requestId, run: runId, outcome: what, error: reason, status, repairable,
-      });
-      // #15389: keep the continuation this resume was carrying, so
-      // `continueRestoredRun` can re-issue it EXACTLY once an operator re-arms
-      // the pause. Only on the repairable exit — the one whose suspension the
-      // engine journalled a snapshot for; on any other failure there is no
-      // pause to put back and a stash would be recovery bookkeeping for a
-      // repair that cannot happen. Awaited (the row must carry it before the
-      // caller can act on the throw) but never allowed to replace the throw.
-      if (repairable) {
-        await this.journalStrandedContinuation(requestId, {
-          branchLabel: signal.branchLabel, output: signal.output, decision, what,
-          ...(signal.resumedBy ? { resumedBy: signal.resumedBy } : {}),
-          ...(signal.resumedBy && signal.impersonatedBy ? { impersonatedBy: signal.impersonatedBy } : {}),
-          // [ADR-0090 D10] The decider's delegation, so a replay bounds the segment as the decision did.
-          ...(signal.resumedBy && signal.onBehalfOf ? delegationMembersOf(signal) : {}),
-        });
-      }
-      // [#34579] The refusal the continuation met rides the same envelope —
-      // the status code still does not move (#13807 B), but an approver whose
-      // decision stranded on a record hook's refusal is told WHICH refusal.
-      // The recogniser drops anything not in the declared shape.
-      throw strandedDecisionFailure(
-        `RESUME_FAILED: ${what} was recorded on request ${requestId}, but its flow run '${runId}' ` +
-        `could not be resumed and is now stranded: ${reason}`,
-        { finalized: true, decision, runId, repairable, ...ApprovalService.resumeRefusalOf(err) },
-      );
-    }
-  }
-
-  /**
    * Public contract entrypoint (ADR-0019). Records a decision on a node-driven
    * request via {@link ApprovalService.decideNode} and, when it finalizes,
    * resumes the owning flow run down the matching `approve` / `reject` edge.
@@ -8062,7 +4320,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *
    * [#24753] A decision that ends the approval process tells the submitter its
    * outcome (`approval.approved` / `approval.rejected`,
-   * {@link ApprovalService.notifyDecisionOutcome}).
+   * `ApprovalNotifier.notifyDecisionOutcome`).
    *
    * A reject carries its reason: a missing or blank `comment`, or one that is
    * not a string, is refused before anything is read or written —
@@ -8141,9 +4399,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // segment bounded as that delegation: the decider's delegation, off the
       // decision request's own context, only beside a decider.
       const delegation = decider ? decisionDelegationOf(context) : undefined;
-      let outcome: Awaited<ReturnType<ApprovalService['resumeRecordedOutcome']>>;
+      let outcome: Awaited<ReturnType<ApprovalRuns['resumeRecordedOutcome']>>;
       try {
-        outcome = await this.resumeRecordedOutcome(
+        outcome = await this.runs.resumeRecordedOutcome(
           result.runId, requestId, `the ${result.decision} decision`,
           {
             branchLabel,
@@ -8177,7 +4435,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // An approval the door abandoned told its submitter so itself.
     const judgement = result.finalized ? await judge() : undefined;
     if (result.finalized && submitterToldBy === 'outcome' && judgement !== 'abandoned') {
-      await this.notifyDecisionOutcome(result.request, result.decision, input.comment, context);
+      await this.notifier.notifyDecisionOutcome(result.request, result.decision, input.comment, context);
     }
 
     return {
@@ -8193,101 +4451,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // in result` reads presence correctly.
       ...(resumeFailure ? { resumeFailure } : {}),
     };
-  }
-
-  /**
-   * [#24753] Tell the submitter how their approval ended. A send-back
-   * (`approval.returned`) and a question (`approval.request_info`) already
-   * reached them; the decision itself reached no one, so a submitter learned
-   * their request was approved or rejected only by opening the inbox.
-   *
-   * ONE TOPIC PER OUTCOME — `approval.approved`, `approval.rejected`. Every
-   * topic in the `approval.*` vocabulary names what happened to the request
-   * (`requested`, `returned`, `reassigned`, `escalated`), and these two are the
-   * request's own terminal statuses, as `returned` is. So the payload stays the
-   * closed {@link ApprovalNotificationPayload} with no outcome field, and the
-   * preference matrix — matched on the exact topic or `*` — can mute one
-   * outcome and keep the other.
-   *
-   * The shape is the sibling notices': addressed to the request's own
-   * `submitter_id`, the record named by {@link ApprovalService.subjectNamesFor}
-   * (#23556), a non-empty body (#21847), deep-linked to the request by
-   * `notify()`, the decider as the actor. The body is one English sentence,
-   * like every approval notification — none of them reads the caller's locale;
-   * the decider's comment, when they wrote one, follows it as its own paragraph.
-   *
-   * Told nothing:
-   *  - a submitter who made the decision themselves — they already know;
-   *  - anyone, when the decision ENDS A STEP and not the process: a resume that
-   *    opened a further approval step on the run that carries the request's
-   *    record (the next approval node down the edge this decision took, in the
-   *    same run or, past a `subflow` child, in its parent; #37806) leaves the
-   *    outcome to that step's decision. Measured after the resume, never read off the graph, because a
-   *    decision gateway can skip a later step and only the run knows whether it
-   *    did. A co-sign vote that leaves the request pending never gets here;
-   *  - anyone, for the SLA sweep's auto-decision ({@link ApprovalService.decideAndResume}).
-   *
-   * Best-effort like every `notify()`: the decision is durable before this runs,
-   * so nothing here can fail it.
-   */
-  private async notifyDecisionOutcome(
-    request: ApprovalRequestRow,
-    decision: 'approve' | 'reject',
-    comment: string | undefined,
-    context: ExecutionContext,
-  ): Promise<void> {
-    const submitter = request.submitter_id != null ? String(request.submitter_id) : '';
-    if (!submitter || recordedActor(context) === submitter) return;
-    if (request.flow_run_id) {
-      let nextStepOpened: boolean;
-      try {
-        // [#37806] Across the run that carries the record (ADR-0162 Execution
-        // item 7), never the decided request's own run alone: a step decided
-        // in a `subflow` child hands the next step to its parent, which opens
-        // it under the PARENT's run id. The child inherits the parent's record
-        // run, so one probe sees both. A `map` item whose item is a record
-        // carries its own, so its outcome does not wait for the next item: "over"
-        // is judged for each record. The served row does not carry the column,
-        // so it is read off the stored row; a request opened before requests
-        // recorded it falls back to its own run, as before.
-        const own = await this.engine.find('sys_approval_request', {
-          where: { id: request.id }, fields: ['record_run_id'], limit: 1, context: SYSTEM_CTX,
-        });
-        const recordRunId = Array.isArray(own) ? own[0]?.record_run_id : undefined;
-        const where = recordRunId
-          ? { record_run_id: String(recordRunId), status: 'pending' }
-          : { flow_run_id: request.flow_run_id, status: 'pending' };
-        const next = await this.engine.find('sys_approval_request', {
-          where, fields: ['id'], limit: 1, context: SYSTEM_CTX,
-        });
-        nextStepOpened = Array.isArray(next) && next.length > 0;
-      } catch (err: any) {
-        this.logger?.warn?.('[approvals] could not tell whether a decision ended its approval process — its submitter is not told the outcome', {
-          request: request.id, run: request.flow_run_id, error: err?.message ?? String(err),
-        });
-        return;
-      }
-      if (nextStepOpened) return;
-    }
-    const approved = decision === 'approve';
-    const note = comment?.trim();
-    // [#24978] The decider's comment, when there is one, rides under the
-    // sentence as written — a hole of its own, never translated.
-    await this.notify({
-      topic: approved ? 'approval.approved' : 'approval.rejected',
-      organizationId: request.organization_id,
-      audience: [submitter],
-      actorContext: context,
-      source: { object: 'sys_approval_request', id: request.id },
-      about: { object: request.object_name, recordId: request.record_id },
-      text: (subject) => approvalNotificationText({
-        title: approved ? 'approvalApprovedTitle' : 'approvalRejectedTitle',
-        body: note
-          ? (approved ? 'approvalApprovedWithCommentBody' : 'approvalRejectedWithCommentBody')
-          : (approved ? 'approvalApprovedBody' : 'approvalRejectedBody'),
-        params: note ? { ...subject, comment: note } : subject,
-      }),
-    });
   }
 
   /**
@@ -8321,7 +4484,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * maintainer ruling 2026-09-02). On `returned` an override actor is refused
    * exactly as any other non-submitter: the gate is spelled as `attachViewers`
    * computes `viewer.can_override`, so the gate, the
-   * {@link ApprovalService.isOverrideActor} doc block and the viewer flag agree
+   * {@link ApprovalActors.isOverrideActor} doc block and the viewer flag agree
    * at one point.
    */
   async recall(
@@ -8330,7 +4493,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     context: ExecutionContext,
   ): Promise<ApprovalRecallResult> {
     if (!requestId) throw new Error('VALIDATION_FAILED: requestId is required');
-    const actorId = await this.resolveActor(input?.actorId, context);
+    const actorId = await this.actors.resolveActor(input?.actorId, context);
 
     const rawRows = await this.engine.find('sys_approval_request', {
       where: { id: requestId }, limit: 1, context: SYSTEM_CTX,
@@ -8361,7 +4524,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // one hardcoded English sentence that Console rendered verbatim in a
     // toast. See {@link ApprovalService.userFacingRefusal}.
     const overrideAdmits = raw.status === 'pending'
-      && this.isOverrideActor(context, raw.organization_id ?? null, pendingSlateOf(raw));
+      && this.actors.isOverrideActor(context, raw.organization_id ?? null, pendingSlateOf(raw));
     // A request with no submitter is recalled only through the arm above (a
     // system context or the override actor, on `pending`): `actsAsSubmitter`
     // answers no for every actor there.
@@ -8401,7 +4564,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const runId: string | null = raw.flow_run_id ?? null;
     const now = this.clock.now().toISOString();
 
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: requestId, organization_id: org,
       step_name: nodeId, step_index: 0, action: 'recall',
       actor_id: recordedActor(context), comment: input.comment ?? null, created_at: now,
@@ -8444,11 +4607,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // ADR-0044: the run is paused at the revise-window node, which has no
       // reject out-edge to resume down — terminally cancel it instead.
       if (runId) {
-        resumeError = this.missingRunCapability(runId, requestId, 'the recall', 'cancelRun');
+        resumeError = this.runs.missingRunCapability(runId, requestId, 'the recall', 'cancelRun');
         if (!resumeError) {
           // [#28230] Read the batch above the item while the item's
           // suspension still carries the linkage: `cancelRun` removes it.
-          const batch = await this.batchAboveItem(runId);
+          const batch = await this.runs.batchAboveItem(runId);
           let cancelled: unknown;
           try {
             cancelled = await this.automation!.cancelRun!(runId, `approval request ${requestId} recalled during revision`);
@@ -8460,14 +4623,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           }
           // [#28183] `cancelRun` never touches a parent, so a batch whose
           // `map` item this was would stay parked with nothing to wake it.
-          if (cancelled === true) ({ resumeError, resumeFailure } = await this.resumeBatchOfRecalledItem(runId, requestId, batch, 'recall', delegated));
+          if (cancelled === true) ({ resumeError, resumeFailure } = await this.runs.resumeBatchOfRecalledItem(runId, requestId, batch, 'recall', delegated));
         }
       }
     } else if (runId) {
-      resumeError = this.missingRunCapability(runId, requestId, 'the recall', 'resume');
+      resumeError = this.runs.missingRunCapability(runId, requestId, 'the recall', 'resume');
       if (!resumeError) {
         try {
-          const bubbleStrand = await this.serviceResume(runId, {
+          const bubbleStrand = await this.runs.serviceResume(runId, {
             branchLabel: APPROVAL_BRANCH_LABELS.reject,
             output: { decision: 'recall', requestId },
             ...delegated,
@@ -8478,7 +4641,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             // advance — but the subflow parent it bubbled into did not, so
             // `resumed` stays `true` and the strand rides beside it exactly as
             // `ApprovalRecallResult.resumed`'s own docblock declares. Read
-            // (and cleared) by {@link serviceResume}; #17908 landed the
+            // (and cleared) by `ApprovalRuns.serviceResume`; #17908 landed the
             // producer for the `decide` door and left this door's copy of the
             // value discarded. ⛔ No new log line: `bubbleToParent`'s `error`
             // line in `service-automation` already said this ONCE.
@@ -8486,7 +4649,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
               `RESUME_FAILED: the recall was recorded on request ${requestId} and its own flow run ` +
               `'${runId}' resumed, but the subflow parent above it — run '${bubbleStrand.runId}' — ` +
               `consumed its suspension and is now stranded: ${bubbleStrand.error}`;
-            resumeFailure = ApprovalService.parentStrandReport(bubbleStrand);
+            resumeFailure = ApprovalRuns.parentStrandReport(bubbleStrand);
           }
         } catch (err: any) {
           resumeError = err?.message ?? String(err);
@@ -8496,7 +4659,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // #13807's derivation, unchanged and re-used rather than re-invented:
           // the engine's own `AutomationResult.status` decides `repairable`,
           // never this door and never the message text.
-          const status = ApprovalService.resumeStatusOf(err);
+          const status = ApprovalRuns.resumeStatusOf(err);
           const repairable = status === 'stranded';
           // #15389: recall resumes directly rather than through
           // `resumeRecordedOutcome`, so its stranded exit needs the same stash
@@ -8520,7 +4683,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
             // carries since #34579, under the same names; `{}` for a fault.
             resumeFailure = {
               code: 'RESUME_FAILED', runId, status: 'stranded', repairable: true,
-              ...ApprovalService.resumeRefusalOf(err),
+              ...ApprovalRuns.resumeRefusalOf(err),
             };
             await this.journalStrandedContinuation(requestId, {
               branchLabel: APPROVAL_BRANCH_LABELS.reject,
@@ -8551,128 +4714,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     };
   }
 
-  /**
-   * [#28230] The batch run parked on the revise-window item `itemRunId`, read
-   * before the recall cancels the item — {@link ApprovalResumeSurface.suspendedMapParentOf}
-   * reads the item's own `$parentRunId`, which `cancelRun` removes with the
-   * item's suspension. Never throws: a failed read is carried to
-   * {@link resumeBatchOfRecalledItem}, which tells it once the cancel is done,
-   * as it always told a failed lookup.
-   *
-   * It used to be the entry of `listSuspendedRunsDurable()` parked on
-   * `map:<itemRunId>`, read after the cancel. That listing reads one capped
-   * page of a DB-backed store, and a process adds only what it parked itself,
-   * so a batch another process parked behind more than 1000 runs was not
-   * found and stayed parked with nothing said.
-   */
-  private async batchAboveItem(itemRunId: string): Promise<BatchLookup> {
-    if (typeof this.automation?.suspendedMapParentOf !== 'function') return {};
-    try {
-      return { parent: await this.automation.suspendedMapParentOf(itemRunId) };
-    } catch (err) {
-      return { lookupFailure: err };
-    }
-  }
-
-  /**
-   * [#28183] Wake the batch above a run a revise-window recall just cancelled.
-   *
-   * On a batch sign-off the cancelled run is a `map` item, and its batch run is
-   * parked on `map:<itemRunId>`. `cancelRun` never touches that parent, so
-   * before this the batch waited for an operator's parent-id resume that
-   * nothing prompted. This issues that same resume: the engine reads the
-   * item's `cancelled` run history, records the item's slot as its cancelled
-   * marker (outside `count`) and moves the map on to its next item or its end
-   * — the shape the cancelled-item ruling (6523833308) set. No new shape and
-   * no new code: a resume the engine refuses or strands is told exactly as
-   * this door's own resume is.
-   *
-   * Only a run parked at the built-in `map` node on that item is woken: the
-   * engine records the marker for no other node, and re-running any other
-   * node would advance it past the item with nothing recorded. Whatever is
-   * missing to prove that — no `suspendedMapParentOf`, no `getFlow`, no
-   * such parent — leaves things exactly as they were before, which for a
-   * recall with no batch above it is the whole answer. The parent is the one
-   * {@link batchAboveItem} read before the cancel.
-   *
-   * [#37763] The record-delete void ({@link cancelForDeletedRecord}) cancels
-   * a batch item's run for the same want of a decision, and wakes its batch
-   * through this same call; `cause` only names, in what this tells, which of
-   * the two cancelled the item.
-   *
-   * [ADR-0090 D10] A recall or a record delete an OAuth-delegated agent
-   * asked for wakes the batch bounded as that delegation: `delegated` is the
-   * act's own continuation members ({@link continuationDelegationOf},
-   * {@link deletionDelegationOf}), `{}` for one made in person or by the
-   * system. A delete whose delegation cannot be bound (`unbindable`) leaves
-   * the batch parked, told at `warn`: a batch a delegated act wakes is woken
-   * only bounded as that delegation.
-   */
-  private async resumeBatchOfRecalledItem(
-    itemRunId: string,
-    requestId: string,
-    batch: BatchLookup,
-    cause: 'recall' | 'record-delete' = 'recall',
-    delegated: DeletionWake = {},
-  ): Promise<{ resumeError?: string; resumeFailure?: ResumeFailureReport }> {
-    const recorded = cause === 'recall'
-      ? `the recall was recorded on request ${requestId}`
-      : `request ${requestId} was cancelled because its record was deleted`;
-    let batchRunId: string | undefined;
-    try {
-      if ('lookupFailure' in batch) throw batch.lookupFailure;
-      const parent = batch.parent;
-      if (!parent) return {};
-      if (typeof this.automation?.getFlow !== 'function') return {};
-      // [#31696] The parent's flow name is its slot key: read the body filed under it.
-      const flow: any = typeof this.automation.getRunFlow === 'function'
-        ? this.automation.getRunFlow({ flowName: parent.flowName })
-        : await this.automation.getFlow(parent.flowName);
-      const node = Array.isArray(flow?.nodes) ? flow.nodes.find((n: any) => n?.id === parent.nodeId) : undefined;
-      if (node?.type !== 'map') return {};
-      batchRunId = parent.runId;
-      if ('unbindable' in delegated) {
-        this.logger?.warn?.(
-          '[approvals] the batch above a voided item was not resumed: the act that voided it came through an '
-          + 'agent whose delegation names no person, so its next steps cannot be bounded — the batch stays parked',
-          { request: requestId, run: itemRunId, batchRun: batchRunId },
-        );
-        return {};
-      }
-      const bubbleStrand = await this.serviceResume(batchRunId, { ...delegated });
-      if (!bubbleStrand) return {};
-      // The batch advanced; a run above it (a subflow parent) did not.
-      return {
-        resumeError:
-          `RESUME_FAILED: ${recorded} and cancelled its run '${itemRunId}', ` +
-          `and the batch run '${batchRunId}' above it resumed, but the subflow parent above that — run ` +
-          `'${bubbleStrand.runId}' — consumed its suspension and is now stranded: ${bubbleStrand.error}`,
-        resumeFailure: ApprovalService.parentStrandReport(bubbleStrand),
-      };
-    } catch (err: any) {
-      const message = err?.message ?? String(err);
-      this.logger?.error?.(
-        cause === 'recall'
-          ? '[approvals] resuming the batch after a revise-window recall of its item failed — the batch may stay parked'
-          : '[approvals] resuming the batch after its item\'s record was deleted failed — the batch may stay parked',
-        { request: requestId, run: itemRunId, batchRun: batchRunId, error: message },
-      );
-      const at = batchRunId ? `resuming the batch run '${batchRunId}' above it` : 'looking up the batch run above it';
-      return {
-        resumeError: `${recorded} and cancelled its run '${itemRunId}', but ${at} failed: ${message}`,
-        // Only the engine's own stranded exit is told in fields, as in `recall`.
-        ...(batchRunId && ApprovalService.resumeStatusOf(err) === 'stranded'
-          ? {
-            resumeFailure: {
-              code: 'RESUME_FAILED' as const, runId: batchRunId, status: 'stranded' as const, repairable: true,
-              ...ApprovalService.resumeRefusalOf(err),
-            },
-          }
-          : {}),
-      };
-    }
-  }
-
   // ── Record-delete lifecycle linkage (#13568) ─────────────────
 
   /**
@@ -8698,7 +4739,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * Maintainer ruling 2026-11-28 (option A, card comment 7237973760): the flow
    * run parked on the voided request is cancelled in the same step, end state
    * `cancelled`, reason "the record was deleted" — see
-   * {@link cancelRunsOfVoidedRequest}, which also cancels a `subflow` chain
+   * `ApprovalRuns.cancelRunsOfVoidedRequest`, which also cancels a `subflow` chain
    * above it and wakes a batch whose item it was. Runs parked by deletes that
    * landed before this are not cleaned up (ruled with the option).
    *
@@ -8794,7 +4835,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         // `actor_id` is null on purpose and is the point of the `cancel` kind:
         // no person did this. Attributing it to a submitter (`recall`) or an
         // approver (`reject`) would file a decision nobody made.
-        await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+        await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
           id: uid('aact'), request_id: requestId, organization_id: org,
           step_name: nodeId, step_index: 0, action: 'cancel',
           actor_id: null,
@@ -8842,7 +4883,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // item wakes: read once, never thrown.
     const wake = deletionDelegationOf(context);
     for (const v of voided) {
-      const ended = await this.cancelRunsOfVoidedRequest(v.requestId, v.runId, v.recordRunId, wake);
+      const ended = await this.runs.cancelRunsOfVoidedRequest(v.requestId, v.runId, v.recordRunId, wake);
       cancelledRuns.push(...ended.cancelled);
       suspendedRuns.push(...ended.left);
     }
@@ -8859,149 +4900,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       );
     }
     return { cancelled, cancelledRuns, suspendedRuns };
-  }
-
-  /**
-   * [#37763] End the run a record-delete void left with no decision to wait
-   * for: cancel it with the reason, every `subflow` parent above it on the
-   * same record, and wake the batch whose item the top of that chain is.
-   *
-   * ## Which runs
-   *
-   * The request's `record_run_id` (ADR-0162 Execution item 7) is the highest
-   * run, from the request's own run up, over which the record does not change:
-   * the top of a `subflow` chain (a `subflow` body runs on its parent's
-   * record), or a `map` item run whose item is the record. Every run from
-   * there down to the request's run is parked on the one below it, so with the
-   * record gone none of them has anything left to do. They are found by
-   * walking DOWN from the record run along each parent's own correlation
-   * (`subflow:CHILD` / `map:CHILD`, read through
-   * {@link ApprovalResumeSurface.suspensionOf}, one keyed read per hop) until
-   * the walk reaches the request's run. The chain is cut below its LOWEST
-   * `map:` link: a batch whose items carry no record of their own is a batch
-   * still, and the ruling wakes a batch rather than ending it.
-   *
-   * ## What is never done
-   *
-   * ⛔ No resume is sent to a `subflow` parent: the engine reads a resumed
-   * subflow parent whose child is gone as the subflow having completed, and
-   * runs the rest of the parent. Every run of the chain is cancelled instead,
-   * deepest first, so a run is cancelled only after the run it waits on was
-   * (or the engine answered `false` for it: no suspension under that id, or
-   * a store it could not read, which the engine logs itself). Only the batch above the chain is resumed, through
-   * {@link resumeBatchOfRecalledItem}, which records the item as cancelled
-   * (the cancelled-item ruling) and goes on to the next one.
-   *
-   * ## What degrades, and how it is told
-   *
-   * Never throws. A request with no `record_run_id` (opened before requests
-   * recorded it, or on an engine that hands no record run) cancels the
-   * request's own run alone and says nothing: that is also every flat run on
-   * such an engine, where a warning would be noise. An engine without
-   * `suspensionOf`, or a walk that cannot reach the request's run, cancels
-   * the request's own run alone and warns that a run above it may stay
-   * parked. A cancel that throws stops the
-   * chain there, at `error` as the revise-window recall's does, and the runs
-   * not cancelled are answered in `left`.
-   */
-  private async cancelRunsOfVoidedRequest(
-    requestId: string,
-    runId: string,
-    recordRunId: string | undefined,
-    wake: DeletionWake = {},
-  ): Promise<{ cancelled: string[]; left: string[] }> {
-    if (typeof this.automation?.cancelRun !== 'function') {
-      // Not `missingRunCapability`: its words (a recorded outcome to advance,
-      // a request to recall) are the decision door's, not a delete's.
-      this.logger?.error?.(
-        '[approvals] no automation engine in this process can cancel the run a record delete left with no '
-        + 'decision to wait for — the run stays parked',
-        { request: requestId, run: runId },
-      );
-      return { cancelled: [], left: [runId] };
-    }
-    const chain = await this.voidedRunChain(requestId, runId, recordRunId);
-    // Read the batch above the top while its suspension still carries the
-    // linkage: `cancelRun` removes it (#28230).
-    const batch = await this.batchAboveItem(chain[0]);
-    // Rule: an agent never moves another person's run — read with the batch, before the cancel.
-    const wakeAs = await deletionWakeForRunOwner(wake, this.automation, chain[0]);
-    const reason = `approval request ${requestId} was cancelled because the record it is about was deleted`;
-    const cancelled: string[] = [];
-    const deepestFirst = [...chain].reverse();
-    let topCancelled = false;
-    for (let i = 0; i < deepestFirst.length; i++) {
-      const id = deepestFirst[i];
-      try {
-        // `false` is the engine's "no suspension under this id" (already
-        // ended, or a store it could not read, which it logs itself): the
-        // run is not parked, so the runs above it go on being cancelled.
-        const result = await this.automation!.cancelRun!(id, reason);
-        if (result === true) cancelled.push(id);
-        if (i === deepestFirst.length - 1) topCancelled = result === true;
-      } catch (err: any) {
-        const left = deepestFirst.slice(i);
-        this.logger?.error?.('[approvals] cancelRun after a record delete voided its approval failed — the run may stay parked', {
-          request: requestId, run: id, notCancelled: left, error: err?.message ?? String(err),
-        });
-        return { cancelled, left };
-      }
-    }
-    // Its answer is not read: a failed wake is logged there, and a strand
-    // above the batch by the engine. Nothing THIS door cancels stays parked.
-    if (topCancelled) await this.resumeBatchOfRecalledItem(chain[0], requestId, batch, 'record-delete', wakeAs);
-    return { cancelled, left: [] };
-  }
-
-  /**
-   * [#37763] The runs {@link cancelRunsOfVoidedRequest} cancels, top first and
-   * ending with `runId`: the walk down from `recordRunId` described there, cut
-   * below its lowest `map:` link. `[runId]` alone when there is nothing to
-   * walk (no record run, silently), or when the walk cannot be completed
-   * (told at `warn`).
-   *
-   * `throughMap` is {@link cancelStoppedRun}'s: the chain is not cut at a
-   * `map:` link, so the batch and the runs above it are in it.
-   */
-  private async voidedRunChain(
-    requestId: string,
-    runId: string,
-    recordRunId: string | undefined,
-    whose = 'whose approval a record delete voided',
-    opts?: { throughMap?: boolean },
-  ): Promise<string[]> {
-    if (!recordRunId || recordRunId === runId) return [runId];
-    const alone = (why: string, error?: unknown): string[] => {
-      this.logger?.warn?.(
-        `[approvals] could not read the runs above a run ${whose} — only that run `
-        + 'is cancelled, and a run above it may stay parked',
-        { request: requestId, run: runId, recordRun: recordRunId, why, ...(error ? { error: (error as any)?.message ?? String(error) } : {}) },
-      );
-      return [runId];
-    };
-    if (typeof this.automation?.suspensionOf !== 'function') return alone('no suspensionOf on the automation engine');
-    const chain: string[] = [];
-    let current: string | undefined = recordRunId;
-    try {
-      for (let hop = 0; current && hop < VOIDED_RUN_CHAIN_MAX_HOPS; hop++) {
-        chain.push(current);
-        if (current === runId) return chain;
-        const parked = await this.automation.suspensionOf(current);
-        const correlation: string = parked?.correlation ?? '';
-        if (correlation.startsWith('map:')) {
-          // A batch stays a batch: the chain starts again below it.
-          if (!opts?.throughMap) chain.length = 0;
-          current = correlation.slice('map:'.length) || undefined;
-        } else if (correlation.startsWith('subflow:')) {
-          current = correlation.slice('subflow:'.length) || undefined;
-        } else {
-          current = undefined;
-        }
-      }
-    } catch (err) {
-      return alone('the suspended-run store could not be read', err);
-    }
-    return alone('the walk down from the record run did not reach this run');
   }
 
   // ── Send back for revision / resubmit (ADR-0044) ─────────────
@@ -9029,10 +4927,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // submitter, never as the approver the agent acts for, so it is refused
     // before anything is read or written.
     refuseDelegatedSendBack(context);
-    const actorId = await this.resolveActor(input?.actorId, context);
+    const actorId = await this.actors.resolveActor(input?.actorId, context);
     const raw = await this.loadPendingRow(requestId, context);
     const pending = pendingSlateOf(raw);
-    const slot = await this.takenSlot(pending, actorId, context);
+    const slot = await this.actors.takenSlot(pending, actorId, context);
     if (!context.isSystem && slot === undefined) {
       throw new Error(`FORBIDDEN: actor '${actorId}' is not a pending approver`);
     }
@@ -9042,11 +4940,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const nodeId: string | null = raw.flow_node_id ?? raw.current_step ?? null;
     const runId: string | null = raw.flow_run_id ?? null;
 
-    await this.assertReviseEdge(raw, nodeId);
+    await this.runs.assertReviseEdge(raw, nodeId);
     // A send-back exists to move the run to its revise window. If the run
     // is gone there is nothing to send back TO, so refuse before writing —
     // same reasoning as decideNode's pre-flight (#4420).
-    await this.assertRunResumable(runId, requestId);
+    await this.runs.assertRunResumable(runId, requestId);
 
     const now = this.clock.now().toISOString();
     const maxRevisions = typeof (config as any).maxRevisions === 'number' ? (config as any).maxRevisions : 3;
@@ -9072,7 +4970,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // Audit the revise intent first (audit-first, like decideNode) — on the
     // auto-reject path the trail then reads `revise → reject`, preserving
     // what the approver actually asked for.
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: requestId, organization_id: org,
       step_name: nodeId, step_index: 0, action: 'revise',
       actor_id: recordedActor(context), acted_as: slot ?? null,
@@ -9081,7 +4979,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     if (priorSendBacks >= maxRevisions) {
       // Revision budget exhausted — auto-reject (ADR-0044 loop guard).
-      await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+      await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
         id: uid('aact'), request_id: requestId, organization_id: org,
         step_name: nodeId, step_index: 0, action: 'reject',
         actor_id: recordedActor(context), acted_as: slot ?? null,
@@ -9102,9 +5000,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       let resumed = false;
       let resumeError: string | undefined;
       if (runId) {
-        let outcome: Awaited<ReturnType<ApprovalService['resumeRecordedOutcome']>>;
+        let outcome: Awaited<ReturnType<ApprovalRuns['resumeRecordedOutcome']>>;
         try {
-          outcome = await this.resumeRecordedOutcome(
+          outcome = await this.runs.resumeRecordedOutcome(
             runId, requestId, 'the auto-rejection',
             {
               branchLabel: APPROVAL_BRANCH_LABELS.reject,
@@ -9123,7 +5021,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // An abandoned approval has told its submitter already, on its own topic.
       const judged = await this.judgeApprovalAfterDoor(raw, 'the auto-rejection', { requestId: String(requestId), actorId: actingUserId(context) });
       if (raw.submitter_id && judged !== 'abandoned') {
-        await this.notify({
+        await this.notifier.notify({
           topic: 'approval.returned',
           organizationId: raw.organization_id,
           audience: [String(raw.submitter_id)],
@@ -9154,9 +5052,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     let resumed = false;
     let resumeError: string | undefined;
     if (runId) {
-      let outcome: Awaited<ReturnType<ApprovalService['resumeRecordedOutcome']>>;
+      let outcome: Awaited<ReturnType<ApprovalRuns['resumeRecordedOutcome']>>;
       try {
-        outcome = await this.resumeRecordedOutcome(
+        outcome = await this.runs.resumeRecordedOutcome(
           runId, requestId, 'the send-back',
           {
             branchLabel: APPROVAL_BRANCH_LABELS.revise,
@@ -9178,7 +5076,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // [#24978] The approver's own words, when they wrote some, are the body
       // as written; only the headline is keyed then.
       const note = input.comment?.trim();
-      await this.notify({
+      await this.notifier.notify({
         topic: 'approval.returned',
         organizationId: raw.organization_id,
         audience: [String(raw.submitter_id)],
@@ -9211,7 +5109,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     input: ApprovalResubmitInput,
     context: ExecutionContext,
   ): Promise<ApprovalResubmitResult> {
-    const actorId = await this.resolveActor(input?.actorId, context);
+    const actorId = await this.actors.resolveActor(input?.actorId, context);
     const rawRows = await this.engine.find('sys_approval_request', {
       where: { id: requestId }, limit: 1, context: SYSTEM_CTX,
     });
@@ -9254,9 +5152,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // The next round only exists if the resume lands, so a run that is already
     // gone fails the resubmit outright rather than recording a round that can
     // never open (#4420).
-    await this.assertRunResumable(runId, requestId);
+    await this.runs.assertRunResumable(runId, requestId);
 
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: requestId, organization_id: org,
       step_name: nodeId, step_index: 0, action: 'resubmit',
       actor_id: recordedActor(context), comment: input.comment ?? null, created_at: now,
@@ -9265,9 +5163,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     let resumed = false;
     let resumeError: string | undefined;
     if (runId) {
-      let outcome: Awaited<ReturnType<ApprovalService['resumeRecordedOutcome']>>;
+      let outcome: Awaited<ReturnType<ApprovalRuns['resumeRecordedOutcome']>>;
       try {
-        outcome = await this.resumeRecordedOutcome(
+        outcome = await this.runs.resumeRecordedOutcome(
           runId, requestId, 'the resubmit',
           {
             branchLabel: APPROVAL_BRANCH_LABELS.resubmit,
@@ -9288,64 +5186,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     const fresh = await this.readBackRequest(requestId, context);
     return { request: fresh, runId, resumed, ...(resumeError ? { resumeError } : {}) };
-  }
-
-  /**
-   * ADR-0044 guard: the flow's approval node must declare a `revise`
-   * out-edge before send-back is allowed — the engine's branch-label fallback
-   * (no matching label ⇒ ALL out-edges) must never be reachable from a user
-   * action.
-   *
-   * Since #3823 it also checks WHAT that edge targets: the revise window must
-   * be an `approval_revise` node, the pause this service owns. ADR-0044 D3
-   * pointed the edge at an ordinary `wait`, which is `resumeAuthority: 'any'`,
-   * so a raw engine resume walked the resubmit back-edge with no submitter
-   * check, no `resubmit` audit row, and — with a pending request colliding on
-   * the record — destroyed the run by consuming the suspension before the
-   * re-entry failed. Refused HERE, before any mutation, for the same reason the
-   * missing-edge check is: a run must never be parked in a revise window that
-   * something other than {@link resubmit} can advance.
-   *
-   * Also refused at authoring time — `flow-approval-revise-target-not-service-owned`
-   * in `@objectstack/lint` gates `os build` / `os validate` / `os lint` and the
-   * runtime metadata publish path — so a flow reaching this check at all is one
-   * published before that gate existed.
-   */
-  private async assertReviseEdge(raw: any, nodeId: string | null): Promise<void> {
-    const processName = String(raw.process_name ?? '');
-    const flowName = processName.startsWith('flow:') ? processName.slice('flow:'.length) : undefined;
-    if (!flowName || !nodeId || typeof this.automation?.getFlow !== 'function') {
-      throw new Error('VALIDATION_FAILED: send-back requires the owning flow definition (automation engine unavailable)');
-    }
-    const flow: any = await this.requestFlow(raw, flowName);
-    const reviseEdges = Array.isArray(flow?.edges)
-      ? flow.edges.filter((e: any) => e?.source === nodeId && e?.label === APPROVAL_BRANCH_LABELS.revise)
-      : [];
-    if (reviseEdges.length === 0) {
-      throw new Error(
-        `VALIDATION_FAILED: approval node '${nodeId}' has no '${APPROVAL_BRANCH_LABELS.revise}' out-edge — ` +
-        'the flow does not support send-back for revision',
-      );
-    }
-    const nodeTypeById = new Map<string, string>(
-      (Array.isArray(flow?.nodes) ? flow.nodes : [])
-        .filter((n: any) => typeof n?.id === 'string')
-        .map((n: any) => [n.id as string, typeof n.type === 'string' ? n.type : '']),
-    );
-    for (const edge of reviseEdges) {
-      const target = typeof edge?.target === 'string' ? edge.target : '';
-      const targetType = nodeTypeById.get(target);
-      if (targetType === APPROVAL_REVISE_NODE_TYPE) continue;
-      throw new Error(
-        `VALIDATION_FAILED: approval node '${nodeId}' has a '${APPROVAL_BRANCH_LABELS.revise}' out-edge into ` +
-        `node '${target || '(unknown)'}'` +
-        (targetType === undefined ? ' which the flow does not declare' : ` of type '${targetType || '(untyped)'}'`) +
-        `, but the revise window must be an '${APPROVAL_REVISE_NODE_TYPE}' node — that pause continues only ` +
-        'through this service (submitter-only, audited, and refusing a colliding pending request), and any ' +
-        `other node type there is resumable by anyone with the run id (amended ADR-0044). Fix the flow: ` +
-        `set node '${target || '<revise target>'}' to type '${APPROVAL_REVISE_NODE_TYPE}'.`,
-      );
-    }
   }
 
   /**
@@ -9383,7 +5223,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     input: { actorId: string; to: string; from?: string; comment?: string },
     context: ExecutionContext,
   ): Promise<{ request: ApprovalRequestRow }> {
-    const actorId = await this.resolveActor(input?.actorId, context);
+    const actorId = await this.actors.resolveActor(input?.actorId, context);
     const to = String(input?.to ?? '').trim();
     if (!to) throw new Error('VALIDATION_FAILED: `to` (new approver) is required');
     const raw = await this.loadPendingRow(requestId, context);
@@ -9392,13 +5232,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (pending.includes(to)) {
       throw new Error(`VALIDATION_FAILED: '${to}' is already a pending approver`);
     }
-    const isOverride = this.isOverrideActor(context, raw.organization_id ?? null, pending);
+    const isOverride = this.actors.isOverrideActor(context, raw.organization_id ?? null, pending);
     // The caller, resolved once: the slot test below and the own-slot test in
     // the hand-off branch read the same answer.
-    const caller = await this.actingCaller(context);
+    const caller = await this.actors.actingCaller(context);
     // The slot the actor takes (`takenSlot`) — and, when `from` is not named,
     // the slot being handed over.
-    const slot = await this.takenSlot(pending, actorId, context, caller);
+    const slot = await this.actors.takenSlot(pending, actorId, context, caller);
     const from = String(input.from ?? slot ?? actorId).trim();
     // #4466 — same rule as `decideNode`: the marker records that the actor was
     // admitted only by the privileged branch, holding no slot themselves. A
@@ -9416,7 +5256,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // a caller in platform-administrator standing now, the platform
       // override, or the system (which `isOverrideActor` admits).
       if (isPlatformAdminAddress(from) && !isOverride
-        && !(await this.platformAdminStanding(context, context.userId != null ? String(context.userId) : ''))) {
+        && !(await this.actors.platformAdminStanding(context, context.userId != null ? String(context.userId) : ''))) {
         throw new Error(
           `FORBIDDEN: actor '${actorId}' may not move the platform administrators' slot: it moves only for a `
           + `platform administrator, or the system`,
@@ -9450,7 +5290,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const now = this.clock.now().toISOString();
     // Audit first, then mutate — mirrors decideNode(), so a failed audit
     // write can never leave a moved slot without a trail.
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: requestId, organization_id: raw.organization_id ?? null,
       step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'reassign',
       // The hand-off parties are STRUCTURED fields (#4365) — the old default
@@ -9482,11 +5322,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     } catch { /* snapshot left untouched on parse failure */ }
     await this.engine.update('sys_approval_request', {
       id: requestId, pending_approvers: next.join(','), updated_at: now, ...configPatch,
-      pending_approver_labels: await this.slateLabels(next),
+      pending_approver_labels: await this.display.slateLabels(next),
     }, { context: SYSTEM_CTX });
     await this.syncApproverIndex(requestId, next, raw.organization_id ?? null, now, platformAdminSlotOpened(raw.node_config_json));
 
-    await this.notify({
+    await this.notifier.notify({
       topic: 'approval.reassigned',
       organizationId: raw.organization_id,
       audience: [to],
@@ -9513,13 +5353,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *     as stored: the spelling a default actor takes the slot under,
    *     {@link actingAddresses}), and that user is not PROVABLY a member of
    *     other organizations only. "Provably" is the posture of the
-   *     manager and team screens ({@link managerIsProvablyOutsideOrg},
-   *     {@link dropMembersProvablyOutsideOrg}), on the same `sys_member`
+   *     manager and team screens ({@link ApproverHolders.managerIsProvablyOutsideOrg},
+   *     {@link ApproverHolders.dropMembersProvablyOutsideOrg}), on the same `sys_member`
    *     column: membership rows that name other organizations and not this one
    *     refuse; no membership rows at all, or a request with no organization,
    *     leave the target as it is;
    *   - `position:<p>` — someone holds `p` in the request's organization
-   *     ({@link expandPositionUsers}, the routing read a position approver
+   *     ({@link ApproverHolders.expandPositionUsers}, the routing read a position approver
    *     opens on);
    *   - any other `type:value` literal — never: no actor takes a `team:` /
    *     `department:` / `org_membership_level:` / stored `role:` address
@@ -9532,7 +5372,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * screens.
    */
   private async assertReassignTargetResolves(to: string, organizationId: string | null): Promise<void> {
-    const why = await this.reassignTargetRefusal(to, organizationId);
+    const why = await this.holders.reassignTargetRefusal(to, organizationId);
     if (why === undefined) return;
     throw new Error(
       `VALIDATION_FAILED: cannot reassign to '${to}' — ${why} The request and its approvers are unchanged. `
@@ -9564,7 +5404,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *
    * An email target is compared with the submitter's in any letter case
    * ({@link slotsName}), as `resolveActor` admits a named email
-   * ({@link ApprovalService.callerHasEmail}), so no spelling of the
+   * ({@link ApprovalActors.callerHasEmail}), so no spelling of the
    * submitter's own address passes.
    */
   private async assertReassignTargetIsNotSubmitter(
@@ -9576,23 +5416,36 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const excludes = parseJson<{ excludeSubmitter?: unknown } | null>(raw.node_config_json, null)
       ?.excludeSubmitter === true;
     if (!excludes && !viaOverride) return;
-    const submitterSlots = await this.submitterSlots(raw.submitter_id);
+    const submitterSlots = await this.actors.submitterSlots(raw.submitter_id);
     if (!submitterSlots.length) return;
     // The override actor is the submitter: the person the context vouches
     // for, the identity `decideNode` refuses an override approval by.
     const actorIsSubmitter = viaOverride && overrideApprovesOwnRequest(raw, recordedActor(context));
     const position = addressedPosition(to);
     const holders = position !== undefined
-      ? await this.expandPositionUsers(position, raw.organization_id ?? null)
+      ? await this.holders.expandPositionUsers(position, raw.organization_id ?? null)
       : [];
     const handsBack = position !== undefined
       ? holders.every((holder) => slotsName(submitterSlots, holder))
       : slotsName(submitterSlots, to);
+    // [#40531] Beside each English `message` (unchanged byte for byte), the
+    // administrator's half in their language as the error's `userMessage`:
+    // the submitter by display name, never an id, a position by its label.
+    const refuse = async (refusal: ReassignSubmitterRefusal, message: string): Promise<never> => {
+      const reader = this.display.readerLabels(context);
+      const positionLabel = position !== undefined
+        ? (await this.display.notePositionLabels([position], reader)).get(position) ?? position
+        : undefined;
+      const submitterName = (await this.display.resolveUserNames([String(raw.submitter_id)])).get(String(raw.submitter_id));
+      const err = new Error(message) as Error & { userMessage?: string };
+      err.userMessage = reassignSubmitterRefusalUserMessage(refusal, { position: positionLabel }, submitterName, reader?.sentence);
+      throw err;
+    };
     if (handsBack && excludes) {
       const named = position !== undefined
         ? `the only holder of position '${position}' in this request's organization is`
         : 'it names';
-      throw new Error(
+      await refuse('excludeSubmitter',
         `VALIDATION_FAILED: cannot reassign to '${to}' — ${named} the request's submitter, and this approval `
         + `step sets excludeSubmitter, so the submitter cannot approve it. The request and its approvers are `
         + `unchanged. Reassign to someone else.`,
@@ -9609,7 +5462,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         ? slotsName(acting, to) || holders.some((holder) => slotsName(submitterSlots, holder))
         : slotsName(acting, to);
       if (canTake) {
-        throw new Error(
+        await refuse('overrideOwnRequest',
           `VALIDATION_FAILED: cannot reassign to '${to}' — ${position !== undefined
             ? `the request's submitter holds position '${position}'`
             : "it names the request's submitter"}, and a reassign the submitter makes through the administrator `
@@ -9622,51 +5475,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const named = position !== undefined
       ? `the only holder of position '${position}' in this request's organization is`
       : 'it names';
-    throw new Error(
+    await refuse('override',
       `VALIDATION_FAILED: cannot reassign to '${to}' — ${named} the request's submitter, and a reassign made `
       + `through the administrator override never hands a request to the person who submitted it. The request `
       + `and its approvers are unchanged. Reassign to someone else.`,
     );
-  }
-
-  /**
-   * Why `to` resolves to no one in `organizationId` — the sentence a refusal
-   * carries — or `undefined` when someone can take a slot under it. The ONE
-   * predicate behind {@link assertReassignTargetResolves} (the door),
-   * {@link escalateRequest}'s `reassign` (the SLA sweep, #25598) and a `user`
-   * approver's resolution in {@link resolveApproverSpec} (#27397); its contract
-   * is that docblock's.
-   */
-  private async reassignTargetRefusal(to: string, organizationId: string | null): Promise<string | undefined> {
-    // Judged first, on the slate as the doors read it back once `to` is stored
-    // on it: a hand-off never puts the platform administrators' slot there.
-    if (readsAsPlatformAdminAddress(to)) {
-      return 'it is the platform administrators\' slot, which only an approval step that names them opens.';
-    }
-    const position = addressedPosition(to);
-    if (position !== undefined) {
-      if ((await this.expandPositionUsers(position, organizationId)).length) return undefined;
-      return `no one holds position '${position}' in this request's organization.`;
-    }
-    if (to.includes(':')) {
-      return 'it is a slot literal no approver acts under, so no one could ever decide the request.';
-    }
-    const noUser = 'it names no user in this request\'s organization.';
-    const rows = await this.engine.find('sys_user', {
-      where: to.includes('@') ? { email: to } : { id: to },
-      fields: ['id'], limit: 1, context: SYSTEM_CTX,
-    });
-    const userId = Array.isArray(rows) && rows[0]?.id != null ? String(rows[0].id) : '';
-    if (!userId) return noUser;
-    if (!organizationId) return undefined;
-    let memberships: any[] = [];
-    try {
-      memberships = await this.engine.find('sys_member', {
-        where: { user_id: userId }, fields: ['organization_id'], limit: 1000, context: SYSTEM_CTX,
-      });
-    } catch { return undefined; } // membership unreadable ⇒ no tenancy fact, as in the sibling screens
-    const orgs = (memberships ?? []).map((r: any) => String(r?.organization_id ?? '')).filter(Boolean);
-    return orgs.length && !orgs.includes(String(organizationId)) ? noUser : undefined;
   }
 
   /**
@@ -9678,7 +5491,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     input: { actorId: string; comment?: string },
     context: ExecutionContext,
   ): Promise<{ request: ApprovalRequestRow; notified: number }> {
-    const actorId = await this.resolveActor(input?.actorId, context);
+    const actorId = await this.actors.resolveActor(input?.actorId, context);
     const raw = await this.loadPendingRow(requestId, context);
     // A request with no submitter is reminded by a system context alone.
     if (!context.isSystem && !actsAsSubmitter(raw, actorId)) {
@@ -9692,12 +5505,19 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const last: any = Array.isArray(acts) ? acts[0] : null;
     const now = this.clock.now();
     if (last?.created_at && now.getTime() - Date.parse(last.created_at) < REMIND_COOLDOWN_MS) {
-      throw new Error('THROTTLED: a reminder was already sent recently');
+      // The submitter's half, in their language: the same refusal and how long
+      // until the next reminder is accepted, from the cool-down and the last
+      // reminder tested above. The `message` is unchanged byte for byte.
+      const err = new Error('THROTTLED: a reminder was already sent recently') as Error & { userMessage?: string };
+      err.userMessage = remindThrottledUserMessage(
+        Date.parse(last.created_at) + REMIND_COOLDOWN_MS - now.getTime(), this.display.readerLabels(context)?.sentence,
+      );
+      throw err;
     }
 
     const pending = pendingSlateOf(raw);
     const nowIso = now.toISOString();
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: requestId, organization_id: raw.organization_id ?? null,
       step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'remind',
       actor_id: recordedActor(context), comment: input.comment ?? null, created_at: nowIso,
@@ -9736,7 +5556,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const concrete = new Set(pending.filter(a => a && !a.includes(':')));
     const literals = pending.filter(a => a && a.includes(':'));
     for (const approver of concrete) {
-      notified += await this.notify({
+      notified += await this.notifier.notify({
         topic: 'approval.reminder',
         organizationId: raw.organization_id,
         audience: [approver],
@@ -9747,7 +5567,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       });
     }
     if (literals.length) {
-      notified += await this.notify({
+      notified += await this.notifier.notify({
         topic: 'approval.reminder',
         organizationId: raw.organization_id,
         audience: literals,
@@ -9879,13 +5699,24 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // through the UI — and the slot stays the acting address, so the decision
     // takes that slot (`takenSlot`) and records it as `acted_as` (#21411).
     // Elevation is unchanged: `isSystem` still stands in for the missing
-    // session.
+    // session. [ruling 6271152775] The person's context names the request's
+    // organization (`tenantId`) and carries no `positions` / `permissions`, the
+    // shape `attributedMirrorContext` hands the status mirror: a consumer
+    // reading as that person (a `runAs:'user'` hook on the decision's writes)
+    // keeps carried arrays verbatim, so empty ones would leave it on the member
+    // baseline, and resolves an organization-less envelope without a
+    // `tenantId`. That organization also scopes the decision's own reads and
+    // writes (`buildDriverOptions`), which all address this request's rows in
+    // it; a request stamped with none keeps the decision unscoped.
     const person = await this.personForTokenSlot(String(res.token.approver_id));
+    const requestOrg = typeof res.request.organization_id === 'string' && res.request.organization_id !== ''
+      ? res.request.organization_id
+      : undefined;
     const out = await this.decide(res.token.request_id, {
       decision: res.token.action,
       actorId: res.token.approver_id,
       comment: rejecting ? (input!.comment as string) : 'Via action link',
-    }, person ? { ...SYSTEM_CTX, userId: person } : SYSTEM_CTX);
+    }, person ? { isSystem: true, userId: person, ...(requestOrg ? { tenantId: requestOrg } : {}) } : SYSTEM_CTX);
     return { ok: true, action: res.token.action, request: out.request, approverId: res.token.approver_id };
   }
 
@@ -9924,7 +5755,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (request.method === 'GET') {
       const token = new URL(request.url).searchParams.get('token') ?? '';
       const peek = await this.peekActionToken(token);
-      if (!peek.ok) return actionPageResponse(renderResultPage(peek.reason, peek.request, this.approvalsInboxLink()));
+      if (!peek.ok) return actionPageResponse(renderResultPage(peek.reason, peek.request, this.notifier.approvalsInboxLink()));
       return actionPageResponse(renderConfirmPage({
         request: peek.request, action: peek.action, approverId: peek.approverId,
         token, actPath: ACTION_PAGE_PATH,
@@ -9943,20 +5774,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         comment = comments[comments.length - 1];
       } catch { /* not a form body: no token, told "invalid" below */ }
       const out = await this.redeemActionToken(token, { comment });
-      const page = actionRedemptionPage(out, { token, actPath: ACTION_PAGE_PATH, inboxHref: this.approvalsInboxLink() });
+      const page = actionRedemptionPage(out, { token, actPath: ACTION_PAGE_PATH, inboxHref: this.notifier.approvalsInboxLink() });
       return actionPageResponse(page.html, page.status);
     }
     return new Response(null, { status: 405, headers: { Allow: 'GET, POST' } });
-  }
-
-  /**
-   * [#34862] The action-link pages' "Open the Approvals Inbox" link: the
-   * Console's inbox under the approval links' base and the Console's mount,
-   * built as the plugin's raw-app mount builds it (`consolePageLink`), so the
-   * two doors still answer the same bytes.
-   */
-  private approvalsInboxLink(): string {
-    return consolePageLink(this.publicBaseUrl, this.getConsoleUrl, APPROVALS_INBOX_PATH);
   }
 
   /**
@@ -10011,17 +5832,17 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     input: { actorId: string; comment: string },
     context: ExecutionContext,
   ): Promise<{ request: ApprovalRequestRow }> {
-    const actorId = await this.resolveActor(input?.actorId, context);
+    const actorId = await this.actors.resolveActor(input?.actorId, context);
     if (!input?.comment?.trim()) throw new Error('VALIDATION_FAILED: comment is required');
     const raw = await this.loadPendingRow(requestId, context);
     const pending = pendingSlateOf(raw);
-    const slot = await this.takenSlot(pending, actorId, context);
+    const slot = await this.actors.takenSlot(pending, actorId, context);
     if (!context.isSystem && slot === undefined) {
       throw new Error(`FORBIDDEN: actor '${actorId}' is not a pending approver`);
     }
 
     const now = this.clock.now().toISOString();
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: requestId, organization_id: raw.organization_id ?? null,
       step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'request_info',
       actor_id: recordedActor(context), acted_as: slot ?? null,
@@ -10029,7 +5850,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }), { context: SYSTEM_CTX });
 
     if (raw.submitter_id) {
-      await this.notify({
+      await this.notifier.notify({
         topic: 'approval.request_info',
         organizationId: raw.organization_id,
         audience: [String(raw.submitter_id)],
@@ -10051,14 +5872,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     input: { actorId: string; comment: string; attachments?: string[] },
     context: ExecutionContext,
   ): Promise<{ request: ApprovalRequestRow }> {
-    const actorId = await this.resolveActor(input?.actorId, context);
+    const actorId = await this.actors.resolveActor(input?.actorId, context);
     if (!input?.comment?.trim()) throw new Error('VALIDATION_FAILED: comment is required');
     const raw = await this.loadPendingRow(requestId, context);
     const pending = pendingSlateOf(raw);
     const isSubmitter = raw.submitter_id && String(raw.submitter_id) === String(actorId);
     // The submitter speaks as themselves; anyone else speaks from the slot
     // they take (`takenSlot`).
-    const slot = isSubmitter ? undefined : await this.takenSlot(pending, actorId, context);
+    const slot = isSubmitter ? undefined : await this.actors.takenSlot(pending, actorId, context);
     if (!context.isSystem && !isSubmitter && slot === undefined) {
       throw new Error(`FORBIDDEN: actor '${actorId}' is not on this request`);
     }
@@ -10066,7 +5887,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     await this.assertAttachmentsUploadedByCaller(input.attachments, raw.organization_id ?? null, context);
 
     const now = this.clock.now().toISOString();
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: requestId, organization_id: raw.organization_id ?? null,
       step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'comment',
       actor_id: recordedActor(context), acted_as: slot ?? null,
@@ -10077,7 +5898,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     // Notify the other side of the thread.
     const audience = isSubmitter ? pending : [String(raw.submitter_id ?? '')].filter(Boolean);
-    await this.notify({
+    await this.notifier.notify({
       topic: 'approval.comment',
       organizationId: raw.organization_id,
       audience,
@@ -10136,7 +5957,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         // ADR-0157 D9: a working calendar that cannot count the deadline
         // escalates nothing, and the next sweep asks it again (D12: the
         // deadline is recomputed every sweep, never stored).
-        const deadline = await this.slaDeadline(raw, cfg);
+        const deadline = await this.actors.slaDeadline(raw, cfg);
         if (!deadline) continue;
         if ('refusal' in deadline) {
           calendarRefused++;
@@ -10169,79 +5990,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       );
     }
     return { scanned: rows.length, escalated };
-  }
-
-  /**
-   * The SLA deadline of one stored request — the ONE function the sweep and
-   * the `sla_due_at` read projection share (ADR-0157 D12), so the displayed due
-   * time is the one the sweep acts on. `undefined` when the node declares no
-   * SLA.
-   *
-   * `wall_clock` (the default): {@link slaDueAt}, unchanged. `working_time`:
-   * `timeoutHours` working hours after `created_at` on the request
-   * organization's calendar, named by `escalation.calendar` or else its default
-   * (D2), recomputed on every call and never stored (D12). A calendar refusal
-   * (none resolves, or it is not maintained that far, D8) answers
-   * `{ refusal }` instead of a deadline (D9); every other failure throws, and
-   * each caller costs only that row its deadline: the sweep skips it until the
-   * next pass, {@link projectWorkingTimeDue} serves it with none.
-   */
-  private async slaDeadline(raw: any, cfg: any): Promise<SlaDeadline | undefined> {
-    if (!escalationCountsWorkingTime(cfg)) {
-      const due = slaDueAt(raw?.created_at, cfg);
-      return due ? { due } : undefined;
-    }
-    const esc = cfg.escalation;
-    const hours = esc.timeoutHours;
-    if (typeof hours !== 'number' || hours <= 0 || !raw?.created_at) return undefined;
-    const start = Date.parse(String(raw.created_at));
-    if (Number.isNaN(start)) return undefined;
-    const calendar = typeof esc.calendar === 'string' && esc.calendar.trim() !== '' ? esc.calendar.trim() : undefined;
-    try {
-      const service = this.workCalendar?.();
-      if (!service) throw new WorkCalendarUnresolvedError(calendar === undefined ? 'no_default' : 'not_found', calendar);
-      const due = await service.addWorkingHours(
-        { organizationId: raw.organization_id ? String(raw.organization_id) : undefined, calendar },
-        start,
-        hours,
-      );
-      return { due: new Date(due).toISOString() };
-    } catch (err) {
-      if (isWorkCalendarRefusal(err)) return { refusal: slaDueRefusalOf(err) };
-      throw err;
-    }
-  }
-
-  /**
-   * [ADR-0157 D9, D12] Serve each `working_time` row's deadline, or why its
-   * calendar cannot count it, through {@link slaDeadline}. `raws[i]` is the
-   * stored row `rows[i]` was mapped from; a `wall_clock` row already carries
-   * its deadline from the synchronous mapper and is left alone.
-   *
-   * A calendar read that errors (not a refusal) costs only its own row the
-   * deadline: it is logged and that row is served with none, never a
-   * wall-clock one (D2). Every caller serves a row that is already written —
-   * `openNodeRequest` after the insert and the approvers' notices, the list
-   * and single reads — so the error never fails the write or the other rows.
-   * The sweep reads {@link slaDeadline} itself and retries the row next pass.
-   */
-  private async projectWorkingTimeDue(raws: readonly any[], rows: ApprovalRequestRow[]): Promise<void> {
-    for (let i = 0; i < rows.length; i++) {
-      const cfg = parseJson<any>(raws[i]?.node_config_json, undefined);
-      if (!escalationCountsWorkingTime(cfg)) continue;
-      let deadline: SlaDeadline | undefined;
-      try {
-        deadline = await this.slaDeadline(raws[i], cfg);
-      } catch (err: any) {
-        this.logger?.warn?.('[approvals] working-time SLA deadline could not be computed; the request is served without one', {
-          request: raws[i]?.id, error: err?.message ?? String(err),
-        });
-        continue;
-      }
-      if (!deadline) continue;
-      if ('refusal' in deadline) rows[i]!.sla_due_refusal = deadline.refusal;
-      else rows[i]!.sla_due_at = deadline.due;
-    }
   }
 
   // ── Dead-run release (#3456) ──────────────────────────────────
@@ -10807,108 +6555,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
-   * WHERE the pause a recorded continuation was refused on actually sits
-   * (#15389) — the expected node guard 3 compares the run's parked node against.
-   *
-   * ⚠️ This is signal-aware, and that is the whole point of it. "This request's
-   * own node" is the right answer for three of the four signals and the WRONG
-   * answer for the fourth:
-   *
-   * | signal | issued from | why |
-   * |---|---|---|
-   * | `approve` / `reject` | the request's own approval node | the decision is taken at the pause it gates |
-   * | `revise` (send-back) | the request's own approval node | send-back resumes that same pause down the `revise` edge |
-   * | `recall` | the request's own approval node | recall-on-pending resumes that same pause down `reject` |
-   * | `resubmit` | the **revise window** the request's `revise` edge leads to | by construction: a resubmit is only reachable AFTER a send-back moved the run there, and it resumes THAT pause down the `resubmit` back-edge |
-   *
-   * Measured before this existed: a `returned` row whose resubmit stranded was
-   * refused by guard 3 on both the journal and the rebuild paths — the pause
-   * re-armed at the revise window while the row's `flow_node_id` still read the
-   * approval node — and the refusal told the operator the pause was not this
-   * request's when it was exactly this request's. A refusal may ship; a refusal
-   * that names a cause the code did not take may not.
-   *
-   * ⛔ It stays FAIL-CLOSED: the revise window is derived from the flow
-   * definition the same way {@link ApprovalService.assertReviseEdge} derives it
-   * — a `revise` out-edge of this request's node into a node the flow declares
-   * as `{@link APPROVAL_REVISE_NODE_TYPE}`, which is the pause only this service
-   * can continue. No engine, no flow, no such edge, or more than one candidate
-   * ⇒ refuse. It needs no automation surface `assertReviseEdge` did not already
-   * use (`getFlow`), and no engine change.
-   *
-   * ⚠️ It does not widen what guard 3 admits beyond that one signal: for every
-   * other decision the answer is byte-identical to the row's own node.
-   *
-   * ⛔ It is NOT what keeps the recall-in-revise-window shape (row `recalled`,
-   * run at the revise window) refused, and an earlier revision of this comment
-   * claimed it was — on the reasoning that such a row's journalled signal is
-   * `recall` rather than `resubmit`. That is false: a recall taken inside the
-   * revise window calls `cancelRun` and journals NOTHING, so the journal on
-   * such a row is whatever an EARLIER strand left there — a `resubmit`, most
-   * often, since the resubmit is what the window exists to receive. Measured:
-   * with the journal returned before the row's status was looked at, that
-   * stale `resubmit` reached this method, was answered with the revise window,
-   * matched the parked node, and opened a fresh `pending` round on a withdrawn
-   * request. What refuses it is the journal/status compatibility check in
-   * {@link ApprovalService.resolveRecordedContinuation} — see
-   * {@link CONTINUATIONS_A_STATUS_CAN_ISSUE} — which runs BEFORE this method
-   * and never hands it a signal the row's status cannot have issued.
-   */
-  private async expectedPauseNode(
-    raw: any,
-    signal: StrandedContinuationSignal,
-    requestId: string,
-    runId: string,
-  ): Promise<{ nodeId: string; describe: string }> {
-    const ownNode: string | null = raw.flow_node_id ?? raw.current_step ?? null;
-    if (!ownNode) {
-      throw new Error(
-        `INVALID_STATE: request ${requestId} records no approval node, so the pause on run '${runId}' ` +
-        `cannot be proved to be the one ${signal.what} was refused on — refusing rather than resuming a ` +
-        `pause that may belong to another node`,
-      );
-    }
-    if (signal.decision !== 'resubmit') {
-      return { nodeId: ownNode, describe: `its own approval node '${ownNode}'` };
-    }
-
-    const processName = String(raw.process_name ?? '');
-    const flowName = processName.startsWith('flow:') ? processName.slice('flow:'.length) : '';
-    if (!flowName || typeof this.automation?.getFlow !== 'function') {
-      throw new Error(
-        `INVALID_STATE: ${signal.what} on request ${requestId} was issued from the revise window that ` +
-        `approval node '${ownNode}' sends back to, and this service cannot read the owning flow ` +
-        `definition to say which node that is — refusing, because continuing a pause it cannot identify ` +
-        `advances a step nobody decided`,
-      );
-    }
-    const flow: any = await this.requestFlow(raw, flowName);
-    const nodeTypeById = new Map<string, string>(
-      (Array.isArray(flow?.nodes) ? flow.nodes : [])
-        .filter((n: any) => typeof n?.id === 'string')
-        .map((n: any) => [n.id as string, typeof n.type === 'string' ? n.type : '']),
-    );
-    const windows = Array.from(new Set(
-      (Array.isArray(flow?.edges) ? flow.edges : [])
-        .filter((e: any) => e?.source === ownNode && e?.label === APPROVAL_BRANCH_LABELS.revise)
-        .map((e: any) => (typeof e?.target === 'string' ? e.target : ''))
-        .filter((t: string) => t && nodeTypeById.get(t) === APPROVAL_REVISE_NODE_TYPE),
-    )) as string[];
-    if (windows.length !== 1) {
-      throw new Error(
-        `INVALID_STATE: ${signal.what} on request ${requestId} was issued from the revise window that ` +
-        `approval node '${ownNode}' sends back to, and flow '${flowName}' declares ` +
-        `${windows.length === 0 ? 'no such window' : `${windows.length} of them (${windows.join(', ')})`} ` +
-        `— refusing, because a pause this service cannot identify must not be continued`,
-      );
-    }
-    return {
-      nodeId: windows[0],
-      describe: `the revise window '${windows[0]}' that its approval node '${ownNode}' sends back to`,
-    };
-  }
-
-  /**
    * Re-issue the continuation for a run an operator has re-armed with
    * `AutomationEngine.restoreConsumedSuspension` — the missing half of that
    * repair verb, for approvals (#15389).
@@ -10947,7 +6593,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * audit row is written. A person decided this once; this replays what they
    * decided onto the pause that was put back, and replays nothing else.
    * ⛔ It does not relax `resumeAuthority: 'service'` — the resume goes through
-   * {@link ApprovalService.serviceResume} like every other, so the marker is
+   * `ApprovalRuns.serviceResume` like every other, so the marker is
    * still stamped in exactly one place.
    * ⛔ It grants no capability that in-process code did not already have:
    * `RESUME_AUTHORITY_SERVICE` is importable by anything in the host, so the
@@ -10964,7 +6610,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *     outcome was issued from: its own approval node for `approve`,
    *     `reject`, `revise` and `recall`, and — for a `resubmit`, which is only
    *     reachable from a revise window — the `approval_revise` node its own
-   *     `revise` edge leads to. {@link ApprovalService.expectedPauseNode}
+   *     `revise` edge leads to. `ApprovalRuns.expectedPauseNode`
    *     derives it, fail-closed.
    *
    * Guard 3 is not redundant with guard 2: existence is not identity, and a
@@ -11052,7 +6698,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // for a recalled request. Existence is not identity, so identity is checked.
     //
     // ⚠️ The expected node is SIGNAL-AWARE, not simply the row's own node — see
-    // {@link ApprovalService.expectedPauseNode}. A `resubmit` is issued from the
+    // `ApprovalRuns.expectedPauseNode`. A `resubmit` is issued from the
     // revise window by construction, so comparing it against the row's approval
     // node refused the one population the journal was built to serve, with a
     // message that named a cause the code had not taken.
@@ -11068,7 +6714,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // of 1000 parked runs plus what this process parked itself: a run another
     // process parked behind more than 1000 others was on no page, so every
     // retry was refused the same way and the recorded outcome never took effect.
-    const expected = await this.expectedPauseNode(raw, signal, requestId, runId);
+    const expected = await this.runs.expectedPauseNode(raw, signal, requestId, runId);
     if (typeof this.automation?.suspensionOf !== 'function') {
       throw new Error(
         `INVALID_STATE: this automation engine cannot report WHERE run '${runId}' is parked ` +
@@ -11102,9 +6748,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // `RESUME_IN_PROGRESS` tolerance, the same stranded envelope with the
     // engine's own `repairable` discriminator, and the same re-journalling —
     // so a continuation that strands AGAIN is repairable exactly like the first.
-    let outcome: Awaited<ReturnType<ApprovalService['resumeRecordedOutcome']>>;
+    let outcome: Awaited<ReturnType<ApprovalRuns['resumeRecordedOutcome']>>;
     try {
-      outcome = await this.resumeRecordedOutcome(
+      outcome = await this.runs.resumeRecordedOutcome(
         runId, requestId, signal.what,
         {
           branchLabel: signal.branchLabel, output: signal.output,
@@ -11434,7 +7080,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const nodeId: string | null = raw.flow_node_id ?? raw.current_step ?? null;
     const now = this.clock.now().toISOString();
 
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: raw.id, organization_id: org,
       step_name: nodeId, step_index: 0, action: 'recall',
       // ADR-0118 D1: no person did this, so `actor_id` is null — never a
@@ -11541,7 +7187,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     const org = latest.organization_id ?? null;
     const now = this.clock.now().toISOString();
-    await this.engine.insert('sys_approval_action', await this.actionRow(latest, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(latest, {
       id: uid('aact'), request_id: latest.id, organization_id: org,
       // The request's own node, as the sweep's row: `actionRow` labels the step from the request.
       step_name: latest.flow_node_id ?? latest.current_step ?? null, step_index: 0, action: 'recall',
@@ -11587,6 +7233,24 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }, input);
   }
 
+  /**
+   * [#39155] Is the request the sweep's auto-decision just failed on still
+   * `pending`, re-read as the system? A read that fails answers with the
+   * decision's own failure, so the sweep logs that and no fallback runs on a
+   * request whose state is unknown.
+   */
+  private async stillPending(requestId: string, failure: unknown): Promise<boolean> {
+    let rows: unknown;
+    try {
+      rows = await this.engine.find('sys_approval_request', {
+        where: { id: requestId }, fields: ['id', 'status'], limit: 1, context: SYSTEM_CTX,
+      });
+    } catch {
+      throw failure;
+    }
+    return Array.isArray(rows) && (rows[0] as { status?: unknown } | undefined)?.status === 'pending';
+  }
+
   /** Execute the configured escalation action for one overdue request. */
   private async escalateRequest(raw: any, esc: any): Promise<void> {
     const action: string = esc.action ?? 'notify';
@@ -11605,7 +7269,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     let literalTarget = false;
     if (escalateTo) {
       try {
-        escalatees = withoutPlatformAdminAddress(await this.expandPositionUsers(escalateTo, raw.organization_id ?? null));
+        escalatees = withoutPlatformAdminAddress(await this.holders.expandPositionUsers(escalateTo, raw.organization_id ?? null));
       } catch { escalatees = []; }
       if (!escalatees.length) { escalatees = [escalateTo]; literalTarget = true; }
     }
@@ -11617,7 +7281,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // `notify` branch), and the audit row says why. A failed `sys_user` read
     // throws before the audit row, so the next sweep retries the request.
     const unresolved = action === 'reassign' && literalTarget
-      ? await this.reassignTargetRefusal(escalateTo!, raw.organization_id ?? null)
+      ? await this.holders.reassignTargetRefusal(escalateTo!, raw.organization_id ?? null)
       : undefined;
     if (unresolved !== undefined) escalatees = [];
     // [#25573] A step that sets `excludeSubmitter: true` is never escalated
@@ -11627,7 +7291,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // the SLA lapsed, as for a target that resolves to no one.
     let submitterLeftOff = false;
     if (action === 'reassign' && escalatees.length) {
-      const submitterSlots = await this.excludedSubmitterSlots(
+      const submitterSlots = await this.actors.excludedSubmitterSlots(
         parseJson<{ excludeSubmitter?: unknown } | null>(raw.node_config_json, null), raw.submitter_id,
       );
       const kept = escalatees.filter((slot) => !submitterSlots.includes(slot));
@@ -11643,7 +7307,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // action is in the comment. The notifications below forward no actor for
     // the same reason, and the auto-decision runs under SYSTEM_CTX, which
     // vouches for nobody, so it records nobody either.
-    await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
+    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: raw.id, organization_id: raw.organization_id ?? null,
       step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'escalate',
       actor_id: null,
@@ -11661,10 +7325,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (taken === 'reassign') {
       await this.engine.update('sys_approval_request', {
         id: raw.id, pending_approvers: escalatees.join(','), updated_at: now,
-        pending_approver_labels: await this.slateLabels(escalatees),
+        pending_approver_labels: await this.display.slateLabels(escalatees),
       }, { context: SYSTEM_CTX });
       await this.syncApproverIndex(raw.id, escalatees, raw.organization_id ?? null, now, platformAdminSlotOpened(raw.node_config_json));
-      await this.notify({
+      await this.notifier.notify({
         topic: 'approval.escalated',
         organizationId: raw.organization_id,
         audience: escalatees,
@@ -11674,19 +7338,48 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           title: 'approvalEscalatedTitle', body: 'approvalEscalatedBody', params: subject,
         }),
       });
-    } else if (action === 'auto_approve' || action === 'auto_reject') {
+    }
+    const autoDecision = action === 'auto_approve' || action === 'auto_reject';
+    // [#39155, ruling 7447189384] The auto-decision the sweep could not apply.
+    let notApplied = false;
+    if (taken !== 'reassign' && autoDecision) {
       // [#24753] The submitter hears this outcome from the submitter notice
       // below (`notifySubmitter`), which names the action taken — not a second
       // time from the decision's `approval.approved` / `approval.rejected`.
-      await this.decideAndResume(raw.id, {
-        decision: action === 'auto_approve' ? 'approve' : 'reject',
-        actorId: SLA_ACTOR_ID,
-        comment: 'SLA escalation',
-      }, SYSTEM_CTX, 'escalation');
-    } else {
+      try {
+        await this.decideAndResume(raw.id, {
+          decision: action === 'auto_approve' ? 'approve' : 'reject',
+          actorId: SLA_ACTOR_ID,
+          comment: 'SLA escalation',
+        }, SYSTEM_CTX, 'escalation');
+      } catch (err: any) {
+        // [#39155, ruling 7447189384] An auto-decision refused before it was
+        // recorded (the owning service's admission, a required decision
+        // output, a refused output type, a run that can no longer resume)
+        // leaves the request pending, and the single-shot marker above means
+        // no later sweep asks again. So the sweep takes the `notify` action
+        // instead, as for a reassign with no one to hand to: the pending
+        // approvers and the submitter are told the SLA lapsed, and the
+        // timeline says the automatic decision was not applied and why. The
+        // marker stays first and unchanged (ADR-0042 §1), and the action log
+        // is append-only, so the reason is a system line after it. Only a
+        // request that is STILL pending falls back: a decision recorded before
+        // its resume failed is decided, and throws as it always did.
+        if (!(await this.stillPending(raw.id, err))) throw err;
+        notApplied = true;
+        await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
+          id: uid('aact'), request_id: raw.id, organization_id: raw.organization_id ?? null,
+          step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'comment',
+          actor_id: null,
+          comment: autoDecisionNotAppliedText(action, err),
+          created_at: this.clock.now().toISOString(),
+        }), { context: SYSTEM_CTX });
+      }
+    }
+    if (taken !== 'reassign' && (!autoDecision || notApplied)) {
       // 'notify' (and a reassign with no one to hand to: no target, or one
-      // that resolves to no one)
-      await this.notify({
+      // that resolves to no one; and an auto-decision that was not applied)
+      await this.notifier.notify({
         topic: 'approval.sla_breached',
         organizationId: raw.organization_id,
         audience: [...pending, ...escalatees],
@@ -11699,7 +7392,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
 
     if (esc.notifySubmitter !== false && raw.submitter_id) {
-      await this.notify({
+      await this.notifier.notify({
         topic: 'approval.sla_breached',
         organizationId: raw.organization_id,
         audience: [String(raw.submitter_id)],
@@ -11707,7 +7400,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         about,
         text: (subject) => approvalNotificationText({
           title: 'approvalSlaBreachedSubmitterTitle', body: 'approvalSlaBreachedSubmitterBody',
-          params: { ...subject, action: taken },
+          params: { ...subject, action: notApplied ? 'notify' : taken },
         }),
       });
     }
@@ -11742,699 +7435,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const copy = { ...(record as Record<string, unknown>) };
     omitInternalFieldsFromWriteResponse(schema, copy);
     return copy;
-  }
-
-  // ── Display enrichment ───────────────────────────────────────
-
-  /**
-   * Resolve the schema-declared display field for an object, when the engine
-   * exposes schema metadata (`getSchema`). Falls back to common title-ish
-   * field names so plain `ApprovalEngine` fakes still enrich sensibly.
-   */
-  private resolveDisplayField(object: string): string | undefined {
-    try {
-      const schema: any = (this.engine as any).getSchema?.(object);
-      const fields = schema?.fields ?? {};
-      // [ADR-0079] `nameField` is the canonical primary-title pointer;
-      // `displayNameField` is the deprecated alias (still honored).
-      const declared = schema?.nameField ?? schema?.displayNameField;
-      if (declared && declared !== 'id' && fields[declared]) return declared;
-      for (const cand of ['name', 'title', 'subject', 'label']) {
-        if (fields[cand]) return cand;
-      }
-    } catch { /* schema unavailable — heuristics below still apply */ }
-    return undefined;
-  }
-
-  /**
-   * The fields {@link pickTitle} names a record by, in order: the declared
-   * display field, then the common title-ish names. The one list, read also by
-   * the free-text search's title arm ({@link recordsTitledWith}).
-   */
-  private static titleCandidates(displayField?: string): string[] {
-    return displayField
-      ? [displayField, 'name', 'title', 'subject', 'label']
-      : ['name', 'title', 'subject', 'label'];
-  }
-
-  private static pickTitle(rec: any, displayField?: string): string | undefined {
-    for (const f of ApprovalService.titleCandidates(displayField)) {
-      const v = rec?.[f];
-      if (v != null && String(v).trim() && f !== 'id') return String(v);
-    }
-    return undefined;
-  }
-
-  /**
-   * Batch-resolve `sys_user` display names for identifiers that may be user
-   * ids or emails. Best-effort — failures leave entries unresolved.
-   *
-   * [#23889] ⚠️ STORED COPIES: this answer is also written into rows, not only
-   * served per read — `sys_approval_request.pending_approver_labels` and
-   * `sys_approval_action.acted_as_label` (via {@link slotLabels}). A later
-   * narrowing of these names by the reader's `sys_user` field-level security,
-   * here or in `enrichRows` / `listActions`, does not reach those stored values:
-   * they must be narrowed (or rewritten) too.
-   */
-  private async resolveUserNames(identifiers: Array<string | null | undefined>): Promise<Map<string, string>> {
-    return (await this.readUserNames(identifiers)).names;
-  }
-
-  /**
-   * {@link resolveUserNames}, saying whether a `sys_user` read FAILED — which a
-   * per-read enrichment can ignore, and a STORED label cannot: an unresolved
-   * name after a failed read is not "this address names no account".
-   */
-  private async readUserNames(
-    identifiers: Array<string | null | undefined>,
-  ): Promise<{ names: Map<string, string>; failed: boolean }> {
-    const names = new Map<string, string>();
-    let failed = false;
-    const targets = Array.from(new Set(identifiers.filter(Boolean))) as string[];
-    if (!targets.length) return { names, failed };
-    try {
-      const users = await this.engine.find('sys_user', {
-        where: { id: { $in: targets } }, fields: ['id', 'name', 'email'],
-        limit: targets.length, context: SYSTEM_CTX,
-      });
-      for (const u of (users ?? []) as any[]) {
-        if (u?.id && (u.name || u.email)) names.set(String(u.id), String(u.name ?? u.email));
-      }
-    } catch { failed = true; }
-    const unresolvedEmails = targets.filter(t => !names.has(t) && t.includes('@'));
-    if (unresolvedEmails.length) {
-      try {
-        const users = await this.engine.find('sys_user', {
-          where: { email: { $in: unresolvedEmails } }, fields: ['email', 'name'],
-          limit: unresolvedEmails.length, context: SYSTEM_CTX,
-        });
-        for (const u of (users ?? []) as any[]) {
-          if (u?.email && u.name) names.set(String(u.email), String(u.name));
-        }
-      } catch { failed = true; }
-    }
-    return { names, failed };
-  }
-
-  /**
-   * [#23889] The display label of each slot address, in order: the account
-   * name {@link resolveUserNames} gives a slot that names a person (a user id,
-   * or an email an account carries), else the address as stored — a
-   * `position:` / `team:` literal, or an address no account answers to. When
-   * the `sys_user` read FAILED, a person slot's label is null (said once at
-   * `warn`), never its address: an address is the label of a slot that names
-   * no account, and a failed read has not shown that.
-   *
-   * The same resolver, under the same system read, that the approvals door
-   * names `pending_approver_names` and the timeline's hand-off parties with,
-   * and the same person/literal split (`type:value` literals are not looked
-   * up). So a label written from here tells a reader of the row nothing the
-   * approvals door does not already serve that reader for the same request;
-   * the generic data door serves the row to the same readers
-   * (`request-read-gate.ts`).
-   */
-  private async slotLabels(slots: readonly string[]): Promise<Array<string | null>> {
-    const persons = slots.filter((slot) => !!slot && !slot.includes(':'));
-    const { names, failed } = await this.readUserNames(persons);
-    if (failed) {
-      // A failed read is not an answer: a person slot gets no label (null) rather
-      // than its raw address frozen into a stored row, and the boot backfill
-      // (`display-label-backfill.ts`) fills it on the next boot.
-      this.logger?.warn?.(
-        '[approvals] the sys_user names for an approval display label could not be read — the label is left '
-        + 'empty and is filled by the display-label backfill on the next boot',
-        { slots: persons.length },
-      );
-    }
-    return slots.map((slot) => {
-      const name = names.get(slot);
-      if (name) return name;
-      // The platform administrators' slot names no person, so it reads by what it is.
-      if (isPlatformAdminAddress(slot)) return enMessages.approvalPlatformAdminSlotLabel;
-      const isPerson = !!slot && !slot.includes(':');
-      return failed && isPerson ? null : slot;
-    });
-  }
-
-  /**
-   * [#23889] `sys_approval_request.pending_approver_labels` for a slate: each
-   * slot's {@link slotLabels} label in slate order, joined with ", "; null for
-   * an empty slate, as the slate itself is cleared, and null when any slot's
-   * name could not be read (the boot backfill retries). Written beside
-   * `pending_approvers` on every write that sets it, so the two describe the
-   * same slate.
-   */
-  private async slateLabels(slate: readonly string[]): Promise<string | null> {
-    if (!slate.length) return null;
-    return slateLabelOf(await this.slotLabels(slate));
-  }
-
-  /**
-   * [#23889] One `sys_approval_action` row for `request`: the caller's columns,
-   * plus what an action list shows without a join, copied from the request the
-   * action belongs to. Every writer of the decision log builds its row here:
-   *
-   *  - `step_label` — the request's step label by `requestDisplayLabels`: its
-   *    `current_step_label`, else (a row opened before that column) the same
-   *    chain the approvals door serves;
-   *  - `object_name` + `record_id` — the request's pointer pair;
-   *  - `acted_as_label` — `acted_as` labelled by {@link slotLabels}; null when
-   *    `acted_as` is, or when the slot's name could not be read.
-   *
-   * Every value is a column of the request the row's readers already read
-   * (the decision log is served only where its request is,
-   * `bindRequestChildReadGates`), or a name the approvals door already serves
-   * them for it.
-   */
-  private async actionRow(request: any, action: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const actedAs = typeof action.acted_as === 'string' && action.acted_as ? action.acted_as : null;
-    const stepLabel = request ? requestDisplayLabels(request).current_step_label ?? null : null;
-    return {
-      ...action,
-      step_label: stepLabel,
-      object_name: request?.object_name ?? null,
-      record_id: request?.record_id ?? null,
-      // Null when the slot's name could not be read: the boot backfill retries.
-      acted_as_label: actedAs ? (await this.slotLabels([actedAs]))[0] : null,
-    };
-  }
-
-  /**
-   * Reference-typed fields (key + TARGET OBJECT) of an object's schema.
-   *
-   * The target is read through `referenceTargetOf` — the spec's single arbiter
-   * of "what does this field point at" — and NOT through the materialized
-   * `reference` carrier. For `user` the two differ, and the contract is
-   * explicit about which one answers: `IMPLICIT_REFERENCE_TARGETS`
-   * (`@objectstack/spec/data`) declares the target of a `user` field "a
-   * CONSTANT OF THE TYPE, so `reference` on a `user` field materializes that
-   * constant; it does not supply it. Metadata authored without it
-   * (hand-written JSON, an AI author, a Studio form) is fully specified, not
-   * under-specified." Gating on the carrier therefore dropped the spelling the
-   * contract calls COMPLETE: a `{ type: 'user' }` field with no `reference`
-   * was left out of inbox display enrichment with no refusal and no
-   * diagnostic, so the reviewer read a raw user id where every other reference
-   * field showed a name (Framework#4443 / cloud#983 is the same defect at the
-   * expand gate, fixed there by the same arbiter).
-   *
-   * The type gate stays the three types this enrichment has always carried.
-   * `tree` is a reference type too but is deliberately not added here: it takes
-   * an author-chosen target, so admitting it would widen what the inbox
-   * resolves rather than repair what it silently dropped.
-   *
-   * `referenceTargetOf` reads the carrier through `referenceCarrierOf`, so the
-   * unreadable-carrier behaviour below is unchanged. That carrier is read
-   * through the ONE arbiter instead of a truthiness gate: `String()` on an
-   * object-valued `reference` produced the literal target name
-   * `'[object Object]'`, and the sole consumer below hands the target straight
-   * to `engine.find(<object name>)` — so an unreadable carrier became a query
-   * for an object that can never exist, swallowed by that consumer's own
-   * `catch`. Absence is the contract's answer (`FieldSchema.reference` is an
-   * optional STRING) and is what this yields.
-   *
-   * The throw is caught PER FIELD, which is the deliberate difference between
-   * this reader and the cascade seams in `@objectstack/objectql` that let the
-   * arbiter propagate: those assert something positive about the schema on a
-   * write path, while this is a best-effort display enrichment whose outer
-   * `catch` returns `[]` — letting the throw reach it would drop EVERY
-   * reference field of the object over one unreadable carrier. The entry is
-   * dropped rather than pushed with the target absent because the consumer
-   * uses it as the object name argument and has nothing to do with an entry
-   * that carries none. The warning names THIS reader, because the message the
-   * arbiter throws names itself.
-   */
-  private resolveLookupFields(object: string): Array<{ key: string; reference: string }> {
-    try {
-      const schema: any = (this.engine as any).getSchema?.(object);
-      const fields = schema?.fields ?? {};
-      const out: Array<{ key: string; reference: string }> = [];
-      for (const [key, f] of Object.entries<any>(fields)) {
-        if (f?.type !== 'lookup' && f?.type !== 'master_detail' && f?.type !== 'user') continue;
-        let reference: string | undefined;
-        try {
-          reference = referenceTargetOf(f);
-        } catch (err: any) {
-          this.logger?.warn?.(
-            `[approvals] ApprovalService.resolveLookupFields: reference field "${object}.${key}" `
-            + `left out of inbox display enrichment: ${err?.message ?? err}`,
-          );
-          continue;
-        }
-        if (reference) out.push({ key, reference });
-      }
-      return out;
-    } catch { return []; }
-  }
-
-  /**
-   * [#22738] May `payload_display` carry a title read from `target`, the object
-   * a snapshot's lookup points at? Asked of the spec's one exposure decision
-   * (ADR-0049) for `get`, the read `GET /data/{target}/{id}` performs and the
-   * operation the data door's `$expand` and the dataset door's labels ask of
-   * the same target. It takes no caller: the read runs under a system context.
-   * [#23618] What is SERVED from that read is the reader's: the title is picked
-   * from the target as served to the reader ({@link titlesAsServed}).
-   * [#23637] And only for a target record the reader may read, asked as the
-   * reader after this gate ({@link ApprovalService.enrichRows}).
-   *
-   * A refused target is not read, so its key gets no display value and the
-   * snapshot's stored id stands, the answer a deleted target already gets. A
-   * declaration that cannot be read withholds too (fail-closed, at `warn`).
-   */
-  private servesPayloadDisplayTarget(target: string): boolean {
-    let enable: EnableLike | null | undefined;
-    try {
-      enable = (this.engine as any).getSchema?.(target)?.enable;
-    } catch (err: any) {
-      this.logger?.warn?.(
-        `[approvals] ApprovalService.enrichRows: the API exposure declaration of "${target}" could not be read, `
-        + `so its titles are not resolved and the stored ids stand (fail-closed): ${err?.message ?? err}`,
-      );
-      return false;
-    }
-    return canServeApiOperation(enable, 'get');
-  }
-
-  /**
-   * [#23637] The lookup-target objects of `objects` the reader may read at all,
-   * by the security service's object-level read admission, asked once per
-   * object before any of them is read as the reader
-   * ({@link ApprovalService.enrichRows}).
-   *
-   * A refused object is not read as the reader: its keys get no display value,
-   * exactly as its refused caller-scoped read would answer, and it logs no
-   * denial for a read the reader never asked for. ⛔ It is asked with the
-   * reader's own envelope (minus the operation-private keys, as
-   * `resolveReadableParentIds` sends it): no second derivation of authority,
-   * and no muting of the middleware's log.
-   *
-   * It only ever NARROWS what is read: an admitted object is still read as the
-   * reader, and that read still decides sharing, row-level rules and every gate
-   * after the object-level arms. Fails CLOSED: an admission that throws (said
-   * at `warn`, a fault rather than a denial), or answers anything but `true`,
-   * refuses that object. With no security service composed, or one without the
-   * optional `canReadObject`, every object is left to the caller-scoped read,
-   * which still decides, so the absence can never widen the answer.
-   */
-  private async admittedTargetObjects(objects: readonly string[], context: ExecutionContext): Promise<string[]> {
-    let admission: ObjectReadAdmission | null | undefined;
-    try {
-      admission = this.objectReadAdmission?.();
-    } catch {
-      admission = undefined;
-    }
-    const canReadObject = admission?.canReadObject;
-    if (typeof canReadObject !== 'function') return [...objects];
-    const envelope = withoutOperationPrivateKeys((context ?? {}) as Record<string, unknown>);
-    const admitted: string[] = [];
-    for (const object of objects) {
-      try {
-        // `=== true`: an answer that is not a plain yes refuses (fail closed).
-        if ((await canReadObject.call(admission, object, { ...envelope } as SecurityContext)) === true) {
-          admitted.push(object);
-        }
-      } catch (err: any) {
-        this.logger?.warn?.(
-          `[approvals] ApprovalService.enrichRows: the object-level read admission for "${object}" failed, `
-          + `so its titles are not resolved and the stored ids stand (fail-closed): ${err?.message ?? err}`,
-        );
-      }
-    }
-    return admitted;
-  }
-
-  /**
-   * Field key → display label for an object's schema. Lets the inbox summary
-   * show a human field name ("考核状态") instead of a title-cased machine key
-   * ("Assessment Status"). For a single-locale project the schema label already
-   * IS the localized string; symmetric with `resolveDisplayField`/lookup
-   * resolution that power `payload_display`.
-   */
-  private resolveFieldLabels(object: string): Record<string, string> {
-    try {
-      const schema: any = (this.engine as any).getSchema?.(object);
-      const fields = schema?.fields ?? {};
-      const out: Record<string, string> = {};
-      for (const [key, f] of Object.entries<any>(fields)) {
-        if (f?.label) out[key] = String(f.label);
-      }
-      return out;
-    } catch { return {}; }
-  }
-
-  /**
-   * The subject records' titles and their objects' labels, keyed
-   * `"<object> <id>"` and by object name: the LIVE half of how the approvals
-   * list names a request's record ({@link ApprovalService.enrichRows} sets
-   * `record_title` and `object_label` from it, then falls back to the reader's
-   * redacted payload snapshot for a title this read did not find).
-   *
-   * Batched: one read per object. Best-effort — an unregistered object or a
-   * failed read leaves its entries unset.
-   *
-   * [#23594] Narrowed by the READER, with the answer that narrows the payload
-   * snapshot (`served`, {@link ApprovalService.servedSubjectFields}). The record
-   * is read under the system context — the approver routinely has no read on
-   * the subject object at all (#7497 ruling C: record access stays with object
-   * permissions, sharing and row-level rules) — so the read itself narrows
-   * nothing. The title is therefore picked from the record AS SERVED to this
-   * reader: `redactSnapshot` keeps exactly the fields the snapshot keeps, the
-   * snapshot fallback already picks from the redacted snapshot, and a display
-   * field the reader may not read, or is served masked, gives no title — the
-   * shape the redaction gives that field in the payload. A field the reader
-   * may be served still names the record. This narrows only; nothing here
-   * grants a reader anything.
-   *
-   * [#26181] A notification body names the record by the same rule, asked as
-   * each recipient ({@link ApprovalService.subjectNamesFor}).
-   */
-  private async resolveSubjectDisplays(
-    byObject: ReadonlyMap<string, ReadonlySet<string>>,
-    served: ReadonlyMap<string, string[] | undefined>,
-  ): Promise<{ titles: Map<string, string>; objectLabels: Map<string, string> }> {
-    const titles = new Map<string, string>();
-    const objectLabels = new Map<string, string>();
-    for (const [object, idSet] of byObject) {
-      const label = this.objectLabelOf(object);
-      if (label) objectLabels.set(object, label);
-      try {
-        await this.titlesAsServed(object, idSet, served.get(object), titles);
-      } catch { /* object may be unregistered — the caller's fallback applies */ }
-    }
-    return { titles, objectLabels };
-  }
-
-  /**
-   * [#23594 / #23618] Title the `ids` of `object` into `into` (keyed
-   * `"<object> <id>"`), each picked from the record AS SERVED to the reader:
-   * `readable` is the reader's served fields for `object`
-   * ({@link ApprovalService.servedFields}), and `redactSnapshot` keeps exactly
-   * the fields the payload snapshot keeps, so a display field the reader may
-   * not read, or is served masked, gives no title, while a field the reader may
-   * be served still names the record. `undefined` is the seam's pass-through.
-   *
-   * The ONE spelling of how an approval read titles a record, shared by the
-   * subject's `record_title` ({@link ApprovalService.resolveSubjectDisplays})
-   * and the lookup targets' `payload_display` ({@link ApprovalService.enrichRows}).
-   * The records are read under the system context, so the read narrows nothing
-   * (#7497 ruling C: record access stays with object permissions, sharing and
-   * row-level rules); only what is served from it is narrowed. Which `ids` are
-   * read is the caller's: the subject's are every request's record, the
-   * targets' only those the reader may read ([#23637], {@link enrichRows}).
-   * Throws what the read throws; each caller keeps its own best-effort catch.
-   */
-  private async titlesAsServed(
-    object: string,
-    ids: Iterable<string>,
-    readable: string[] | undefined,
-    into: Map<string, string>,
-  ): Promise<void> {
-    const list = Array.from(ids);
-    const displayField = this.resolveDisplayField(object);
-    const recs = await this.engine.find(object, {
-      where: { id: { $in: list } }, limit: list.length, context: SYSTEM_CTX,
-    });
-    for (const rec of (recs ?? []) as any[]) {
-      const title = ApprovalService.titleAsServed(rec, displayField, readable);
-      if (rec?.id && title) into.set(`${object} ${rec.id}`, title);
-    }
-  }
-
-  /**
-   * The title of `rec` as served to a reader whose served fields are
-   * `readable` (`undefined`: the seam's pass-through): picked from the record
-   * after `redactSnapshot` keeps only those fields. Shared by
-   * {@link titlesAsServed} and a notification's per-recipient name
-   * ({@link subjectNamesFor}).
-   */
-  private static titleAsServed(rec: any, displayField: string | undefined, readable: string[] | undefined): string | undefined {
-    const asServed = readable === undefined ? rec : redactSnapshot(rec, readable).payload;
-    return ApprovalService.pickTitle(asServed, displayField);
-  }
-
-  /**
-   * An object's schema label, or `undefined` — the one spelling of "the
-   * object's label" the inbox row ({@link ApprovalService.resolveSubjectDisplays})
-   * and every notification body (`notify()`) share. A schema that cannot be read has no label (the label is optional).
-   */
-  private objectLabelOf(object: string): string | undefined {
-    try {
-      const schema: any = (this.engine as any).getSchema?.(object);
-      return schema?.label ? String(schema.label) : undefined;
-    } catch { return undefined; }
-  }
-
-  /**
-   * [#26181 ruling A′] The name each of `recipients` reads for the record
-   * `about` names in a notification body, the `{{record}}` beside the object's
-   * label: its display title (ADR-0079 `nameField`,
-   * {@link resolveDisplayField}) as THAT recipient may read it, else the
-   * record id. Each notification is delivered to one named recipient — the
-   * bell row and the e-mail alike — so, unlike the token-bearing action-link
-   * pages (`action-link-pages.ts`), it has a reader to narrow for.
-   *
-   * The inbox's own rule, asked as the recipient rather than the reading
-   * caller ({@link resolveSubjectDisplays}): the record is read under the
-   * system context (#7497 ruling C), and the title is picked from it AS SERVED
-   * to the recipient ({@link titleAsServed} over their {@link servedFields}
-   * answer), so a title field the recipient may not read, or is served
-   * masked, gives the id. So does a record with no title, one that cannot be
-   * read, and a recipient whose envelope cannot be resolved (at `warn`): every
-   * failure falls back to the id, never to a title.
-   *
-   * Cost: one record read per notice, and one envelope resolution
-   * ({@link recipientContext}) plus one field-visibility ask per recipient —
-   * only when a field-visibility source is composed and the record has a title
-   * at all. A notice reaches one recipient at most call sites, and a slate at
-   * the others; the envelope is the one the administrators' slate already
-   * resolves per member ({@link organizationAdministrators}).
-   */
-  private async subjectNamesFor(
-    about: { readonly object: string; readonly recordId: string },
-    recipients: readonly string[],
-    organizationId: string | undefined,
-  ): Promise<Map<string, string>> {
-    const names = new Map<string, string>();
-    const displayField = this.resolveDisplayField(about.object);
-    let record: any;
-    try {
-      const rows = await this.engine.find(about.object, {
-        where: { id: about.recordId }, limit: 1, context: SYSTEM_CTX,
-      });
-      record = Array.isArray(rows) ? rows[0] : undefined;
-    } catch (err: any) {
-      this.logger?.warn?.('[approvals] the record a notification names could not be read — it is named by its id', {
-        object: about.object, error: err?.message ?? String(err),
-      });
-      return names;
-    }
-    if (!record || !ApprovalService.titleAsServed(record, displayField, undefined)) return names;
-    // No field-visibility source: the seam's pass-through (`servedFields`
-    // answers `undefined` for every caller), so every recipient reads the title
-    // the inbox serves them, and no envelope needs resolving to say so.
-    const authority = this.fieldVisibility;
-    const narrows = !!authority && typeof authority.getReadableFields === 'function';
-    for (const recipient of recipients) {
-      try {
-        const context = narrows ? await this.recipientContext(recipient, organizationId) : undefined;
-        if (narrows && !context) continue;
-        const readable = context ? (await this.servedFields([about.object], context)).get(about.object) : undefined;
-        const title = ApprovalService.titleAsServed(record, displayField, readable);
-        if (title) names.set(recipient, title);
-      } catch (err: any) {
-        this.logger?.warn?.('[approvals] what a notification recipient may read could not be resolved — the record is named by its id', {
-          object: about.object, recipient, error: err?.message ?? String(err),
-        });
-      }
-    }
-    return names;
-  }
-
-  /**
-   * [#26181] The envelope `recipient` reads with in the request's
-   * organization, built as the `@mention` recipient gate (`plugin-audit`)
-   * builds a mentioned user's: their own grants by the resolver every request
-   * envelope comes from (`resolveUserAuthzGrants`), with the organization kept
-   * only while `vetOrganizationClaim` — the session arm of
-   * `resolveAuthzContext` — backs it, under every posture since ADR-0093 D8.1
-   * was amended (the posture argument is no longer read). An e-mail
-   * address names the account that carries it; one that no account carries
-   * has no envelope (`undefined`).
-   */
-  private async recipientContext(
-    recipient: string,
-    organizationId: string | undefined,
-  ): Promise<ExecutionContext | undefined> {
-    let userId = recipient;
-    if (recipient.includes('@')) {
-      const rows = await this.engine.find('sys_user', {
-        where: { email: recipient }, fields: ['id'], limit: 1, context: SYSTEM_CTX,
-      });
-      const id = Array.isArray(rows) ? (rows[0] as any)?.id : undefined;
-      if (id == null || String(id) === '') return undefined;
-      userId = String(id);
-    }
-    let grants = await resolveUserAuthzGrants(this.engine, userId, organizationId ? { tenantId: organizationId } : {});
-    const tenantId = vetOrganizationClaim(
-      organizationId, grants.accessible_org_ids, this.tenancyPosture?.() as TenancyPosture | undefined,
-    );
-    if (organizationId && !tenantId) grants = await resolveUserAuthzGrants(this.engine, userId, {});
-    return { ...grants, userId, ...(tenantId ? { tenantId } : {}) } as unknown as ExecutionContext;
-  }
-
-  /**
-   * Attach inbox display fields to rows so clients never render a raw
-   * identifier: `record_title`, `submitter_name`, `object_label`,
-   * `pending_approver_names` (user-id approvers, and the platform
-   * administrators' slot by its label), `payload_display`
-   * (lookup foreign keys in the snapshot → referenced record titles), and
-   * `payload_labels` (snapshot field keys → the target object's field labels).
-   * Batched: one query per distinct object (target + referenced) plus one
-   * `sys_user` lookup. Best-effort — a deleted record falls back to the
-   * payload snapshot, and any failure leaves the field unset rather than
-   * failing the list. [#22738] A referenced object whose declared exposure
-   * does not serve `get` is not read ({@link servesPayloadDisplayTarget}).
-   * [#23594] `record_title` is narrowed by the reader's `served` fields, the
-   * answer the payload was redacted by ({@link resolveSubjectDisplays}).
-   * [#23618] So is every `payload_display` title, by the reader's served fields
-   * on the TARGET object: the lookup keys come from the already-redacted
-   * snapshot, and the record a readable key points at is titled from the target
-   * as served to `context`'s caller ({@link titlesAsServed}). A target display
-   * field the reader may not be served gives that key no display value, so the
-   * snapshot's stored id stands — the answer a deleted or exposure-refused
-   * target gets. The targets' answers are asked through
-   * {@link servedFields} into `served`, once per object per read, so a target
-   * that is also a subject object reuses the subject's answer.
-   * [#23637] And only a target RECORD the reader may read is titled at all:
-   * the readable ids come from `resolveReadableParentIds` (`@objectstack/core`),
-   * the one caller-scoped "which of these records may this caller read" answer
-   * the parent-derived read gates ask, so the target object's object-level
-   * read, sharing and row-level rules decide, as they do for the data door's
-   * `$expand`. One ask per target object per read, of the objects the
-   * security service's object-level read admission admits
-   * ({@link ApprovalService.admittedTargetObjects}), so an object the reader may
-   * not read at all is not read as the reader. An unreadable target gets
-   * no display value and its stored id stands, as a deleted one does. The
-   * SUBJECT is not asked: its title and snapshot are served whatever the
-   * reader's access to the subject record (#7497 ruling C, #10749).
-   */
-  private async enrichRows(
-    rows: ApprovalRequestRow[],
-    served: Map<string, string[] | undefined>,
-    context: ExecutionContext,
-  ): Promise<void> {
-    if (!rows.length) return;
-
-    // Record titles + object labels, batched per object.
-    const byObject = new Map<string, Set<string>>();
-    for (const r of rows) {
-      if (!r.object_name || !r.record_id) continue;
-      let set = byObject.get(r.object_name);
-      if (!set) { set = new Set(); byObject.set(r.object_name, set); }
-      set.add(r.record_id);
-    }
-    const { titles, objectLabels } = await this.resolveSubjectDisplays(byObject, served);
-
-    // Lookup foreign keys inside payload snapshots → referenced record titles.
-    const lookupFieldsByObject = new Map<string, Array<{ key: string; reference: string }>>();
-    // Field key → label per object, for the snapshot summary's field names.
-    const fieldLabelsByObject = new Map<string, Record<string, string>>();
-    for (const object of byObject.keys()) {
-      const lookups = this.resolveLookupFields(object);
-      if (lookups.length) lookupFieldsByObject.set(object, lookups);
-      const labels = this.resolveFieldLabels(object);
-      if (Object.keys(labels).length) fieldLabelsByObject.set(object, labels);
-    }
-    const refIds = new Map<string, Set<string>>();
-    for (const r of rows) {
-      const lookups = lookupFieldsByObject.get(r.object_name);
-      const payload: any = r.payload;
-      if (!lookups || !payload || typeof payload !== 'object') continue;
-      for (const { key, reference } of lookups) {
-        const v = payload[key];
-        if (v == null || typeof v === 'object' || !String(v).trim()) continue;
-        let set = refIds.get(reference);
-        if (!set) { set = new Set(); refIds.set(reference, set); }
-        set.add(String(v));
-      }
-    }
-    const refTitles = new Map<string, string>();
-    const exposed = Array.from(refIds.keys()).filter((object) => this.servesPayloadDisplayTarget(object));
-    // [#23637] Only the target RECORDS the reader may read are titled: the
-    // platform's one caller-scoped row-access answer, one ask per target object
-    // per read, of the objects the reader may read at all. An object the reader
-    // may not read, a row its sharing or row-level rules hide, and a deleted
-    // record all come back absent, so that key gets no display value and the
-    // snapshot's stored id stands.
-    const admitted = await this.admittedTargetObjects(exposed, context);
-    const readableIds = await resolveReadableParentIds(
-      this.engine,
-      context,
-      new Map(admitted.map((object) => [object, refIds.get(object)!])),
-    );
-    const targets = admitted.filter((object) => (readableIds.get(object)?.size ?? 0) > 0);
-    await this.servedFields(targets, context, served);
-    for (const object of targets) {
-      try {
-        await this.titlesAsServed(object, readableIds.get(object)!, served.get(object), refTitles);
-      } catch { /* referenced object unreadable — leave unresolved */ }
-    }
-
-    // Display names for submitters AND user-id approvers in one lookup.
-    // `position:<p>` (and other `type:value` literals) are already readable.
-    const userIdentifiers: Array<string | null | undefined> = [];
-    for (const r of rows) {
-      userIdentifiers.push(r.submitter_id);
-      for (const a of r.pending_approvers ?? []) {
-        if (a && !a.includes(':')) userIdentifiers.push(a);
-      }
-    }
-    const names = await this.resolveUserNames(userIdentifiers);
-    // The platform administrators' slot, labelled in the reader's language.
-    const platformSlotLabel = this.readerLabels(context)
-      ?.sentence(approvalMessageKey('approvalPlatformAdminSlotLabel'), {}) ?? enMessages.approvalPlatformAdminSlotLabel;
-
-    for (const r of rows as any[]) {
-      const title = titles.get(`${r.object_name} ${r.record_id}`)
-        ?? ApprovalService.pickTitle(r.payload, undefined);
-      if (title) r.record_title = title;
-      const name = r.submitter_id ? names.get(String(r.submitter_id)) : undefined;
-      if (name) r.submitter_name = name;
-      const label = objectLabels.get(r.object_name);
-      if (label) r.object_label = label;
-
-      const approverNames: Record<string, string> = {};
-      for (const a of r.pending_approvers ?? []) {
-        const n = names.get(String(a));
-        if (n) approverNames[a] = n;
-        else if (isPlatformAdminAddress(String(a))) approverNames[a] = platformSlotLabel;
-      }
-      if (Object.keys(approverNames).length) r.pending_approver_names = approverNames;
-
-      const lookups = lookupFieldsByObject.get(r.object_name);
-      if (lookups && r.payload && typeof r.payload === 'object') {
-        const display: Record<string, string> = {};
-        for (const { key, reference } of lookups) {
-          const v = (r.payload as any)[key];
-          if (v == null) continue;
-          const t = refTitles.get(`${reference} ${String(v)}`);
-          if (t) display[key] = t;
-        }
-        if (Object.keys(display).length) r.payload_display = display;
-      }
-
-      // Field labels for the snapshot keys the summary renders (only keys
-      // actually present in the payload — a deleted field's label is noise).
-      const fieldLabels = fieldLabelsByObject.get(r.object_name);
-      if (fieldLabels && r.payload && typeof r.payload === 'object') {
-        const labels: Record<string, string> = {};
-        for (const key of Object.keys(r.payload as Record<string, unknown>)) {
-          const l = fieldLabels[key];
-          if (l) labels[key] = l;
-        }
-        if (Object.keys(labels).length) r.payload_labels = labels;
-      }
-    }
   }
 
   // ── Pending-approver index (issue #1745) ─────────────────────
@@ -12551,79 +7551,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   // ── Read API ─────────────────────────────────────────────────
 
-  /**
-   * [#11040] May the free-text pushdown carry an arm on the SNAPSHOT column,
-   * for THIS caller over THIS query's scope?
-   *
-   * `payload_json` is the one searched column whose contents the serve path
-   * masks per reader (`redactPayloads`, #10749). A predicate over it is
-   * evaluated by the driver against the column AT REST — unmasked, before
-   * anything is served — so for a caller whose view of the snapshot is masked,
-   * row membership answers questions about contents that caller may not read.
-   * The other four arms are columns of `sys_approval_request` itself, which
-   * every caller who can see the row reads whole; they are untouched. The
-   * served-text arms (`servedTextArms`) are decided per object by the same
-   * seam, so a record's title is searched only where it is served.
-   *
-   * ## The invariant this method exists to hold
-   *
-   * "This caller's view is masked" is read from **the same authority and the
-   * same per-caller call as the serve path** — `resolveReadableSnapshotFields`,
-   * asked as the CALLER (never `SYSTEM_CTX`). A second, independently derived
-   * notion of "redacted" — comparing the readable set against the object's
-   * schema, say — would be a fresh source of drift, and drift between the
-   * serve rule and the filter rule IS the defect this closes, reconstituted one
-   * layer down. So the only "not masked" answer accepted here is the one serve
-   * itself acts on: `undefined`, the seam's documented do-not-narrow branch.
-   * When the seam holds a concrete list the mask is IN FORCE, whether or not it
-   * happens to remove a key from any particular row — a row-dependent question
-   * no predicate can answer before rows exist.
-   *
-   * ## The two predicate-time cases
-   *
-   * Redaction is decided per ROW (each row names its own subject object, hence
-   * its own readable set), but a filter is built before any row exists:
-   *
-   *  - **authority absent** — `resolveReadableSnapshotFields` answers
-   *    `undefined` for EVERY object, so serve hands over every snapshot whole.
-   *    Keeping the arm leaks nothing serve does not already hand over, and this
-   *    is the shape every deployment that has not wired the security plugin
-   *    gets: search is byte-for-byte unchanged. Checked first, and that order
-   *    is load-bearing — see the object-scope note below.
-   *  - **authority wired** — the readable set is per object, so the arm is
-   *    admissible only for a scope of exactly one KNOWN object. With
-   *    `filter.object` present that object is known at predicate time and the
-   *    seam is asked about it directly. Absent, the query spans every object
-   *    and there is nothing sound to ask, so the arm is dropped.
-   *
-   * Dropping an arm is strictly NARROWING: it never refuses a query and never
-   * widens what comes back, so the fail-closed direction is cheap here and is
-   * taken rather than reaching for a per-object predicate machine to avoid it.
-   * Refusing the query outright would be the louder behaviour change, and is
-   * deliberately not what this does.
-   */
-  private async freeTextMayMatchSnapshot(
-    objectInScope: string | undefined,
-    context: ExecutionContext,
-  ): Promise<boolean> {
-    // Authority absent ⇒ serve narrows NOTHING, for every object. Must be
-    // tested before the object-scope test below: `resolveReadableSnapshotFields`
-    // also answers `undefined` for a BLANK object name, and reading that as
-    // "not masked" would hand the unfiltered query an arm on exactly the
-    // grounds that make it unanswerable.
-    const authority = this.fieldVisibility;
-    if (!authority || typeof authority.getReadableFields !== 'function') return true;
-    // Authority wired: the scope must be one known object, or nothing is sound.
-    const object = String(objectInScope ?? '').trim();
-    if (!object) return false;
-    // ⛔ Asked as the CALLER — the same question, of the same seam, that
-    // `redactPayloads` asks for this object on the way out.
-    const readable = await resolveReadableSnapshotFields(
-      authority, object, context, this.logger,
-    );
-    return readable === undefined;
-  }
-
   /** Filter type accepted by {@link listRequests} / {@link countRequests}. */
   private async buildRequestWhere(
     filter: {
@@ -12675,7 +7602,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // conditional: it is a predicate over contents the serve path masks per
       // reader. See `freeTextMayMatchSnapshot` for the rule and the invariant
       // that binds it to the serve seam.
-      if (await this.freeTextMayMatchSnapshot(filter?.object, context)) {
+      if (await this.display.freeTextMayMatchSnapshot(filter?.object, context)) {
         arms.push({ payload_json: { $contains: q } });
       }
       // The text the row SHOWS this caller — title, process label, object
@@ -12697,7 +7624,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * The free-text arms over what an inbox row SHOWS the caller: the record's
    * title, the process label, the object label and the requester's name. None
    * of them is a column the predicate can test as served — each is resolved
-   * when the row is served ({@link enrichRows}, `localizeRequestLabels`) — so
+   * when the row is served (`ApprovalDisplay.enrichRows`, `localizeRequestLabels`) — so
    * each is resolved here FIRST, as THIS caller is served it, to the machine
    * values that name it, and the arm is an `$in` over those values:
    *
@@ -12709,7 +7636,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *    translation is never found by the stored text they are not shown);
    *  - **object label** — `readerLabels`' pick, else the schema label: the pair
    *    the row's `object_label` is set from;
-   *  - **requester name** — {@link resolveUserNames}, the row's
+   *  - **requester name** — `ApprovalDisplay.resolveUserNames`, the row's
    *    `submitter_name` resolver, over the scope's submitters;
    *  - **record title** — {@link recordsTitledWith}, per subject object.
    *
@@ -12719,7 +7646,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * Every label is computed by the function the serve path computes it with,
    * for the same caller; the title is narrowed by
    * `resolveReadableSnapshotFields`, asked as the CALLER, the answer
-   * {@link redactPayloads} and the served `record_title` read. A label this
+   * `ApprovalDisplay.redactPayloads` and the served `record_title` read. A label this
    * cannot resolve for the caller adds no arm: narrowing, never widening.
    *
    * ## The scope read
@@ -12775,7 +7702,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
     const oneOf = (values: string[]) => (values.length === 1 ? values[0] : { $in: values });
     const arms: any[] = [];
-    const labels = this.readerLabels(context);
+    const labels = this.display.readerLabels(context);
 
     // Process label: the picked translation, else the stored column.
     const pickedMatch: string[] = [];
@@ -12791,12 +7718,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     // Object label: the picked translation, else the schema label.
     const objects = Array.from(records.keys()).filter((object) =>
-      (labels?.objectLabel(object) ?? this.objectLabelOf(object))?.includes(q));
+      (labels?.objectLabel(object) ?? this.display.objectLabelOf(object))?.includes(q));
     if (objects.length) arms.push({ object_name: oneOf(objects) });
 
     // Requester name: the resolver `submitter_name` is served from.
     if (submitters.size) {
-      const names = await this.resolveUserNames(Array.from(submitters));
+      const names = await this.display.resolveUserNames(Array.from(submitters));
       const named = Array.from(submitters).filter((s) => names.get(s)?.includes(q));
       if (named.length) arms.push({ submitter_id: oneOf(named) });
     }
@@ -12804,7 +7731,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // Record title: as served to this caller, per subject object.
     const served = new Map<string, string[] | undefined>();
     for (const [object, ids] of records) {
-      const readable = (await this.servedFields([object], context, served)).get(object);
+      const readable = (await this.display.servedFields([object], context, served)).get(object);
       const titled = await this.recordsTitledWith(object, ids, readable, q);
       if (titled.length) arms.push({ object_name: object, record_id: oneOf(titled) });
     }
@@ -12813,9 +7740,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   /**
    * The `ids` of `object` whose title AS SERVED to the reader holds `q`:
-   * {@link titleAsServed} over the reader's served fields (`readable`,
+   * `ApprovalDisplay.titleAsServed` over the reader's served fields (`readable`,
    * `undefined` the seam's pass-through), the function the served
-   * `record_title` is picked by ({@link titlesAsServed}). So a title field the
+   * `record_title` is picked by (`ApprovalDisplay.titlesAsServed`). So a title field the
    * reader may not read, or reads masked, finds nothing, exactly as it names
    * nothing on serve.
    *
@@ -12834,9 +7761,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   ): Promise<string[]> {
     const list = Array.from(ids);
     if (!list.length) return [];
-    const displayField = this.resolveDisplayField(object);
+    const displayField = this.display.resolveDisplayField(object);
     const served = readable === undefined ? undefined : new Set(readable.map(String));
-    const candidates = ApprovalService.titleCandidates(displayField)
+    const candidates = ApprovalDisplay.titleCandidates(displayField)
       .filter((f) => f !== 'id' && (served === undefined || served.has(f)));
     if (!candidates.length) return [];
     const where: any = { id: list.length === 1 ? list[0] : { $in: list } };
@@ -12863,7 +7790,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const out: string[] = [];
     for (const rec of recs) {
       if (rec?.id == null) continue;
-      if (ApprovalService.titleAsServed(rec, displayField, readable)?.includes(q)) out.push(String(rec.id));
+      if (ApprovalDisplay.titleAsServed(rec, displayField, readable)?.includes(q)) out.push(String(rec.id));
     }
     return out;
   }
@@ -13028,8 +7955,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     target?: { object?: string | null; recordId?: string | null },
     caller?: ActingCaller | null,
   ): Promise<Set<string> | null> {
-    if (this.isOverrideActor(context, tenantOrg)) return null;
-    const who = caller === undefined ? await this.actingCaller(context) : caller;
+    if (this.actors.isOverrideActor(context, tenantOrg)) return null;
+    const who = caller === undefined ? await this.actors.actingCaller(context) : caller;
     // A tokenless/anonymous caller participates in nothing. Fail closed.
     if (!who) return new Set<string>();
 
@@ -13119,7 +8046,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *
    * Read-only is not enforced here and must not be: the decision paths
    * (`decideNode` / `reassign` / `recall` / `comment`) authorize on the pending
-   * approver slate, the submitter, or {@link ApprovalService.isOverrideActor},
+   * approver slate, the submitter, or {@link ApprovalActors.isOverrideActor},
    * none of which this tier touches. Seeing a request confers nothing.
    */
   private async addRecordReaderVisibleIds(
@@ -13268,7 +8195,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // what this caller actually participates in.
     // [#8652] The filter's own `object`/`recordId` is what names the target
     // record the read-only tier anchors on; without them nothing is widened.
-    const caller = await this.actingCaller(context);
+    const caller = await this.actors.actingCaller(context);
     if (!this.applyVisibility(where, await this.visibleRequestIds(context, tenantOrg, {
       object: filter?.object, recordId: filter?.recordId,
     }, caller))) return [];
@@ -13288,47 +8215,17 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     const rows = await this.engine.find('sys_approval_request', findOpts);
     const list = Array.isArray(rows) ? rows.map(rowFromRequest) : [];
-    if (Array.isArray(rows)) await this.projectWorkingTimeDue(rows, list);
+    if (Array.isArray(rows)) await this.actors.projectWorkingTimeDue(rows, list);
     // [#10749] Redact before enrichment — see `redactPayloads`. [#23594] The
     // snapshot and the subject title are narrowed by ONE answer for the reader;
     // [#23618] the lookup targets' titles by the same reader's answers for them.
-    const served = await this.servedSubjectFields(list, context);
-    this.redactPayloads(list, served);
-    await this.enrichRows(list, served, context);
-    const labels = this.readerLabels(context);
+    const served = await this.display.servedSubjectFields(list, context);
+    this.display.redactPayloads(list, served);
+    await this.display.enrichRows(list, served, context);
+    const labels = this.display.readerLabels(context);
     if (labels) for (const row of list) localizeRequestLabels(row, labels);
     this.attachViewers(list, context, caller);
     return list;
-  }
-
-  /**
-   * [#24863] The labels this read serves in the READER's locale
-   * (`ExecutionContext.locale`), picked through the deployment's `i18n`
-   * service from `flows.<flow>.label`, `flows.<flow>.approvals.<node_id>.label`
-   * and `objects.<object>.label`, or `undefined` when the read can pick none
-   * (no locale, no service). The one spelling of the pick, the fallback and
-   * the keys is `reader-locale-labels.ts`.
-   *
-   * A read, never a write: the stored `process_label` / `current_step_label`
-   * stay the authored snapshot, and a label nothing is picked for is served as
-   * the row already carries it. Asked on every door that serves a request to
-   * a reader: the list ({@link listRequests}: the inbox and the record's
-   * approval panel), and the get and a decision's echo ({@link loadRequest}),
-   * whose step progress ({@link attachFlowSteps}) names its steps the same way.
-   *
-   * [#35384] The engine is where an object's label is served from: its served
-   * definition and its packaged base, so a renamed object is named by its
-   * rename, as `/meta` names it.
-   */
-  private readerLabels(context: ExecutionContext): ReaderLabels | undefined {
-    let service: ReaderLabelI18n | undefined;
-    try {
-      service = this.i18nServiceSource?.();
-    } catch {
-      // The i18n service is optional and late-bound: the stored labels stand.
-      return undefined;
-    }
-    return readerLabelsFor(service, context?.locale, this.engine);
   }
 
   async countRequests(
@@ -13491,7 +8388,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const tenantOrg = (context as any)?.organizationId ?? context?.tenantId;
     const raw = await findRequestRow(this.engine, requestId, tenantOrg ?? null);
     if (!raw) return null;
-    const caller = await this.actingCaller(context);
+    const caller = await this.actors.actingCaller(context);
     // #3590: tenant scoping alone let any authenticated user read any request
     // — and, once decision attachments derived their access from the request
     // (#3580), its files too. Participation is the rest of the rule.
@@ -13522,7 +8419,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * second copy of it. `requestId` is the id the caller sent, so the refusal
    * is byte for byte the one a missing id gets.
    *
-   * The override actor ({@link isOverrideActor}, judged against the REQUEST's
+   * The override actor ({@link ApprovalActors.isOverrideActor}, judged against the REQUEST's
    * organization, exactly as each door judges it) is not asked: a platform
    * admin's override crosses the tenancy wall the read door keeps, and a system
    * context (the SLA sweep, the action link) acts on behalf of no reader. Both
@@ -13534,7 +8431,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     requestId: string,
     context: ExecutionContext,
   ): Promise<void> {
-    if (this.isOverrideActor(context, raw?.organization_id ?? null)) return;
+    if (this.actors.isOverrideActor(context, raw?.organization_id ?? null)) return;
     if (await this.requestRowForCaller(requestId, context, true)) return;
     throw new Error(`REQUEST_NOT_FOUND: ${requestId}`);
   }
@@ -13607,14 +8504,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (!read) return null;
     const { raw, caller } = read;
     const row = rowFromRequest(raw);
-    await this.projectWorkingTimeDue([raw], [row]);
+    await this.actors.projectWorkingTimeDue([raw], [row]);
     // [#10749] Redact before enrichment — see `redactPayloads`. [#23594] The
     // snapshot and the subject title are narrowed by ONE answer for the reader;
     // [#23618] the lookup targets' titles by the same reader's answers for them.
-    const served = await this.servedSubjectFields([row], context);
-    this.redactPayloads([row], served);
-    await this.enrichRows([row], served, context);
-    const labels = this.readerLabels(context);
+    const served = await this.display.servedSubjectFields([row], context);
+    this.display.redactPayloads([row], served);
+    await this.display.enrichRows([row], served, context);
+    const labels = this.display.readerLabels(context);
     if (labels) localizeRequestLabels(row, labels);
     await this.attachFlowSteps(row, labels, raw);
     await this.attachDecisionProgress(row, raw);
@@ -13720,7 +8617,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     for (const row of rows) {
       const pending = row.pending_approvers ?? [];
       const canOverride = row.status === 'pending'
-        && this.isOverrideActor(context, (row as any).organization_id ?? null, pending);
+        && this.actors.isOverrideActor(context, (row as any).organization_id ?? null, pending);
       (row as any).viewer = {
         can_act: row.status === 'pending' && !!caller && heldSlot(pending, caller.userId, caller) !== undefined,
         is_submitter: !!uid && row.submitter_id != null && String(row.submitter_id) === uid,
@@ -13759,7 +8656,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     try {
       const flowName = row.process_name?.startsWith('flow:') ? row.process_name.slice(5) : undefined;
       if (!flowName || typeof this.automation?.getFlow !== 'function') return;
-      const flow: any = await this.requestFlow(raw, flowName);
+      const flow: any = await this.runs.requestFlow(raw, flowName);
       if (!flow?.nodes?.length) return;
       const nodesById = new Map<string, any>(flow.nodes.map((n: any) => [n.id, n]));
       const run = await this.runStepRecord(row, flow);
@@ -13818,7 +8715,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * id, approvers, comments and field values are never served here; a reader
    * gets those only through that request's own read gate.
    *
-   * "Ended" is asked of the run itself ({@link runHasEnded}, the dead-run
+   * "Ended" is asked of the run itself (`ApprovalRuns.runHasEnded`, the dead-run
    * sweep's {@link TERMINAL_RUN_STATUSES}), and only for a request its
    * snapshot names a root run's (`__runRoot`, stamped at open): a `subflow`
    * body or a `map` item is a child run, and its end is not the end of the
@@ -13860,7 +8757,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           ?? (nodesById.get(nodeId)?.label || stored.get(nodeId) || nodeId);
       const runRoot = parseJson<any>(raw?.node_config_json, undefined)?.__runRoot === true;
       const ended = row.status !== 'pending' && runRoot && !flowHostsChildRuns(flow)
-        && await this.runHasEnded(row.flow_run_id, run.ranArmed);
+        && await this.runs.runHasEnded(row.flow_run_id, run.ranArmed);
       const route = flowRoute(row, flow, rows, label, ended);
       if (route) (row as any).flow_route = route;
     } catch { /* display-only — never fail the read */ }
@@ -13871,7 +8768,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * both its route and its steps: the run's request rows (read as the system,
    * see {@link attachFlowRoute}), the label each stored for its node, and
    * whether the run provably ran `flow`, the body armed now
-   * ({@link ranArmedBody}; a paused run is never witnessed, so it reads as
+   * (`ApprovalRuns.ranArmedBody`; a paused run is never witnessed, so it reads as
    * not known). `undefined` for a request no run opened, or when the rows
    * cannot be read: display-only, so the steps are then named by the armed
    * body, as before, and no route is served.
@@ -13892,41 +8789,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           stored.set(r.flow_node_id, r.current_step_label);
         }
       }
-      return { rows, stored, ranArmed: await this.ranArmedBody(row.flow_run_id, flow) };
+      return { rows, stored, ranArmed: await this.runs.ranArmedBody(row.flow_run_id, flow) };
     } catch {
       return undefined;
     }
-  }
-
-  /**
-   * [#35863] Whether the flow run `runId` has stopped for good, having run
-   * the body armed now: its status is one of {@link TERMINAL_RUN_STATUSES}
-   * and `ranArmed`, the run's durable body checksum equals the armed body's
-   * (`ranArmedBody`, `./run-body-witness.ts`, read by {@link runStepRecord}).
-   * `false` when there is no `getRun`, no such run, or a read throws:
-   * display-only, so an unreadable run is only ever "not known to have
-   * ended", never a failed read.
-   */
-  private async runHasEnded(runId: string, ranArmed: boolean): Promise<boolean> {
-    if (!ranArmed || typeof this.automation?.getRun !== 'function') return false;
-    try {
-      const run = await this.automation.getRun(runId);
-      const status = run?.status;
-      return !!status && TERMINAL_RUN_STATUSES.has(status);
-    } catch {
-      return false;
-    }
-  }
-
-  /**
-   * [#35863] Whether run `runId` provably ran `flow`, the body armed now: the
-   * content checksum its durable row records equals `flow`'s. The witness and
-   * its fail-closed cases live in `./run-body-witness.ts`; "not known" (a run
-   * that recorded no checksum, a reader without the two engine reads) is
-   * never a guess.
-   */
-  private ranArmedBody(runId: string, flow: unknown): Promise<boolean> {
-    return runRanArmedBody(this.automation, runId, flow);
   }
 
   async listActions(requestId: string, context: ExecutionContext): Promise<ApprovalActionRow[]> {
@@ -13950,7 +8816,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // addresses, not people, and resolve through the same batch only where an
     // address names an account: a user id, or an email an account carries. A
     // `type:value` literal (a position) is skipped and shows as the address.
-    const names = await this.resolveUserNames(
+    const names = await this.display.resolveUserNames(
       actions
         .flatMap(a => [a.actor_id, a.reassign_from, a.reassign_to])
         .filter(id => id && !id.includes(':')),
@@ -13994,101 +8860,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * to the reader by the door that read them.
    */
   async localizeActionRows(rows: Array<Record<string, unknown>>, context: ExecutionContext): Promise<void> {
-    const isSystemRow = (row: Record<string, unknown>): boolean => row.actor_id == null || row.actor_id === '';
-    const wantsStep = (row: Record<string, unknown>): boolean =>
-      'step_label' in row && typeof row.step_name === 'string' && row.step_name !== '';
-    const wantsNote = (row: Record<string, unknown>): boolean =>
-      isSystemRow(row) && (row.action === 'comment' || row.action === 'cancel') && typeof row.id === 'string';
-    const targets = rows.filter((row) => row && typeof row === 'object'
-      && typeof row.request_id === 'string' && row.request_id !== '' && (wantsStep(row) || wantsNote(row)));
-    if (targets.length === 0) return;
-    const labels = this.readerLabels(context);
-    if (!labels) return;
-
-    const requestIds = [...new Set(targets.map((row) => String(row.request_id)))];
-    const found = await this.engine.find('sys_approval_request', {
-      where: { id: requestIds.length === 1 ? requestIds[0] : { $in: requestIds } },
-      fields: ['id', 'process_name', 'node_config_json', 'cancel_reason', 'object_name', 'record_id'],
-      limit: requestIds.length,
-      context: SYSTEM_CTX,
-    });
-    const requests = new Map<string, any>();
-    for (const r of Array.isArray(found) ? found : []) if (r?.id != null) requests.set(String(r.id), r);
-
-    /** Each request's notes, keyed by the action row each one explains. */
-    const notes = new Map<string, (positionLabel: (name: string) => string | undefined) => string | undefined>();
-    const positions = new Set<string>();
-    for (const r of requests.values()) {
-      const snapshot = parseJson<unknown>(r.node_config_json, undefined);
-      const rescue = adminRescueNoteOf(snapshot);
-      if (rescue) {
-        for (const name of adminRescuePositions(rescue)) positions.add(name);
-        notes.set(rescue.action_id, (label) => adminRescueNoteText(rescue, labels.sentence, label));
-      }
-      const exclusion = submitterExclusionNoteOf(snapshot);
-      if (exclusion) notes.set(exclusion.action_id, () => submitterExclusionNoteText(exclusion, labels.sentence));
-      const noApprover = noApproverNoteOf(snapshot);
-      if (noApprover) {
-        for (const name of noApproverPositions(noApprover)) positions.add(name);
-        notes.set(noApprover.action_id, (label) => noApproverNoteText(noApprover, labels.sentence, label));
-      }
-    }
-    const positionLabels = positions.size > 0 ? await this.notePositionLabels([...positions], labels) : new Map<string, string>();
-    const positionLabel = (name: string): string | undefined => positionLabels.get(name);
-
-    for (const row of targets) {
-      const request = requests.get(String(row.request_id));
-      if (!request) continue;
-      if (wantsStep(row)) {
-        const flow = flowNameOfProcess(request.process_name);
-        const stepLabel = flow ? labels.stepLabel(flow, String(row.step_name)) : undefined;
-        if (stepLabel) row.step_label = stepLabel;
-      }
-      if (!wantsNote(row)) continue;
-      let text: string | undefined;
-      if (row.action === 'comment') {
-        text = notes.get(String(row.id))?.(positionLabel);
-      } else if (request.cancel_reason === RECORD_DELETED_CANCEL_REASON
-        && typeof request.object_name === 'string' && request.object_name
-        && request.record_id != null && request.record_id !== '') {
-        const object = String(request.object_name);
-        text = recordDeletedCancelNoteText(
-          { object: labels.objectLabel(object) ?? object, record: String(request.record_id) },
-          labels.sentence,
-        );
-      }
-      if (text) row.comment = text;
-    }
-  }
-
-  /**
-   * [#35418] The label a reader reads each of `positions` by: the reader's
-   * language pack (`positions.<name>.label`), else the position's declared
-   * `label` ({@link ApprovalServiceOptions.positionLabelSource}). A position
-   * neither answers is left out, and the note names it by its name. Display
-   * only: a failed read leaves the name standing, never fails the read.
-   *
-   * [#36308] With no `labels` (a caller who asked in no language, or the
-   * submitter's notice, whose pack half is rendered per recipient at
-   * delivery) only the declared label is read. The one resolver for every
-   * door that names a no-approver slot.
-   */
-  private async notePositionLabels(
-    positions: readonly string[],
-    labels: ReaderLabels | undefined,
-  ): Promise<Map<string, string>> {
-    const out = new Map<string, string>();
-    for (const name of positions) {
-      let label = labels?.positionLabel(name);
-      if (!label && this.positionLabelSource) {
-        try {
-          const declared = await this.positionLabelSource(name);
-          if (typeof declared === 'string' && declared.trim()) label = declared;
-        } catch { /* display-only — the name stands */ }
-      }
-      if (label) out.set(name, label);
-    }
-    return out;
+    return this.display.localizeActionRows(rows, context);
   }
 
   /**
@@ -14194,8 +8966,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   private async servesAnyRequest(context: ExecutionContext): Promise<boolean> {
     // `organizationId` is not on the envelope — see isOverrideActor().
     const tenantOrg = (context as any)?.organizationId ?? context?.tenantId ?? null;
-    if (this.isOverrideActor(context, tenantOrg)) return true;
-    const who = await this.actingCaller(context);
+    if (this.actors.isOverrideActor(context, tenantOrg)) return true;
+    const who = await this.actors.actingCaller(context);
     // A tokenless/anonymous caller participates in nothing. Fail closed.
     if (!who) return false;
     for (const probe of this.participantProbes(who, tenantOrg)) {

@@ -64,7 +64,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "ID de origen",
+        label: "Concedido mediante",
         help: "Nombre de la regla / ID del equipo cuando source != manual."
       },
       granted_by: {
@@ -313,7 +313,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_queues: {
-        label: "All"
+        label: "All",
+        emptyState: {
+          title: "Aún no hay colas",
+          message: "Una cola es un grupo de personas que se reparten el trabajo entrante: un registro espera en la cola hasta que una de ellas lo toma. Cree una cola y después añada sus miembros."
+        }
       }
     },
     _validations: {
@@ -353,7 +357,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_queue: {
-        label: "By Queue"
+        label: "By Queue",
+        emptyState: {
+          title: "Aún no hay miembros de cola",
+          message: "Cada fila incorpora a una cola un usuario, un equipo, un puesto o una unidad de negocio; sus personas pueden ver, editar y tomar los registros que esperan allí. Cree primero una cola."
+        }
       }
     }
   },
@@ -415,12 +423,35 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_object: {
-        label: "Por objeto"
+        label: "Por objeto",
+        emptyState: {
+          title: "Aún no hay reglas de asignación",
+          message: "Una regla de asignación envía cada registro nuevo que cumple su condición a una cola o a una persona. Las reglas de un objeto se prueban en orden y se aplica la primera que coincide."
+        }
       }
     },
     _validations: {
       assignment_rule_name_shape: {
         message: "El nombre debe empezar por una letra minúscula y usar solo letras minúsculas, dígitos y guiones bajos, por ejemplo route_web_leads. Identifica la regla y no puede ser el nombre de una regla que proporciona una aplicación instalada."
+      }
+    }
+  },
+  sys_sharing_rule_backfill: {
+    label: "Sharing Rule Backfill",
+    pluralLabel: "Sharing Rule Backfills",
+    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    fields: {
+      rule: {
+        label: "Sharing Rule",
+        help: "The name of the declared sharing rule."
+      },
+      version: {
+        label: "Version",
+        help: "The hash of the declaration the backfill completed for."
+      },
+      completed_at: {
+        label: "Completed At",
+        help: "When the backfill for this version completed."
       }
     }
   }

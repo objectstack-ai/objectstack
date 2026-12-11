@@ -1547,7 +1547,7 @@
       "title": "TOTP enrollment reveal: /two-factor/enable returns a parseable otpauth:// URI + backup codes, the declared reveal dialog's paths resolve against that exact shape, and the live re-reveal endpoint's behavior is recorded",
       "since": "v16",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P1",
       "surface": "api",
       "personas": ["a signed-in user with a known password enrolling their own second factor"],
@@ -1625,7 +1625,7 @@
         "packages/platform-objects/src/identity/sys-user.object.ts#resultDialog (the navigable variant: enable_two_factor declares resultDialog totpURI qrcode + backupCodes code-list + acknowledge, no successMessage — 266654d82e)",
         "packages/spec/src/ui/action.zod.ts#resultDialog (resultDialog: dot paths into result.data; renderer contract is a SHOULD to objectui, no in-repo consumer)",
         "packages/qa/dogfood/test/two-factor-lockout.dogfood.test.ts#secret (the hand-rolled RFC 6238 helper to copy — no OTP dependency exists or may be added) + (arming must precede bootStack) + (enable → totpURI → secret extraction precedent)",
-        "packages/platform-objects/src/apps/account.app.ts#sys_inbox_message (mounts sys_inbox_message/sys_member/sys_account/sys_session/sys_api_key/sys_oauth_application — sys_two_factor absent, which is why the browser lane is blocked)"
+        "packages/platform-objects/src/apps/account.app.ts#sys_member (mounts sys_member/sys_account/sys_session/sys_api_key/sys_oauth_application — sys_two_factor absent, which is why the browser lane is blocked)"
       ],
       "history": [
         { "revision": 1, "date": "2026-08-20", "change": "authored in the scoped scan-functionality (扫描功能) coverage sweep: the TOTP 'scan the QR' enrollment lifecycle had only its challenge gate covered (one clause of identity-auth.auth-method-matrix). This item takes the reveal half: enable's { totpURI, backupCodes } shape, the resultDialog path contract, the get-totp-uri re-reveal probe, and the recorded no-QR gap on the only navigable surface", "ref": "claude/new-session-0pv25p" },
@@ -1658,7 +1658,8 @@
           "date": "2026-11-14",
           "change": "acceptance[4].verify re-pointed (stale spec, QA runs #33025 and #33092, comment 6850793622; ledger row 66 of #32908). The pre-verify get-totp-uri probes answer 200 or 400 on bearer and cookie, not 401; the 401 the old text described belongs to the pre-verify token used after verify-totp rotated the session (packages/plugins/plugin-auth/src/two-factor-rotated-token-echo.ts). The clause is unchanged. Read at base 82838e83",
           "ref": "#33328"
-        }
+        },
+        { "revision": 7, "date": "2026-12-08", "change": "source anchor re-pointed: account.app.ts no longer names sys_inbox_message (objectstack#39886 removed its Notifications entry), so the anchor and the mounted-object list start at sys_member; the point it carries (sys_two_factor is not mounted) is unchanged", "ref": "#39886" }
       ]
     },
     {

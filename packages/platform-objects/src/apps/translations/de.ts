@@ -39,9 +39,7 @@ export const de: TranslationData = {
         nav_account_menu_setup: { label: 'Setup' },
         nav_account_profile: { label: 'Profil' },
         nav_account_preferences: { label: 'Einstellungen' },
-        nav_account_notifications: { label: 'Benachrichtigungen' },
         nav_account_notification_settings: { label: 'Benachrichtigungseinstellungen' },
-        nav_account_approvals: { label: 'Meine ausstehenden Genehmigungen' },
         nav_account_memberships: { label: 'Meine Organisationen' },
         nav_account_linked: { label: 'Verknüpfte Konten' },
         nav_account_sessions: { label: 'Aktive Sitzungen' },
@@ -101,11 +99,9 @@ export const de: TranslationData = {
         nav_api_keys: { label: 'API-Schlüssel' },
         nav_access_directory: { label: 'Positionen und Berechtigungen' },
 
-        // Genehmigungseingang = the Approvals Inbox component (#7234) — the
-        // surface with decision actions. The three below are the engine's raw
-        // tables; the first and last read as plugin-approvals' de object plural
-        // labels.
-        nav_approvals_inbox: { label: 'Genehmigungseingang' },
+        // Approvals: the engine's tables, kept as the admin view. The inbox left
+        // Setup for the approvals app; its key is tombstoned in
+        // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'Genehmigungsanfragen' },
         nav_approval_actions: { label: 'Aktionsverlauf' },
         // `Genehmigungsvertretungen` matches sys_approval_delegation's object
@@ -166,7 +162,6 @@ export const de: TranslationData = {
         group_overview: { label: 'Übersicht' },
         nav_app_builder: { label: 'App-Builder' },
         nav_metadata_directory: { label: 'Alle Metadatentypen' },
-        nav_packages: { label: 'Pakete' },
         group_data_model: { label: 'Datenmodell' },
         nav_objects: { label: 'Objekte' },
         group_ux: { label: 'Benutzererlebnis' },
@@ -275,11 +270,11 @@ export const de: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: 'Cloud-Verbindung',
-      subtitle: 'Verbinden Sie diese Laufzeit mit einer ObjectStack-Steuerungsebene, um die privaten Pakete Ihrer Organisation zu durchsuchen und hier zu installieren.',
+      description: 'Verbinden Sie diese Laufzeit mit einer ObjectStack-Steuerungsebene, um die privaten Pakete Ihrer Organisation zu durchsuchen und hier zu installieren.',
     },
     connect_agent: {
       label: 'KI-Assistenten verbinden',
-      subtitle: 'Daten nachschlagen und Aufgaben erledigen: direkt aus Claude, Doubao und anderen KI-Assistenten.',
+      description: 'Daten nachschlagen und Aufgaben erledigen: direkt aus Claude, Doubao und anderen KI-Assistenten.',
     },
     authorized_assistants: {
       label: 'Autorisierte KI-Assistenten',
@@ -289,5 +284,6 @@ export const de: TranslationData = {
     // Platform record pages (#15743) -- see `en.ts` for the key set.
     sys_user_detail: { label: 'Benutzer' },
     sys_organization_detail: { label: 'Organisation' },
+    workbench_home: { label: 'Startseite' },
   },
 };

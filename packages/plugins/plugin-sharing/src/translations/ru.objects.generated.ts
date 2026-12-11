@@ -64,7 +64,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "ID источника",
+        label: "Предоставлено через",
         help: "Имя правила или ID команды, когда source != manual"
       },
       granted_by: {
@@ -313,7 +313,11 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_queues: {
-        label: "Все"
+        label: "Все",
+        emptyState: {
+          title: "Очередей пока нет",
+          message: "Очередь — это группа людей, которые вместе разбирают входящую работу: запись ждёт в очереди, пока кто-то из них её не возьмёт. Создайте очередь, затем добавьте участников."
+        }
       }
     },
     _validations: {
@@ -353,7 +357,11 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_queue: {
-        label: "По очереди"
+        label: "По очереди",
+        emptyState: {
+          title: "Участников очередей пока нет",
+          message: "Каждая строка добавляет в очередь пользователя, команду, должность или бизнес-подразделение; эти люди могут просматривать, изменять и брать записи, ожидающие в очереди. Сначала создайте очередь."
+        }
       }
     }
   },
@@ -415,12 +423,35 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_object: {
-        label: "По объекту"
+        label: "По объекту",
+        emptyState: {
+          title: "Правил назначения пока нет",
+          message: "Правило назначения отправляет каждую новую запись, подходящую под условие, в очередь или конкретному человеку. Правила одного объекта проверяются по порядку; срабатывает первое совпавшее."
+        }
       }
     },
     _validations: {
       assignment_rule_name_shape: {
         message: "Имя должно начинаться со строчной латинской буквы и содержать только строчные латинские буквы, цифры и подчёркивания, например route_web_leads. Оно идентифицирует правило и не может совпадать с именем правила, которое предоставляет установленное приложение."
+      }
+    }
+  },
+  sys_sharing_rule_backfill: {
+    label: "Sharing Rule Backfill",
+    pluralLabel: "Sharing Rule Backfills",
+    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    fields: {
+      rule: {
+        label: "Sharing Rule",
+        help: "The name of the declared sharing rule."
+      },
+      version: {
+        label: "Version",
+        help: "The hash of the declaration the backfill completed for."
+      },
+      completed_at: {
+        label: "Completed At",
+        help: "When the backfill for this version completed."
       }
     }
   }

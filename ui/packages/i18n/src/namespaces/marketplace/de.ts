@@ -11,6 +11,24 @@
  */
 const de = {
   marketplace: {
+    // objectstack#39798 — the install's question about an earlier install's sample rows, and the not-loaded notice.
+    earlierSampleData: {
+      title: "Beispieldaten einer früheren Installation sind noch vorhanden",
+      body: "{{count}} Beispieldatensätze einer früheren Installation von {{name}} sind noch vorhanden. Diese Installation hat ihre eigenen Beispieldaten noch nicht geladen. Was soll mit ihnen geschehen?",
+      body_one: "{{count}} Beispieldatensatz einer früheren Installation von {{name}} ist noch vorhanden. Diese Installation hat ihre eigenen Beispieldaten noch nicht geladen. Was soll damit geschehen?",
+      body_other: "{{count}} Beispieldatensätze einer früheren Installation von {{name}} sind noch vorhanden. Diese Installation hat ihre eigenen Beispieldaten noch nicht geladen. Was soll mit ihnen geschehen?",
+      bodyInLanguages: "{{count}} Beispieldatensätze einer früheren Installation von {{name}} sind noch vorhanden ({{languages}}). Diese Installation hat ihre eigenen Beispieldaten noch nicht geladen. Was soll mit ihnen geschehen?",
+      bodyInLanguages_one: "{{count}} Beispieldatensatz einer früheren Installation von {{name}} ist noch vorhanden ({{languages}}). Diese Installation hat ihre eigenen Beispieldaten noch nicht geladen. Was soll damit geschehen?",
+      bodyInLanguages_other: "{{count}} Beispieldatensätze einer früheren Installation von {{name}} sind noch vorhanden ({{languages}}). Diese Installation hat ihre eigenen Beispieldaten noch nicht geladen. Was soll mit ihnen geschehen?",
+      keep: "Behalten und die neuen Beispieldaten zusätzlich laden",
+      clear: "Diese {{count}} Datensätze löschen und die neuen Beispieldaten laden",
+      clear_one: "Diesen {{count}} Datensatz löschen und die neuen Beispieldaten laden",
+      clear_other: "Diese {{count}} Datensätze löschen und die neuen Beispieldaten laden",
+      none: "Ohne Beispieldaten fortfahren",
+      notLoadedRestored: "Diese App wurde nach dem Zurücksetzen der Datenbank wiederhergestellt. Ihre Beispieldaten wurden nicht geladen.",
+      notLoadedHeld: "Diese App wurde ohne ihre Beispieldaten installiert.",
+      load: "Beispieldaten laden",
+    },
     objectExtensions: {
       title: "Ändert vorhandene Objekte",
       intro: "Die Installation ändert diese Objekte, die in dieser Umgebung bereits vorhanden sind:",
@@ -33,7 +51,7 @@ const de = {
       confirm: "Gewähren",
       confirming: "Wird gewährt…",
       dismiss: "Ausblenden",
-      confirmedToast: "„{{set}}“ ist jetzt {{anchor}} gewährt.",
+      confirmedToast: "„{{set}}“ ist jetzt allen angemeldeten Benutzern gewährt (Position „Everyone“).",
       dismissedToast: "Vorschlag für „{{set}}“ ausgeblendet.",
       guestUnsupported: "Hier nicht gewährbar: Die Sets der Position „Guest“ werden nicht aus angenommenen Vorschlägen abgeleitet.",
       acceptedState: "„{{set}}“ wurde für alle angemeldeten Benutzer angenommen (Position „Everyone“).",
@@ -230,7 +248,7 @@ const de = {
       preview: {
         title: "{{name}} installieren?",
         reinstallTitle: "{{name}} neu installieren?",
-        keepsCustomizations: "Die Anpassungen dieser Umgebung an {{name}} bleiben erhalten: Die Neuinstallation ersetzt nur die eigenen Metadaten des Pakets, die in seinem Anpassungspaket gespeicherten Änderungen bleiben unverändert.",
+        keepsCustomizations: "Die Anpassungen dieser Umgebung an {{name}} bleiben erhalten: Eine Installation darüber ersetzt nur die eigenen Metadaten des Pakets, die in seinem Anpassungspaket gespeicherten Änderungen bleiben unverändert.",
         intro: "Die Installation fügt diesem Laufzeitsystem Folgendes hinzu:",
         reading: "Es wird gelesen, was dieses Paket hinzufügt…",
         unreadable: "Was dieses Paket hinzufügt, konnte vor der Installation nicht gelesen werden. Das Installationsergebnis nennt, was geladen wurde.",
@@ -243,6 +261,8 @@ const de = {
         suggestsEveryone: "Danach wird empfohlen, den Berechtigungssatz {{set}} allen angemeldeten Benutzern (Position Everyone) zu gewähren. Gewährt wird nichts, bevor Sie zustimmen.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: 'Bei der Neuinstallation wird dieses Paket erneut registriert, mit Folgendem:',
+        // objectstack#39472 — the opening line of an install over an OLDER version: the update's, not the reinstall's.
+        updateIntro: 'Das Update installiert v{{version}} über die installierte v{{from}}, mit Folgendem:',
         sampleLanguage: 'Sprache der Beispieldaten',
         sampleLanguageReading: 'Wird gelesen…',
         sampleLanguageAll: 'alle Sprachen, die die App mitbringt',

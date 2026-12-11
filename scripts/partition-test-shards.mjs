@@ -212,6 +212,28 @@ const TIMINGS_PATH = path.join(REPO_ROOT, 'scripts', 'test-shard-timings.json');
 // modelled, and the reader slice's shard -- its closure is serial wall -- is
 // then the heaviest. Bins are no longer equal sums: the slice shards carry
 // their slice and nothing else, which is the point.
+//
+// FOURTEEN (#36646, 12 -> 14, ruling record 7511834794), moved in one PR with
+// the CLI's fourth slice (FILE_SHARDED_PACKAGES) and set by pin 3f, not by
+// balance or the cap. A fourth slice shard holds no whole packages, so the
+// whole packages go onto one shard fewer, and at twelve pin 3f refuses that.
+// On the 2026-12-05 dataset (PR #38701's, measuredAt 2026-11-30; whole
+// packages 14722s besides the CLI's 2708.91s), through planShards() at the CI
+// split:
+//
+//   12, CLI x3 -> whole legs 54/0/0 on the slice shards, 1627-1631s on the nine others
+//   12, CLI x4 -> 54/0/0/0, then 1832-1835s on eight shards: pin 3f refuses all eight
+//   13, CLI x4 -> 54/0/0/0, then 1627-1631s on nine: today's density, no headroom
+//   14, CLI x4 -> 54/0/0/0, then 1464-1469s on ten: 306s under pin 3f's 1774.6s
+//
+// Thirteen is the smallest width pin 3f admits. Fourteen is the ruled one,
+// because the next step under that ruling, runtime cut in 2, needs it: per
+// analysis 7510314851, CLI x4 with runtime x2 puts whole legs at 1864-1868s at
+// thirteen and 1680-1683s at fourteen. At fourteen bins read max/mean 1.16x
+// (max 1514s, the reader slice's shard). The model (whole sum /
+// WHOLE_LEG_WALL_DIVISOR + slice) puts the slowest tests step at ~966s, down
+// from ~1192s at twelve with the CLI at 3. It is blind to runtime's own serial
+// task, which it does not split off from runtime's whole leg.
 export const SHARD_COUNT = liveShardTotal('test');
 
 // The acceptance bound #10472 set: the slowest shard within ~1.3x the mean.
@@ -482,6 +504,26 @@ export function timingModeNote(event) {
 // after the shard's whole leg; re-grounding the pin is a ruled gate's change,
 // not this count's.
 //
+// RAISED TO 4 (#36646, ruling record 7511834794), on the refresh of 2026-12-05
+// (PR #38701's dataset, measuredAt 2026-11-30): the CLI at 2708.91s. `spec`
+// (1290.78s) and `runtime` (1127.64s) each run as two tasks, so the heaviest
+// other serial task is now `@objectstack/plugin-security`'s 713.08s, and a
+// slice must sit within 1.3 x 713.08 = 927.00s.
+//
+//   n = 3    902.97s   1.27x   meets: 3 still passes
+//   n = 4    677.23s   0.95x   passes: its n - 1 slice (902.97s) is above the 880.65s LOWER edge
+//
+// Both counts pass pin 3c, so the band admits either and the ruling picks 4. A
+// run's NEEDED target for any other configured package is 1.3 x the heaviest
+// other serial task among the decisions already made. With the CLI at 3 that
+// task is a 903s slice; at 4 it is plugin-security's 713s. That target, 927s,
+// is the one runtime's single `test` task (~1080s per reading 7508904410) can
+// exceed, but only once serialFloorOf() reads per-task weights; while it splits
+// runtime's 1127.64s evenly (563.82s), NEEDED would refuse a runtime entry.
+// The fourth slice shard carries no whole packages, so it lands together with
+// the fourteen-shard matrix (SHARD_COUNT); at twelve it would put eight whole
+// legs inside pin 3f.
+//
 // ⛔ THE COUNT IS CONFIGURED; WHETHER A RUN SLICES IS DECIDED BY THAT RUN. A
 // pull_request or merge_group run splits its own affected set, so planShards()
 // asks, of the run's own list, whether a configured package is that run's
@@ -502,7 +544,7 @@ export function timingModeNote(event) {
 // a change to what that generator can DECODE, which is why the map it replaced
 // is kept below.
 export const FILE_SHARDED_PACKAGES = Object.freeze({
-  '@objectstack/cli': 3,
+  '@objectstack/cli': 4,
 });
 
 // THE MAP AS IT STOOD BEFORE ITS LAST CHANGE, read only by the generator's
@@ -531,9 +573,10 @@ export const FILE_SHARDED_PACKAGES = Object.freeze({
 // retained summary predates the change and this map decodes nothing.
 // The outgoing map of #22075's third round was empty -- the runs before it
 // carried no slice. #25870 raised the CLI from 3 slices to 4; #29777 lowered
-// it from 4 to 2; #25870 raised it again from 2 to 3, so this holds 2.
+// it from 4 to 2; #25870 raised it again from 2 to 3; #36646 raised it from 3
+// to 4, so this holds 3.
 export const PREVIOUS_FILE_SHARDED_PACKAGES = Object.freeze({
-  '@objectstack/cli': 2,
+  '@objectstack/cli': 3,
 });
 
 // ── THE SLICE THAT READS BUILT DECLARATIONS CARRIES THEIR CLOSURE (#25870) ──
@@ -1464,7 +1507,7 @@ export function closureAllowance(items, shardCount) {
 // one moved the whole packages off the slice shards with no cap and left four
 // shards at ~2141 s of whole packages; here the cap bounds every whole leg
 // first, and the matrix width is what makes the slice-free bins roomy (the
-// SHARD_COUNT docblock's twelve). A split with no slice is the plain LPT split
+// SHARD_COUNT docblock's twelve and fourteen). A split with no slice is the plain LPT split
 // it always was, byte for byte; the density-cap repair (refineToCap) still
 // runs after either placement.
 export function wallOfBin(bin, weightOf, divisor = WHOLE_LEG_WALL_DIVISOR) {

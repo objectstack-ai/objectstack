@@ -183,7 +183,9 @@
         "$TURBO_ROOT$/scripts/invoked-as.mjs",
         "$TURBO_ROOT$/scripts/sync-scaffold-emission-policy.mjs",
         "$TURBO_ROOT$/scripts/sync-template-versions.mjs",
-        "$TURBO_ROOT$/packages/cli/src/commands/init.ts"
+        "$TURBO_ROOT$/packages/cli/src/commands/init.ts",
+        "$TURBO_ROOT$/examples/app-starter/src/**",
+        "$TURBO_ROOT$/examples/app-starter/objectstack.config.ts"
       ]
     },
     "@objectstack/service-settings#test": {
@@ -316,6 +318,8 @@
         "$TURBO_ROOT$/packages/spec/src/data/field.zod.ts",
         "$TURBO_ROOT$/packages/create-objectstack/src/templates/blank/objectstack.config.ts",
         "$TURBO_ROOT$/packages/create-objectstack/src/templates/blank/src/**",
+        "$TURBO_ROOT$/examples/app-starter/objectstack.config.ts",
+        "$TURBO_ROOT$/examples/app-starter/src/**",
         "$TURBO_ROOT$/packages/spec/src/data/hook.zod.ts",
         "$TURBO_ROOT$/packages/runtime/src/sandbox/body-runner.ts"
       ]

@@ -13,6 +13,7 @@ import { ProtectionSchema } from '../shared/protection.zod';
 import { requiredOneOf } from '../shared/refinement-projection';
 import { checkAiChatNavParams, checkAppSingleAiChatEntry } from './ai-chat-nav-params.zod';
 import { checkAppNavGroupRenamedFrom } from './app-nav-group-renamed-from';
+import { appNavUrlRefusal } from './navigation-target';
 
 /*
  * ── Unknown-key strictness (#4001 app step, PR B) ───────────────────────────
@@ -375,9 +376,13 @@ const BaseNavItemSchema = z.object({
    *     map's value for that locale, else the text as authored;
    *  3. else (absent) the CURRENT label of what the entry opens, **at render
    *     time** — the view's label when it names a view and that view is
-   *     labelled, else the object's / dashboard's / report's / page's label
-   *     (report and page by the objectstack#39426 ruling, extending the
-   *     letter-A ladder) — localized by the target's own translation.
+   *     labelled, else the object's PLURAL label (its `pluralLabel`, falling
+   *     back to its `label` when the object declares none — an object entry
+   *     opens the object's list, so it is named as that list is; the
+   *     objectstack#40629 ruling, 「同意方案 A」), else the dashboard's /
+   *     report's / page's label (report and page by the objectstack#39426
+   *     ruling, extending the letter-A ladder) — localized by the target's own
+   *     translation.
    *
    * A present label is never replaced by its target's label and never
    * translated by matching its text (pinned in
@@ -395,7 +400,8 @@ const BaseNavItemSchema = z.object({
     + "applies it at the `/meta` boundary, over the app's `navigation` tree (not `areas`); (2) else a present label "
     + "as authored — its inline locale map's value for that locale, else its text; (3) else (absent) the CURRENT "
     + "label of what the entry opens, at render time — the view's label when it names a labelled view, else the "
-    + "object's / dashboard's / report's / page's label — localized by the target's own translation. A present label "
+    + "object's plural label (`pluralLabel`, falling back to the object's `label` when it declares none), else the "
+    + "dashboard's / report's / page's label — localized by the target's own translation. A present label "
     + "is never replaced "
     + "by its target's label and never translated by matching its text. Every real destination must have identity "
     + 'and text: identity is the target, text is inherited at render. No stored inherited flag; nothing is '
@@ -759,14 +765,34 @@ export const PageNavItemSchema = lazySchema(() => strictObject(navItemSurface('p
   params: z.record(z.string(), z.unknown()).optional().describe('Parameters passed to the page context'),
 }));
 
+/** The subject every refusal of a navigation entry's `url` opens with. */
+const NAV_URL_SUBJECT = "A `type: 'url'` navigation entry's `url`";
+
 /**
  * 4. URL Navigation Item
- * Navigates to an external or absolute URL.
+ * Navigates to an external URL or an in-app path.
+ *
+ * **What `url` may open** is a closed set, judged at parse by
+ * `appNavUrlRefusal` (`navigation-target.ts`, which carries the grammar and
+ * names the console's half): an `http://` or `https://` URL, a `mailto:`
+ * address, or an in-app path that starts with a single `/`. Every other value
+ * is refused at publish with the rule and the fix, and the console opens no
+ * stored value outside the set.
  */
 export const UrlNavItemSchema = lazySchema(() => strictObject(navItemSurface('url'), {
   ...BaseNavItemSchema.shape,
   type: z.literal('url'),
-  url: z.string().describe('Target external URL'),
+  url: z
+    .string()
+    .superRefine((value, ctx) => {
+      const refusal = appNavUrlRefusal(value, NAV_URL_SUBJECT);
+      if (refusal !== undefined) ctx.addIssue({ code: z.ZodIssueCode.custom, message: refusal });
+    })
+    .describe(
+      'Address the entry opens: an http:// or https:// URL, a mailto: address, or an in-app path that starts with '
+      + 'a single / (such as /apps/crm/lead). Every other scheme, a protocol-relative //host, a ./ path and a '
+      + 'template are refused.',
+    ),
   target: z.enum(['_self', '_blank']).default('_self').describe('Link target window'),
 }));
 

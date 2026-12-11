@@ -113,7 +113,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "Responsable hiérarchique",
-        help: "Le responsable direct de cet utilisateur. Forme la chaîne hiérarchique que parcourt la portée hiérarchique `own_and_reports`."
+        help: "Le responsable direct de cet utilisateur. Forme la chaîne hiérarchique que suivent l’acheminement des approbations et l’accès des responsables aux enregistrements."
       },
       primary_business_unit_id: {
         label: "Unité commerciale principale",
@@ -158,7 +158,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         description: "Invitez une personne par adresse e-mail. Elle rejoint cette organisation avec le rôle choisi lorsqu’elle accepte l’invitation.",
         successMessage: "Invitation envoyée à {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitation envoyée à {{ result.email }}",
+          sent: "Invitation créée pour {{ result.email }}. L'e-mail est en cours d'envoi ; son état de distribution s'affiche sur l'invitation.",
           link_only: "Invitation créée pour {{ result.email }}. L’envoi d’e-mails n’est pas configuré sur ce serveur, aucun e-mail n’a donc été envoyé. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
         },
         notices: {
@@ -177,6 +177,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
               member: "Membre",
               external: "Externe"
             }
+          },
+          businessUnitId: {
+            label: "Unité commerciale",
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+          },
+          positions: {
+            label: "Postes",
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },
@@ -215,6 +223,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "Ensemble d’autorisations",
             helpText: "Facultatif. Accorde cet ensemble d’autorisations au nouvel utilisateur, afin qu’il puisse ouvrir ses applications dès sa première connexion."
+          },
+          position: {
+            label: "Poste",
+            helpText: "Facultatif. Le poste que cet utilisateur occupe dès le départ. Les étapes d’approbation et les règles de partage qui nomment un poste n’atteignent que ses titulaires."
           }
         },
         resultDialog: {
@@ -223,7 +235,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "E-mail",
             "user.phoneNumber": "Numéro de téléphone",
-            permissionSet: "Ensemble d’autorisations",
+            permissionSetLabel: "Ensemble d’autorisations",
+            positionLabel: "Poste",
             temporaryPassword: "Mot de passe temporaire : copiez-le maintenant, il n’est affiché qu’une seule fois et n’est jamais stocké"
           }
         }
@@ -318,14 +331,9 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "Se connecter en tant que l’utilisateur",
-        confirmText: "Démarrer une session d’usurpation pour cet utilisateur ? À utiliser uniquement pour des cas d’assistance légitimes — les actions seront journalisées.",
-        successMessage: "Vous incarnez désormais l’utilisateur"
-      },
       set_user_manager: {
         label: "Définir le responsable",
-        description: "Définit le responsable de cet utilisateur. La chaîne hiérarchique détermine l’acheminement des approbations et la portée d’enregistrements own_and_reports.",
+        description: "Définit le responsable de cet utilisateur. La chaîne hiérarchique détermine qui approuve les demandes de cet utilisateur et permet aux responsables de voir les enregistrements de leurs collaborateurs.",
         successMessage: "Responsable mis à jour",
         params: {
           managerId: {
@@ -334,9 +342,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      impersonate_user: {
+        label: "Se connecter en tant que l’utilisateur",
+        confirmText: "Démarrer une session d’usurpation pour cet utilisateur ? À utiliser uniquement pour des cas d’assistance légitimes — les actions seront journalisées.",
+        successMessage: "Vous incarnez désormais l’utilisateur"
+      },
       remove_user_manager: {
         label: "Retirer le responsable",
-        confirmText: "Retirer le responsable de cet utilisateur ? Il ne rendra compte à personne tant qu’un responsable n’est pas de nouveau défini ; le routage des approbations et la portée d’enregistrements own_and_reports suivent ce changement.",
+        confirmText: "Retirer le responsable de cet utilisateur ? Il ne rendra compte à personne tant qu’un responsable n’est pas de nouveau défini ; le routage des approbations et les enregistrements que ses responsables peuvent voir suivent ce changement.",
         successMessage: "Responsable retiré"
       },
       list_platform_admins: {
@@ -501,7 +514,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Motif de la révocation",
-        help: "Pourquoi la session a été révoquée (idle_timeout, absolute_max, concurrent_cap, user_revoked, admin, organization_membership_ended, admin_password_reset, password_reset, …)."
+        help: "Pourquoi la session a été révoquée (idle_timeout, absolute_max, concurrent_cap, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, …)."
       },
       sso_provider_id: {
         label: "Fournisseur SSO",
@@ -732,7 +745,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         description: "Invitez une personne par adresse e-mail. Elle rejoint cette organisation avec le rôle choisi lorsqu’elle accepte l’invitation.",
         successMessage: "Invitation envoyée à {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitation envoyée à {{ result.email }}",
+          sent: "Invitation créée pour {{ result.email }}. L'e-mail est en cours d'envoi ; son état de distribution s'affiche sur l'invitation.",
           link_only: "Invitation créée pour {{ result.email }}. L’envoi d’e-mails n’est pas configuré sur ce serveur, aucun e-mail n’a donc été envoyé. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
         },
         notices: {
@@ -751,6 +764,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
               member: "Membre",
               external: "Externe"
             }
+          },
+          businessUnitId: {
+            label: "Unité commerciale",
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+          },
+          positions: {
+            label: "Postes",
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },
@@ -844,7 +865,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         description: "Invitez une personne par adresse e-mail. Elle rejoint cette organisation avec le rôle choisi lorsqu’elle accepte l’invitation.",
         successMessage: "Invitation envoyée à {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitation envoyée à {{ result.email }}",
+          sent: "Invitation créée pour {{ result.email }}. L'e-mail est en cours d'envoi ; son état de distribution s'affiche sur l'invitation.",
           link_only: "Invitation créée pour {{ result.email }}. L’envoi d’e-mails n’est pas configuré sur ce serveur, aucun e-mail n’a donc été envoyé. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
         },
         notices: {
@@ -863,6 +884,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
               member: "Membre",
               external: "Externe"
             }
+          },
+          businessUnitId: {
+            label: "Unité commerciale",
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+          },
+          positions: {
+            label: "Postes",
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },
@@ -957,6 +986,20 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Équipe",
         help: "Équipe facultative à attribuer lors de l’acceptation"
       },
+      delivery_status: {
+        label: "Distribution de l'e-mail",
+        help: "Ce qu'il est advenu de l'e-mail d'invitation : « Envoi en cours » jusqu'à la réponse du serveur de messagerie, puis « Envoyé » ou « Échec ». En cas d'échec, renvoyez l'invitation, ou copiez son lien d'invitation et partagez-le autrement.",
+        options: {
+          sending: "Envoi en cours",
+          sent: "Envoyé",
+          failed: "Échec",
+          not_sent: "Non envoyé (messagerie non configurée)"
+        }
+      },
+      delivery_error: {
+        label: "Raison de l'échec de l'envoi",
+        help: "La raison donnée par le serveur de messagerie pour laquelle l'e-mail d'invitation n'a pas pu être envoyé. Vide sauf si « Distribution de l'e-mail » indique « Échec »."
+      },
       business_unit_id: {
         label: "Unité commerciale d’affectation",
         help: "Unité commerciale sous laquelle la personne invitée est placée lors de l’acceptation. Doit se trouver dans la sous-arborescence déléguée à l’émetteur."
@@ -1002,7 +1045,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         description: "Invitez une personne par adresse e-mail. Elle rejoint cette organisation avec le rôle choisi lorsqu’elle accepte l’invitation.",
         successMessage: "Invitation envoyée à {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitation envoyée à {{ result.email }}",
+          sent: "Invitation créée pour {{ result.email }}. L'e-mail est en cours d'envoi ; son état de distribution s'affiche sur l'invitation.",
           link_only: "Invitation créée pour {{ result.email }}. L’envoi d’e-mails n’est pas configuré sur ce serveur, aucun e-mail n’a donc été envoyé. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
         },
         notices: {
@@ -1021,6 +1064,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
               member: "Membre",
               external: "Externe"
             }
+          },
+          businessUnitId: {
+            label: "Unité commerciale",
+            helpText: "Facultatif. L’unité commerciale que la personne rejoint en acceptant. À choisir avec au moins un poste. Seules les unités où vous pouvez placer des personnes sont listées."
+          },
+          positions: {
+            label: "Postes",
+            helpText: "Facultatif. Les postes que la personne occupe en acceptant. À choisir avec une unité commerciale. Seuls les postes que vous pouvez attribuer sont listés."
           }
         }
       },
@@ -1035,7 +1086,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         description: "Renvoyer l’invitation à {{ record.email }} ? La date d’expiration repart de zéro, et une invitation déjà expirée est remplacée par une nouvelle.",
         successMessage: "Invitation renvoyée",
         outcomeMessages: {
-          sent: "Invitation renvoyée à {{ result.email }}",
+          sent: "Invitation renouvelée pour {{ result.email }}. L'e-mail est en cours d'envoi ; son état de distribution s'affiche sur l'invitation.",
           link_only: "Invitation renouvelée pour {{ result.email }}. L’envoi d’e-mails n’est pas configuré sur ce serveur, aucun e-mail n’a donc été envoyé. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
         },
         notices: {
@@ -1055,6 +1106,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
             acceptUrl: "Lien d’invitation"
           }
         }
+      },
+      admit_invitation: {
+        label: "Ajouter directement à l’organisation",
+        confirmText: "Pour une personne qui s’est déjà inscrite avec cette adresse ({{ record.email }}). Vérifiez d’abord que la personne qui a créé ce compte est bien celle que vous avez invitée. Elle rejoint cette organisation avec le rôle de l’invitation, et l’invitation est marquée comme acceptée. L’ajout ne change pas l’état de vérification de son adresse ; elle accède à l’organisation après s’être reconnectée. Si aucun compte n’utilise encore cette adresse, utilisez plutôt « Créer un utilisateur ».",
+        successMessage: "{{ result.email }} a été ajouté à l’organisation. L’accès est possible après une nouvelle connexion."
       },
       accept_invitation: {
         label: "Accepter l’invitation",
@@ -1094,11 +1150,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "Par organisation"
-      },
       all_teams: {
         label: "Toutes"
+      },
+      by_org: {
+        label: "Par organisation"
       }
     },
     _actions: {
@@ -1230,7 +1286,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "Organigramme"
+        label: "Organigramme",
+        emptyState: {
+          title: "Aucune unité commerciale pour le moment",
+          message: "Les unités commerciales sont vos divisions, services et bureaux. Ajoutez d’abord l’unité de premier niveau, puis celles qui en dépendent ; les règles de partage pourront ensuite partager des enregistrements avec une unité et les unités placées sous elle."
+        }
       },
       active: {
         label: "Actives"
@@ -1309,7 +1369,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         help: "Utilisateur propriétaire de cette clé API"
       },
       active_organization_id: {
-        label: "Organisation active",
+        label: "Organisation",
         help: "Organisation dans laquelle cette clé s’authentifie — héritée de son créateur lors de la création et établie comme organisation active de la requête"
       },
       scopes: {
@@ -1328,9 +1388,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "Motif de la révocation",
-        help: "Motif de la révocation de la clé, lorsqu'il détermine qui peut la restaurer. Réinitialisation du mot de passe par un administrateur : seul un administrateur de la plateforme peut restaurer la clé. Fin de l'appartenance à l'organisation : le propriétaire a quitté l'organisation et personne ne peut restaurer la clé ; un membre en crée une nouvelle. Suspendue par un administrateur : un administrateur de la plateforme a révoqué une clé qui ne lui appartient pas, et seul un administrateur de la plateforme peut la restaurer. Désactivée par l'annuaire : l'annuaire de l'organisation (SCIM) a désactivé ou supprimé le propriétaire, et personne ne peut restaurer la clé, même après la réactivation du propriétaire ; le propriétaire en crée une nouvelle. Effacé lorsque la clé est restaurée. Vide pour une clé que son propriétaire a révoquée depuis la liste Clés API.",
+        help: "Motif de la révocation de la clé, lorsqu'il détermine qui peut la restaurer. Réinitialisation du mot de passe par un administrateur : seul un administrateur de la plateforme peut restaurer la clé. Seed de développement retiré : un serveur hors du mode développement a retiré la clé, car son propriétaire avait encore le mot de passe du seed de développement, et seul un administrateur de la plateforme peut la restaurer. Fin de l'appartenance à l'organisation : le propriétaire a quitté l'organisation et personne ne peut restaurer la clé ; un membre en crée une nouvelle. Suspendue par un administrateur : un administrateur de la plateforme a révoqué une clé qui ne lui appartient pas, et seul un administrateur de la plateforme peut la restaurer. Désactivée par l'annuaire : l'annuaire de l'organisation (SCIM) a désactivé ou supprimé le propriétaire, et personne ne peut restaurer la clé, même après la réactivation du propriétaire ; le propriétaire en crée une nouvelle. Effacé lorsque la clé est restaurée. Vide pour une clé que son propriétaire a révoquée depuis la liste Clés API.",
         options: {
           admin_password_reset: "Réinitialisation du mot de passe par un administrateur",
+          dev_seed_retired: "Seed de développement retiré",
           organization_membership_ended: "Fin de l'appartenance à l'organisation",
           administrator_suspended: "Suspendue par un administrateur",
           scim_deactivated: "Désactivée par l'annuaire"
@@ -4585,9 +4646,6 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Calendriers de travail",
     description: "Calendriers de travail : les horaires hebdomadaires, le fuseau horaire dans lequel ils s’appliquent et jusqu’à quand les jours fériés sont tenus à jour. Les échéances comptées en temps ouvré les lisent.",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "Code",
         help: "Code machine par lequel les formules, les escalades d’approbation et les packages désignent ce calendrier, par ex. cn_standard : lettres minuscules, chiffres et traits de soulignement."
@@ -4638,6 +4696,9 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "Dimanche",
         help: "Plages de travail ce jour-là dans le fuseau horaire du calendrier, au format HH:mm-HH:mm séparées par des virgules, par ex. 09:00-12:00, 13:00-18:00. Une plage se termine après son début, le même jour ; 24:00 est la fin la plus tardive. Laissez vide pour un jour non travaillé."
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {

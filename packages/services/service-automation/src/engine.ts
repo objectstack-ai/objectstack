@@ -1,18 +1,14 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { AtRestFinding, FlowParsed, FlowNodeParsed, ParsePosture } from '@objectstack/spec/automation';
+import type { AtRestFinding, FlowParsed } from '@objectstack/spec/automation';
 import type {
     ExecutionStatus,
     ActionDescriptor,
     FlowRunSummary,
 } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult, ResumeSignal, IAutomationService, RunListResult, ScreenSpec, ConnectorSourcePullRequest, ConnectorSourcePullResult, ConnectorCredentialRef, ConnectorCredentialSetRequest, ConnectorCredentialClearRequest, ConnectorConnectionState, ConnectorConnectionRequest, ConnectorConnectionBegin, ConnectorConnectionCallbackRequest, FlowDryRunOptions, FlowDryRunResult, RecordUpdateStartsInput } from '@objectstack/spec/contracts';
-import type { FlowRegistration, FlowRegistrationRefusal, RecordUpdateStart } from '@objectstack/spec/api';
-import {
-    screenDeclaresInputContract,
-} from './screen-input-contract.js';
+import type { FlowRegistration, RecordUpdateStart } from '@objectstack/spec/api';
 import type { IPubSub, Logger } from '@objectstack/spec/contracts';
-import type { FlowUnboundCause } from '@objectstack/spec/contracts';
 import { type ConversionNotice, type ConversionTodoNotice } from '@objectstack/spec';
 // [ADR-0126 §7.3, #20761] "Does a code package ship this flow?" is NOT read
 // off a definition here. The subflow guards, the arming gate and the
@@ -27,204 +23,37 @@ import type {
     ConnectorOrigin,
     ConnectorDescriptor,
 } from '@objectstack/spec/integration';
-import { getRunFlowChecksum } from './run-flow-checksum.js';
-import { HeldValueCycleError } from './scope-key-segments.js';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 // #5660 — the degrade registration reports a FOREIGN failure (a third-party
 // provider factory's text), so it renders it as structured `meta` rather than
 // interpolating it into the log message. See ./thrown-cause-diagnostics.ts.
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
-// [#22450] The one bundle-locale negotiation rule (`resolveLocaleAmong`'s five
-// steps: exact → case-insensitive → platform locale table language, so `zh-TW`
-// reaches `zh-Hant` → base language → variant expansion), asked about the
-// locales the i18n service
-// holds — the same question objectql's `negotiatedMessageLocale` asks it.
-import { type FlowTerminalMessageKey } from '@objectstack/spec/system';
-// [#25222] The registration-time checks' bodies, and the declarations only
-// they read. Each `AutomationEngine` method of the same name calls its body.
-import {
-    registrationChecks,
-    registrationCheckRefusals,
-    validateNodeConfigKeys,
-    validateDecisionModes,
-    validateApiTriggerSecret,
-    collectUndeclaredConfigKeys,
-    validateFlowExpressions,
-    detectCycles,
-    type ConfigSchemaNode,
-    type RegistrationCheckRefusal,
-    type UndeclaredConfigKey,
-} from './flow-registration-checks.js';
-// [#25222] The Plugin Extension API's bodies: node executors, triggers and
-// connectors. Each `AutomationEngine` method of the same name calls its body.
-import {
-    registerNodeExecutor,
-    warnIfResumeAuthorityUndeclared,
-    registerNodeAlias,
-    registerTrigger,
-    deriveTriggerBinding,
-    registerConnector,
-    registerDegradedConnector,
-    unregisterNodeExecutor,
-    unregisterTrigger,
-    unregisterConnector,
-} from './plugin-extension-api.js';
-// [#25222] The DAG traversal's bodies: node execution, edge traversal, regions,
-// run attempts, run variables, and condition and value evaluation. Each
-// `AutomationEngine` method of the same name calls its body.
-import {
-    executeNode,
-    traverseNext,
-    executeWithTimeout,
-    celScope,
-    valueEnvelopeRefusals,
-    evaluateValueEnvelope,
-    evaluateCondition,
-    seedDeclaredVariables,
-    seedRunVariables,
-    executeWithoutRetry,
-    type ValueEnvelopeRefusal,
-} from './dag-traversal.js';
-// [#35928] The record-update preview's body.
-import { listRecordUpdateStarts, type RecordUpdateStartsHost } from './record-update-starts.js';
-// [#25222] The run history's bodies: recording a run's log entry, finishing a
-// refused run, and reading runs and suspended runs back. Each
-// `AutomationEngine` method of the same name calls its body.
-import {
-    listRuns,
-    listRunsPage,
-    runRecordToLogEntry,
-    suspendedRunToLogEntry,
-    getRun,
-    listSuspendedRuns,
-    readSuspendedRuns,
-    recordLog,
-    finishRefusedRun,
-} from './run-history.js';
-// [#25222] The run context and resume bodies: resolving a run's context,
-// grants and declared lookups; persisting, loading, gating and resuming a
-// suspended run, and forgetting or evicting one; failing, settling or
-// cancelling one, along with its ancestors; and taking a subflow child's
-// parent strand. Each `AutomationEngine` method of the same name calls its
-// body.
-import {
-    resolveRunContext,
-    seedRunGrants,
-    resolveDecisionSegmentContext,
-    expandDeclaredLookups,
-    resume,
-    refuseGatedResume,
-    refuseUndeclaredSuspension,
-    loadSuspendedRun,
-    loadSuspendedRunStrict,
-    creditChildRun,
-    resumeInternal,
-    failSuspendedRun,
-    settleUnresumableSuspension,
-    resolveResumeTarget,
-    cancelRun,
-    cloneVariablesAtPause,
-    failAncestors,
-    persistSuspendedRun,
-    forgetSuspendedRun,
-    evictConsumedSuspension,
-    takeSubflowParentStrand,
-    type GatedResumeContinuation,
-} from './run-resume.js';
-// [#25222] The bodies of minting a run id, announcing a degraded advance claim
-// and releasing a suspension. Each `AutomationEngine` method of the same name
-// calls its body.
-import {
-    nextRunId,
-    warnAdvanceClaimDegraded,
-    releaseSuspension,
-} from './dispatch-claims.js';
-// [#25222] The flow definitions' bodies: canonicalising, unregistering,
-// withdrawing, refusing, toggling and rolling back a flow, hydrating the
-// durable toggles, reporting a flow's runtime states and trigger bindings, and
-// the function, connector and credential surfaces a flow reads. Each
-// `AutomationEngine` method of the same name calls its body.
-import {
-    resolveFunction,
-    canonicalizeStoredFlow,
-    canonicalizeFlow,
-    unregisterFlow,
-    recordFlowRefusal,
-    getFlowRuntimeStates,
-    describeUnboundReason,
-    getTriggerBindingAudit,
-    rollbackFlow,
-    withdrawFlow,
-    hydrateFlowActivations,
-    toggleFlow,
-    type FlowCanonicalizeOptions,
-    type FlowRegistrationOptions,
-    type FlowRuntimeStateRow,
-    type StoredFlowCanonicalizeOptions,
+// [#38905 item 6] Run variables, condition and value evaluation and the run
+// context bodies are the evaluation module's (./engine-evaluation.ts), which
+// calls their bodies itself. [#38905 item 4] Edge traversal, regions and run
+// attempts are the run module's (./engine-run.ts); [#38905 item 5] the
+// suspension bodies are the suspension module's.
+// [#25222] The flow definitions' option and row shapes the engine's
+// signatures name; the bodies are the modules' (the flow catalogue's and the
+// enablement module's), which call them themselves.
+import type {
+    FlowRegistrationOptions,
+    FlowRuntimeStateRow,
+    StoredFlowCanonicalizeOptions,
 } from './flow-definitions.js';
-// [#25222] The subflow guards' bodies: finding and describing disabled or
-// packaged subflows and their callers, and refusing what would reach a disabled
-// subflow. Each `AutomationEngine` method of the same name calls its body.
-import {
-    subflowTargets,
-    packagedSubflowCallers,
-    parkedRunsOf,
-    refuseUnderReachingCallers,
-    disabledPackagedSubflows,
-    ledgerDisabledChainReaches,
-    refuseEnableOntoDisabledSubflow,
-    describeDisabledSubflows,
-    rejudgeSubflowCallers,
-    refuseCustomerAuthoredToggle,
-} from './subflow-guards.js';
-import { subflowNoticeTrap } from './subflow-notice-guard.js';
 // [ADR-0150 D3/D4] The one package-scoped resolver's answer, read through the
-// reader the host attaches (`setFlowNameResolver`), and the activation
-// projection keyed by `(package, name)`.
+// reader the host attaches (`setFlowNameResolver`).
 import type { PackageScopedRefusal, PackageScopedResolution } from '@objectstack/objectql';
-import { FlowActivationProjection } from './flow-activation-projection.js';
 // [ADR-0150 D4, #31696] The engine holds flows by `(package, name)` slot.
-import { FlowSlotTable, isSlotKeySpelling, unfiledFlowKey, type FlowKeyMove, type FlowSlot } from './flow-slots.js';
-import { readRecordRun, readRootRun, type RecordRun, type RootRun } from './root-run.js';
-import { ConnectorInstances } from './connector-instances.js';
+import type { FlowSlot } from './flow-slots.js';
+import type { RecordRun, RootRun } from './root-run.js';
 import type { ConnectorInstanceOptions } from './plugin-extension-api.js';
-import { regionSuspendingCall } from './subflow-region-guard.js';
-import { ResumeGate, watchLateBranches, type PendingAncestorFailure } from './late-branch-watch.js';
-import { subflowRetriedCallout } from './subflow-retry-guard.js';
-// [#25222] The consumed-suspension restore's bodies: journaling a consumed
-// suspension, resolving its witnesses, and restoring, peeking at or inspecting
-// one. Each `AutomationEngine` method of the same name calls its body.
-import {
-    rowSupersedesJournal,
-    resolveConsumedSuspensionWitnesses,
-    restoreConsumedSuspension,
-    resolveRestoreChain,
-    peekConsumedSuspension,
-    inspectConsumedSuspension,
-    journalConsumedSuspension,
-    restoreOneConsumedSuspension,
-} from './consumed-suspension-restore.js';
-// [#25222] The DAG traversal's node-level helpers: the node-type vocabulary
-// checks a run makes, a failed node's error variable, and rendering refusal
-// messages and flow text slots. Each `AutomationEngine` method of the same name
-// calls its body.
-import {
-    unknownNodeTypes,
-    warnIfNodeTypeVocabularyNeverSealed,
-    setNodeError,
-    renderRefusalMessage,
-    renderFlowTerminalMessage,
-    renderFlowTextSlot,
-    translatedFlowTemplate,
-} from './node-text-rendering.js';
 
 // [#38667] The top-level declarations that moved whole to the `engine-*.ts` leaf
 // modules: what this file still reads of them, and every name it exported
 // before, re-exported by name so every importer of `./engine.js` reads what it read.
 import type {
     NodeExecutor,
-    SuspensionReleaseReason,
-    NodeExecutionResult,
 } from './engine-node-contract.js';
 export {
     DEFAULT_BRANCH_LABEL,
@@ -235,10 +64,8 @@ export {
     type NodeExecutionResult,
 } from './engine-node-contract.js';
 import type {
-    FlowTriggerBinding,
     FlowTrigger,
     ConnectorActionHandler,
-    RegisteredConnector,
     ConnectorHold,
     FlowFunctionRegistration,
     FlowFunctionResolver,
@@ -267,14 +94,9 @@ export {
     type FlowRecordExpander,
 } from './engine-extension-contracts.js';
 import {
-    DEFAULT_MAX_EXECUTION_LOG_SIZE,
-    MAX_PERSISTED_HISTORY_STEPS,
-    MAX_CONSUMED_SUSPENSIONS,
-    type RunSummaryLogLevel,
     type UnknownNodeTypeAuditEntry,
     type AutomationEngineOptions,
     type StepLogEntry,
-    compactStepLogForHistory,
     type ExecutionLogEntry,
 } from './engine-run-log.js';
 export {
@@ -292,19 +114,14 @@ export {
     compactStepLogForHistory,
     type ExecutionLogEntry,
 } from './engine-run-log.js';
-import {
-    buildRunTrigger,
-} from './engine-run-trigger.js';
 export {
     buildRunTrigger,
     missedRunId,
 } from './engine-run-trigger.js';
 import {
-    type FlowSuspendSignal,
     type RefusalI18nService,
     type FlowTextSlotTranslation,
     type ChildRunRefusal,
-    InputSchemaViolationError,
 } from './engine-signals.js';
 export {
     FlowSuspendSignal,
@@ -318,15 +135,10 @@ export {
     isInputSchemaViolation,
 } from './engine-signals.js';
 import {
-    type SuspendedRun,
     type RunRecord,
-    type ConsumedSuspensionDropNotice,
-    type ConsumedSuspension,
     type SubflowParentStrand,
-    type SuspensionRestoreRefusal,
     type SuspensionRestoreResult,
     type ConsumedSuspensionInspection,
-    type AdvanceClaim,
     type SuspendedRunStore,
 } from './engine-resume.js';
 export {
@@ -386,25 +198,24 @@ import {
     type FlowShadowingRecord,
 } from './engine-registration.js';
 
-// [#38667] The facets the stubs below forward to, and the host each stub hands its body.
-import { ExtensionsFacet } from './engine-extensions-facet.js';
-import { FlowSlotsFacet } from './engine-flow-slots-facet.js';
-import { RegistrationFacet } from './engine-registration-facet.js';
-import { EnablementFacet } from './engine-enablement-facet.js';
-import { RunFacet } from './engine-run-facet.js';
-import { ResumeFacet } from './engine-resume-facet.js';
+// [#38905 item 9] The flow slots own their state; the engine delegates to them.
+import { FlowSlotsModule } from './engine-flow-slots.js';
 // [#38905 item 1] The connector doors own their state; the engine delegates to them.
 import { ConnectorDoorsModule } from './engine-connector-doors.js';
 // [#38905 item 2] The dispatch claims own their state; the engine delegates to them.
-import { DispatchModule, slotKeyedRunStore } from './engine-dispatch.js';
-import {
-    extensionsHost,
-    flowSlotsHost,
-    registrationHost,
-    enablementHost,
-    runHost,
-    resumeHost,
-} from './engine-facet-hosts.js';
+import { DispatchModule } from './engine-dispatch.js';
+// [#38905 item 3] The plugin extension registries own their state; the engine delegates to them.
+import { ExtensionsModule } from './engine-extensions.js';
+// [#38905 item 4] Running a flow and the run log own their state; the engine delegates to them.
+import { RunModule } from './engine-run.js';
+// [#38905 item 5] Suspensions and resume own their state; the engine delegates to them.
+import { SuspensionModule } from './engine-suspension.js';
+import { EngineCollaborators } from './engine-collaborators.js';
+import { FlowEvaluation } from './engine-evaluation.js';
+// [#38905 item 7] Enablement and the activation ledger own their state; the engine delegates to them.
+import { EnablementModule } from './engine-enablement.js';
+// [#38905 item 8] The flow catalogue owns its state; the engine delegates to it.
+import { FlowCatalogModule } from './engine-flow-catalog.js';
 export {
     CONVERSIONS_NOT_REPLAYED_AT_REHYDRATION,
     FLOW_REGISTRATION_TODO_ID,
@@ -438,216 +249,6 @@ export class AutomationEngine implements IAutomationService {
     static readonly MAX_NODE_REENTRIES = 100;
 
     /**
-     * The flows this engine holds, by slot KEY — the bare name while one slot
-     * holds the name, `PACKAGE/NAME` while two or more do ({@link flowSlots}).
-     * Every other per-flow map below is keyed the same way.
-     */
-    private flows = new Map<string, FlowParsed>();
-    /**
-     * [ADR-0150 D4, #31696] Which `(package, name)` slot each key of
-     * {@link flows} files, and the key each slot is filed under — see
-     * ./flow-slots.ts. Two packages' same-named flows are two slots, both
-     * armed; a bare name two slots hold is refused at every bare entry point,
-     * naming both, and never picks one.
-     */
-    // [#32183, R4-G] `heldByMany` reads every holder, a disabled package's
-    // included: a disable keeps that package's slot armed, so it never folds
-    // a shared name back to one bare entry (`main`'s answer). [#33893;
-    // amendment 7] `coHeldByDisabled`: so is the key of a holder whose
-    // co-holders are disabled, which the boot pull files alone and a disabled
-    // co-holder's withdrawal leaves alone; it keeps its qualified key until the
-    // registry no longer holds the name twice ({@link placeFlowSlot} folds it).
-    private readonly flowSlots = new FlowSlotTable(
-        (name) => this.durableFlowHolder(name)?.status === 'refused',
-        (name) => this.durableFlowHolder(name)?.status === 'refused' && this.flowHolder(name)?.status !== 'refused',
-    );
-    /** [#31696] Slot keys whose trigger decline ({@link activateFlowTrigger}) has been said. */
-    private readonly sharedSlotTriggerWarned = new Set<string>();
-    /**
-     * [ADR-0150 D3, #33748] The slots (`PACKAGE/NAME`) whose trigger fired
-     * while their package was disabled, and whose skipped dispatch has been
-     * said ({@link triggerRun}). A slot leaves the set when it dispatches
-     * again, so the next disable is said again.
-     */
-    private readonly disabledHolderDispatchSaid = new Set<string>();
-    /**
-     * [#31696] Where each key a slot change moved off went, for a run still
-     * in flight under its start key ({@link flowKeyNow}). A key moved onto
-     * drops its own entry, so the chain never loops.
-     */
-    private readonly movedFlowKeys = new Map<string, string>();
-    /**
-     * [#11997] Shadowing receipts, keyed by the flow's slot key.
-     *
-     * `flows` held one flow per BARE name when this receipt was written; it
-     * holds one per `(package, name)` slot now (#31696), and what a receipt
-     * records is still what precedence decided WITHIN one slot. When a packaged
-     * flow and a runtime-authored flow claim one name, the loser leaves no
-     * trace in `flows`: `listFlows`/`getFlowRuntimeStates` enumerate
-     * `flows.keys()`, so the shadowed contender is invisible BY CONSTRUCTION,
-     * and an admin cannot tell which of the two is armed.
-     *
-     * This side map is the receipt. It never affects dispatch — it records
-     * what the ADR-0005 precedence decided, so {@link getShadowedFlows} and
-     * {@link getFlowRuntimeStates} can show it.
-     */
-    private flowShadowing = new Map<string, FlowShadowingRecord>();
-    /**
-     * [#23316] Refused registrations, keyed by the bare flow name: what this
-     * engine threw when a host's sync handed it a stored flow it would not
-     * register, for a name it holds nothing under. The record behind
-     * {@link getFlowRegistration}'s `refused`.
-     *
-     * Present only while the name is unheld: {@link registerFlow} succeeding
-     * and {@link withdrawFlow} both delete the entry, so a name is never
-     * `refused` and registered at once. The host writes it
-     * ({@link recordFlowRefusal}) — the engine cannot tell a sync's refusal
-     * from a write door's, which answers its caller instead and must leave no
-     * record. Like {@link flowShadowing} it is a receipt: it never affects
-     * dispatch.
-     */
-    private flowRefusals = new Map<string, FlowRegistrationRefusal>();
-    /**
-     * [ADR-0126 §7.2] Flows the durable ACTIVATION LEDGER currently marks
-     * inactive — the local projection of `sys_metadata_activation`, keyed by
-     * flow name. Membership means "a row says `active: false`"; absence means
-     * the packaged default, ACTIVE (§4).
-     *
-     * ## ⛔ This is NOT the retired `flowEnabled` map under a new name
-     *
-     * That distinction is the whole point of ADR-0126 §7.2, so it is spelled out
-     * rather than left to a reader's charity. The retired map was the TRUTH:
-     * `toggleFlow` wrote it and nothing else recorded the bit, so the
-     * off-switch was a name-keyed, unscoped, process-local value that one
-     * tenant could set and every other tenant read. Three things are different
-     * here, and each is load-bearing:
-     *
-     *   1. **It is a projection, not a source.** The only writers are
-     *      {@link hydrateFlowActivations} (boot, from the ledger) and
-     *      {@link toggleFlow} (which writes the durable row FIRST and updates
-     *      this only after that write succeeds). There is no path that changes
-     *      this set without the ledger changing, so it cannot drift into being
-     *      an independent off-switch.
-     *   2. **The write door is gated.** Reaching `toggleFlow` from the wire
-     *      goes through the automation domain's activation gate: in `group` /
-     *      `isolated` postures the write requires the platform operator, so
-     *      the tenant-org-admin caller commit 02b41232d measured is refused before any
-     *      of this runs (ADR-0126 §5).
-     *   3. **It survives a restart** — because the row does. The retired map's
-     *      cold-boot amnesia was recorded as "mitigating but not exculpating";
-     *      durability is what turns the flip into a recorded administrator
-     *      CHOICE (§6 wall 3) instead of a process accident.
-     *
-     * ## Why a projection at all, rather than reading the ledger per execute()
-     *
-     * Because the ledger has to be consulted at BIND time, not only at run
-     * time: §7.2 requires the install-level row to unbind the trigger, so the
-     * engine must know a flow's activation state at boot — before any
-     * `execute()` — to decide whether to arm its trigger at all. Given that
-     * boot read is required anyway, `execute()` consults its result rather
-     * than issuing a datasource read on every single flow run.
-     */
-    // [ADR-0150 D4] Keyed by `(package, name)`: a row switches off the flow of
-    // the package it names, read against the package that ships the name
-    // today — see {@link FlowActivationProjection}.
-    private flowLedgerDisabled = new FlowActivationProjection({
-        holderOf: (name) => this.packagedFlowOwner(name),
-        // A package still holds `name` when the resolver reaches that
-        // package's OWN flow for it; no resolver, no answer: stale.
-        stillHolds: (name, packageId) => {
-            const resolution = this.flowNameResolver?.(name, packageId);
-            return resolution?.status === 'resolved' && resolution.via === 'own';
-        },
-        reportStale: ({ name, rowPackageId, holderPackageId }) =>
-            this.logger.warn(
-                `[Automation] The flow "${name}" is switched off by an activation row of package "${rowPackageId}", `
-                    + `which no longer holds that name; package "${holderPackageId}" ships it today. The row still `
-                    + 'switches the flow off. To keep it off or turn it on, switch the flow again: that writes '
-                    + `package "${holderPackageId}"'s own row.`,
-                { flow: name, rowPackageId, holderPackageId },
-            ),
-        slotOf: (key) => {
-            const slot = this.flowSlots.slot(key);
-            return slot ? { ...slot, shared: this.flowSlots.isShared(slot.name) } : undefined;
-        },
-        // [#31696, ADR-0150 D4] One warning, never a pick: the row fails closed.
-        reportPackagelessOverShared: ({ name }) => {
-            const holders = this.flowSlots.slotsOf(name).map((slot) => slot.packageId ?? '');
-            this.logger.warn(
-                `[Automation] The flow "${name}" is switched off by an activation row that names no package, and `
-                    + `${holders.length} packages hold a flow of that name (${holders.map((h) => `"${h}"`).join(', ')}). `
-                    + 'Such a row switches off the one holder of its name, and nothing says which of them that is, so '
-                    + 'it keeps every package\'s flow of that name off that has no row of its own. To turn one on, '
-                    + 'switch that package\'s flow: that writes its own row.',
-                { flow: name, holders },
-            );
-        },
-        // [#34655, ADR-0126 §4] With no row deciding, the package's default:
-        // a flow shipped `defaultActive: false` is off until an administrator
-        // switches it on. Read off the package's own body for the version
-        // installed now, so an upgrade that changes the default moves an
-        // installation no one switched, and a `.custom` override does not
-        // move it ({@link packagedFlowDefault}).
-        shipsOff: (key) => this.packagedFlowDefault(key) === false,
-    });
-    /**
-     * The durable ledger behind {@link flowLedgerDisabled}. `null` until a host
-     * attaches one via {@link setFlowActivationStore} — an engine with no
-     * ObjectQL has no durable plane to write to, and says so at the moment of
-     * a flip rather than reporting a durability it does not have.
-     */
-    private flowActivationStore: FlowActivationStore | null = null;
-    /**
-     * [#20761] The reader over the loader's set — see
-     * {@link setPackagedFlowSource}. `undefined` until a host attaches one, and
-     * with none attached NO flow is packaged: an engine no loader feeds holds
-     * no flow a managed package loaded.
-     */
-    private packagedFlowSource?: PackagedFlowSource;
-    /** [#34655] The reader over the loader's bodies' defaults — see {@link setPackagedFlowDefaultSource}. */
-    private packagedFlowDefaultSource?: PackagedFlowDefaultSource;
-    /**
-     * [#34655, L2 N9] What {@link packagedFlowDefaultSource} answered for an
-     * armed body, so {@link isFlowEnabled} never reads the loader's set:
-     * keyed by the body {@link registerFlow} armed, which is a new object on
-     * every registration, so a registration asks again. A re-sync does not
-     * always re-register (L2 S4: the `metadata:reloaded` re-sync keeps a body
-     * the metadata-mutation sync armed from the same stored row, and keeps
-     * the body it had when a re-registration throws), and the answer depends
-     * on the loader's set, not on the body. So the map is replaced whenever
-     * either reader is attached and at every re-sync
-     * ({@link refreshPackagedFlowDefaults}), which also re-judges the flows
-     * whose answer moved.
-     */
-    private packagedFlowDefaults = new WeakMap<FlowParsed, { readonly value: boolean | undefined }>();
-    /**
-     * [ADR-0150 D3] The reader that answers which item a bare flow name means
-     * for a caller — see {@link setFlowNameResolver}. `undefined` until a host
-     * attaches one; with none, the engine's own flow map is the only holder it
-     * knows, as before.
-     */
-    private flowNameResolver?: FlowNameResolver;
-    /**
-     * [ADR-0150 D3, epic #31527 child E5] Where each armed body came from, keyed
-     * by the parsed body {@link registerFlow} stores — so {@link armedFlowPackage}
-     * reads the arm of exactly what `flows` holds under a name, and a withdrawn
-     * or replaced body takes its arm with it. Written at EVERY registration:
-     * the caller's classification when it hands one, else `runtime`.
-     */
-    private readonly flowArms = new WeakMap<object, FlowContender>();
-    /**
-     * [#39282] What an `at-rest` registration loaded each armed body past
-     * (`AT_REST_TOLERATED_RULES`), keyed by the parsed body {@link registerFlow}
-     * stores, as {@link flowArms} is — so a replaced or withdrawn body takes its
-     * findings with it. {@link getFlowRegistration} serves them.
-     */
-    private readonly flowAtRestFindings = new WeakMap<object, readonly AtRestFinding[]>();
-    /**
-     * [ADR-0150 D3] The reader that answers which declared connector instance a
-     * bare name means for a caller — see {@link setConnectorNameResolver}.
-     */
-    private connectorNameResolver?: ConnectorNameResolver;
-    /**
      * [#38905 item 1] The flow credential channel, the connector sync executor,
      * the connector credential and connection doors and the hook-secret
      * resolver, owned by the module the doors below delegate to.
@@ -659,312 +260,277 @@ export class AutomationEngine implements IAutomationService {
      * owned by the module the dispatch members below delegate to.
      */
     private readonly dispatch: DispatchModule;
-    /** [#22450] The lazy `i18n` service reader — see {@link setI18nServiceSource}. */
-    private i18nServiceSource?: () => RefusalI18nService | undefined;
     /**
-     * Re-entrancy guard for record-triggered flows (complements the intra-run
-     * {@link MAX_NODE_REENTRIES} back-edge guard, which cannot see a self-trigger
-     * loop because each re-fire is a NEW run with a new id).
-     *
-     * A `record-after-update` flow whose action writes back to its OWN trigger
-     * record re-fires itself (update → afterUpdate → dispatch → execute → update
-     * → …). Normally the flow's start `condition` suppresses the second fire, but
-     * a broken guard makes it INFINITE — e.g. HotCRM's `case_escalation` guards on
-     * `record.is_escalated != true`, but a `boolean` field persists as integer `1`
-     * on SQLite/libsql and CEL `1 != true` is `true`, so it never trips. During
-     * first-boot seed (which awaits automation to settle) that infinite cascade
-     * wedges the whole per-env kernel build → the env is unopenable (2026-07-06).
-     *
-     * Keyed by `flowName::recordId`: the SAME flow re-entering for the SAME record
-     * while an execution is still on the stack is broken. Different flows or
-     * different records are unaffected, so legitimate cross-record fan-out and
-     * distinct-flow chains still run.
+     * [#38905 item 3] The node executors and their action descriptors, the
+     * node-type vocabulary seal and the two once-per-engine records of what
+     * was said about it; the triggers and the flow-to-trigger bindings; the
+     * connector instances, the provider factories and the providers that ask
+     * the credential handle; and the record of the disabled-package dispatches
+     * said: owned by the module the extension members below delegate to.
      */
-    private readonly activeRecordFlows = new Set<string>();
-    /** Flows the persisted deployment `status` currently marks disabled
-     *  (`obsolete`/`invalid`), tracked so a status flip back to active/draft
-     *  re-enables on the next (re)register even if the flow had been turned off. */
-    private flowStatusDisabled = new Map<string, boolean>();
-    private flowVersionHistory = new Map<string, Array<{ version: number; definition: FlowParsed; createdAt: string }>>();
+    private readonly extensions: ExtensionsModule;
     /**
-     * [#28405] Each registered body's content identity — see
-     * {@link SuspendedRun.flowChecksum}. Keyed by the parsed object the
-     * engine executes, so the identity a run records is the one of the body
-     * it is actually running, whichever way that body was reached: the armed
-     * definition, a version this process still holds in
-     * {@link flowVersionHistory}, or a pinned body read back on resume.
+     * [#38905 item 4] The run log (its ring of entries and their bound, the
+     * per-run summary level and the body checksum beside each finished entry)
+     * and the re-entrancy guard's running flow and record pairs: owned by the
+     * module the run members below delegate to.
      */
-    private readonly flowChecksums = new WeakMap<FlowParsed, string>();
+    private readonly run: RunModule;
     /**
-     * The body checksum each in-memory run entry's record carried — see
-     * {@link getRunFlowChecksum}. Beside the entry, never on it: the entry is
-     * served verbatim by the run-detail route.
+     * [#38905 item 5] The runs parked at a node and the durable store behind
+     * them, the runs that store never accepted, the in-process resume and
+     * restore guards, the failed descendants waiting for an ancestor's pause,
+     * the consumed-suspension journal, the stranded subflow parents and the
+     * once-per-engine advance-claim warning: owned by the module the
+     * suspension and resume members below delegate to.
      */
-    private readonly entryFlowChecksums = new WeakMap<ExecutionLogEntry, string>();
-    /** [#28405] Where a pinned body is read back by its identity — see {@link setFlowHistorySource}. */
-    private flowHistorySource?: FlowHistorySource;
-    private nodeExecutors = new Map<string, NodeExecutor>();
-    private actionDescriptors = new Map<string, ActionDescriptor>();
+    private readonly suspension: SuspensionModule;
     /**
-     * Whether the node-type vocabulary can still grow implicitly (#4771).
-     * `false` for the whole boot — ADR-0018 lets plugins contribute node types
-     * from their own `init()`/`start()`, so an unknown type seen while flows
-     * are being pulled means "not registered YET", not "will fail". The host
-     * flips it via {@link sealNodeTypeVocabulary} once every plugin has
-     * started; only then is an unknown type a finding worth warning about.
+     * [#38905 item 6] The engine's logger and the readers the host attaches
+     * late through the setters below (functions, object schemas, user grants,
+     * the record expander, the organization's currency and language, the
+     * `i18n` service): one holder, built here and handed by reference to
+     * every module that reads one.
      */
-    private nodeTypeVocabularySealed = false;
+    private readonly collaborators: EngineCollaborators;
     /**
-     * Whether this engine has already told its host that
-     * {@link sealNodeTypeVocabulary} was never called (#4792). Per **instance**,
-     * not per process: an embedded host that builds several engines (one per
-     * tenant/environment is the common shape) forgot the call on each of them,
-     * and a module-level flag would report only whichever engine ran first.
+     * [#38905 item 6] Flow evaluation over {@link collaborators}: a run's
+     * context and variables, conditions and value envelopes, text slots and
+     * terminal messages, named functions, and the late-set readers' setters.
+     * The evaluation members below delegate to it.
      */
-    private nodeTypeSealOmissionWarned = false;
+    private readonly evaluation: FlowEvaluation;
     /**
-     * Node types already named by {@link warnIfResumeAuthorityUndeclared}
-     * (#5561). Per **instance** and per **type**, for the same reason
-     * {@link nodeTypeSealOmissionWarned} is per instance: a hot-reload or a
-     * multi-tenant host re-registers the same executor repeatedly, and one
-     * omission must read as one finding rather than as a log that grows with
-     * uptime.
+     * [#38905 item 7] The activation ledger's projection and the durable store
+     * behind it, the package-less binds in flight, the scheduled-work
+     * policy's record of the flows it refused and the arming gate's five
+     * decline records: owned by the module the enablement members below
+     * delegate to.
      */
-    private readonly resumeAuthorityOmissionWarned = new Set<string>();
-    private triggers = new Map<string, FlowTrigger>();
+    private readonly enablement: EnablementModule;
     /**
-     * Flows currently wired to a trigger, keyed by flow name → the trigger
-     * `type` that owns the binding. Used to avoid double-binding and to know
-     * which trigger to `stop()` when a flow is unregistered/disabled.
+     * [#38905 item 8] The flows this engine holds, by slot key, and what each
+     * registration records beside them: the shadowing receipts, the refused
+     * registrations, each armed body's arm and at-rest findings, the
+     * authoring-status disable, the version history, each body's content
+     * identity and the reader a pinned body is recovered through: owned by
+     * the module the registration members below delegate to.
      */
-    private boundFlowTriggers = new Map<string, string>();
+    private readonly catalog: FlowCatalogModule;
     /**
-     * [#17396] Flows {@link activateFlowTrigger} refused to arm because
-     * package-authored scheduled work is switched off on this deployment.
-     *
-     * ## Why a record and not a re-read
-     *
-     * `getTriggerBindingAudit()` runs long after the bind — at
-     * `kernel:bootstrapped` and in the CLI startup summary, its only two
-     * callers — and the switch is an ENVIRONMENT value that can move in
-     * between. Asking
-     * the environment again at read time was the first spelling and it is
-     * measurably wrong: a flow the engine never even offered to its trigger was
-     * reported as `binding failed — see earlier warnings`, which is the one
-     * thing ruled item 6 forbids this state from reading as, and it pointed at
-     * warnings that do not exist. The record answers the question the audit
-     * actually asks — *why is this flow not armed* — with what happened.
-     *
-     * ## Why this is not a recorded startup verdict (AGENTS.md)
-     *
-     * The repo's rule forbids recording a conclusion drawn from a registry that
-     * is still filling, because a provider registering a moment later cannot
-     * undo the record. None of that applies: the input is an environment
-     * variable, not a registry, and the record is not terminal —
-     * {@link activateFlowTrigger} DELETES the entry the moment a flow gets past
-     * the gate, and {@link unregisterFlow} drops it with the flow. A later
-     * registration under a switched-on deployment clears it by the ordinary
-     * path.
-     *
-     * ## Why it records the SENTENCE, not just the flow
-     *
-     * [#21110] The reason depends on the policy that refused: a host-injected
-     * per-kernel policy may carry its own `hostDisabledReason`, and only the
-     * deployment's answer names `OS_AUTOMATION_SCHEDULED_WORK_ENABLED`. So the
-     * value is `scheduledWorkDisabledReason(policy)` of the reading that
-     * REFUSED, kept for the same reason the key is: a resolver re-asked at read
-     * time may answer something else by then.
+     * [#38905 item 9] The `(package, name)` slot table and the records beside
+     * it: the shared-slot declines said, where each moved key went, the
+     * loader's readers and the defaults they answered, the flow and connector
+     * name resolvers and the boot's holder seal: owned by the module the slot,
+     * holder and name-resolution members below delegate to.
      */
-    private readonly policyDisabledFlows = new Map<string, string>();
+    private readonly slots: FlowSlotsModule;
     /**
-     * [#20725, ADR-0126 §7.3] Packaged callers {@link activateFlowTrigger}
-     * declined to arm because a packaged subflow they call is disabled — each
-     * with the reason `/_status` and the binding audit read, naming those
-     * subflows.
-     *
-     * A record, for {@link policyDisabledFlows}'s reason: the audit and the
-     * status door run long after the bind, and must say what HAPPENED rather
-     * than "binding failed". And not a terminal verdict either:
-     * {@link activateFlowTrigger} deletes the entry the moment the flow gets
-     * past the gate, {@link rejudgeSubflowCallers} re-asks the gate for every
-     * entry whenever one of its subflows changes state, and
-     * {@link unregisterFlow} drops it with the flow.
+     * The flows this engine holds, by slot KEY ({@link FlowCatalogModule.readFlows}):
+     * the bare name while one slot holds the name, `PACKAGE/NAME` while two
+     * or more do ({@link FlowSlotsModule.readFlowSlots}).
      */
-    private readonly subflowDeclinedFlows = new Map<string, string>();
-    /**
-     * [#28840] Flows {@link activateFlowTrigger} declined to arm because a
-     * `save_notice` of theirs runs after a `subflow` / `map` node whose child
-     * flow can suspend, each with the reason `/_status` and the binding audit
-     * read. A record for {@link subflowDeclinedFlows}'s reasons: deleted the
-     * moment the flow gets past the gate, re-asked by
-     * {@link rejudgeSubflowCallers} whenever a flow its calls reach is
-     * registered, and dropped with the flow by {@link withdrawFlow}.
-     */
-    private readonly subflowNoticeDeclinedFlows = new Map<string, string>();
-    /**
-     * [#28897] Flows {@link activateFlowTrigger} declined to arm because a
-     * `subflow` / `map` node inside one of their region bodies calls a child
-     * flow that can suspend, each with the reason `/_status` and the binding
-     * audit read. A record for {@link subflowNoticeDeclinedFlows}'s reasons,
-     * kept the same way: deleted the moment the flow gets past the gate,
-     * re-asked by {@link rejudgeSubflowCallers}, dropped by
-     * {@link withdrawFlow}.
-     */
-    private readonly subflowRegionDeclinedFlows = new Map<string, string>();
-    /**
-     * [#38876] Flows {@link activateFlowTrigger} declined to arm because a
-     * top-level `subflow` / `map` node whose child can suspend sits on a branch
-     * that loses work when it parks, each with the reason `/_status` and the
-     * binding audit read; kept as {@link subflowRegionDeclinedFlows} is.
-     */
-    private readonly subflowBranchDeclinedFlows = new Map<string, string>();
-    /**
-     * Flows {@link activateFlowTrigger} declined to arm because they run after
-     * a record change and a `subflow` / `map` node of theirs reaches an inline
-     * outbound call that is retried, each with the reason `/_status` and the
-     * binding audit read. A record for {@link subflowRegionDeclinedFlows}'s
-     * reasons, kept the same way: deleted the moment the flow gets past the
-     * gate, re-asked by {@link rejudgeSubflowCallers}, dropped by
-     * {@link withdrawFlow}.
-     */
-    private readonly subflowRetryDeclinedFlows = new Map<string, string>();
-    /**
-     * Registered connector instances (ADR-0018 §Addendum), by package and name
-     * ([#31699] ADR-0150 D4: a plugin's connector, or an instance the
-     * environment authored, is of no package).
-     */
-    private connectors = new ConnectorInstances();
-    /** Connector provider factories keyed by provider name (ADR-0097 §2 — `openapi`/`mcp`/`rest`/…). */
-    private connectorProviders = new Map<string, ConnectorProviderFactory>();
-    /** ADR-0143 D4 — provider keys registered with `credentialHandle: true`. */
-    private readonly credentialHandleProviders = new Set<string>();
-    /** Bridge to the host function registry for `script`-node calls (#1870), if wired. */
-    private functionResolver: FlowFunctionResolver | null = null;
-    /** Bridge to the host object registry for schema-aware condition validation at
-     *  registration (#1928), if wired. Advisory-only — see {@link FlowObjectSchemaResolver}. */
-    private objectSchemaResolver: FlowObjectSchemaResolver | null = null;
-    /** Bridge to the host authz resolver so a `runAs:'user'` run enforces the
-     *  triggering user's real grants (#3356), if wired. See {@link FlowUserGrantsResolver}. */
-    private userGrantsResolver: FlowUserGrantsResolver | null = null;
-    /** Bridge to a host data read that expands declared lookup relations on the
-     *  run record (#3475), if wired. See {@link FlowRecordExpander}. */
-    private recordExpander: FlowRecordExpander | null = null;
-    /** Bridge to the host's localization read so a run carries its organization's
-     *  default currency, if wired. See {@link FlowTenantCurrencyResolver}. */
-    private tenantCurrencyResolver: FlowTenantCurrencyResolver | null = null;
-    /** The run organization's language for text a record write keeps, if wired. See {@link FlowOrganizationLocaleResolver}. */
-    private organizationLocaleResolver: FlowOrganizationLocaleResolver | null = null;
-    private executionLogs: ExecutionLogEntry[] = [];
-    private readonly maxLogSize: number;
-    /** Level for the per-run summary line (#4354). See {@link RunSummaryLogLevel}. */
-    private readonly runSummaryLog: RunSummaryLogLevel;
-    private logger: Logger;
-    /**
-     * Runs paused at a node, keyed by runId (ADR-0019). Process-local copy of
-     * the pause — mirrored to {@link store} when one is configured, so a pause
-     * survives a process restart. See {@link SuspendedRun}.
-     *
-     * [#13617] NOT a read-through cache sitting in front of the store. When a
-     * store is configured the STORE is the authority and this map answers only
-     * for the runs it never accepted ({@link cacheOnlySuspensions}). Reading
-     * this map first is what made a multi-replica approval flow re-create every
-     * level — the mechanism is in {@link loadSuspendedRunStrict}.
-     */
-    private suspendedRuns = new Map<string, SuspendedRun>();
-    /**
-     * [#13617] Runs whose durable save FAILED, so {@link store} holds no row
-     * for them and its "no such run" says nothing about them. These are the
-     * only runs {@link loadSuspendedRunStrict} will answer out of
-     * {@link suspendedRuns} while a store is configured — which is what keeps
-     * {@link persistSuspendedRun}'s documented degradation (a save failure
-     * costs cross-restart durability, not in-process resumability) working.
-     *
-     * Written by {@link persistSuspendedRun} — added when a save throws,
-     * cleared when one lands — and dropped alongside the cache entry by
-     * {@link forgetSuspendedRun}, the single choke point every consumption
-     * passes through, so it is bounded by the map it qualifies.
-     */
-    private cacheOnlySuspensions = new Set<string>();
-    /**
-     * Optional durable backing for {@link suspendedRuns}. When set, suspended
-     * runs are persisted on suspend and rehydrated on resume after a restart;
-     * when absent, behaviour is purely in-memory (the historical default).
-     */
-    private store?: SuspendedRunStore;
-    /**
-     * Run ids currently mid-resume — an in-process idempotency guard so a
-     * duplicate `resume(runId)` can't re-enter and double-run side effects.
-     * [#38876] A `Set` that can also be waited on: the late-branch watch
-     * (`late-branch-watch.ts`) takes this same gate, waiting its turn.
-     */
-    private resuming = new ResumeGate();
-    /**
-     * [#38876] Failed descendants handed to an ancestor whose own pause was
-     * not stored yet when the late-branch watch's ancestor walk read it; its
-     * store step takes the entry (`late-branch-watch.ts`).
-     */
-    private pendingAncestorFailures = new Map<string, PendingAncestorFailure>();
-    /**
-     * [#13909] Suspensions this process consumed on a resume that then failed
-     * downstream — the hot half of {@link restoreConsumedSuspension}, mirrored
-     * to the run's terminal history row when a {@link store} is configured
-     * (exactly the {@link suspendedRuns} + {@link store} pairing one field up).
-     *
-     * Bounded by {@link MAX_CONSUMED_SUSPENSIONS}, oldest first: each entry
-     * holds a whole suspension, and the durable copy is the record.
-     */
-    private consumedSuspensions = new Map<string, ConsumedSuspension>();
-    /**
-     * [#15556] The subflow PARENT strand a child's completion bubbled into,
-     * keyed by the CHILD run id — i.e. exactly the run id a caller resuming
-     * the child already holds. {@link bubbleToParent} writes an entry only on
-     * its `'stranded'` exit (never on the tolerated `RESUME_IN_PROGRESS` /
-     * `STORE_UNAVAILABLE` arms, which stay functional per #15556's ruling);
-     * {@link takeSubflowParentStrand} is the one reader, and it deletes on
-     * read so an entry nobody asks for does not accumulate forever.
-     *
-     * Bounded by {@link MAX_CONSUMED_SUSPENSIONS} for the same reason that
-     * bound exists one field up — a caller that never asks (a bare `resume()`
-     * with no subflow-aware consumer) must not leak memory across restarts of
-     * the same long-lived process.
-     */
-    private subflowParentStrands = new Map<string, SubflowParentStrand>();
-    /**
-     * [#13909] Run ids currently mid-RESTORE — the same synchronous in-process
-     * guard shape as {@link resuming}, so two operators racing the verb produce
-     * one restored pause and one refusal instead of two `restored: true`
-     * answers. Across processes the guarantee is carried by the paused row
-     * itself: a suspension is keyed by run id, so a second restore finds one
-     * live and refuses `RUN_SUSPENDED`.
-     */
-    private restoring = new Set<string>();
-    /**
-     * [#14333] Whether this engine has already said that its cross-replica
-     * advance guarantee is missing — the attached {@link SuspendedRunStore}
-     * has no {@link SuspendedRunStore.claimSuspension}, or answered
-     * `'unsupported'`. Once per instance: a silent fallback hides a
-     * permanently weakened guarantee, and repeating it per resume is log spam.
-     */
-    private advanceClaimDegradationWarned = false;
+    private get flows(): ReadonlyMap<string, FlowParsed> {
+        return this.catalog.readFlows();
+    }
 
     constructor(logger: Logger, store?: SuspendedRunStore, options?: AutomationEngineOptions) {
-        this.logger = logger;
-        this.store = store && this.slotKeyedRunStore(store);
-        this.maxLogSize = options?.maxLogSize ?? DEFAULT_MAX_EXECUTION_LOG_SIZE;
-        this.runSummaryLog = options?.runSummaryLog ?? 'info';
+        this.collaborators = new EngineCollaborators(logger);
+        this.slots = new FlowSlotsModule(
+            this.collaborators,
+            () => this.flows,
+            () => this.catalog.readFlowArms(),
+            () => this.extensions.readConnectors(),
+            (...a) => this.catalog.rekeyFlow(...a),
+            (...a) => this.catalog.flowKeyOfRun(...a),
+            (...a) => this.extensions.activateFlowTrigger(...a),
+            (...a) => this.extensions.deactivateFlowTrigger(...a),
+            (...a) => this.enablement.isFlowEnabled(...a),
+            (...a) => this.enablement.bindPackagelessActivation(...a),
+            (...a) => this.enablement.refusePackagelessBind(...a),
+            (...a) => this.enablement.rejudgeSubflowCallers(...a),
+            (...a) => this.enablement.rekeyFlow(...a),
+            (...a) => this.run.executeKey(...a),
+            (...a) => this.run.rekeyFlow(...a),
+            (...a) => this.suspension.rekeyFlow(...a),
+        );
+        this.evaluation = new FlowEvaluation(
+            this.collaborators,
+            (...a) => this.flowCallerPackage(...a),
+            (...a) => this.slots.flowSlotName(...a),
+        );
+        this.catalog = new FlowCatalogModule(
+            this.collaborators,
+            () => this.slots.readFlowSlots(),
+            (...a) => this.slots.bareFlowKey(...a),
+            (...a) => this.slots.servedBareFlowKey(...a),
+            (...a) => this.slots.loneSharedFlowKey(...a),
+            (...a) => this.slots.flowSlotName(...a),
+            (...a) => this.slots.placeFlowSlot(...a),
+            (...a) => this.slots.withdrawSlot(...a),
+            (...a) => this.slots.forgetSharedSlot(...a),
+            (...a) => this.slots.isPackagedFlow(...a),
+            (...a) => this.slots.refuseUnpackagedDefaultActive(...a),
+            (...a) => this.extensions.activateFlowTrigger(...a),
+            (...a) => this.extensions.deactivateFlowTrigger(...a),
+            (...a) => this.extensions.deriveTriggerBinding(...a),
+            (...a) => this.extensions.resolveTriggerBinding(...a),
+            (...a) => this.getActionDescriptor(...a),
+            (...a) => this.extensions.knownNodeTypes(...a),
+            (...a) => this.extensions.unknownNodeTypes(...a),
+            (...a) => this.extensions.warnUnknownNodeTypes(...a),
+            (...a) => this.extensions.validateNodeConfigKeys(...a),
+            () => this.extensions.readNodeExecutors(),
+            () => this.extensions.isNodeTypeVocabularySealed(),
+            (...a) => this.run.executeWithTimeout(...a),
+            (...a) => this.evaluateCondition(...a),
+            (...a) => this.evaluation.evaluateValueEnvelope(...a),
+            (...a) => this.evaluation.valueEnvelopeRefusals(...a),
+            (...a) => this.evaluation.getValueType(...a),
+            (...a) => this.evaluation.renderFlowTextSlot(...a),
+            (...a) => this.evaluation.resolveRunContext(...a),
+            (...a) => this.evaluation.seedRunVariables(...a),
+            (...a) => this.enablement.isFlowEnabled(...a),
+            (...a) => this.enablement.forgetFlow(...a),
+            (...a) => this.enablement.packagedSubflowCallers(...a),
+            (...a) => this.enablement.refuseUnderReachingCallers(...a),
+            (...a) => this.enablement.rejudgeSubflowCallers(...a),
+            (...a) => this.enablement.describeUnboundReason(...a),
+        );
+        this.enablement = new EnablementModule(
+            this.collaborators,
+            () => this.flows,
+            () => this.slots.readFlowSlots(),
+            () => this.catalog.readFlowArms(),
+            () => this.catalog.readFlowStatusDisabled(),
+            () => this.slots.readFlowNameResolver(),
+            (...a) => this.packagedFlowOwner(...a),
+            (...a) => this.slots.packagedFlowDefault(...a),
+            (...a) => this.slots.isPackagedFlow(...a),
+            (...a) => this.armedFlowPackage(...a),
+            (...a) => this.slots.resolveFlowKey(...a),
+            (...a) => this.slots.servedBareFlowKey(...a),
+            (...a) => this.slots.flowSlotName(...a),
+            (...a) => this.slots.flowSlotKeysOf(...a),
+            (...a) => this.slots.isSharedFlowKey(...a),
+            (...a) => this.extensions.activateFlowTrigger(...a),
+            (...a) => this.extensions.deactivateFlowTrigger(...a),
+            () => this.extensions.readBoundFlowTriggers(),
+            () => this.extensions.readTriggers(),
+            (...a) => this.suspension.parkedRunsOf(...a),
+        );
+        this.suspension = new SuspensionModule(
+            store,
+            this.collaborators,
+            () => this.flows,
+            () => this.slots.readFlowSlots(),
+            (...a) => this.catalog.stampChecksum(...a),
+            () => this.catalog.readFlowVersionHistory(),
+            () => this.catalog.readFlowHistorySource(),
+            (...a) => this.resumeInternal(...a),
+            (...a) => this.getRun(...a),
+            (...a) => this.cancelRun(...a),
+            (...a) => this.catalog.canonicalizeFlow(...a),
+            (...a) => this.catalog.flowChecksumOf(...a),
+            (...a) => this.slots.flowKeyNow(...a),
+            (...a) => this.evaluateCondition(...a),
+            (...a) => this.evaluation.resolveDecisionSegmentContext(...a),
+            (...a) => this.evaluation.renderFlowTerminalMessage(...a),
+            (...a) => this.run.recordLog(...a),
+            (...a) => this.run.creditChildRun(...a),
+            (...a) => this.run.traverseNext(...a),
+            (...a) => this.run.finishRefusedRun(...a),
+            (...a) => this.extensions.resolveCanonicalDescriptor(...a),
+            (...a) => this.extensions.releaseSuspension(...a),
+            (...a) => this.extensions.settleUnresumableSuspension(...a),
+            (...a) => this.extensions.executeNode(...a),
+        );
+        this.run = new RunModule(
+            options,
+            this.collaborators,
+            () => this.flows,
+            () => this.suspension.readStore(),
+            () => this.suspension.readConsumedSuspensions(),
+            (...a) => this.cancelRun(...a),
+            (...a) => this.listRunsPage(...a),
+            (...a) => this.slots.resolveFlowKey(...a),
+            (...a) => this.flowCallerPackage(...a),
+            (...a) => this.slots.flowSlotPackage(...a),
+            (...a) => this.slots.flowKeyNow(...a),
+            (...a) => this.enablement.isFlowEnabled(...a),
+            (...a) => this.enablement.describeDisabledFlow(...a),
+            (...a) => this.catalog.flowChecksumOf(...a),
+            (...a) => this.catalog.validateNodeInputSchemas(...a),
+            (...a) => this.evaluation.resolveRunContext(...a),
+            (...a) => this.evaluation.seedRunVariables(...a),
+            (...a) => this.evaluateCondition(...a),
+            (...a) => this.evaluation.renderFlowTerminalMessage(...a),
+            (...a) => this.suspension.persistSuspendedRun(...a),
+            (...a) => this.suspension.watchLateBranches(...a),
+            (...a) => this.suspension.resolveSuspensionChainForCancel(...a),
+            (...a) => this.suspension.loadSuspendedRunStrict(...a),
+            (...a) => this.suspension.forgetSuspendedRun(...a),
+            (...a) => this.dispatch.noteRunStarted(...a),
+            (...a) => this.extensions.executeNode(...a),
+            (...a) => this.extensions.warnIfNodeTypeVocabularyNeverSealed(...a),
+        );
         this.connectorDoors = new ConnectorDoorsModule(
             options,
-            () => this.flowSlots,
+            () => this.slots.readFlowSlots(),
             () => this.flows,
-            (name, callerPackageId) => this.sharedFlowNameRefusal(name, callerPackageId),
+            (name, callerPackageId) => this.slots.sharedFlowNameRefusal(name, callerPackageId),
         );
         this.dispatch = new DispatchModule(
             options,
-            () => this.logger,
+            this.collaborators,
             () => this.flows,
-            () => this.store,
-            () => this.maxLogSize,
-            (...a) => this.recordLog(...a),
+            () => this.suspension.readStore(),
+            () => this.run.readMaxLogSize(),
+            (...a) => this.run.recordLog(...a),
+        );
+        this.extensions = new ExtensionsModule(
+            this.collaborators,
+            () => this.flows,
+            (...a) => this.enablement.isFlowEnabled(...a),
+            (...a) => this.catalog.collectUndeclaredConfigKeys(...a),
+            (...a) => this.suspension.resolveSuspendedNodeType(...a),
+            (...a) => this.suspension.claimAdvance(...a),
+            (...a) => this.suspension.evictConsumedSuspension(...a),
+            (...a) => this.suspension.forgetSuspendedRun(...a),
+            (...a) => this.run.recordLog(...a),
+            (...a) => this.catalog.renderRefusalMessage(...a),
+            (...a) => this.run.executeWithTimeout(...a),
+            (...a) => this.catalog.setNodeError(...a),
+            (...a) => this.suspension.refuseUndeclaredSuspension(...a),
+            (...a) => this.run.traverseNext(...a),
+            (...a) => this.connectorDoors.hookSecretResolver(...a),
+            () => this.catalog.readFlowRefusals(),
+            () => this.catalog.readFlowShadowing(),
+            () => this.slots.readFlowSlots(),
+            (...a) => this.slots.warnSharedSlotOnce(...a),
+            (...a) => this.enablement.policyDisabledReason(...a),
+            (...a) => this.enablement.notePolicyDisabled(...a),
+            (...a) => this.enablement.clearPolicyDisabled(...a),
+            (...a) => this.enablement.declineOntoDisabledSubflows(...a),
+            (...a) => this.enablement.declineOntoSuspendingSubflowNotice(...a),
+            (...a) => this.enablement.declineOntoRegionSuspendingCall(...a),
+            (...a) => this.enablement.declineOntoBranchSuspendingCall(...a),
+            (...a) => this.enablement.declineOntoSubflowRetriedCallout(...a),
+            (...a) => this.execute(...a),
+            (...a) => this.run.executeKey(...a),
+            (...a) => this.slots.flowKeyNow(...a),
+            (...a) => this.slots.flowSlotName(...a),
+            (...a) => this.slots.flowSlotPackage(...a),
+            (...a) => this.slots.isDisabledHolderSlot(...a),
+            (...a) => this.slots.loneSharedFlowKey(...a),
+            (...a) => this.slots.settleFlowName(...a),
+            (...a) => this.dispatch.readScheduledWorkPolicy(...a),
+            (...a) => this.enablement.describeUnboundReason(...a),
+            (...a) => this.evaluation.seedRunVariables(...a),
+            (...a) => this.evaluateCondition(...a),
+            (...a) => this.enablement.subflowTargets(...a),
+            (...a) => this.resolveConnectorInstanceFor(...a),
+            (...a) => this.flowCallerPackage(...a),
         );
     }
 
@@ -975,16 +541,7 @@ export class AutomationEngine implements IAutomationService {
      * `init`, before services are wired).
      */
     setSuspendedRunStore(store: SuspendedRunStore): void {
-        this.store = this.slotKeyedRunStore(store);
-    }
-
-    /**
-     * [ADR-0150 D8 row R8, #31696] The attached store as the engine reads and
-     * writes it: records keyed by slot key here, by `(flow name, flow
-     * package)` in the store — see ./flow-slot-run-store.ts.
-     */
-    private slotKeyedRunStore(store: SuspendedRunStore): SuspendedRunStore {
-        return slotKeyedRunStore(store, () => this.flowSlots);
+        return this.suspension.setSuspendedRunStore(store);
     }
 
     /**
@@ -1105,17 +662,6 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * Generate a process-unique run id. Includes a random component so ids do
-     * not collide with runs persisted by a previous process lifetime (a plain
-     * incrementing counter would reissue `run_1` after a restart, clashing with
-     * a still-suspended durable run).
-     */
-    private nextRunId(): string {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        return nextRunId();
-    }
-
-    /**
      * [ADR-0162 Execution item 8] The id of the run the last {@link execute}
      * call handed this very `context` object started, whatever it ended in;
      * `undefined` where no run started (the flow was missing, disabled, had no
@@ -1128,285 +674,6 @@ export class AutomationEngine implements IAutomationService {
      */
     runStartedFor(context: AutomationContext): string | undefined {
         return this.dispatch.runStartedFor(context);
-    }
-
-    /**
-     * Persist a suspended run to the in-memory cache and (best-effort) the
-     * durable store. A store failure does not fail the run — the in-memory copy
-     * still allows in-process resume; only cross-restart durability is lost.
-     *
-     * Logged at ERROR, not warn: a durable pause that silently stayed
-     * in-memory is data-loss-in-waiting. #4420 was exactly this — a store
-     * pointed at a table that was never created, every save failing into a warn
-     * nobody read, and every in-flight approval zombified by the next restart.
-     */
-    private persistSuspendedRun(run: SuspendedRun): Promise<void> {
-        return ResumeFacet.persistSuspendedRun.call(resumeHost.of(this), run);
-    }
-
-    /**
-     * [#38876] Judge the branches still running beside a pause this run has
-     * just stored: when one of them later suspends too, or ends in a branch or
-     * region refusal, the parked run cannot carry it and is failed where it
-     * waited (claimed as a resume claims it, its ancestors failed, every
-     * child run the suspensions parked cancelled), and a failed descendant
-     * left for this run by an ancestor walk that could not read its pause yet
-     * fails it too. Armed by the three places that store a pause, after they
-     * stored it, and never awaited, so it neither delays the pause nor waits
-     * on a branch that never settles; it never rejects: a fault in it is said
-     * at `error`.
-     */
-    private watchLateBranches(runId: string, signal: FlowSuspendSignal): Promise<void> {
-        // The body lives in ./late-branch-watch.ts.
-        const host: ThisParameterType<typeof watchLateBranches> = {
-            resuming: this.resuming,
-            pendingAncestorFailures: this.pendingAncestorFailures,
-            loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
-            loadSuspendedRun: (...a) => this.loadSuspendedRun(...a),
-            claimAdvance: (...a) => this.claimAdvance(...a),
-            evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
-            forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
-            failSuspendedRun: (...a) => this.failSuspendedRun(...a),
-            consumedSuspensions: this.consumedSuspensions,
-            recordLog: (...a) => this.recordLog(...a),
-            resolveSuspensionChainForCancel: (...a) => this.resolveSuspensionChainForCancel(...a),
-            cancelRun: (...a) => this.cancelRun(...a),
-            logger: this.logger,
-        };
-        return watchLateBranches.call(host, runId, signal);
-    }
-
-    /**
-     * Drop a suspended run from the in-memory cache and (best-effort) the
-     * durable store. Called once the run is claimed for resume or reaches a
-     * terminal state.
-     *
-     * This is the ONE choke point through which every consumption of a
-     * suspension passes (resume, terminal failure, cancel), which is why it —
-     * and not any individual caller — notifies the paused node's executor that
-     * its pause is over ({@link NodeExecutor.onSuspensionReleased}, #5512). It
-     * therefore takes the whole {@link SuspendedRun}: the notification needs the
-     * node and the correlation the executor minted, not just the id.
-     *
-     * A durable-store `delete` failure does NOT fail the consumption — the run
-     * has already left the node — but it is reported at `error`, not `warn`
-     * (#4632/#6299): the cache entry is gone while the row survives, so the run
-     * reads as terminal now and as still-suspended after a restart. See the
-     * catch below for the full verdict.
-     */
-    private forgetSuspendedRun(
-        run: SuspendedRun,
-        reason: SuspensionReleaseReason,
-        /**
-         * [#14333] Set only by the resume path, and only when
-         * {@link claimAdvance} has ALREADY removed the durable row as its
-         * compare-and-set. The unconditional delete below would then be a
-         * second round-trip that can only re-delete what is gone — while the
-         * rest of this choke point (the cache entry, the cache-only
-         * qualifier, and the executor's release notification) is still owed
-         * exactly once. Nothing else may pass it: for every other consumption
-         * the durable row is still there and this method is what removes it.
-         */
-        durableRecordAlreadyConsumed = false,
-    ): Promise<void> {
-        // The body lives in ./run-resume.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof forgetSuspendedRun> = {
-            suspendedRuns: this.suspendedRuns,
-            cacheOnlySuspensions: this.cacheOnlySuspensions,
-            get store() { return readStore(); },
-            logger: this.logger,
-            releaseSuspension: (...a) => this.releaseSuspension(...a),
-        };
-        return forgetSuspendedRun.call(host, run, reason, durableRecordAlreadyConsumed);
-    }
-
-    /**
-     * [#15832] Drop a map entry for a run this process has a store-authoritative
-     * per-id "no row" answer for — a run parked HERE and consumed by another
-     * replica.
-     *
-     * ## Why this exists at all, and why not on the `'lost'` branch
-     *
-     * {@link forgetSuspendedRun} is the one eviction site, and it runs in
-     * whichever process CONSUMES the suspension. Put two replicas over one
-     * store and the parking process is routinely not that one: A parks a run
-     * and B resumes it, so A's entry is never removed by anything. The card
-     * that found this located the leak on `resumeInternal`'s `'lost'` branch,
-     * which returns before that choke point — but the NO-RACE shape leaks
-     * identically (A parks, only B ever resumes, A never attempts a claim and
-     * there is no `'lost'` at all), so an eviction hung on `'lost'` alone would
-     * leave the ordinary multi-replica deployment untouched.
-     *
-     * The retained snapshot is not only memory. Two readers hand it back:
-     * {@link listSuspendedRuns} — synchronous, cache-only, and the one listing
-     * on the `AutomationService` spec contract — and
-     * {@link listSuspendedRunsDurable}, which deliberately appends map entries
-     * the durable list lacks. After the other replica COMPLETES the run both
-     * report a phantom: a finished run listed as suspended, whose
-     * {@link getSuspendedScreen} answers `null`, so a consumer that lists and
-     * then opens gets an entry it cannot act on.
-     *
-     * ## What this does NOT do
-     *
-     * ⛔ It does not touch the cache-only listing's contract. The spec says
-     * `listSuspendedRuns()` lists "the currently suspended (paused) runs
-     * awaiting a resume"; this engine's own docblock adds only that it may
-     * OMIT runs (those parked in a previous process lifetime) because it reads
-     * the cache alone. Removing an entry therefore moves nothing: under-
-     * reporting is already inside that declared latitude, and over-reporting
-     * was never inside the promise. Nothing here makes either listing
-     * store-backed.
-     *
-     * ⛔ It does not notify the paused node's executor
-     * ({@link NodeExecutor.onSuspensionReleased}). That notification belongs to
-     * {@link forgetSuspendedRun} because it is the choke point every
-     * CONSUMPTION passes through, and an eviction is not a consumption — this
-     * process consumed nothing, the replica that did fired its own. Firing one
-     * here would tear down a pause twice, once per replica.
-     *
-     * ## The two guards, and why each is load-bearing
-     *
-     *  - **no store** — the map IS the authority (`loadSuspendedRunStrict`
-     *    returns from it directly), so there is no second reader to be wrong
-     *    about and nothing may be dropped.
-     *  - **{@link cacheOnlySuspensions}** — a run whose durable save failed was
-     *    never handed to the store, so the store's "no row" is SILENCE about it
-     *    rather than an answer (#13617). Evicting on that would convert
-     *    {@link persistSuspendedRun}'s documented degradation — a failed save
-     *    costs cross-restart durability, not in-process resumability — into a
-     *    run that vanishes from its own process.
-     *
-     * [#16129] Neither guard covers the MID-PARK WINDOW: `persistSuspendedRun`
-     * writes its map entry BEFORE it awaits the durable save, so an entry can be
-     * live here while the store legitimately has no row for it and the
-     * cache-only qualifier is not yet set. Evicting it is bounded -- the run
-     * stays resumable through the store-first strict load and only the
-     * cache-only listing under-reports -- and
-     * `suspended-run-mid-park-eviction-window.test.ts` pins that window.
-     *
-     * [#16151] The one COMPOUND case that escaped those bounds -- an eviction
-     * here, and then that same save FAILING, leaving the run with neither a
-     * durable row nor a map entry -- no longer does: `persistSuspendedRun`'s
-     * catch re-seats the entry alongside the cache-only marking, so guard 2
-     * above has something to guard again. The same pin file carries it, now at
-     * the intended outcome rather than at the measured loss.
-     *
-     * A store read that THROWS must never reach here: an outage means the
-     * run's existence is UNKNOWN, not "gone". Every caller below is on a path
-     * where the store answered.
-     */
-    private evictConsumedSuspension(runId: string): void {
-        // The body lives in ./run-resume.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof evictConsumedSuspension> = {
-            get store() { return readStore(); },
-            cacheOnlySuspensions: this.cacheOnlySuspensions,
-            suspendedRuns: this.suspendedRuns,
-        };
-        evictConsumedSuspension.call(host, runId);
-    }
-
-    /**
-     * [#14333] Claim the right to advance this run past the node it is parked
-     * at — the CROSS-REPLICA half of the resume idempotency guard.
-     *
-     * {@link resuming} is a per-PROCESS `Set`, which is a complete guard for
-     * exactly one deployment shape: a single process. Put two replicas behind
-     * a load balancer over one store and two decisions on one run arriving in
-     * the same instant each pass their OWN `resuming` check, both read the
-     * same fresh row through {@link loadSuspendedRunStrict}, both consume it,
-     * and both traverse forward — every downstream side effect runs twice.
-     * Measured on the two-engines-over-one-shared-store harness at 25/25
-     * raced runs before this claim existed.
-     *
-     * So the decision is taken where the shared state lives:
-     * {@link SuspendedRunStore.claimSuspension} removes the row only if it is
-     * still parked at the node this replica read, atomically, and the loser is
-     * TOLD. `resuming` stays as the cheap first gate — it is not replaced, and
-     * it still refuses a same-process duplicate without any store round-trip.
-     *
-     * Four cases never reach the store, and each is a deliberate `unguarded`:
-     *  - **no store** — nothing is shared, so there is no second replica to
-     *    race and `resuming` is already the whole guarantee. Not a
-     *    degradation: there is no cross-replica guarantee to weaken.
-     *  - **a run the store never accepted** ({@link cacheOnlySuspensions},
-     *    #13617) — the store holds no row for it, so a compare-and-set would
-     *    answer `lost` for a run that is legitimately resumable in this
-     *    process, converting {@link persistSuspendedRun}'s documented
-     *    degradation (a failed save costs cross-RESTART durability, not
-     *    in-process resumability) into an unresumable run.
-     *  - **a store without the member** — a third-party store predating it.
-     *  - **a store answering `'unsupported'`** — one that cannot express the
-     *    condition against its backing engine.
-     *
-     * The last two are announced once per engine rather than assumed silently,
-     * which is the whole difference between a degradation and a lie.
-     */
-    private claimAdvance(run: SuspendedRun): Promise<AdvanceClaim> {
-        return ResumeFacet.claimAdvance.call(resumeHost.of(this), run);
-    }
-
-    /**
-     * [#14333] Say ONCE, per engine instance, that resume idempotency is
-     * in-process only.
-     *
-     * #4632 verdict: FUNCTIONAL — `warn`, not `error`. Nothing that claims to
-     * be persisted fails to land here; what is smaller than advertised is a
-     * GUARANTEE, and the next person to run two replicas finds out the way
-     * this line says they will. Byte-for-byte the call {@link claim}'s
-     * missing-ledger branch makes one screen up, and for the same reason: a
-     * silent fallback hides a permanently weakened guarantee, while an
-     * `error` here would train everyone to skim `error`.
-     */
-    private warnAdvanceClaimDegraded(cause: string): void {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        const readAdvanceClaimDegradationWarned = () => this.advanceClaimDegradationWarned;
-        const writeAdvanceClaimDegradationWarned = (v: AutomationEngine['advanceClaimDegradationWarned']) => { this.advanceClaimDegradationWarned = v; };
-        const host: ThisParameterType<typeof warnAdvanceClaimDegraded> = {
-            get advanceClaimDegradationWarned() { return readAdvanceClaimDegradationWarned(); },
-            set advanceClaimDegradationWarned(v) { writeAdvanceClaimDegradationWarned(v); },
-            logger: this.logger,
-        };
-        warnAdvanceClaimDegraded.call(host, cause);
-    }
-
-    /**
-     * Tell the executor of the node a run was paused at that the pause is over,
-     * so it can disarm whatever it armed on entry (#5512).
-     *
-     * Runs AFTER the suspension is gone from cache and store: the run has
-     * definitively left the node, so a slow or broken job service can neither
-     * delay the continuation nor resurrect the pause. Failures are logged and
-     * swallowed for the same reason — a wake-up that outlives its run is a
-     * misleading `sys_job` row, not a broken run, and the log names the handle
-     * an operator needs to clean it up by hand.
-     *
-     * Routed by the node's own registry type (recorded on the suspension,
-     * falling back to the live flow for rows persisted before `nodeType`
-     * existed) rather than broadcast to every listener — the executor that
-     * created the pause is the one that owns tearing it down, and nothing else
-     * has to pattern-match correlation strings it does not own.
-     */
-    private releaseSuspension(run: SuspendedRun, reason: SuspensionReleaseReason): Promise<void> {
-        // The body lives in ./dispatch-claims.ts (#25222).
-        const host: ThisParameterType<typeof releaseSuspension> = {
-            resolveSuspendedNodeType: (...a) => this.resolveSuspendedNodeType(...a),
-            nodeExecutors: this.nodeExecutors,
-            logger: this.logger,
-        };
-        return releaseSuspension.call(host, run, reason);
-    }
-
-    /**
-     * The registry type of the node a run is paused at: what the suspension
-     * recorded at pause time, falling back to the live flow definition for rows
-     * persisted before `nodeType` existed. Recorded-first on purpose — a flow
-     * republished mid-pause must not re-type the node out from under a run
-     * (see {@link SuspendedRun.nodeType}).
-     */
-    private resolveSuspendedNodeType(run: SuspendedRun): string | undefined {
-        return ResumeFacet.resolveSuspendedNodeType.call(resumeHost.of(this), run);
     }
 
     // ── Plugin Extension API ──────────────────────────────
@@ -1424,64 +691,7 @@ export class AutomationEngine implements IAutomationService {
      * on arrival. Nothing is registered on a refusal.
      */
     registerNodeExecutor(executor: NodeExecutor): void {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof registerNodeExecutor> = {
-            nodeExecutors: this.nodeExecutors,
-            logger: this.logger,
-            actionDescriptors: this.actionDescriptors,
-            warnIfResumeAuthorityUndeclared: (...a) => this.warnIfResumeAuthorityUndeclared(...a),
-        };
-        registerNodeExecutor.call(host, executor);
-    }
-
-    /**
-     * Name a pausing node type that never declared WHO may resume the pauses it
-     * creates (#5561, the tracking item ADR-0044's amendment deferred).
-     *
-     * `resumeAuthority` carries no schema default precisely so this warning can
-     * exist: with `.default('any')` an omission parsed into a descriptor
-     * byte-identical to an author's explicit `'any'`, so the fact was gone
-     * before the engine ever saw the object. Absent now means absent, and a
-     * pausing type that leaves it absent is judged by nobody's decision —
-     * #3823 is what that costs (a revise pause standing in a service-owned
-     * position inherited `wait`'s legitimate `'any'`, and a raw resume walked
-     * past an unrecorded decision).
-     *
-     * **Since #5561 step two this warning precedes a refusal, not a silence.**
-     * An omission used to resolve `'any'`, so the line was pure advice about a
-     * run-time behaviour that was already happening; it now resolves
-     * `'service'` ({@link RESUME_AUTHORITY_WHEN_UNDECLARED}), so every pause the
-     * named type creates will be refused on the generic resume route. The line
-     * says so, and says the one-line fix, because registration is the earliest
-     * moment the author can hear it — the alternative is hearing it from a user
-     * whose run will not continue.
-     *
-     * **What it asserts, and why that is safe here.** Only the static fact that
-     * THIS descriptor omits the key — a property of the object being registered,
-     * fixed at authoring time, which no later registration can contradict. It
-     * reads no registry and draws no conclusion from anything being absent from
-     * one, so it is not the shape AGENTS.md "Startup registry reads" forbids and
-     * needs no seal flag (contrast {@link warnIfNodeTypeVocabularyNeverSealed},
-     * which reports a missing CALL for the same reason).
-     *
-     * **Scope, stated up front:** the trigger is `supportsPause`, so a descriptor
-     * that leaves it false is not asked this question at all. That used to be a
-     * blind spot — the executor could suspend anyway and nothing said a word
-     * (#5703) — and it is now closed at the other end instead of here:
-     * {@link refuseUndeclaredSuspension} refuses the suspension itself at the
-     * engine boundary (#6667), so the mismatch fails the run that produced it
-     * rather than parking a continuation this gate never got to warn about.
-     * A type that suspends therefore reaches this warning by the only route
-     * left — declaring `supportsPause: true`, which is when the question about
-     * `resumeAuthority` is worth asking.
-     */
-    private warnIfResumeAuthorityUndeclared(descriptor: ActionDescriptor): void {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof warnIfResumeAuthorityUndeclared> = {
-            resumeAuthorityOmissionWarned: this.resumeAuthorityOmissionWarned,
-            logger: this.logger,
-        };
-        warnIfResumeAuthorityUndeclared.call(host, descriptor);
+        return this.extensions.registerNodeExecutor(executor);
     }
 
     /**
@@ -1506,132 +716,27 @@ export class AutomationEngine implements IAutomationService {
         canonicalType: string,
         meta?: { name?: string; category?: ActionDescriptor['category']; paradigms?: ActionDescriptor['paradigms']; needsOutbox?: boolean },
     ): void {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof registerNodeAlias> = {
-            registerNodeExecutor: (...a) => this.registerNodeExecutor(...a),
-            logger: this.logger,
-            nodeExecutors: this.nodeExecutors,
-        };
-        registerNodeAlias.call(host, alias, canonicalType, meta);
+        return this.extensions.registerNodeAlias(alias, canonicalType, meta);
     }
 
     /** Unregister a node executor (hot-unplug) */
     unregisterNodeExecutor(type: string): void {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof unregisterNodeExecutor> = {
-            nodeExecutors: this.nodeExecutors,
-            actionDescriptors: this.actionDescriptors,
-            logger: this.logger,
-        };
-        unregisterNodeExecutor.call(host, type);
+        return this.extensions.unregisterNodeExecutor(type);
     }
 
     /** Register a trigger (called by plugins) */
     registerTrigger(trigger: FlowTrigger): void {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof registerTrigger> = {
-            triggers: this.triggers,
-            logger: this.logger,
-            flows: this.flows,
-            boundFlowTriggers: this.boundFlowTriggers,
-            resolveTriggerBinding: (...a) => this.resolveTriggerBinding(...a),
-            activateFlowTrigger: (...a) => this.activateFlowTrigger(...a),
-        };
-        registerTrigger.call(host, trigger);
+        return this.extensions.registerTrigger(trigger);
     }
 
     /** Unregister a trigger (hot-unplug) */
     unregisterTrigger(type: string): void {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof unregisterTrigger> = {
-            boundFlowTriggers: this.boundFlowTriggers,
-            triggers: this.triggers,
-            logger: this.logger,
-        };
-        unregisterTrigger.call(host, type);
-    }
-
-    /**
-     * Derive a flow's trigger binding from its `start` node, or `undefined` if
-     * the flow has no auto-trigger (manual / screen). The convention —
-     * established by the showcase flows — is that the start node carries the
-     * trigger details in its `config`: `{ objectName, triggerType, condition }`
-     * for record-change, or a `schedule` descriptor for time-based flows.
-     *
-     * [#14328] WHICH KIND a flow asks for is not decided here: it is
-     * {@link resolveFlowTriggerKind}'s answer, the one `@objectstack/spec`
-     * export that `defineStack`'s trigger-capability refusal and
-     * `@objectstack/lint`'s `validate-flow-trigger-readiness` already read.
-     * This method keeps only the per-kind BINDING construction — which start-node
-     * fields each trigger needs. Before #14328 the chain was hand-kept here in
-     * parallel with the spec one, and nothing pinned them together: a branch
-     * added on one side left `defineStack` accepting a stack the runtime leaves
-     * inert, or refusing one it would arm. Now `getTriggerBindingAudit` and the
-     * boot banner name the kind authoring named, by construction.
-     */
-    private resolveTriggerBinding(
-        flowName: string,
-    ): { triggerType: string; binding: FlowTriggerBinding } | undefined {
-        return ExtensionsFacet.resolveTriggerBinding.call(extensionsHost.of(this), flowName);
-    }
-
-    /**
-     * {@link resolveTriggerBinding}'s body, over a flow that need not be
-     * registered yet — so {@link validateApiTriggerSecret} judges, at
-     * registration, the very binding {@link activateFlowTrigger} would hand the
-     * trigger, rather than a second reading of the start node.
-     */
-    private deriveTriggerBinding(
-        flowName: string,
-        flow: FlowParsed,
-    ): { triggerType: string; binding: FlowTriggerBinding } | undefined {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof deriveTriggerBinding> = {
-            hookSecretResolver: (...a) => this.connectorDoors.hookSecretResolver(...a),
-        };
-        return deriveTriggerBinding.call(host, flowName, flow);
-    }
-
-    /**
-     * Bind a flow to its matching registered trigger (idempotent). No-op when
-     * the flow may not run ({@link isFlowEnabled}), when it has no trigger
-     * binding, or when no trigger is registered for its type yet —
-     * {@link registerTrigger} re-attempts activation when one arrives.
-     */
-    private activateFlowTrigger(flowName: string): void {
-        return ExtensionsFacet.activateFlowTrigger.call(extensionsHost.of(this), flowName);
-    }
-
-    /**
-     * [ADR-0150 D4, #31696] The run a trigger armed under `armedKey` fires:
-     * the slot it armed, at whatever key the slot holds now, never the bare
-     * name re-resolved. A slot whose key moved and whose old binding was
-     * released (an event the trigger took before the release landed) fires
-     * nothing (`undefined`): the binding under its new key fires it once. A
-     * slot of an unshared name runs through {@link execute}, as before.
-     *
-     * [ADR-0150 D3, #33748; seat ruling 6884403301, amendment 3] A slot whose
-     * package is disabled is not dispatched: no flow, no run, never another
-     * slot's. Asked when the trigger fires, not when it was armed: a runtime
-     * disable leaves the slot armed (a disable is reversible and moves no key,
-     * amendment 7), so the slot dispatches again the moment its package is
-     * enabled, with no re-arm. [#33905] The same for the slot of a name one
-     * package holds (ADR-0150 D3: a disabled package holds no name), which the
-     * re-sync of the disable withdraws on the normal path; a package-less slot
-     * is no package's, and runs as before.
-     */
-    private triggerRun(armedKey: string): (ctx: AutomationContext) => Promise<AutomationResult | undefined> {
-        return ExtensionsFacet.triggerRun.call(extensionsHost.of(this), armedKey);
-    }
-
-    /** Unbind a flow from its trigger, if bound. */
-    private deactivateFlowTrigger(flowName: string): void {
-        return ExtensionsFacet.deactivateFlowTrigger.call(extensionsHost.of(this), flowName);
+        return this.extensions.unregisterTrigger(type);
     }
 
     /** Active flow→trigger bindings (observability / tests). */
     getActiveTriggerBindings(): Array<{ flowName: string; triggerType: string }> {
-        return ExtensionsFacet.getActiveTriggerBindings.call(extensionsHost.of(this));
+        return this.extensions.getActiveTriggerBindings();
     }
 
     /**
@@ -1657,13 +762,7 @@ export class AutomationEngine implements IAutomationService {
         origin: ConnectorOrigin = 'plugin',
         instance?: ConnectorInstanceOptions,
     ): void {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof registerConnector> = {
-            assertSameOriginOrFree: (...a) => this.assertSameOriginOrFree(...a),
-            connectors: this.connectors,
-            logger: this.logger,
-        };
-        registerConnector.call(host, def, handlers, origin, instance);
+        return this.extensions.registerConnector(def, handlers, origin, instance);
     }
 
     /**
@@ -1735,18 +834,7 @@ export class AutomationEngine implements IAutomationService {
         hold?: ConnectorHold,
         instance?: ConnectorInstanceOptions,
     ): void {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof registerDegradedConnector> = {
-            assertSameOriginOrFree: (...a) => this.assertSameOriginOrFree(...a),
-            connectors: this.connectors,
-            logger: this.logger,
-        };
-        registerDegradedConnector.call(host, def, reason, origin, cause, hold, instance);
-    }
-
-    /** Enforce the ADR-0097 §4 two-sources-of-truth rule; warn on same-origin replace. */
-    private assertSameOriginOrFree(name: string, origin: ConnectorOrigin, packageId?: string | null, soleOfName?: boolean): void {
-        return ExtensionsFacet.assertSameOriginOrFree.call(extensionsHost.of(this), name, origin, packageId, soleOfName);
+        return this.extensions.registerDegradedConnector(def, reason, origin, cause, hold, instance);
     }
 
     /**
@@ -1754,42 +842,27 @@ export class AutomationEngine implements IAutomationService {
      * `packageId`, or every instance of `name` when `packageId` is absent.
      */
     unregisterConnector(name: string, packageId?: string | null): void {
-        // The body lives in ./plugin-extension-api.ts (#25222).
-        const host: ThisParameterType<typeof unregisterConnector> = {
-            connectors: this.connectors,
-            logger: this.logger,
-        };
-        unregisterConnector.call(host, name, packageId);
-    }
-
-    /**
-     * [#31699] The registered instance `packageId` addresses: exactly that
-     * package's instance of `name` (`null`: the one of no package), or, with
-     * `packageId` absent, the one instance of the name, `undefined` when there
-     * are two (never one of them, ADR-0150 red line 2).
-     */
-    private connectorInstance(name: string, packageId?: string | null): RegisteredConnector | undefined {
-        return ExtensionsFacet.connectorInstance.call(extensionsHost.of(this), name, packageId);
+        return this.extensions.unregisterConnector(name, packageId);
     }
 
     /**
      * Resolve the handler for a connector action, used by the baseline
      * `connector_action` node. Returns `undefined` when the connector or action
      * is not registered, so the node can fail the step with a clear error.
-     * [#31699] `packageId` addresses the instance ({@link connectorInstance}).
+     * [#31699] `packageId` addresses the instance (`ExtensionsModule#connectorInstance`).
      */
     resolveConnectorAction(connectorId: string, actionId: string, packageId?: string | null): ConnectorActionHandler | undefined {
-        return ExtensionsFacet.resolveConnectorAction.call(extensionsHost.of(this), connectorId, actionId, packageId);
+        return this.extensions.resolveConnectorAction(connectorId, actionId, packageId);
     }
 
     /**
      * [#31699] The declared `inputSchema` of an action of the instance
-     * `packageId` addresses ({@link connectorInstance}), read from its stored
+     * `packageId` addresses (`ExtensionsModule#connectorInstance`), read from its stored
      * def as {@link getConnectorDescriptors} projects it; `undefined` when it
      * declares none or is not registered.
      */
     resolveConnectorActionInputSchema(connectorId: string, actionId: string, packageId?: string | null): unknown {
-        return ExtensionsFacet.resolveConnectorActionInputSchema.call(extensionsHost.of(this), connectorId, actionId, packageId);
+        return this.extensions.resolveConnectorActionInputSchema(connectorId, actionId, packageId);
     }
 
     /**
@@ -1806,7 +879,7 @@ export class AutomationEngine implements IAutomationService {
      * lookup covers both origins.
      */
     resolveConnectorActionEffect(connectorId: string, actionId: string, packageId?: string | null): ConnectorActionEffect | undefined {
-        return ExtensionsFacet.resolveConnectorActionEffect.call(extensionsHost.of(this), connectorId, actionId, packageId);
+        return this.extensions.resolveConnectorActionEffect(connectorId, actionId, packageId);
     }
 
     /**
@@ -1818,7 +891,7 @@ export class AutomationEngine implements IAutomationService {
      * invoke an authored function by name. Passing `null` detaches the bridge.
      */
     setFunctionResolver(resolver: FlowFunctionResolver | null): void {
-        this.functionResolver = resolver;
+        return this.evaluation.setFunctionResolver(resolver);
     }
 
     /**
@@ -1827,14 +900,14 @@ export class AutomationEngine implements IAutomationService {
      * unknown-field refs, likely bare-field typos, and text/boolean fields
      * misused in arithmetic. Everything it adds on a condition is advisory
      * (logged, never thrown); on a flow value envelope it adds one refusal,
-     * the date-text family (#34451, {@link valueEnvelopeRefusals}), where the
+     * the date-text family (#34451, {@link FlowEvaluation.valueEnvelopeRefusals}), where the
      * run's `record` is the typed object's row (a record-triggered flow or a
      * sweep of that object, rebinding neither `record` nor `previous`). Passing
      * `null` detaches the bridge (registration reverts to syntax + bare-ref
      * validation only).
      */
     setObjectSchemaResolver(resolver: FlowObjectSchemaResolver | null): void {
-        this.objectSchemaResolver = resolver;
+        return this.evaluation.setObjectSchemaResolver(resolver);
     }
 
     /**
@@ -1848,7 +921,7 @@ export class AutomationEngine implements IAutomationService {
      * reverts to whatever the trigger supplied).
      */
     setUserGrantsResolver(resolver: FlowUserGrantsResolver | null): void {
-        this.userGrantsResolver = resolver;
+        return this.evaluation.setUserGrantsResolver(resolver);
     }
 
     /**
@@ -1861,7 +934,7 @@ export class AutomationEngine implements IAutomationService {
      * without one.
      */
     setTenantCurrencyResolver(resolver: FlowTenantCurrencyResolver | null): void {
-        this.tenantCurrencyResolver = resolver;
+        return this.evaluation.setTenantCurrencyResolver(resolver);
     }
 
     /**
@@ -1872,7 +945,7 @@ export class AutomationEngine implements IAutomationService {
      * `null` detaches it: marked text is then written as authored.
      */
     setOrganizationLocaleResolver(resolver: FlowOrganizationLocaleResolver | null): void {
-        this.organizationLocaleResolver = resolver;
+        return this.evaluation.setOrganizationLocaleResolver(resolver);
     }
 
     /**
@@ -1886,7 +959,7 @@ export class AutomationEngine implements IAutomationService {
      * rung answers; rejects when the read failed ({@link FlowOrganizationLocaleResolver}).
      */
     organizationLocale(context: AutomationContext): Promise<string | undefined> {
-        return ExtensionsFacet.organizationLocale.call(extensionsHost.of(this), context);
+        return this.extensions.organizationLocale(context);
     }
 
     /**
@@ -1896,7 +969,7 @@ export class AutomationEngine implements IAutomationService {
      * traversal in templates then stays unresolved).
      */
     setRecordExpander(expander: FlowRecordExpander | null): void {
-        this.recordExpander = expander;
+        return this.evaluation.setRecordExpander(expander);
     }
 
     /**
@@ -1919,26 +992,21 @@ export class AutomationEngine implements IAutomationService {
      * candidate named) — never one of the candidates.
      */
     resolveFunction(name: string, context?: AutomationContext): FlowFunctionRegistration | undefined {
-        // The body lives in ./flow-definitions.ts (#25222).
-        const readFunctionResolver = () => this.functionResolver;
-        const host: ThisParameterType<typeof resolveFunction> = {
-            get functionResolver() { return readFunctionResolver(); },
-        };
-        return resolveFunction.call(host, name, this.flowCallerPackage(context));
+        return this.evaluation.resolveFunction(name, context);
     }
 
     /** Get all registered connector names. */
     getRegisteredConnectors(): string[] {
-        return this.connectors.names();
+        return this.extensions.getRegisteredConnectors();
     }
 
     /**
      * The origin a connector was registered under, or `undefined` if
      * unregistered. [#31699] `packageId` addresses the instance
-     * ({@link connectorInstance}).
+     * (`ExtensionsModule#connectorInstance`).
      */
     getConnectorOrigin(name: string, packageId?: string | null): ConnectorOrigin | undefined {
-        return ExtensionsFacet.getConnectorOrigin.call(extensionsHost.of(this), name, packageId);
+        return this.extensions.getConnectorOrigin(name, packageId);
     }
 
     /**
@@ -1948,7 +1016,7 @@ export class AutomationEngine implements IAutomationService {
      * connector/action" in its failure message (#3017).
      */
     getConnectorDegradedReason(name: string, packageId?: string | null): string | undefined {
-        return ExtensionsFacet.getConnectorDegradedReason.call(extensionsHost.of(this), name, packageId);
+        return this.extensions.getConnectorDegradedReason(name, packageId);
     }
 
     /**
@@ -1958,7 +1026,7 @@ export class AutomationEngine implements IAutomationService {
      * that is true.
      */
     getConnectorDegradedHold(name: string, packageId?: string | null): ConnectorHold | undefined {
-        return ExtensionsFacet.getConnectorDegradedHold.call(extensionsHost.of(this), name, packageId);
+        return this.extensions.getConnectorDegradedHold(name, packageId);
     }
 
     /**
@@ -1981,27 +1049,27 @@ export class AutomationEngine implements IAutomationService {
         factory: ConnectorProviderFactory,
         options?: { readonly credentialHandle?: boolean },
     ): void {
-        return ExtensionsFacet.registerConnectorProvider.call(extensionsHost.of(this), providerKey, factory, options);
+        return this.extensions.registerConnectorProvider(providerKey, factory, options);
     }
 
     /** ADR-0143 D4 — whether the provider under `providerKey` was registered as asking the credential handle. */
     providerAppliesCredentialHandle(providerKey: string): boolean {
-        return this.credentialHandleProviders.has(providerKey);
+        return this.extensions.providerAppliesCredentialHandle(providerKey);
     }
 
     /** Unregister a connector provider factory (hot-unplug). */
     unregisterConnectorProvider(providerKey: string): void {
-        return ExtensionsFacet.unregisterConnectorProvider.call(extensionsHost.of(this), providerKey);
+        return this.extensions.unregisterConnectorProvider(providerKey);
     }
 
     /** Resolve a provider factory by key, or `undefined` when none is installed. */
     getConnectorProvider(providerKey: string): ConnectorProviderFactory | undefined {
-        return this.connectorProviders.get(providerKey);
+        return this.extensions.getConnectorProvider(providerKey);
     }
 
     /** All registered connector-provider keys (observability / boot diagnostics). */
     getRegisteredConnectorProviders(): string[] {
-        return ExtensionsFacet.getRegisteredConnectorProviders.call(extensionsHost.of(this));
+        return this.extensions.getRegisteredConnectorProviders();
     }
 
     /**
@@ -2012,12 +1080,12 @@ export class AutomationEngine implements IAutomationService {
      * Handlers are omitted — they are runtime code, not metadata.
      */
     getConnectorDescriptors(): ConnectorDescriptor[] {
-        return ExtensionsFacet.getConnectorDescriptors.call(extensionsHost.of(this));
+        return this.extensions.getConnectorDescriptors();
     }
 
     /** Get all registered node types */
     getRegisteredNodeTypes(): string[] {
-        return ExtensionsFacet.getRegisteredNodeTypes.call(extensionsHost.of(this));
+        return this.extensions.getRegisteredNodeTypes();
     }
 
     /**
@@ -2026,17 +1094,17 @@ export class AutomationEngine implements IAutomationService {
      * Only executors that published a descriptor appear here.
      */
     getActionDescriptors(): ActionDescriptor[] {
-        return ExtensionsFacet.getActionDescriptors.call(extensionsHost.of(this));
+        return this.extensions.getActionDescriptors();
     }
 
     /** Get the action descriptor for a single node type, if published. */
     getActionDescriptor(type: string): ActionDescriptor | undefined {
-        return this.actionDescriptors.get(type);
+        return this.extensions.getActionDescriptor(type);
     }
 
     /** Get all registered trigger types */
     getRegisteredTriggerTypes(): string[] {
-        return ExtensionsFacet.getRegisteredTriggerTypes.call(extensionsHost.of(this));
+        return this.extensions.getRegisteredTriggerTypes();
     }
 
     // ── IAutomationService Contract Implementation ────────
@@ -2075,7 +1143,7 @@ export class AutomationEngine implements IAutomationService {
      *
      * [#23317] `todos` also carries every site {@link registerFlow} refuses
      * once the parse has accepted the flow: the same registration checks, run
-     * here without registering ({@link registrationCheckRefusals}), each site
+     * here without registering ({@link FlowCatalogModule.registrationCheckRefusals}), each site
      * listed under {@link FLOW_REGISTRATION_TODO_ID}. A text slot's template
      * hole, a decision's `mode`, a malformed predicate, a plugin node's
      * undeclared config key and an `api` flow with no secret are among them.
@@ -2107,263 +1175,27 @@ export class AutomationEngine implements IAutomationService {
         todos: ConversionTodoNotice[];
         findings: readonly AtRestFinding[];
     } {
-        // The body lives in ./flow-definitions.ts (#25222).
-        const host: ThisParameterType<typeof canonicalizeStoredFlow> = {
-            canonicalizeFlow: (...a) => this.canonicalizeFlow(...a),
-            registrationCheckRefusals: (...a) => this.registrationCheckRefusals(...a),
-        };
-        return canonicalizeStoredFlow.call(host, name, definition, options);
+        return this.catalog.canonicalizeStoredFlow(name, definition, options);
     }
-
-    /**
-     * {@link canonicalizeStoredFlow}'s pass without the registration checks:
-     * convert, parse, and refuse what the parse, the cycle check and the
-     * region validator refuse. {@link registerFlow} calls this and then runs
-     * the checks itself, so registration judges a flow once. `includeRetired`
-     * is {@link canonicalizeStoredFlow}'s, and only that method passes it.
-     * [#39282] `posture` is REQUIRED (`FlowCanonicalizeOptions`): `at-rest` for
-     * a body already published or stored, `strict` for one being written.
-     */
-    private canonicalizeFlow(name: string, definition: unknown, options: FlowCanonicalizeOptions): {
-        parsed: FlowParsed;
-        storable: unknown;
-        notices: ConversionNotice[];
-        todos: ConversionTodoNotice[];
-        findings: readonly AtRestFinding[];
-    } {
-        // The body lives in ./flow-definitions.ts (#25222).
-        const host: ThisParameterType<typeof canonicalizeFlow> = {
-            logger: this.logger,
-            detectCycles: (...a) => this.detectCycles(...a),
-        };
-        return canonicalizeFlow.call(host, name, definition, options);
-    }
-
-    /**
-     * [ADR-0150 D4, #31696] The package whose item a registration is — the
-     * slot it is held in — or `undefined` for a body no package holds (an
-     * environment-authored row, a write door's body), which lands in the
-     * name's one slot ({@link placeFlowSlot}).
-     */
-    private flowArmHolder(name: string, arm: FlowContender): string | undefined {
-        return FlowSlotsFacet.flowArmHolder.call(flowSlotsHost.of(this), name, arm);
-    }
-
-    /** The loader's set's one owner of the bare name, asked by name alone. */
-    private loaderOwnerOf(name: string): string | undefined {
-        return FlowSlotsFacet.loaderOwnerOf.call(flowSlotsHost.of(this), name);
-    }
-
-    /**
-     * [ADR-0150 D4, #31696] The key `name`'s registration is filed under,
-     * creating the slot when it is new. A package's body goes in its own slot
-     * (taking over a package-less one: D4, that flow is its customization); a
-     * second package's slot moves the incumbent's records to its qualified
-     * key ({@link moveFlowRecords}). A body no package holds goes in the
-     * name's one slot, and throws, with nothing changed, over two (nothing
-     * picks whose customization it is), or where the resolver refuses the
-     * bare name for a caller with no package (E1).
-     */
-    private placeFlowSlot(name: string, arm: FlowContender): string {
-        return FlowSlotsFacet.placeFlowSlot.call(flowSlotsHost.of(this), name, arm);
-    }
-
-    /**
-     * [#31696, ADR-0150 D4, epic red line 1] After the boot's holders have
-     * converged ({@link sealFlowHolders}), a name's one holder is getting a
-     * second: an activation row naming no package was that holder's switch
-     * (D8), so it is bound to it, in the ledger first and in the projection
-     * once that write lands. Until then the row keeps every holder off
-     * ({@link FlowActivationProjection}); a failed write leaves it so (past a
-     * restart too), said once. A row read over two holders is never bound.
-     * {@link flowActivationBinds} settles once the write has.
-     */
-    private bindPackagelessActivation(name: string, holder: string): void {
-        return FlowSlotsFacet.bindPackagelessActivation.call(flowSlotsHost.of(this), name, holder);
-    }
-
-    /**
-     * [#31696, ADR-0150 D4, epic red line 1] Have this boot's flow holders
-     * converged ({@link sealFlowHolders})? Before, packages arrive in boot
-     * order (code packages at the pull, installed ones at `kernel:ready`), so
-     * a second holder never binds a package-less disable row to the first:
-     * the row reads as one first read under two holders.
-     */
-    private flowHoldersSealed = false;
 
     /**
      * [#31696, ADR-0150 D4] Every package of the boot has registered:
      * `AutomationServicePlugin` calls it at `kernel:bootstrapped`, as the
      * registry seals its bare-name holders. Only a later second holder binds
-     * a package-less disable row ({@link bindPackagelessActivation}); an engine
+     * a package-less disable row ({@link EnablementModule.bindPackagelessActivation}); an engine
      * never sealed binds none. Idempotent.
      */
     sealFlowHolders(): void {
-        this.flowHoldersSealed = true;
+        return this.slots.sealFlowHolders();
     }
-
-    /** [#31696] The ledger binds {@link bindPackagelessActivation} has begun and not yet settled. */
-    private readonly pendingFlowActivationBinds = new Set<Promise<void>>();
 
     /**
      * [#31696, ADR-0150 D4] Settles once every activation-row bind begun so
-     * far ({@link bindPackagelessActivation}) has landed or failed; until
+     * far ({@link EnablementModule.bindPackagelessActivation}) has landed or failed; until
      * then, the flows it is for stay off.
      */
     flowActivationBinds(): Promise<void> {
-        return FlowSlotsFacet.flowActivationBinds.call(flowSlotsHost.of(this));
-    }
-
-    /**
-     * [#31696] Move every per-flow record from the keys a slot change moved
-     * off to the keys it moved onto. Each moved flow's trigger is released
-     * under the old key first and armed under the new one after, through the
-     * one arming gate.
-     */
-    private moveFlowRecords(moved: readonly FlowKeyMove[]): void {
-        return FlowSlotsFacet.moveFlowRecords.call(flowSlotsHost.of(this), moved);
-    }
-
-    /**
-     * [#31696] The key a run started under `key` is filed under now: `key`
-     * while a slot holds it, else where the slot changes moved it.
-     */
-    private flowKeyNow(key: string): string {
-        return FlowSlotsFacet.flowKeyNow.call(flowSlotsHost.of(this), key);
-    }
-
-    /**
-     * [#31696, ADR-0150 D3] The refusal a bare `name` two slots hold gets
-     * from a caller of package `callerPackageId` that reaches neither: every
-     * holder named, nothing picked — the package-scoped rule's own sentence.
-     */
-    private sharedFlowNameRefusal(name: string, callerPackageId: string | null): PackageScopedRefusal {
-        return FlowSlotsFacet.sharedFlowNameRefusal.call(flowSlotsHost.of(this), name, callerPackageId);
-    }
-
-    /**
-     * [ADR-0150 D3, #31696] The key the bare flow name `name` means for a
-     * caller of package `callerPackageId` (`null`: a caller with no package),
-     * the refusal, or `absent`. A name one slot holds is its own key, refused
-     * only by the resolver, as before slots. A name two slots hold resolves
-     * through the resolver to the holder it reaches; the caller's own slot,
-     * when no resolver is attached; else it is refused, naming every holder.
-     *
-     * [ADR-0150 D3, #33386; seat ruling 6884403301] A name two slots hold is
-     * resolved over the SERVED holders (a disabled package holds no name):
-     * one served holder is that holder's slot, two or more are refused naming
-     * the served holders only, and none is `absent` (no flow). A caller whose
-     * own holding is the disabled one is `absent`, never a closure holder's
-     * (`servedCaller`, amendment 4). The slots themselves stay keyed over every
-     * holder ({@link flowSlots}, amendment 7): a disable re-points no slot, it
-     * only moves which slot a bare name reaches. `durable` asks over every
-     * holder instead, as `main` did: the subflow guards' recorded arming
-     * verdicts ({@link flowCallKey}), which a reversible disable re-judges
-     * nowhere.
-     */
-    private resolveFlowKey(
-        name: string,
-        callerPackageId: string | null,
-        options?: { readonly durable?: boolean },
-    ): { key: string } | { refusal: PackageScopedRefusal } | { absent: true } {
-        return FlowSlotsFacet.resolveFlowKey.call(flowSlotsHost.of(this), name, callerPackageId, options);
-    }
-
-    /**
-     * [ADR-0150 D3, #31696] {@link resolveFlowKey} for a caller with no
-     * package, the refusal thrown (409, every holder named). `undefined` for a
-     * slot-key spelling (`PACKAGE/NAME`): no flow is named so, so the door
-     * answers as for a flow it does not hold ({@link getFlowSlot} takes one).
-     * The removal and history entries read it: a shared name stays refused
-     * there over every holder, served or not.
-     */
-    private bareFlowKey(name: string): string | undefined {
-        return FlowSlotsFacet.bareFlowKey.call(flowSlotsHost.of(this), name);
-    }
-
-    /**
-     * [ADR-0150 D3, #33386] The key the bare entries that READ or RUN a flow
-     * ({@link execute}'s caller-less twin, {@link getFlow}, {@link toggleFlow})
-     * serve for `name`, judged over the served holders ({@link resolveFlowKey}):
-     * a name two slots hold is its one served holder's slot, refused naming
-     * the served holders when two or more serve it, and `undefined` (no flow)
-     * when none does. Seat ruling 6884403301, amendment 9: these entries move
-     * with the doors. [#33905] A name one package holds whose package is
-     * disabled is no flow here either ({@link isDisabledSoleHolder}): the
-     * entries answer as for a flow this engine does not hold, which is the
-     * namespaced address's answer.
-     */
-    private servedBareFlowKey(name: string): string | undefined {
-        return FlowSlotsFacet.servedBareFlowKey.call(flowSlotsHost.of(this), name);
-    }
-
-    /**
-     * [ADR-0150 D3, #33748; seat ruling 6884403301, amendment 3] Is the slot
-     * `(packageId, name)` held by a package that is disabled now? Asked of
-     * the one resolver ({@link flowNameResolver}), with that package as the
-     * caller: its own holding answers on the served read, and the run's read
-     * (`servedCaller`) answers `not-found` for it only while the package is
-     * disabled (amendment 4's caller-first rule). Both readings are needed:
-     * `not-found` alone would also cover a slot whose package the registry
-     * does not hold at all, which this question does not judge. No resolver
-     * attached: nothing is disabled here.
-     */
-    private isDisabledHolderSlot(name: string, packageId: string): boolean {
-        return FlowSlotsFacet.isDisabledHolderSlot.call(flowSlotsHost.of(this), name, packageId);
-    }
-
-    /**
-     * [ADR-0150 D3, #33905; #28117 ruling A] Is the one slot of the unshared
-     * name `name` held by a package that is disabled now
-     * ({@link isDisabledHolderSlot})? A package-less slot, or none, is not:
-     * a flow registered straight into the engine, or the environment's own,
-     * is no package's to disable. Only the entries that read or run a flow
-     * ask it; the durable reads (slot and run keys, {@link flowDispatchHolder},
-     * credentials, history) stay judged over every holder (amendment 7).
-     */
-    private isDisabledSoleHolder(name: string): boolean {
-        return FlowSlotsFacet.isDisabledSoleHolder.call(flowSlotsHost.of(this), name);
-    }
-
-    /** [#31696] The package of the slot `key` files, or `undefined` (a package-less slot, or none). */
-    private flowSlotPackage(key: string): string | undefined {
-        return FlowSlotsFacet.flowSlotPackage.call(flowSlotsHost.of(this), key);
-    }
-
-    /** [#31696] The flow name a slot key files: the key itself for a key no slot files. */
-    private flowSlotName(key: string): string {
-        return FlowSlotsFacet.flowSlotName.call(flowSlotsHost.of(this), key);
-    }
-
-    /** [#31696] Every key a slot of the bare `name` is filed under; the name itself when none is. */
-    private flowSlotKeysOf(name: string): string[] {
-        return FlowSlotsFacet.flowSlotKeysOf.call(flowSlotsHost.of(this), name);
-    }
-
-    /**
-     * [M1] The key of `name`'s one slot while the registry holds `name` under
-     * two packages SERVED, so another served package's body of it is not held
-     * here (refused), else `undefined`. [#33893] A co-holder that is only
-     * disabled is no M1: the slot is the name's one served holder, keeps its
-     * qualified key (amendment 7) and is armed, and no body was refused.
-     */
-    private loneSharedFlowKey(name: string): string | undefined {
-        return FlowSlotsFacet.loneSharedFlowKey.call(flowSlotsHost.of(this), name);
-    }
-
-    /**
-     * [#33893] Fold `name`'s lone slot back to the bare name if it is still
-     * under its qualified key while the registry no longer holds the name
-     * twice ({@link FlowSlotTable.settle}), moving its records and trigger.
-     * True when it moved.
-     */
-    private settleFlowName(name: string): boolean {
-        return FlowSlotsFacet.settleFlowName.call(flowSlotsHost.of(this), name);
-    }
-
-    /** [#31696] Is `key` the key of a slot whose name another slot holds too? */
-    private isSharedFlowKey(key: string): boolean {
-        return FlowSlotsFacet.isSharedFlowKey.call(flowSlotsHost.of(this), key);
+        return this.enablement.flowActivationBinds();
     }
 
     /**
@@ -2372,7 +1204,7 @@ export class AutomationEngine implements IAutomationService {
      * package-less slot. Engine-local (not on the service contract).
      */
     getFlowSlots(name: string): FlowSlot[] {
-        return this.flowSlots.slotsOf(name);
+        return this.slots.getFlowSlots(name);
     }
 
     /**
@@ -2381,7 +1213,7 @@ export class AutomationEngine implements IAutomationService {
      * when the engine holds no such slot. Engine-local.
      */
     flowSlotKey(packageId: string | null, name: string): string | undefined {
-        return this.flowSlots.keyOf(name, packageId);
+        return this.slots.flowSlotKey(packageId, name);
     }
 
     /**
@@ -2391,8 +1223,21 @@ export class AutomationEngine implements IAutomationService {
      * refuses a name two packages hold. Engine-local.
      */
     executeSlot(packageId: string | null, name: string, context?: AutomationContext): Promise<AutomationResult> {
-        return FlowSlotsFacet.executeSlot.call(flowSlotsHost.of(this), packageId, name, context);
+        return this.slots.executeSlot(packageId, name, context);
     }
+
+    /**
+     * Dry-run a flow definition that need not be published: once, unarmed, as
+     * a named user, against a supplied start, without changing live data —
+     * `IAutomationService.dryRun` (`@objectstack/spec/contracts`), whose
+     * docblock is this method's contract, implemented in `./dry-run.ts`.
+     */
+    dryRun(definition: unknown, options: FlowDryRunOptions): Promise<FlowDryRunResult> {
+        return this.catalog.dryRun(definition, options);
+    }
+
+    /** A `subflow` / `map` step's child start admission; contract: `./child-flow-start-admission.ts`. */
+    childFlowStartRefusal(flowName: string, context: AutomationContext | undefined): ReturnType<RunModule['childFlowStartRefusal']> { return this.run.childFlowStartRefusal(flowName, context); }
 
     /**
      * @param armedFrom [ADR-0150 D3, epic #31527 child E5] Where `definition`
@@ -2404,33 +1249,6 @@ export class AutomationEngine implements IAutomationService {
      *   as `runtime`, unless it IS the parsed body this engine armed (a door
      *   putting back the definition it held), which keeps the arm it had.
      *   {@link armedFlowPackage} reads it.
-     */
-    /**
-     * Judge `definition` as {@link registerFlow} judges it under `name`, and
-     * register nothing: canonicalize and parse it, then run every
-     * registration check, throwing the first refusal. Returns the parsed
-     * flow. Shared by {@link registerFlow} and {@link dryRun} ("a definition
-     * registerFlow would refuse … throws what registerFlow throws for it"),
-     * so the two cannot disagree about what registers.
-     */
-    private judgeFlowRegistration(name: string, definition: unknown, posture: ParsePosture): { parsed: FlowParsed; findings: readonly AtRestFinding[] } {
-        return RegistrationFacet.judgeFlowRegistration.call(registrationHost.of(this), name, definition, posture);
-    }
-
-    /**
-     * Dry-run a flow definition that need not be published: once, unarmed, as
-     * a named user, against a supplied start, without changing live data —
-     * `IAutomationService.dryRun` (`@objectstack/spec/contracts`), whose
-     * docblock is this method's contract, implemented in `./dry-run.ts`.
-     */
-    dryRun(definition: unknown, options: FlowDryRunOptions): Promise<FlowDryRunResult> {
-        return RegistrationFacet.dryRun.call(registrationHost.of(this), definition, options);
-    }
-
-    /** A `subflow` / `map` step's child start admission; contract: `./child-flow-start-admission.ts`. */
-    childFlowStartRefusal(flowName: string, context: AutomationContext | undefined): ReturnType<typeof RunFacet.childFlowStartRefusal> { return RunFacet.childFlowStartRefusal.call(runHost.of(this), flowName, context); }
-
-    /**
      * @param options [#39282] `posture`, `strict` when omitted: the definition
      *   is refused for every rule, as at a write door. The automation plugin's
      *   arming steps pass `at-rest` for a body already published or stored, which
@@ -2438,7 +1256,7 @@ export class AutomationEngine implements IAutomationService {
      *   once and served on {@link getFlowRegistration}.
      */
     registerFlow(name: string, definition: unknown, armedFrom?: FlowContender, options?: FlowRegistrationOptions): FlowParsed {
-        return RegistrationFacet.registerFlow.call(registrationHost.of(this), name, definition, armedFrom, options);
+        return this.catalog.registerFlow(name, definition, armedFrom, options);
     }
 
     /**
@@ -2451,7 +1269,7 @@ export class AutomationEngine implements IAutomationService {
      * callers named, a step that completes), because a removed subflow breaks
      * its callers at their subflow node exactly as a disabled one does. Which
      * callers guard, and why a switched-off one is judged by the subflow's
-     * own switch here, is {@link refuseUnderReachingCallers}'s `'remove'` act.
+     * own switch here, is {@link EnablementModule.refuseUnderReachingCallers}'s `'remove'` act.
      * Only a PACKAGED subflow is guarded, for the enable direction's reason: a
      * subflow the customer authored does not hold a packaged caller's
      * removal hostage, and is theirs to remove.
@@ -2462,7 +1280,7 @@ export class AutomationEngine implements IAutomationService {
      * @throws `DELETE_RESTRICTED` / 409 as above; nothing is removed.
      */
     unregisterFlow(name: string): void {
-        return RegistrationFacet.unregisterFlow.call(registrationHost.of(this), name);
+        return this.catalog.unregisterFlow(name);
     }
 
     /**
@@ -2483,7 +1301,7 @@ export class AutomationEngine implements IAutomationService {
      * that package, reported at the caller's subflow node.
      */
     withdrawFlow(name: string): void {
-        return RegistrationFacet.withdrawFlow.call(registrationHost.of(this), name);
+        return this.catalog.withdrawFlow(name);
     }
 
     /**
@@ -2492,11 +1310,7 @@ export class AutomationEngine implements IAutomationService {
      * A no-op for a slot the engine does not hold. Engine-local.
      */
     withdrawFlowSlot(packageId: string | null, name: string): void {
-        return RegistrationFacet.withdrawFlowSlot.call(registrationHost.of(this), packageId, name);
-    }
-
-    private withdrawFlowKey(name: string): void {
-        return RegistrationFacet.withdrawFlowKey.call(registrationHost.of(this), name);
+        return this.catalog.withdrawFlowSlot(packageId, name);
     }
 
     /**
@@ -2514,7 +1328,7 @@ export class AutomationEngine implements IAutomationService {
      * before it changes anything), and that flow is registered, not refused.
      */
     recordFlowRefusal(name: string, error: unknown): void {
-        return RegistrationFacet.recordFlowRefusal.call(registrationHost.of(this), name, error);
+        return this.catalog.recordFlowRefusal(name, error);
     }
 
     /**
@@ -2522,11 +1336,11 @@ export class AutomationEngine implements IAutomationService {
      * that serves it beside the stored flow — see
      * `IAutomationService.getFlowRegistration`. Total over this engine's state:
      * `registered` while {@link flows} holds the name, `refused` with the
-     * recorded reason while {@link flowRefusals} does, `unregistered`
+     * recorded reason while {@link FlowCatalogModule.flowRefusals} does, `unregistered`
      * otherwise. A read: it records nothing.
      */
     getFlowRegistration(name: string): FlowRegistration {
-        return RegistrationFacet.getFlowRegistration.call(registrationHost.of(this), name);
+        return this.catalog.getFlowRegistration(name);
     }
 
     /**
@@ -2544,7 +1358,7 @@ export class AutomationEngine implements IAutomationService {
      * the one host that cannot ask a second question: Studio's only status door
      * is `GET /automation/_status`, which passes these rows through verbatim and
      * has no access to {@link getTriggerBindingAudit}. Same sentence, same
-     * eligibility, one computation — see {@link describeUnboundReason}.
+     * eligibility, one computation — see {@link EnablementModule.describeUnboundReason}.
      *
      * [ADR-0150 D4] One row per slot, under the flow's own name, carrying the
      * slot's `packageId` (absent for a slot no package holds): a name two
@@ -2552,18 +1366,7 @@ export class AutomationEngine implements IAutomationService {
      * toggle door reads back the slot it switched.
      */
     getFlowRuntimeStates(): FlowRuntimeStateRow[] {
-        // The body lives in ./flow-definitions.ts (#25222).
-        const host: ThisParameterType<typeof getFlowRuntimeStates> = {
-            flows: this.flows,
-            resolveTriggerBinding: (...a) => this.resolveTriggerBinding(...a),
-            flowShadowing: this.flowShadowing,
-            describeUnboundReason: (...a) => this.describeUnboundReason(...a),
-            isFlowEnabled: (...a) => this.isFlowEnabled(...a),
-            boundFlowTriggers: this.boundFlowTriggers,
-            flowSlotName: (...a) => this.flowSlotName(...a),
-            flowSlotPackage: (...a) => this.flowSlotPackage(...a),
-        };
-        return getFlowRuntimeStates.call(host);
+        return this.extensions.getFlowRuntimeStates();
     }
 
     /**
@@ -2574,72 +1377,7 @@ export class AutomationEngine implements IAutomationService {
      * one start-condition gate.
      */
     listRecordUpdateStarts(input: RecordUpdateStartsInput): RecordUpdateStart[] {
-        const host: RecordUpdateStartsHost = {
-            flows: this.flows,
-            boundFlowTriggers: this.boundFlowTriggers,
-            isFlowEnabled: (...a) => this.isFlowEnabled(...a),
-            resolveTriggerBinding: (...a) => this.resolveTriggerBinding(...a),
-            seedRunVariables: (...a) => this.seedRunVariables(...a),
-            evaluateCondition: (...a) => this.evaluateCondition(...a),
-            flowSlotName: (...a) => this.flowSlotName(...a),
-            subflowTargets: (...a) => this.subflowTargets(...a),
-        };
-        return listRecordUpdateStarts.call(host, input);
-    }
-
-    /**
-     * [#17396 ruled item 6, #18235] The ONE place that decides why a registered
-     * flow is not armed — both the status door ({@link getFlowRuntimeStates})
-     * and the boot-time audit ({@link getTriggerBindingAudit}) read it, so the
-     * sentence an operator sees in Studio and the one the CLI prints cannot
-     * drift apart. `undefined` means this flow has no unbound reason to report:
-     * it is bound, it is disabled, or it declares no trigger at all.
-     *
-     * [#23842] Each branch answers its sentence AND its closed
-     * `FlowUnboundCause` together, so the status door can let a consumer
-     * classify a row without parsing the sentence — one value per branch,
-     * stamped where the branch is decided, never inferred from the text.
-     *
-     * The POLICY branch outranks both binding branches, and deliberately so.
-     * When package-authored scheduled work is off, neither of the other two
-     * reasons is true in any useful sense: the trigger was never called, so
-     * nothing "failed", and registering the missing trigger would change
-     * nothing, so "add requires: ['triggers']" is a remedy that does not work.
-     * ⛔ Never reported as "binding failed" — a binding failure is a defect with
-     * an engineering remedy, while this is a deployment policy with an operator
-     * remedy, and the two send the reader to different places.
-     *
-     * ⛔ Read from the RECORD, never re-derived from the environment here.
-     * Re-deriving was the first spelling and it was measured wrong: both
-     * callers run long after the bind, so an environment that moved in
-     * between — an operator setting the switch, a test restoring it — makes
-     * this report *binding failed* for a flow whose trigger was never called.
-     * The record says what HAPPENED; `activateFlowTrigger` clears it the moment
-     * the flow gets past the gate. [#21110] And it holds the SENTENCE, not just
-     * the fact: `scheduledWorkDisabledReason` of the policy reading that
-     * refused, so a host-injected OFF reports the host's reason here and the
-     * deployment switch's sentence is reported only where that switch decided.
-     *
-     * @param resolved the caller's already-resolved binding, so neither door
-     *   pays for a second {@link resolveTriggerBinding} on the same row.
-     */
-    private describeUnboundReason(
-        name: string,
-        resolved: { triggerType: string } | undefined,
-    ): { reason: string; cause: FlowUnboundCause } | undefined {
-        // The body lives in ./flow-definitions.ts (#25222).
-        const host: ThisParameterType<typeof describeUnboundReason> = {
-            isFlowEnabled: (...a) => this.isFlowEnabled(...a),
-            boundFlowTriggers: this.boundFlowTriggers,
-            policyDisabledFlows: this.policyDisabledFlows,
-            subflowDeclinedFlows: this.subflowDeclinedFlows,
-            subflowNoticeDeclinedFlows: this.subflowNoticeDeclinedFlows,
-            subflowRegionDeclinedFlows: this.subflowRegionDeclinedFlows,
-            subflowBranchDeclinedFlows: this.subflowBranchDeclinedFlows,
-            subflowRetryDeclinedFlows: this.subflowRetryDeclinedFlows,
-            triggers: this.triggers,
-        };
-        return describeUnboundReason.call(host, name, resolved);
+        return this.extensions.listRecordUpdateStarts(input);
     }
 
     /**
@@ -2652,13 +1390,7 @@ export class AutomationEngine implements IAutomationService {
      * channel in `os dev` / `os start`).
      */
     getTriggerBindingAudit(): Array<{ flowName: string; triggerType: string; reason: string }> {
-        // The body lives in ./flow-definitions.ts (#25222).
-        const host: ThisParameterType<typeof getTriggerBindingAudit> = {
-            flows: this.flows,
-            resolveTriggerBinding: (...a) => this.resolveTriggerBinding(...a),
-            describeUnboundReason: (...a) => this.describeUnboundReason(...a),
-        };
-        return getTriggerBindingAudit.call(host);
+        return this.catalog.getTriggerBindingAudit();
     }
 
     /**
@@ -2670,7 +1402,7 @@ export class AutomationEngine implements IAutomationService {
      * {@link registerFlow} path by the time this is called.
      */
     recordFlowShadowing(record: FlowShadowingRecord): void {
-        return RegistrationFacet.recordFlowShadowing.call(registrationHost.of(this), record);
+        return this.catalog.recordFlowShadowing(record);
     }
 
     /**
@@ -2684,7 +1416,7 @@ export class AutomationEngine implements IAutomationService {
      * there to be listed.
      */
     getShadowedFlows(): FlowShadowingRecord[] {
-        return RegistrationFacet.getShadowedFlows.call(registrationHost.of(this));
+        return this.catalog.getShadowedFlows();
     }
 
     /**
@@ -2692,18 +1424,18 @@ export class AutomationEngine implements IAutomationService {
      * two packages' flows of one name list that name twice.
      */
     listFlows(): Promise<string[]> {
-        return RegistrationFacet.listFlows.call(registrationHost.of(this));
+        return this.catalog.listFlows();
     }
 
     /**
      * [#31696] Refused (409, naming both) for a name two packages serve: see
      * {@link getFlowSlot}. [#33386] Judged over the served holders
-     * ({@link servedBareFlowKey}): one served holder's flow, `null` when none.
+     * ({@link FlowSlotsModule.servedBareFlowKey}): one served holder's flow, `null` when none.
      * [#33905] `null` too for a name one package holds whose package is
      * disabled.
      */
     getFlow(name: string): Promise<FlowParsed | null> {
-        return RegistrationFacet.getFlow.call(registrationHost.of(this), name);
+        return this.catalog.getFlow(name);
     }
 
     /**
@@ -2712,7 +1444,7 @@ export class AutomationEngine implements IAutomationService {
      * Engine-local.
      */
     getRunFlow(context: AutomationContext | undefined): FlowParsed | null {
-        return RegistrationFacet.getRunFlow.call(registrationHost.of(this), context);
+        return this.catalog.getRunFlow(context);
     }
 
     /**
@@ -2725,7 +1457,7 @@ export class AutomationEngine implements IAutomationService {
      * executor reads it here, as it reads {@link flowKeyOfRun}. Engine-local.
      */
     rootRunOf(context: AutomationContext | undefined): RootRun | undefined {
-        return readRootRun(context);
+        return this.suspension.rootRunOf(context);
     }
 
     /**
@@ -2736,7 +1468,7 @@ export class AutomationEngine implements IAutomationService {
      * {@link rootRunOf} is. Engine-local.
      */
     recordRunOf(context: AutomationContext | undefined): RecordRun | undefined {
-        return readRecordRun(context);
+        return this.suspension.recordRunOf(context);
     }
 
     /**
@@ -2745,7 +1477,7 @@ export class AutomationEngine implements IAutomationService {
      * package's slot moved to. `undefined` for no run. Engine-local.
      */
     flowKeyOfRun(context: AutomationContext | undefined): string | undefined {
-        return RegistrationFacet.flowKeyOfRun.call(registrationHost.of(this), context);
+        return this.catalog.flowKeyOfRun(context);
     }
 
     /**
@@ -2753,12 +1485,12 @@ export class AutomationEngine implements IAutomationService {
      * (`null`: the package-less flow of that name), or `null`. Engine-local.
      */
     getFlowSlot(packageId: string | null, name: string): FlowParsed | null {
-        return RegistrationFacet.getFlowSlot.call(registrationHost.of(this), packageId, name);
+        return this.catalog.getFlowSlot(packageId, name);
     }
 
     /**
      * [ADR-0150 D3, #34145; seat ruling 6884403301, amendment 7] {@link getFlow}'s
-     * question judged over every holder ({@link bareFlowKey}): the flow the
+     * question judged over every holder ({@link FlowSlotsModule.bareFlowKey}): the flow the
      * engine holds under the bare `name`, a disabled sole holder's included,
      * `null` for a name it does not hold or a slot-key spelling, and a name two
      * packages hold refused (409, every holder named), served or not, whether
@@ -2766,12 +1498,12 @@ export class AutomationEngine implements IAutomationService {
      * question of a name (is it taken, what did the engine hold before this
      * write, which credential does it keep), whose answer must not move with a
      * package's enable state. Engine-local. Not a pure read: like
-     * {@link getFlow}, it first settles the name ({@link settleFlowName}), so a
+     * {@link getFlow}, it first settles the name ({@link FlowSlotsModule.settleFlowName}), so a
      * lone qualified slot of a name one package holds again is re-keyed to the
      * bare name.
      */
     getHeldFlow(name: string): FlowParsed | null {
-        return RegistrationFacet.getHeldFlow.call(registrationHost.of(this), name);
+        return this.catalog.getHeldFlow(name);
     }
 
     /**
@@ -2779,7 +1511,7 @@ export class AutomationEngine implements IAutomationService {
      * start(), after ObjectQL is available; see the automation plugin.
      */
     setFlowActivationStore(store: FlowActivationStore): void {
-        this.flowActivationStore = store;
+        return this.enablement.setFlowActivationStore(store);
     }
 
     /**
@@ -2800,7 +1532,7 @@ export class AutomationEngine implements IAutomationService {
      * kept on the definition for display only.
      */
     setPackagedFlowSource(source: PackagedFlowSource | undefined): void {
-        return FlowSlotsFacet.setPackagedFlowSource.call(flowSlotsHost.of(this), source);
+        return this.slots.setPackagedFlowSource(source);
     }
 
     /**
@@ -2810,10 +1542,10 @@ export class AutomationEngine implements IAutomationService {
      * the automation plugin asks the metadata protocol at question time
      * (`packagedFlowDefaultReader`). It is how the package's default is read
      * while a declared `.custom` override is armed in the base's place
-     * ({@link packagedFlowDefault}).
+     * ({@link FlowSlotsModule.packagedFlowDefault}).
      */
     setPackagedFlowDefaultSource(source: PackagedFlowDefaultSource | undefined): void {
-        return FlowSlotsFacet.setPackagedFlowDefaultSource.call(flowSlotsHost.of(this), source);
+        return this.slots.setPackagedFlowDefaultSource(source);
     }
 
     /**
@@ -2823,16 +1555,7 @@ export class AutomationEngine implements IAutomationService {
      * only what this process registered can be recovered.
      */
     setFlowHistorySource(source: FlowHistorySource | undefined): void {
-        this.flowHistorySource = source;
-    }
-
-    /**
-     * [#28405] The content identity of a body this engine executes, or
-     * `undefined` for one whose source could not be hashed. See
-     * {@link SuspendedRun.flowChecksum}.
-     */
-    private flowChecksumOf(flow: FlowParsed): string | undefined {
-        return this.flowChecksums.get(flow);
+        return this.catalog.setFlowHistorySource(source);
     }
 
     /**
@@ -2841,7 +1564,7 @@ export class AutomationEngine implements IAutomationService {
      * deployment — and for every flow while no reader is attached.
      */
     packagedFlowOwner(name: string): string | undefined {
-        return FlowSlotsFacet.packagedFlowOwner.call(flowSlotsHost.of(this), name);
+        return this.slots.packagedFlowOwner(name);
     }
 
     /**
@@ -2865,13 +1588,13 @@ export class AutomationEngine implements IAutomationService {
      *    refusal: D5's `409` does not apply to this anonymous door.
      *
      * [#33906; seat ruling 6884403301, amendments 2, 3 and 8] A slot whose
-     * package is disabled now ({@link isDisabledHolderSlot}) answers no
+     * package is disabled now ({@link FlowSlotsModule.isDisabledHolderSlot}) answers no
      * address: the qualified address of a disabled co-holder's slot, and
      * every address of a disabled sole holder's flow, the bare one included,
      * are `unadmitted` — the door's one refusal, answered once the body is
      * read in full, the same bytes the address gets once the disable's
      * re-sync has withdrawn the slot. Nothing is enqueued, so no post is
-     * accepted whose run {@link triggerRun} would then skip. The slot is
+     * accepted whose run `ExtensionsModule#triggerRun` would then skip. The slot is
      * judged after the address has picked it, and no other holder is served
      * in its place. The cause goes to the server log only, here, once per
      * refused post. The question is asked at post time, so the address
@@ -2885,17 +1608,7 @@ export class AutomationEngine implements IAutomationService {
         | { readonly status: 'served'; readonly key: string }
         | { readonly status: 'unadmitted' }
         | { readonly status: 'refused'; readonly candidates: PackageScopedRefusal['candidates'] } {
-        return FlowSlotsFacet.inboundHookSlot.call(flowSlotsHost.of(this), flowName, address);
-    }
-
-    /**
-     * [#33906] {@link inboundHookSlot}'s answer for the slot `key` of package
-     * `packageId`'s flow `name` while that package is disabled: `unadmitted`,
-     * its cause logged here at `info` (the sender is told, with the door's one
-     * refusal, so nothing that claims to be persisted is lost).
-     */
-    private disabledHolderHookRefused(name: string, packageId: string, key: string): { readonly status: 'unadmitted' } {
-        return FlowSlotsFacet.disabledHolderHookRefused.call(flowSlotsHost.of(this), name, packageId, key);
+        return this.slots.inboundHookSlot(flowName, address);
     }
 
     /**
@@ -2904,83 +1617,12 @@ export class AutomationEngine implements IAutomationService {
      * precedence asks of a name two packages may hold.
      */
     packagedFlowSlotOwner(name: string, packageId: string): string | undefined {
-        return FlowSlotsFacet.packagedFlowSlotOwner.call(flowSlotsHost.of(this), name, packageId);
-    }
-
-    /** [#20761] Is `name` a packaged flow — {@link packagedFlowOwner}, as a verdict. */
-    private isPackagedFlow(name: string): boolean {
-        return FlowSlotsFacet.isPackagedFlow.call(flowSlotsHost.of(this), name);
-    }
-
-    /**
-     * [#34655, ADR-0126 §4] Refuse a body that declares `defaultActive` for a
-     * flow no package ships. The key is the default of the packaged-flow
-     * switch (the activation ledger), and a flow authored in this deployment
-     * has no such switch: its switch is its own `status`, so the key could
-     * only be a declaration the engine does not honour.
-     *
-     * A flow is packaged when any package's loader set holds its name
-     * ({@link isShippedFlowName}: the loader's own answer, a name two
-     * packages hold included); every other flow is the environment's. Judged by NAME, never by the arm a
-     * registration names, because it is one of the {@link registrationChecks}
-     * (#23317): {@link registerFlow} throws it, {@link dryRun} refuses a draft
-     * for it, and the stored pass ({@link canonicalizeStoredFlow}) lists a
-     * stored row it would refuse, all three asking the same question. A
-     * package's declared `.custom` override is served at the base's name, so
-     * it passes; the default it carries is not read ({@link packagedFlowDefault}).
-     *
-     * Registration refuses it as it refuses every check: `registerFlow` throws
-     * an `Error`, which the automation write doors (`registerAndSaveFlow` in
-     * `@objectstack/runtime`) answer `VALIDATION_FAILED` / 400 with nothing
-     * stored. The metadata door (`PUT /api/v1/meta/flow/:name`) parses
-     * without registering, so it stores such a row; the engine then refuses
-     * to arm it, and the stored pass names it.
-     */
-    private refuseUnpackagedDefaultActive(flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
-        return FlowSlotsFacet.refuseUnpackagedDefaultActive.call(flowSlotsHost.of(this), flowName, flow);
-    }
-
-    /**
-     * [#34655, L2 S3] Does ANY package's loader set hold a flow `name`? The
-     * question {@link refuseUnpackagedDefaultActive} asks — not "is there ONE
-     * owner": {@link packagedFlowOwner} answers none for a bare name two
-     * packages hold (ADR-0150 D4), and a package's body re-registered under
-     * such a name (a re-sync, a hot upgrade, a third holder arriving) is
-     * still a package's. Every answer is the loader's own, asked per package
-     * ({@link packagedFlowSlotOwner}) of each package that may hold it: the
-     * packages whose slots hold the name now, and the package the body names
-     * itself as (`_packageId`). The stamp is only which package to ASK; a
-     * stamp naming a package that ships no such flow answers no.
-     */
-    private isShippedFlowName(name: string, flow: FlowParsed): boolean {
-        return FlowSlotsFacet.isShippedFlowName.call(flowSlotsHost.of(this), name, flow);
-    }
-
-    /**
-     * [#34655, ADR-0126 §4, seat ruling on S2] The `defaultActive` the
-     * PACKAGE declares for the flow held under `key`, or `undefined` for none
-     * (and for a flow no package ships). Read off the package's own body:
-     * the armed body when the loader's body is what is armed, else the body
-     * the loader's set holds for the slot's package
-     * ({@link setPackagedFlowDefaultSource}). So a declared `.custom` override
-     * does not change the default, in either direction: an override that
-     * omits the key does not arm a flow its package ships off, and one that
-     * writes `false` does not switch off a flow its package ships on. The
-     * administrator's switch (the activation ledger) decides either way.
-     * With no reader attached, only an armed loader's body answers.
-     *
-     * [L2 N9] The reader's answer is asked once per armed body
-     * ({@link packagedFlowDefaults}), not on every {@link isFlowEnabled},
-     * and asked again after each change to the loader's set
-     * ({@link refreshPackagedFlowDefaults}).
-     */
-    private packagedFlowDefault(key: string): boolean | undefined {
-        return FlowSlotsFacet.packagedFlowDefault.call(flowSlotsHost.of(this), key);
+        return this.slots.packagedFlowSlotOwner(name, packageId);
     }
 
     /**
      * [#34655, L2 S4] The loader's set may have changed (a package installed,
-     * upgraded or removed): forget every default {@link packagedFlowDefault}
+     * upgraded or removed): forget every default {@link FlowSlotsModule.packagedFlowDefault}
      * cached, and send each held flow whose armed body is NOT the loader's
      * own (a declared `.custom` override, a `runtime` body under a held name)
      * back through the arming gate when its enablement moved. Returns the
@@ -3003,7 +1645,7 @@ export class AutomationEngine implements IAutomationService {
      * flow an administrator switched does not move.
      */
     refreshPackagedFlowDefaults(): string[] {
-        return FlowSlotsFacet.refreshPackagedFlowDefaults.call(flowSlotsHost.of(this));
+        return this.slots.refreshPackagedFlowDefaults();
     }
 
     /**
@@ -3032,17 +1674,7 @@ export class AutomationEngine implements IAutomationService {
      * it as before.
      */
     setFlowNameResolver(resolver: FlowNameResolver | undefined): void {
-        this.flowNameResolver = resolver;
-    }
-
-    /**
-     * [ADR-0150 D3] The resolver's refusal of the bare flow name `name` for a
-     * caller of package `callerPackageId` (`null`: no package), or `undefined`
-     * when the name resolves, names nothing in the registry, or no resolver is
-     * attached. Read-only; records nothing.
-     */
-    private flowNameRefusal(name: string, callerPackageId: string | null): PackageScopedRefusal | undefined {
-        return FlowSlotsFacet.flowNameRefusal.call(flowSlotsHost.of(this), name, callerPackageId);
+        return this.slots.setFlowNameResolver(resolver);
     }
 
     /**
@@ -3053,7 +1685,7 @@ export class AutomationEngine implements IAutomationService {
      * dispatches by name as before.
      */
     setConnectorNameResolver(resolver: ConnectorNameResolver | undefined): void {
-        this.connectorNameResolver = resolver;
+        return this.slots.setConnectorNameResolver(resolver);
     }
 
     /**
@@ -3074,7 +1706,7 @@ export class AutomationEngine implements IAutomationService {
      * as before. Read-only.
      */
     connectorNameRefusal(connectorId: string, context: AutomationContext | undefined): PackageScopedRefusal | undefined {
-        return FlowSlotsFacet.connectorNameRefusal.call(flowSlotsHost.of(this), connectorId, context);
+        return this.slots.connectorNameRefusal(connectorId, context);
     }
 
     /**
@@ -3083,7 +1715,7 @@ export class AutomationEngine implements IAutomationService {
      * ({@link resolveConnectorInstanceFor} for {@link flowCallerPackage}).
      */
     resolveConnectorInstance(connectorId: string, context: AutomationContext | undefined): ConnectorInstanceResolution {
-        return this.resolveConnectorInstanceFor(connectorId, this.flowCallerPackage(context));
+        return this.extensions.resolveConnectorInstance(connectorId, context);
     }
 
     /**
@@ -3119,16 +1751,7 @@ export class AutomationEngine implements IAutomationService {
      * Read-only.
      */
     resolveConnectorInstanceFor(connectorId: string, callerPackageId: string | null): ConnectorInstanceResolution {
-        return FlowSlotsFacet.resolveConnectorInstanceFor.call(flowSlotsHost.of(this), connectorId, callerPackageId);
-    }
-
-    /**
-     * [#31699] The instance a plugin registered in code under `connectorId`
-     * (package `null`, origin `plugin`), or `none`: what a name answers when
-     * the holder it resolves to has no instance of its own.
-     */
-    private codeRegisteredInstance(connectorId: string): ConnectorInstanceResolution {
-        return FlowSlotsFacet.codeRegisteredInstance.call(flowSlotsHost.of(this), connectorId);
+        return this.slots.resolveConnectorInstanceFor(connectorId, callerPackageId);
     }
 
     /**
@@ -3147,7 +1770,7 @@ export class AutomationEngine implements IAutomationService {
      * (#31699). Read-only.
      */
     flowCallerPackage(context: AutomationContext | undefined): string | null {
-        return FlowSlotsFacet.flowCallerPackage.call(flowSlotsHost.of(this), context);
+        return this.slots.flowCallerPackage(context);
     }
 
     /**
@@ -3169,7 +1792,7 @@ export class AutomationEngine implements IAutomationService {
      * both carry the base's `_packageId`. Read-only.
      */
     armedFlowPackage(name: string): string | undefined {
-        return FlowSlotsFacet.armedFlowPackage.call(flowSlotsHost.of(this), name);
+        return this.slots.armedFlowPackage(name);
     }
 
     /**
@@ -3187,7 +1810,7 @@ export class AutomationEngine implements IAutomationService {
      * never this answer.
      */
     flowHolder(name: string): PackageScopedResolution | undefined {
-        return FlowSlotsFacet.flowHolder.call(flowSlotsHost.of(this), name);
+        return this.slots.flowHolder(name);
     }
 
     /**
@@ -3200,7 +1823,7 @@ export class AutomationEngine implements IAutomationService {
      * doors keep judging the served holders. Read-only; records nothing.
      */
     durableFlowHolder(name: string): PackageScopedResolution | undefined {
-        return FlowSlotsFacet.durableFlowHolder.call(flowSlotsHost.of(this), name);
+        return this.slots.durableFlowHolder(name);
     }
 
     /**
@@ -3213,7 +1836,7 @@ export class AutomationEngine implements IAutomationService {
      * refusal is `null`.
      */
     flowHolderPackage(name: string): string | null {
-        return FlowSlotsFacet.flowHolderPackage.call(flowSlotsHost.of(this), name);
+        return this.slots.flowHolderPackage(name);
     }
 
     /**
@@ -3242,7 +1865,7 @@ export class AutomationEngine implements IAutomationService {
      *    claimBare: true }` — the bare key, as before.
      */
     flowDispatchHolder(name: string): { packageId: string | null; claimBare: boolean; name?: string } {
-        return FlowSlotsFacet.flowDispatchHolder.call(flowSlotsHost.of(this), name);
+        return this.slots.flowDispatchHolder(name);
     }
 
     /**
@@ -3267,7 +1890,7 @@ export class AutomationEngine implements IAutomationService {
      * refusal renders its authored message.
      */
     setI18nServiceSource(source: (() => RefusalI18nService | undefined) | undefined): void {
-        this.i18nServiceSource = source;
+        return this.evaluation.setI18nServiceSource(source);
     }
 
     /**
@@ -3400,7 +2023,7 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * [ADR-0126 §7.2] Load the ledger into {@link flowLedgerDisabled}.
+     * [ADR-0126 §7.2] Load the ledger into {@link EnablementModule.flowLedgerDisabled}.
      *
      * Called once at boot, AFTER the flow pull, because the projection decides
      * whether a flow's trigger is armed and re-arming happens per
@@ -3408,7 +2031,7 @@ export class AutomationEngine implements IAutomationService {
      * so in its bootstrap audit.
      *
      * [#34655] A row switching a flow ON is offered to the arming gate
-     * ({@link activateFlowTrigger}, idempotent, still declined by a disarming
+     * (`ExtensionsModule#activateFlowTrigger`, idempotent, still declined by a disarming
      * `status`), so a flow its package ships off that an administrator
      * switched on is armed after a restart on a host whose trigger was
      * registered before the pull. The return value names only what it
@@ -3420,589 +2043,13 @@ export class AutomationEngine implements IAutomationService {
      * `defaultActive: false` stays unarmed, its package's default.
      */
     hydrateFlowActivations(): Promise<string[]> {
-        // The body lives in ./flow-definitions.ts (#25222).
-        const readFlowActivationStore = () => this.flowActivationStore;
-        const host: ThisParameterType<typeof hydrateFlowActivations> = {
-            get flowActivationStore() { return readFlowActivationStore(); },
-            flowLedgerDisabled: this.flowLedgerDisabled,
-            flows: this.flows,
-            activateFlowTrigger: (...a) => this.activateFlowTrigger(...a),
-            deactivateFlowTrigger: (...a) => this.deactivateFlowTrigger(...a),
-            rejudgeSubflowCallers: (...a) => this.rejudgeSubflowCallers(...a),
-            flowSlotKeysOf: (...a) => this.flowSlotKeysOf(...a),
-        };
-        return hydrateFlowActivations.call(host);
-    }
-
-    /**
-     * Is this flow allowed to run — the composition of the two INDEPENDENT
-     * disable dimensions.
-     *
-     * `flowStatusDisabled` is the authoring state (`obsolete` / `invalid`),
-     * owned by the definition. `flowLedgerDisabled` is the installation's
-     * activation choice (ADR-0126 §4), owned by `sys_metadata_activation`;
-     * with no row deciding, it is the package's default, which a packaged
-     * flow may declare off (`defaultActive: false`, #34655).
-     * Either one disarms; neither can override the other, because they answer
-     * different questions and an "override" would mean one silently undoing a
-     * decision it does not own.
-     */
-    private isFlowEnabled(name: string): boolean {
-        return EnablementFacet.isFlowEnabled.call(enablementHost.of(this), name);
-    }
-
-    /**
-     * The `FLOW_DISABLED` refusal MESSAGE, which is where the ledger-vs-status
-     * distinction rides (ADR-0126 §7.2 reuses the CODE deliberately, so the
-     * message is the only channel left).
-     *
-     * [#27966] The ledger sentence is written for the caller, in the shape
-     * the switched-off action refusal reads as (`describeTurnedOffPackagedItem`,
-     * `@objectstack/types`), so it names no table and no ADR. Those, with the
-     * code and the flow's name, go to the log line written here: both refusal
-     * exits ask for this message exactly when they refuse, so this is the one
-     * place every ledger refusal passes that holds the logger. It is `info`,
-     * not `warn`: the refusal is handed to the caller, and nothing is degraded
-     * (AGENTS.md "Degradation log levels").
-     */
-    private describeDisabledFlow(flowName: string): string {
-        return EnablementFacet.describeDisabledFlow.call(enablementHost.of(this), flowName);
-    }
-
-    /**
-     * [ADR-0126 §7.3] The flow names `flow` invokes as a subflow — the ONE
-     * reading of "flow A calls flow B" that both directions of the subflow
-     * guard share ({@link packagedSubflowCallers} on disable,
-     * {@link disabledPackagedSubflows} on enable), so the two can never
-     * disagree about which pairs exist.
-     *
-     * A DEFINITION SCAN — ⛔ deliberately not an index. ADR-0126 §9 records
-     * that no reference index exists and that building one is not chartered
-     * (#11665 §3.2); the flow map is small, the guard runs once per flip, and
-     * an index would be a durable structure to keep correct forever for a
-     * check that happens when an administrator clicks a switch.
-     *
-     * Two node types invoke another flow by name, and BOTH count: `subflow`
-     * (config.flowName) and `map`, whose own descriptor calls its per-item
-     * target "the per-item subflow" and reaches it through the same
-     * `engine.execute`. Scanning only `subflow` would let a `map` caller break
-     * exactly the way §7.3 exists to prevent.
-     *
-     * [#28846] At EVERY region depth: a `subflow` / `map` node inside a
-     * `loop` body, a `parallel` branch or a `try_catch` slot calls its child
-     * on each pass exactly as a top-level one does, so a guard that read only
-     * the top-level `nodes` armed a caller onto a disabled child and let that
-     * child be switched off under it. The regions are read through
-     * `collectFlowGraphs`, the spec's one region walk, never a second walker.
-     *
-     * [#28897] That reading is `subflowCalls` (`subflow-region-guard.ts`),
-     * which also keeps each call's node and the container holding it: the
-     * arming gate's region half ({@link declineOntoRegionSuspendingCall})
-     * reads the same calls, never a walk of its own.
-     *
-     * ⛔ The historical `flow` alias for `config.flowName` is NOT read here.
-     * ADR-0087 D2's conversion `flow-node-subflow-flow-alias` canonicalizes it
-     * at load, so only the canonical key reaches a registered definition;
-     * re-reading the alias in this consumer would be a tolerant fallback
-     * papering over a producer that is already correct.
-     */
-    private subflowTargets(flow: FlowParsed): string[] {
-        return EnablementFacet.subflowTargets.call(enablementHost.of(this), flow);
-    }
-
-    /**
-     * [ADR-0150 D3/D4, #31696] The key the bare `name` a `subflow` / `map`
-     * node calls resolves to from `callerPackageId`; the name itself, which
-     * no slot files, when it is refused — read as an absent child, the way a
-     * run's node reads the refusal.
-     */
-    private resolvedFlowCallKey(name: string, callerPackageId: string | null): string {
-        return EnablementFacet.resolvedFlowCallKey.call(enablementHost.of(this), name, callerPackageId);
-    }
-
-    /**
-     * [ADR-0150 D3/D4, #31696] The key a call by the bare `name` in the flow
-     * filed under `caller` dispatches to — the subflow guards' reading of a
-     * call, the one a run makes ({@link flowCallerPackage}). An arrow, so the
-     * guards can hold it.
-     */
-    private readonly flowCallKey = (caller: string, name: string): string => {
-        if (isSlotKeySpelling(name)) return unfiledFlowKey(name);
-        if (!this.flowSlots.isShared(name)) return name;
-        return this.resolvedFlowCallKey(name, this.armedFlowPackage(caller) ?? null);
-    };
-
-    /**
-     * [ADR-0126 §7.3] Packaged flows that invoke `name` as a subflow — the
-     * callers the DISABLE direction of the guard judges.
-     *
-     * Only PACKAGED callers are reported: §7.3's rationale is that a VENDOR
-     * flow would break mid-run at its subflow node. A caller the customer
-     * authored is theirs to fix, and refusing on it would make the packaged
-     * artifact hostage to a tenant's own flow.
-     *
-     * Every packaged caller is reported, whatever its own activation state.
-     * Which of them still GUARD — can still reach the subflow node — is
-     * {@link refuseUnderReachingCallers}'s question, not this scan's.
-     */
-    private packagedSubflowCallers(name: string): string[] {
-        // The body lives in ./subflow-guards.ts (#25222).
-        const host: ThisParameterType<typeof packagedSubflowCallers> = {
-            flows: this.flows,
-            isPackagedFlow: (...a) => this.isPackagedFlow(...a),
-            subflowTargets: (...a) => this.subflowTargets(...a),
-        };
-        return packagedSubflowCallers.call(host, name);
-    }
-
-    /**
-     * [ADR-0126 §7.3] The runs each of `flowNames` holds PARKED — suspended
-     * and resumable — read from BOTH run stores: this process's hot cache and
-     * the durable {@link SuspendedRunStore}, including a run a previous
-     * process parked that this one has never loaded.
-     *
-     * The ONE answer the disable direction of the subflow guard takes, for its
-     * verdict and for its refusal text alike
-     * ({@link refuseUnderReachingCallers}), so the runs a refusal names
-     * are exactly the runs that made it refuse.
-     *
-     * Read through {@link readSuspendedRuns}, the same merge
-     * {@link listSuspendedRunsDurable} serves, with one difference: an
-     * enumeration that FAILS throws here instead of degrading to the cache.
-     * The listing is an operability read and says so in a warning; this
-     * answer decides a write, and "the store could not say" is not "no parked
-     * run" — read as one, it would let a disable land under a run a previous
-     * process parked, the exact mid-run failure §7.3 refuses.
-     *
-     * [#20725] And it asks for THESE flows' runs, every one of them, rather
-     * than reading the deployment-wide listing: that listing is one capped page
-     * of paused rows, and a guard deciding on a caller's absence from it would
-     * accept a disable whenever the caller's run fell past the page.
-     *
-     * A run that has ENDED — completed, failed, refused, cancelled — is not in
-     * either store, so it never counts.
-     */
-    private parkedRunsOf(flowNames: ReadonlySet<string>): Promise<Map<string, string[]>> {
-        // The body lives in ./subflow-guards.ts (#25222).
-        const host: ThisParameterType<typeof parkedRunsOf> = {
-            readSuspendedRuns: (...a) => this.readSuspendedRuns(...a),
-        };
-        return parkedRunsOf.call(host, flowNames);
-    }
-
-    /**
-     * [ADR-0126 §7.3, the disable direction] Refuse switching `name` off while
-     * a packaged flow can still REACH it as a subflow, naming each such caller
-     * and the step that lets the disable complete.
-     *
-     * Reachability, not the caller's switch — triage's answer A on #20678,
-     * the reading of §7.3's own rationale. Switching a caller off stops its
-     * NEW runs only: a run it had already parked — at a `wait`, an `approval`,
-     * a `screen`, or at a `map` node between two items — resumes through
-     * {@link resume}, which does not consult activation, and walks on into its
-     * subflow node. So a packaged caller guards when:
-     *  - it is ENABLED ({@link isFlowEnabled}) — the step is to disable it; or
-     *  - it is disabled, by the ledger or by its definition's `status` alike,
-     *    and holds a parked run ({@link parkedRunsOf}) — the step is to cancel
-     *    each named run through the operator cancel door (ADR-0044) or to let
-     *    it finish.
-     * A disabled caller with no parked run cannot reach the node, and does not
-     * guard.
-     *
-     * `parked` is {@link parkedRunsOf} over the switched-off `callers`, read by
-     * {@link toggleFlow} only when there is one to judge — so a flow whose
-     * callers are all armed never touches the run stores, and awaits nothing
-     * it did not await before.
-     *
-     * ## [#20725] The removal door, through the same family
-     *
-     * `act: 'remove'` is {@link unregisterFlow} — the `DELETE /automation/:name`
-     * door, synchronous by the `IAutomationService.unregisterFlow` contract, so
-     * it cannot await {@link parkedRunsOf} and passes no `parked`. It decides
-     * the same reachability without that read:
-     *  - an ENABLED caller reaches `name` — the step is to disable it first,
-     *    exactly as on the disable door;
-     *  - a switched-off caller reaches `name` only through a parked run, and a
-     *    run that resumes into a DISABLED `name` already fails on its refusal —
-     *    so once `name` is switched off, removing it breaks nothing that was
-     *    not already broken, and a switched-off caller does not guard;
-     *  - while `name` is still ENABLED, whether a switched-off caller holds a
-     *    parked run is the one question this door cannot read. It does not
-     *    guess and it does not read a second way: the step it names is the
-     *    disable door, which reads that answer completely (both run stores,
-     *    every run of the named callers) and names each run to cancel — and
-     *    once that door has switched `name` off, the removal completes.
-     * ⛔ No second reading of "who reaches this subflow": the callers are
-     * {@link packagedSubflowCallers}, "armed" is {@link isFlowEnabled}, and the
-     * parked-run question is left to the one door that asks it.
-     *
-     * ADR-0112 envelope unchanged: `DELETE_RESTRICTED` / 409, and
-     * `subflowCallers` lists exactly the callers that guard.
-     */
-    private refuseUnderReachingCallers(
-        name: string,
-        act: 'disable' | 'remove',
-        callers: string[],
-        parked: ReadonlyMap<string, string[]>,
-    ): void {
-        // The body lives in ./subflow-guards.ts (#25222).
-        const host: ThisParameterType<typeof refuseUnderReachingCallers> = {
-            isFlowEnabled: (...a) => this.isFlowEnabled(...a),
-        };
-        refuseUnderReachingCallers.call(host, name, act, callers, parked);
-    }
-
-    /**
-     * [ADR-0126 §7.3, the enable direction] The packaged subflows a packaged
-     * flow `name` calls that may not run now ({@link isFlowEnabled}), each
-     * with the disable dimension(s) holding it off — the enable direction of
-     * the guard refuses on these, because a caller re-armed onto a disabled
-     * child fails at its subflow node on the child's `FLOW_DISABLED`: the same
-     * late, inexplicable failure the disable direction refuses to cause.
-     *
-     * Both dimensions are reported, not just the verdict, because the remedy
-     * differs and a refusal must prescribe one the caller can complete: the
-     * activation switch moves only the LEDGER bit, so "enable the subflow
-     * first" re-arms a ledger-disabled child and does nothing for one whose
-     * definition's `status` disables it.
-     *
-     * ⛔ A child in a CYCLE of switched-off flows with `name` is not reported.
-     * Enabling that child goes through this same guard, which would refuse it
-     * on the chain leading back to `name` — so every order is refused and no
-     * sequence the refusal could name completes. Only a chain of LEDGER-
-     * disabled flows closes that loop: a status-disabled link is re-armed by
-     * publishing its definition, a door this guard does not sit on, and an
-     * enabled link does not refuse at all.
-     *
-     * ⛔ And the exemption answers the LEDGER bit only, so it is asked only of
-     * a child whose status does not disable it too. A child disabled BOTH ways
-     * inside such a cycle is still reported: no enable order re-arms a status,
-     * so the cycle is no reason to leave its publish remedy unnamed — and
-     * skipping it would arm the caller onto a child that stays disabled.
-     *
-     * ⛔ [#20725] And only while `name` ITSELF is ledger-disabled — the one
-     * state in which the loop closes. The arming gate
-     * ({@link declineOntoDisabledSubflows}) asks this same question of a flow
-     * it is about to arm, which is ENABLED: enabling its child then refuses
-     * nothing on the chain back to it, so no order is blocked, and exempting
-     * the child would arm the caller onto it. In the enable direction `name`
-     * is always ledger-disabled here ({@link refuseEnableOntoDisabledSubflow}
-     * returns before asking otherwise), so what that door answers is unchanged.
-     */
-    private disabledPackagedSubflows(name: string): Array<{ name: string; ledger: boolean; status?: string }> {
-        // The body lives in ./subflow-guards.ts (#25222).
-        const host: ThisParameterType<typeof disabledPackagedSubflows> = {
-            flows: this.flows,
-            flowLedgerDisabled: this.flowLedgerDisabled,
-            subflowTargets: (...a) => this.subflowTargets(...a),
-            isPackagedFlow: (...a) => this.isPackagedFlow(...a),
-            isFlowEnabled: (...a) => this.isFlowEnabled(...a),
-            flowStatusDisabled: this.flowStatusDisabled,
-            ledgerDisabledChainReaches: (...a) => this.ledgerDisabledChainReaches(...a),
-        };
-        return disabledPackagedSubflows.call(host, name);
-    }
-
-    /**
-     * Whether `to` is reachable from `from` along packaged subflow calls
-     * whose every intermediate flow is ledger-disabled — the loop
-     * {@link disabledPackagedSubflows} must not guard on.
-     */
-    private ledgerDisabledChainReaches(from: string, to: string): boolean {
-        // The body lives in ./subflow-guards.ts (#25222).
-        const host: ThisParameterType<typeof ledgerDisabledChainReaches> = {
-            flows: this.flows,
-            subflowTargets: (...a) => this.subflowTargets(...a),
-            flowLedgerDisabled: this.flowLedgerDisabled,
-            isPackagedFlow: (...a) => this.isPackagedFlow(...a),
-        };
-        return ledgerDisabledChainReaches.call(host, from, to);
-    }
-
-    /**
-     * [ADR-0126 §7.3, the enable direction] Refuse re-arming a packaged caller
-     * onto a packaged subflow that may not run, naming each child and the
-     * remedy its real state admits.
-     *
-     * Only a RE-enable is judged: a flow the ledger holds off. Enabling a flow
-     * that is already armed re-arms nothing, and refusing it would report a
-     * running flow as one that "cannot be enabled". Only a PACKAGED caller is
-     * judged, for the disable direction's reason: a flow the customer
-     * authored is theirs to arm.
-     *
-     * ADR-0112 envelope: code AND status. `RESOURCE_CONFLICT` (409) is the
-     * standard catalog's generic "the request conflicts with the resource's
-     * current state" member — ⛔ no new ledger entry is minted. Not the
-     * disable direction's `DELETE_RESTRICTED`: its `DELETE_` prefix rests on
-     * disabling a shipped flow being equivalent to deleting it, and enabling
-     * is the opposite act.
-     */
-    private refuseEnableOntoDisabledSubflow(name: string): void {
-        // The body lives in ./subflow-guards.ts (#25222).
-        const host: ThisParameterType<typeof refuseEnableOntoDisabledSubflow> = {
-            flowLedgerDisabled: this.flowLedgerDisabled,
-            isPackagedFlow: (...a) => this.isPackagedFlow(...a),
-            disabledPackagedSubflows: (...a) => this.disabledPackagedSubflows(...a),
-            describeDisabledSubflows: (...a) => this.describeDisabledSubflows(...a),
-        };
-        refuseEnableOntoDisabledSubflow.call(host, name);
-    }
-
-    /**
-     * [ADR-0126 §7.3] Each disabled subflow with the dimension(s) holding it
-     * off, and the remedy its REAL state admits — ONE wording for the enable
-     * refusal ({@link refuseEnableOntoDisabledSubflow}) and the arming gate's
-     * warning and `/_status` reason ({@link declineOntoDisabledSubflows}), so
-     * no two of them can name different steps for the same child.
-     *
-     * `switchPhrase` names the activation switch as the reader meets it: "this
-     * switch" to the administrator who just used it, "the activation switch"
-     * everywhere else.
-     */
-    private describeDisabledSubflows(
-        disabled: Array<{ name: string; ledger: boolean; status?: string }>,
-        switchPhrase: 'this switch' | 'the activation switch',
-    ): { reasons: string[]; remedy: string } {
-        // The body lives in ./subflow-guards.ts (#25222).
-        return describeDisabledSubflows(disabled, switchPhrase);
-    }
-
-    /**
-     * [#20725, ADR-0126 §7.3] The arming gate's subflow half, asked by
-     * {@link activateFlowTrigger} of an ENABLED flow it is about to arm: is it
-     * a packaged caller of a packaged subflow that is disabled? Then it is
-     * declined — recorded on {@link subflowDeclinedFlows} for `/_status` and
-     * the binding audit, and said once as a `warn` naming each subflow and the
-     * step that re-arms it.
-     *
-     * "Disabled" is {@link disabledPackagedSubflows}, the SAME reading the
-     * enable refusal takes — ⛔ no second reading of "A calls B": a `subflow`
-     * or `map` target that is ledger-disabled OR status-disabled, the child
-     * and the caller both packaged. Its cycle exemption never applies here,
-     * because the flow being armed is enabled (see that method).
-     *
-     * #4632 verdict: FUNCTIONAL — `warn`. A flow is visibly smaller than
-     * declared (its trigger is not armed), `/_status` reports it `bound: false`
-     * with this reason, and nothing claimed-persisted is lost. Said once per
-     * decline: a re-registration that declines the flow for the same subflows
-     * (a hot reload, the kernel:ready re-bind) records it without repeating it.
-     *
-     * @returns `true` when the flow is declined and must not be armed.
-     */
-    private declineOntoDisabledSubflows(flowName: string, triggerType: string): boolean {
-        return EnablementFacet.declineOntoDisabledSubflows.call(enablementHost.of(this), flowName, triggerType);
-    }
-
-    /**
-     * [#28840] The arming gate's save-notice half, asked by
-     * {@link activateFlowTrigger} of an enabled flow it is about to arm: does a
-     * `save_notice` of it run after a `subflow` / `map` node whose child flow
-     * can suspend ({@link subflowNoticeTrap}: a pausing node reachable from the
-     * child's start, or a child of the child that can suspend, transitively)?
-     * Then it is declined: recorded on {@link subflowNoticeDeclinedFlows} for
-     * `/_status` and the binding audit, and said once as a `warn` naming the
-     * notice, the call node and where the child suspends.
-     *
-     * Any flow, packaged or authored here: the stranded decision is the same.
-     * ⛔ A decline, never a refusal, for {@link declineOntoDisabledSubflows}'s
-     * reason and one of its own: which flows suspend depends on what else is
-     * registered, so `registerFlow` cannot refuse it without depending on load
-     * order.
-     *
-     * #4632 verdict: FUNCTIONAL, `warn`, as the disabled-subflow decline: the
-     * flow is visibly smaller than declared and `/_status` says why. Said once
-     * per decline reason.
-     *
-     * @returns `true` when the flow is declined and must not be armed.
-     */
-    private declineOntoSuspendingSubflowNotice(flowName: string, triggerType: string): boolean {
-        return EnablementFacet.declineOntoSuspendingSubflowNotice.call(enablementHost.of(this), flowName, triggerType);
-    }
-
-    /**
-     * [#28897] The arming gate's region half, asked by
-     * {@link activateFlowTrigger} of an enabled flow it is about to arm: does a
-     * `subflow` / `map` node inside one of its region bodies (a `loop` body, a
-     * `parallel` branch, a `try_catch` slot, at any depth) call a child flow
-     * that can suspend ({@link regionSuspendingCall}, which reads the calls
-     * through {@link subflowTargets}' reading and where the child suspends
-     * through the save-notice half's)? A region body cannot carry a durable
-     * pause, so that run would fail at the region boundary the first time the
-     * child suspends (`region-suspension-refusal.ts`). Then it is declined:
-     * recorded on {@link subflowRegionDeclinedFlows} for `/_status` and the
-     * binding audit, and said once as a `warn` naming the region node, the call
-     * node and where the child suspends.
-     *
-     * Any flow, packaged or authored here, as the save-notice half: the failed
-     * run is the same. ⛔ A decline, never a refusal, for that half's reasons.
-     *
-     * #4632 verdict: FUNCTIONAL, `warn`, as the other halves. Said once per
-     * decline reason.
-     *
-     * @returns `true` when the flow is declined and must not be armed.
-     */
-    private declineOntoRegionSuspendingCall(flowName: string, triggerType: string): boolean {
-        return EnablementFacet.declineOntoRegionSuspendingCall.call(enablementHost.of(this), flowName, triggerType);
-    }
-
-    /**
-     * [#38876] The arming gate's branch half: a top-level `subflow` / `map`
-     * whose child can suspend, on a fan-out or earlier branch that loses work
-     * when it parks. The body's docblock is the contract.
-     *
-     * @returns `true` when the flow is declined and must not be armed.
-     */
-    private declineOntoBranchSuspendingCall(flowName: string, triggerType: string): boolean {
-        return EnablementFacet.declineOntoBranchSuspendingCall.call(enablementHost.of(this), flowName, triggerType);
-    }
-
-    /**
-     * The arming gate's subflow-retry half, asked by
-     * {@link activateFlowTrigger} of an enabled flow it is about to arm: does
-     * it run after a record change and reach, through a `subflow` / `map` node
-     * (top-level or in a region body), an inline outbound call that something
-     * on the call chain retries ({@link subflowRetriedCallout})? The save waits
-     * for the run and the run waits for its child, so a failing call would
-     * hold the user's save for the whole backoff ladder (ruling 6810500711,
-     * letter D). Then it is declined: recorded on
-     * {@link subflowRetryDeclinedFlows} for `/_status` and the binding audit,
-     * and said once as a `warn` naming the call node, the retried call and
-     * what retries it.
-     *
-     * ⛔ A decline, never a refusal, for the other halves' reasons: the child
-     * may register after this flow, so `registerFlow` cannot refuse it without
-     * depending on load order. The after-save judge refuses the same shape in
-     * the flow's own graph at registration, where no other flow is read.
-     *
-     * #4632 verdict: FUNCTIONAL, `warn`, as the other halves: the flow is
-     * visibly smaller than declared and `/_status` says why. Said once per
-     * decline reason.
-     *
-     * @returns `true` when the flow is declined and must not be armed.
-     */
-    private declineOntoSubflowRetriedCallout(flowName: string, triggerType: string): boolean {
-        return EnablementFacet.declineOntoSubflowRetriedCallout.call(enablementHost.of(this), flowName, triggerType);
-    }
-
-    /**
-     * [#20725, ADR-0126 §7.3] `subflow` just changed state — (re)registered,
-     * switched on or off, or read off the ledger at boot — so ask the arming
-     * gate again for each packaged flow that calls it, where the answer can
-     * have moved:
-     *  - a caller the gate DECLINED is re-offered to it, so a caller that
-     *    "registers and stays unarmed" is armed the moment its subflow is
-     *    enabled, through the one gate, rather than staying enabled-but-unbound
-     *    until a restart;
-     *  - an ARMED caller whose subflows the gate would now decline on is
-     *    unbound and offered again, so a subflow republished `obsolete`, or
-     *    switched off by the ledger at boot after a trigger armed its caller,
-     *    does not leave that caller armed onto it.
-     * Every other caller is left exactly as it is: an armed caller whose
-     * subflows are all enabled is not stopped and restarted, and a caller
-     * unbound for a reason of its own is not re-offered here.
-     *
-     * [#28840] And the save-notice half of the gate, for every flow whose
-     * calls reach `subflow`, directly or through other flows, packaged or
-     * not: whether a child can suspend is read through its own calls, so a
-     * change two calls away moves the answer. A caller that half declined is
-     * re-offered, and an armed caller it would now decline is unbound and
-     * offered again, both through the one gate.
-     *
-     * [#28897] The region half reads the same children through the same
-     * calls, so the same callers are re-asked for it, the same way; so does
-     * the branch half (#38876).
-     */
-    private rejudgeSubflowCallers(subflow: string): void {
-        // The body lives in ./subflow-guards.ts (#25222).
-        const host: ThisParameterType<typeof rejudgeSubflowCallers> = {
-            boundFlowTriggers: this.boundFlowTriggers,
-            subflowDeclinedFlows: this.subflowDeclinedFlows,
-            subflowNoticeDeclinedFlows: this.subflowNoticeDeclinedFlows,
-            subflowRegionDeclinedFlows: this.subflowRegionDeclinedFlows,
-            subflowBranchDeclinedFlows: this.subflowBranchDeclinedFlows,
-            subflowRetryDeclinedFlows: this.subflowRetryDeclinedFlows,
-            flows: this.flows,
-            subflowTargets: (...a) => this.subflowTargets(...a),
-            packagedSubflowCallers: (...a) => this.packagedSubflowCallers(...a),
-            disabledPackagedSubflows: (...a) => this.disabledPackagedSubflows(...a),
-            deactivateFlowTrigger: (...a) => this.deactivateFlowTrigger(...a),
-            activateFlowTrigger: (...a) => this.activateFlowTrigger(...a),
-            flowCallKey: this.flowCallKey,
-        };
-        rejudgeSubflowCallers.call(host, subflow);
-    }
-
-    /**
-     * [#20726, ADR-0126 §7.2] Refuse the toggle door for a flow no package
-     * ships — loudly, naming that flow's own switch, and before anything is
-     * written or changed.
-     *
-     * ## Why the door switches packaged flows only
-     *
-     * The door records an installation's CHOICE about a packaged artifact in
-     * `sys_metadata_activation`, whose rows each name "the package that ships
-     * the base artifact" (§4), and §7.2 makes that row "the sanctioned
-     * off-switch for packaged flows". A flow authored in this deployment has
-     * no such package, and it already has an off-switch of its own: its
-     * definition's `status` (`obsolete` / `invalid` disarm it, see
-     * {@link registerFlow}; {@link isFlowEnabled} composes the two). Writing
-     * it into the ledger anyway would give it a SECOND off-switch under a
-     * package key its declaration excludes — with an empty id the durable
-     * store refused the write with a validation error naming a field the
-     * caller never sent, and with a sentinel id it would record a package
-     * that ships nothing.
-     *
-     * ⛔ The door does not rewrite the definition's `status` itself either:
-     * that would make it a second write door into definitions. It names the
-     * flow's update door instead — `PUT /automation/:name`, which drives
-     * {@link registerFlow} with the complete definition.
-     *
-     * "No package ships it" is {@link packagedFlowOwner} answering nothing —
-     * the one reading the §7.3 guards already ask, ⛔ never a second one.
-     * [#20761] That is the loader's set, never the definition's own stamps: a
-     * runtime row carrying the `sys_metadata` sentinel, a tenant-authored row
-     * bound to an app package, and a definition an authoring door registered
-     * with a package's stamps on it are all refused exactly as a flow with no
-     * package envelope at all is — the server's fact decides, not what the
-     * body says.
-     *
-     * ADR-0112 envelope: code AND status. `RESOURCE_CONFLICT` (409) is the
-     * standard catalog's "the request conflicts with the resource's current
-     * state" member — the flow exists and the request is well-formed, but the
-     * target's provenance does not admit the act — and it is the code this
-     * same door already answers for its other state conflict (the §7.3
-     * enable guard), so the door speaks one dialect. ⛔ No new ledger entry is
-     * minted. Not a 400: nothing about the request is malformed. Not a 403:
-     * no caller could be authorized into it. Not `DELETE_RESTRICTED`: that
-     * member means dependencies.
-     *
-     * ## A customer flow a ledger row ALREADY holds off
-     *
-     * The ledger is keyed by name, and a row can already stand under a
-     * customer flow's name: this door used to accept a customer flow whose
-     * package id was non-empty (the sentinel and app-bound shapes above) and
-     * wrote one, and a customer overlay can shadow a packaged flow the ledger
-     * switched off. A status does not clear such a row ({@link isFlowEnabled}
-     * composes the two, neither overrides the other), so for that flow the
-     * refusal must not stop at "publish it `active`" — a step that completes
-     * nothing. It names the one that does, and the one the `FLOW_DISABLED`
-     * refusal already names for a ledger-held flow: a clone under a new name
-     * (ADR-0126 §7.1), which no row holds. Still nothing is written: which
-     * rows this door should clear is not this refusal's to decide.
-     */
-    private refuseCustomerAuthoredToggle(name: string, enabled: boolean): void {
-        // The body lives in ./subflow-guards.ts (#25222).
-        const host: ThisParameterType<typeof refuseCustomerAuthoredToggle> = {
-            isPackagedFlow: (...a) => this.isPackagedFlow(...a),
-            flowLedgerDisabled: this.flowLedgerDisabled,
-        };
-        refuseCustomerAuthoredToggle.call(host, name, enabled);
+        return this.enablement.hydrateFlowActivations();
     }
 
     /**
      * [ADR-0126 §7.2] Flip a PACKAGED flow's activation — THE sanctioned
      * off-switch for packaged flows. A flow no package ships is refused
-     * ({@link refuseCustomerAuthoredToggle}); its switch is its `status`.
+     * ({@link EnablementModule.refuseCustomerAuthoredToggle}); its switch is its `status`.
      *
      * ## What changed, and why the durable write is inside this method
      *
@@ -4046,7 +2093,7 @@ export class AutomationEngine implements IAutomationService {
      *   exists to remove.
      */
     toggleFlow(name: string, enabled: boolean, caller?: Pick<AutomationContext, 'userId'>): Promise<void> {
-        return EnablementFacet.toggleFlow.call(enablementHost.of(this), name, enabled, caller);
+        return this.enablement.toggleFlow(name, enabled, caller);
     }
 
     /**
@@ -4055,37 +2102,12 @@ export class AutomationEngine implements IAutomationService {
      * ledger row names that package. Engine-local.
      */
     toggleFlowSlot(packageId: string, name: string, enabled: boolean, caller?: Pick<AutomationContext, 'userId'>): Promise<void> {
-        return EnablementFacet.toggleFlowSlot.call(enablementHost.of(this), packageId, name, enabled, caller);
-    }
-
-    private toggleFlowKey(name: string, enabled: boolean, caller?: Pick<AutomationContext, 'userId'>): Promise<void> {
-        // The body lives in ./flow-definitions.ts (#25222).
-        const readFlowActivationStore = () => this.flowActivationStore;
-        const host: ThisParameterType<typeof toggleFlow> = {
-            flows: this.flows,
-            refuseCustomerAuthoredToggle: (...a) => this.refuseCustomerAuthoredToggle(...a),
-            flowStatusDisabled: this.flowStatusDisabled,
-            packagedFlowOwner: (...a) => this.packagedFlowOwner(...a),
-            refuseEnableOntoDisabledSubflow: (...a) => this.refuseEnableOntoDisabledSubflow(...a),
-            packagedSubflowCallers: (...a) => this.packagedSubflowCallers(...a),
-            isFlowEnabled: (...a) => this.isFlowEnabled(...a),
-            parkedRunsOf: (...a) => this.parkedRunsOf(...a),
-            refuseUnderReachingCallers: (...a) => this.refuseUnderReachingCallers(...a),
-            get flowActivationStore() { return readFlowActivationStore(); },
-            logger: this.logger,
-            flowLedgerDisabled: this.flowLedgerDisabled,
-            activateFlowTrigger: (...a) => this.activateFlowTrigger(...a),
-            deactivateFlowTrigger: (...a) => this.deactivateFlowTrigger(...a),
-            rejudgeSubflowCallers: (...a) => this.rejudgeSubflowCallers(...a),
-            flowSlotName: (...a) => this.flowSlotName(...a),
-            isSharedFlowKey: (...a) => this.isSharedFlowKey(...a),
-        };
-        return toggleFlow.call(host, name, enabled, caller);
+        return this.enablement.toggleFlowSlot(packageId, name, enabled, caller);
     }
 
     /** Get flow version history */
     getFlowVersionHistory(name: string): Array<{ version: number; definition: FlowParsed; createdAt: string }> {
-        return EnablementFacet.getFlowVersionHistory.call(enablementHost.of(this), name);
+        return this.catalog.getFlowVersionHistory(name);
     }
 
     /**
@@ -4098,13 +2120,7 @@ export class AutomationEngine implements IAutomationService {
      * `./run-flow-checksum.ts`.
      */
     getRunFlowChecksum(runId: string): Promise<string | undefined> {
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof getRunFlowChecksum> = {
-            executionLogs: this.executionLogs,
-            entryFlowChecksums: this.entryFlowChecksums,
-            get store() { return readStore(); },
-        };
-        return getRunFlowChecksum.call(host, runId);
+        return this.run.getRunFlowChecksum(runId);
     }
 
     /**
@@ -4116,23 +2132,19 @@ export class AutomationEngine implements IAutomationService {
      * could not be hashed.
      */
     getFlowBodyChecksum(flow: unknown): string | undefined {
-        return RunFacet.getFlowBodyChecksum.call(runHost.of(this), flow);
+        return this.run.getFlowBodyChecksum(flow);
     }
 
     /** Rollback flow to a specific version */
     rollbackFlow(name: string, version: number): void {
-        return EnablementFacet.rollbackFlow.call(enablementHost.of(this), name, version);
+        return this.catalog.rollbackFlow(name, version);
     }
 
     listRuns(
         flowName: string,
         options?: { limit?: number; status?: ExecutionStatus },
     ): Promise<ExecutionLogEntry[]> {
-        // The body lives in ./run-history.ts (#25222).
-        const host: ThisParameterType<typeof listRuns> = {
-            listRunsPage: (...a) => this.listRunsPage(...a),
-        };
-        return listRuns.call(host, flowName, options);
+        return this.run.listRuns(flowName, options);
     }
 
     /**
@@ -4188,292 +2200,24 @@ export class AutomationEngine implements IAutomationService {
         flowName: string,
         options?: { limit?: number; status?: ExecutionStatus },
     ): Promise<RunListResult> {
-        // The body lives in ./run-history.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof listRunsPage> = {
-            executionLogs: this.executionLogs,
-            get store() { return readStore(); },
-            suspendedRunToLogEntry: (...a) => this.suspendedRunToLogEntry(...a),
-            logger: this.logger,
-            runRecordToLogEntry: (...a) => this.runRecordToLogEntry(...a),
-        };
-        return listRunsPage.call(host, flowName, options);
-    }
-
-    /** Rehydrate a durable {@link RunRecord} into an {@link ExecutionLogEntry}
-     *  for the Runs surfaces. Steps carry the bounded persisted step log (rows
-     *  written before step persistence have none). */
-    private runRecordToLogEntry(r: RunRecord): ExecutionLogEntry {
-        // The body lives in ./run-history.ts (#25222).
-        return runRecordToLogEntry(r);
+        return this.run.listRunsPage(flowName, options);
     }
 
     /**
-     * Rehydrate a durably-stored {@link SuspendedRun} into the `paused`
-     * {@link ExecutionLogEntry} the Runs surfaces expect (#8050) — the
-     * suspension-row twin of {@link runRecordToLogEntry}.
-     *
-     * Deliberately reconstructs the SAME entry the two `status: 'paused'`
-     * `recordLog` sites write, from the same inputs, so that whether a paused
-     * run is read before or after a restart is invisible to the caller:
-     *
-     *  - `trigger` goes through {@link buildRunTrigger} on the persisted
-     *    `context_json`, not through the flattened `trigger_*` columns. Those
-     *    columns exist for FILTERING (#7533) and drop `type` to `null` where
-     *    the log entry says `'manual'`; the context is what the ring entry was
-     *    built from, so reusing the chokepoint reproduces it exactly rather
-     *    than approximating it.
-     *  - `variables` is carried because #7639 made it part of what a PAUSED run
-     *    discloses on run-detail, and the row has held the same snapshot all
-     *    along (`variables_json` is written from the very object handed to the
-     *    log entry). Dropping it here would have re-opened #7639 for exactly
-     *    the runs an operator most needs it for — the ones that outlived the
-     *    process.
-     *
-     * `durationMs` / `completedAt` are absent because a suspension row records
-     * no pause instant — only `started_at` / `start_time`. Absent reads as "not
-     * recorded", which is what the schema's `optional()` means; inventing an
-     * age-since-start here would publish a number that grows every time the row
-     * is read and is not the "time spent executing" the ring entry reports.
-     */
-    private suspendedRunToLogEntry(run: SuspendedRun): ExecutionLogEntry {
-        // The body lives in ./run-history.ts (#25222).
-        return suspendedRunToLogEntry(run);
-    }
-
-    /**
-     * One run's log entry: a terminal in-memory entry, else its terminal
-     * history row unless the store holds a live pause, else a non-terminal
-     * in-memory entry, else its suspension row; `null` where none answers. A store that fails
-     * is logged and read as `null` too, unless `options.strict` is set
+     * One run's log entry: `running` while this process resumes it, else a terminal in-memory
+     * entry, else its terminal history row unless the store holds a live pause, else a
+     * non-terminal in-memory entry, else its suspension row; `null` where none answers. A store
+     * that fails is logged and read as `null` too, unless `options.strict` is set
      * ([ADR-0162 Execution item 8]): then the store's failure is thrown, so a
      * caller that decides on a missing run can tell a run with no row from a
      * store that did not answer.
      */
     getRun(runId: string, options?: { strict?: boolean }): Promise<ExecutionLogEntry | null> {
-        // The body lives in ./run-history.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof getRun> = {
-            executionLogs: this.executionLogs,
-            get store() { return readStore(); },
-            runRecordToLogEntry: (...a) => this.runRecordToLogEntry(...a),
-            logger: this.logger,
-            suspendedRunToLogEntry: (...a) => this.suspendedRunToLogEntry(...a),
-        };
-        return getRun.call(host, runId, options);
-    }
-
-    /**
-     * Build the run's effective {@link AutomationContext} from `flow.runAs` — a
-     * COPY, never mutating the caller's context, so the elevation is scoped to
-     * this run and the caller's identity is restored when the run returns
-     * (ADR-0049 / #1888). The single construction point shared by `execute()` and
-     * `executeWithoutRetry()`.
-     *
-     * Also warns about the user-less case (#1888 follow-up, closed by #3760): a
-     * flow whose effective `runAs` is `'user'` but whose trigger resolved no user
-     * has no identity to scope to, so its data nodes used to run UNSCOPED (the
-     * data security middleware skipped a context with no identity; since
-     * ADR-0096 D5 it refuses one). Those data ops are now
-     * REFUSED at `resolveRunDataContext`; the warning here fires at run SETUP,
-     * before any node executes, so the refusal is diagnosable rather than a
-     * surprise mid-flow. Authors declare `runAs:'system'` to make the elevation
-     * explicit (the build-time lint `flow-runas-unscoped` rejects the
-     * statically-decidable shapes earlier — but NOT the record-change shape, which
-     * is only knowable at run time).
-     *
-     * Also seeds {@link AutomationContext.currency} — the organization's
-     * default currency — through {@link setTenantCurrencyResolver} when the
-     * context carries none, so a text slot's `{{ amount | currency }}` hole
-     * with no argument formats in it; with none it stays unset and such a hole
-     * refuses by name.
-     */
-    private resolveRunContext(flow: FlowParsed, context?: AutomationContext, runId?: string): Promise<AutomationContext> {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof resolveRunContext> = {
-            seedRunGrants: (...a) => this.seedRunGrants(...a),
-            logger: this.logger,
-            expandDeclaredLookups: (...a) => this.expandDeclaredLookups(...a),
-            tenantCurrencyResolver: this.tenantCurrencyResolver,
-        };
-        return resolveRunContext.call(host, flow, context, runId);
-    }
-
-    /**
-     * Seed a `runAs:'user'` run context's authorization facts — `positions`,
-     * `permissions` with the posture rung derived from them, the peer list
-     * `org_user_ids` and the user's `email` — for its `userId`, through the wired
-     * grants resolver: the one resolver the request path seeds a request's envelope
-     * through (`resolveUserAuthzGrants`, bridged by the automation plugin). Mutates
-     * `runContext`; a fact it already carries is kept verbatim, so only the missing
-     * ones are resolved (see the setup comment in {@link resolveRunContext} for why
-     * carried positions and permissions are never re-broadened).
-     *
-     * Two callers, one resolution: run setup for the TRIGGER user
-     * ({@link resolveRunContext}), and the decision switch for the DECIDER
-     * ({@link resolveDecisionSegmentContext}), which hands this a context whose
-     * trigger-user facts it has already removed — so the decider's segment carries
-     * the decider's own positions, permission sets, peers and email, resolved exactly
-     * as the decider's own request resolves them, and never a copy of anybody else's.
-     *
-     * A `runAs:'system'` run, a user-less run, a context carrying every fact, and an
-     * engine with no resolver wired resolve nothing. A `runAs:'system'` run
-     * therefore keeps the `principalKind` its launch door forwarded: no resolution
-     * here would re-seed it (ADR-0151 Non-goals). [ADR-0090 D10] A run carrying
-     * `onBehalfOf` is the agent principal on the ceiling its launch door forwarded
-     * as `permissions`: it is never resolved from the person's grants, and a
-     * delegated run whose door forwarded no ceiling runs on an empty one.
-     */
-    private seedRunGrants(
-        flowName: string,
-        runContext: AutomationContext,
-        whose: 'triggering' | 'deciding',
-    ): Promise<void> {
-        // The body lives in ./run-resume.ts (#25222).
-        const readUserGrantsResolver = () => this.userGrantsResolver;
-        const host: ThisParameterType<typeof seedRunGrants> = {
-            get userGrantsResolver() { return readUserGrantsResolver(); },
-            logger: this.logger,
-        };
-        return seedRunGrants.call(host, flowName, runContext, whose);
-    }
-
-    /**
-     * The context the nodes after a resumed pause run with (ruling A on
-     * `FlowSchema.runAs`: 「the human whose act is running this segment: the
-     * trigger user until a human decision, the decider after it」).
-     *
-     * When the signal names the decider of an approval
-     * ({@link ResumeSignal.resumedBy}) AND carries the owning service's
-     * {@link RESUME_AUTHORITY_SERVICE} marker, a `runAs:'user'` run continues
-     * as that decider — identity and permissions together. The answer is a
-     * COPY of the persisted context with the trigger user's authorization facts
-     * REMOVED, `userId` set to the decider, and the decider's own positions,
-     * permission sets, peers and email resolved by {@link seedRunGrants}, the
-     * trigger setup's own resolver. Nothing of the trigger user's survives into the
-     * segment: copying the decision request's envelope by hand, or keeping the
-     * submitter's grants under the decider's name, would be two identities in
-     * one context — the reading ruling A rejected.
-     *
-     * The trigger is not forgotten: {@link SeededRunContext.triggerUserId}
-     * records who started the run (`null` when its trigger resolved no user),
-     * set on the first switch and kept by every later one, so the run's
-     * history still names its trigger ({@link buildRunTrigger}). The switched
-     * context is what a later pause in the same run persists, so a second
-     * decision, a cold resume or a repair replay continues from the decider's
-     * segment and never falls back to the submitter.
-     *
-     * A `runAs:'system'` run moves its ATTRIBUTION user and nothing else (ruling
-     * 6267719791 Q1 A: 「`'system'` flows keep system privileges; after the
-     * decision their attribution user is the decider」). Its nodes after the
-     * decision run as `{ isSystem: true, userId: DECIDER }` — the shape the
-     * approvals verdict mirror already writes with — so `updated_by`, the audit
-     * row and `ctx.user` in the hooks those writes fire name the decider, while
-     * elevation is untouched and no grant is resolved for the run. Its data
-     * context carries no positions or permission sets
-     * ({@link resolveRunDataContext}'s system arm), so a `runAs:'user'` hook a
-     * post-decision write fires resolves the decider's own grants. The
-     * trigger user's positions, permission sets, peers and email are removed
-     * here too, so `current_user` in the segment is the decider and never the
-     * decider's id over the submitter's grants.
-     *
-     * Unchanged:
-     *  - a signal with no decider — an SLA auto-decision, a screen, a wait
-     *    timer, every engine-built continuation (a subflow parent's own nodes
-     *    included: the parent declares no decision node of its own);
-     *  - a decider the signal names WITHOUT the service marker: only the
-     *    service that authenticated and recorded the decision may name its
-     *    decider, and an HTTP body cannot carry the symbol;
-     *  - a decider who is already the run's acting user, but for the
-     *    impersonation stamp below.
-     *
-     * Whoever decides, the decider's segment carries exactly the decision's
-     * own {@link ResumeSignal.impersonatedBy} as its
-     * {@link AutomationContext.impersonatedBy} — the administrator who decided
-     * while impersonating the decider, as the owning service read it off the
-     * decision request's session — and none when the decider acted in their
-     * own name. The stamp of the write that started the run never survives
-     * into a human decider's segment. Attribution only, like the stamp it
-     * replaces.
-     *
-     * On a resolution failure the decider's segment carries no positions or
-     * permission sets, so its data operations fall back to the baseline member
-     * set — narrower, never the trigger user's grants (see the warning in
-     * {@link seedRunGrants}).
-     *
-     * A segment whose persisted context carries no
-     * {@link AutomationContext.currency} — a run parked before run setup
-     * seeded one — is seeded here the way {@link resolveRunContext} seeds a
-     * new run, on a copy: the persisted `run.context` is left as it parked.
-     */
-    private resolveDecisionSegmentContext(
-        run: SuspendedRun,
-        signal: ResumeSignal,
-    ): Promise<AutomationContext> {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof resolveDecisionSegmentContext> = {
-            seedRunGrants: (...a) => this.seedRunGrants(...a),
-            tenantCurrencyResolver: this.tenantCurrencyResolver,
-        };
-        return resolveDecisionSegmentContext.call(host, run, signal);
-    }
-
-    /**
-     * Enrich `runContext.record` with opt-in single-hop lookup expansions the
-     * start node declares as `config.expand: string[]` (#3475). Re-reads just
-     * those relations through the injected {@link setRecordExpander} — which the
-     * host wires to a data-engine read scoped by {@link resolveRunDataContext},
-     * so the referenced object's RLS/FLS are enforced as the RUN's identity (the
-     * triggering user for `runAs:'user'`, elevated for `runAs:'system'`). Grafts
-     * ONLY the declared relation keys, and only when the re-read actually returned
-     * an object/array, so bare lookup ids and #1872 multi-lookup arrays on other
-     * relations — and the formula fields the trigger already hydrated — stay
-     * untouched. Never writes into `record`: a graft sets a NEW top-level
-     * record as `runContext.record` — the own enumerable properties of the one
-     * it replaces, then the grafted relations — so neither the caller's object
-     * nor the run context's copy of it ({@link resolveRunContext} takes it
-     * first, and the run's variables are seeded after) is changed, a record
-     * that is not a plain object included. Best-effort: any failure leaves
-     * `record` unexpanded (the template then renders the scalar id) —
-     * expansion must never break the flow it feeds.
-     */
-    private expandDeclaredLookups(flow: FlowParsed, runContext: AutomationContext): Promise<void> {
-        // The body lives in ./run-resume.ts (#25222).
-        const readRecordExpander = () => this.recordExpander;
-        const host: ThisParameterType<typeof expandDeclaredLookups> = {
-            get recordExpander() { return readRecordExpander(); },
-            logger: this.logger,
-        };
-        return expandDeclaredLookups.call(host, flow, runContext);
+        return this.run.getRun(runId, options);
     }
 
     execute(flowName: string, context?: AutomationContext): Promise<AutomationResult> {
-        return RunFacet.execute.call(runHost.of(this), flowName, context);
-    }
-
-    /**
-     * The answer {@link executeKey} gives a run that fails while its values
-     * are seeded, before its first node: a value it was handed contains itself
-     * ({@link HeldValueCycleError}), so the run cannot take its own copy. The
-     * failed-run shape of `execute()`'s failure exit — `status: 'failed'`
-     * (the run was dispatched and failed), `error`, `durationMs`, `summary`,
-     * `flowLabel` — with one `failed` history row, and no `errorMessage`
-     * (there are no run variables to render the author's text over). Never
-     * retried: the same value fails the same way on every attempt.
-     */
-    private failRunBeforeFirstNode(run: {
-        runId: string; flowName: string; flow: FlowParsed; startedAt: string; startTime: number;
-        context: AutomationContext | undefined; error: string;
-    }): AutomationResult {
-        return RunFacet.failRunBeforeFirstNode.call(runHost.of(this), run);
-    }
-
-    /**
-     * [#31696] {@link execute} for the flow filed under the slot key
-     * `flowName`, already resolved. Every record of the run is keyed by it.
-     */
-    private executeKey(flowName: string, context: AutomationContext | undefined, startTime: number): Promise<AutomationResult> {
-        return RunFacet.executeKey.call(runHost.of(this), flowName, context, startTime);
+        return this.run.execute(flowName, context);
     }
 
     /**
@@ -4507,7 +2251,7 @@ export class AutomationEngine implements IAutomationService {
      * which advances past the in-flight item — so a run whose item child is
      * still suspended answers a coded refusal naming that child's run id, and
      * nothing moves. Resuming the child is the door; the map continues when it
-     * completes. See {@link refuseGatedResume}.
+     * completes. See `SuspensionModule#refuseGatedResume`.
      *
      * **A cancelled item is recorded, never skipped (#27971).** When the item's
      * run was cancelled (`cancelRun`, which leaves the parent parked), resuming
@@ -4517,384 +2261,26 @@ export class AutomationEngine implements IAutomationService {
      * same code: the map has nothing true to record for it.
      */
     resume(runId: string, signal?: ResumeSignal): Promise<AutomationResult> {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof resume> = {
-            refuseGatedResume: (...a) => this.refuseGatedResume(...a),
-            resumeInternal: (...a) => this.resumeInternal(...a),
-        };
-        return resume.call(host, runId, signal);
+        return this.suspension.resume(runId, signal);
     }
 
     /**
-     * The resume gate (#3801): decide whether `signal` may continue the run
-     * `runId` is parked on, returning a refusal result or `null` to allow.
-     *
-     * Keyed on the SUSPENDED NODE, not the caller or the route — an `approval`
-     * pause continues only through `ApprovalService` (which records the
-     * decision and enforces the slate), while a `screen` pause stays open to
-     * the flow-runner that owns it. The service-side resume proves itself with
-     * an in-process symbol the transport cannot mint from a JSON body.
-     *
-     * Resolves the EFFECTIVE suspension first: a run parked on a `subflow` or
-     * `map` node is really waiting on a CHILD run, so the gate follows that
-     * chain and judges the node the signal lands on (subflow) or would advance
-     * past (map) — see {@link LINKED_RUN_PREFIXES}. A run it cannot resolve at
-     * all (unknown run id, nothing suspended, no resolvable node type) is left to
-     * `resumeInternal`, which reports the machine-state error — the gate speaks
-     * to authorization, and to the one machine-state fact only its chain walk
-     * can see.
-     *
-     * **That fact is a skip (#27877).** When the chain passes a `map` link
-     * whose item child is still suspended, continuing the id the caller holds
-     * would re-run the map and advance it PAST that item without running it —
-     * the parent completes and the item's suspension is left behind, orphaned.
-     * Authority is judged first, so a service-owned item keeps its 403; an item
-     * open to this route is refused with a coded 409 naming the child run id to
-     * resume instead, before any state is touched. A `subflow` link is not a
-     * skip — the signal is delegated to the child — and is unchanged. A map
-     * whose item row is gone answers by that item's run history (#27971):
-     * `cancelled` hands {@link resume} a continuation that records the item's
-     * marker; anything else is refused with the same code.
-     *
-     * **An UNDECLARED node type is refused, not deferred** (#5561 step two). It
-     * used to be let through on the schema default's inherited `'any'`; a pause
-     * whose type never stated who may continue it is now closed until its author
-     * states it. The refusal says WHICH of the two reasons applies, because they
-     * ask opposite things of the reader: a declared `'service'` node is working
-     * exactly as designed and the caller must go through the owning service,
-     * while an undeclared one is a missing one-line declaration on a descriptor
-     * and the fix belongs to whoever registered it. Emitting the `'service'`
-     * wording for both would tell an author their node declares something it
-     * never declared — the failure mode this whole issue is about, restated as a
-     * log line.
+     * The continuation of a parked run, past the public door's gate: the
+     * body is `SuspensionModule#resumeInternal`, whose docblock is its
+     * contract. It stays a member of the engine because the suspension
+     * module's own continuations (the subflow delegation and up-bubble, the
+     * resume door) reach it back through the engine, so a patched instance
+     * member is still the one called.
      */
-    private refuseGatedResume(runId: string, signal?: ResumeSignal): Promise<AutomationResult | GatedResumeContinuation | null> {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof refuseGatedResume> = {
-            resolveSuspensionChain: (...a) => this.resolveSuspensionChain(...a),
-            resolveSuspendedNodeType: (...a) => this.resolveSuspendedNodeType(...a),
-            resolveResumeAuthority: (...a) => this.resolveResumeAuthority(...a),
-            resolveDeclaredResumeAuthority: (...a) => this.resolveDeclaredResumeAuthority(...a),
-            getRun: (...a) => this.getRun(...a),
-            logger: this.logger,
-        };
-        return refuseGatedResume.call(host, runId, signal);
-    }
-
-    /**
-     * The authority a node type **declared**, following a deprecated ADR-0018
-     * alias to its canonical type — `undefined` when nothing declared one.
-     *
-     * An alias's descriptor is synthesized by {@link registerNodeAlias} and does
-     * NOT copy the canonical's capabilities, so reading it directly would hand
-     * anyone who authors the old type name an ungated pause — the gate is
-     * declared and not enforced, one rename away. Resolving live (rather than
-     * snapshotting at alias-registration time) also keeps it correct whichever
-     * order the two register in. No alias of a pausing type exists today; this
-     * keeps it from becoming a hole the day one does.
-     *
-     * Split out from {@link resolveResumeAuthority} because since #5561 step two
-     * the two facts differ: a type that declared `'service'` and a type that
-     * declared nothing are both refused, but for opposite reasons, and the
-     * refusal has to say which (one is working as designed, the other is a
-     * missing one-line declaration). One walk, so the alias hop can never be
-     * implemented twice and drift.
-     */
-    private resolveDeclaredResumeAuthority(nodeType: string): ActionDescriptor['resumeAuthority'] {
-        return ResumeFacet.resolveDeclaredResumeAuthority.call(resumeHost.of(this), nodeType);
-    }
-
-    /**
-     * The descriptor whose CAPABILITY declarations govern a node type: the one
-     * registered under that type, or — when that one is a deprecated ADR-0018
-     * alias — the canonical descriptor it forwards to.
-     *
-     * The alias hop is the whole reason this is a function rather than a map
-     * lookup, and the reasoning is {@link registerNodeAlias}'s: an alias's
-     * descriptor is SYNTHESIZED, so it carries the schema defaults for every
-     * capability (`supportsPause: false`, `resumeAuthority` absent) rather than
-     * the canonical's real values. Reading it directly would make each capability
-     * gate answer "no" for the old type name — one rename away from either a hole
-     * (#5561's, if the gate fails open) or a false refusal (#6667's, if it fails
-     * closed). Resolving live rather than snapshotting at alias-registration time
-     * also keeps the answer right whichever order the two register in. No alias
-     * of a pausing type exists today; this keeps it from becoming a defect the
-     * day one does.
-     *
-     * Extracted at #6667 so the two capability gates that need the hop —
-     * {@link resolveDeclaredResumeAuthority} (who may resume) and
-     * {@link refuseUndeclaredSuspension} (may this type pause at all) — share
-     * ONE walk. Two copies of a four-line loop is exactly how one of them
-     * acquires a bound the other lacks.
-     */
-    private resolveCanonicalDescriptor(nodeType: string): ActionDescriptor | undefined {
-        let descriptor = this.actionDescriptors.get(nodeType);
-        for (let hop = 0; descriptor?.aliasOf && hop < AutomationEngine.MAX_ALIAS_HOPS; hop++) {
-            const canonical = this.actionDescriptors.get(descriptor.aliasOf);
-            if (!canonical || canonical === descriptor) break;
-            descriptor = canonical;
-        }
-        return descriptor;
-    }
-
-    /**
-     * Refuse a suspension the node type never declared it could produce — the
-     * runtime half of `supportsPause` (#6667, from #5703).
-     *
-     * Returns a guard refusal when the node type publishes a descriptor whose
-     * (alias-resolved) `supportsPause` is not `true` and its executor just
-     * returned `suspend: true`; `null` when there is nothing to refuse.
-     *
-     * ## Why refuse rather than pause-and-log
-     *
-     * Honouring the pause and logging `error` was the alternative, and it loses
-     * on consequence. A type that leaves `supportsPause` false is, in the same
-     * breath, a type `check:resume-authority-declared` does not gate and
-     * {@link warnIfResumeAuthorityUndeclared} does not warn about — both key on
-     * `supportsPause: true` — so it almost certainly declares no
-     * `resumeAuthority` either, and since #5561 step two an undeclared authority
-     * resolves to `'service'`: the generic resume route REFUSES every pause it
-     * creates. Honouring the suspension therefore writes a durable continuation
-     * for a run that nothing can continue, and the `error` line is printed in the
-     * process that paused — hours or a restart before anyone tries to resume and
-     * gets a `PERMISSION_DENIED` that names `resumeAuthority`, not the
-     * `supportsPause` that actually caused it. That is Prime Directive #10
-     * exactly: advertising a capability (a resumable pause) the runtime does not
-     * deliver, discovered by someone who cannot connect it back.
-     *
-     * Refusing fails the run at the moment of the mistake, in the process that
-     * made it, with the failure handed to the run's own caller and NOTHING
-     * durable written — and the message names the one-line fix. It is the same
-     * direction #5561 chose for the neighbouring guess: the loud mistake is
-     * discoverable by the person who made it; the silent one is not.
-     *
-     * No log line is emitted here, deliberately. This is AGENTS.md's third legal
-     * answer under "Degradation log levels" — a failure handed to the CALLER is
-     * not a degradation, and the run's own `failed` history row already carries
-     * the message. A `logger.error` on top would fire once per execution of a
-     * mis-declared node, which is what makes `error` unreadable.
-     *
-     * ## What it does NOT judge
-     *
-     *  - **The inverse.** `supportsPause: true` on a type that never suspends is
-     *    not a mismatch: the declaration is a capability, not an obligation, and
-     *    `wait` legitimately returns without suspending when its condition is
-     *    already met.
-     *  - **Silence.** A node type that publishes NO descriptor declares nothing —
-     *    not even `false` — so there is no declaration for this gate to enforce,
-     *    and `NodeExecutor.descriptor` is optional by contract. Its pauses are
-     *    already fail-closed at the other end (#5561: an absent descriptor means
-     *    an absent `resumeAuthority`, so the generic route refuses them and says
-     *    so). Refusing here as well would delete that behaviour, which
-     *    `resume-authority-gate.test.ts`'s `bare_pause` case pins on purpose.
-     */
-    private refuseUndeclaredSuspension(nodeType: string): NodeExecutionResult | null {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof refuseUndeclaredSuspension> = {
-            resolveCanonicalDescriptor: (...a) => this.resolveCanonicalDescriptor(...a),
-        };
-        return refuseUndeclaredSuspension.call(host, nodeType);
-    }
-
-    /**
-     * The `resumeAuthority` in force for a node type: what it declared, or
-     * {@link RESUME_AUTHORITY_WHEN_UNDECLARED} when it declared nothing.
-     *
-     * **The fallback is the whole of #5561 step two.** With no schema default on
-     * `resumeAuthority` (step one), an undeclared descriptor arrives with the key
-     * absent and this is the ONE place that resolves it — so this single
-     * expression is where "a pause nobody claimed" is either open to the world or
-     * closed to everyone. It used to resolve `'any'`, inherited from the schema
-     * default step one removed; it now resolves `'service'`, and a pause whose
-     * node type never stated who may continue it is refused on the generic route
-     * until its author says otherwise.
-     *
-     * That is the direction #3823 was decided in: ADR-0044 pointed a revise edge
-     * at a generic `wait`, `wait` is legitimately `'any'`, and the pause standing
-     * in a service-owned position inherited a fail-open value nobody chose. The
-     * cost of guessing wrong is asymmetric — guessing `'any'` walks past a
-     * decision nothing recorded, guessing `'service'` returns a refusal that names
-     * the one-line fix — so the guess is made in the direction that is loud
-     * instead of the direction that is silent.
-     */
-    private resolveResumeAuthority(nodeType: string): NonNullable<ActionDescriptor['resumeAuthority']> {
-        return this.resolveDeclaredResumeAuthority(nodeType) ?? AutomationEngine.RESUME_AUTHORITY_WHEN_UNDECLARED;
-    }
-
-    /**
-     * What an UNDECLARED `resumeAuthority` resolves to (#5561 step two).
-     *
-     * The single source of truth for the fail-closed default — the registration
-     * warning, the refusal message and {@link resolveResumeAuthority} all speak
-     * about the same constant rather than three copies of a string literal.
-     * `ActionDescriptorSchema.resumeAuthority` deliberately carries no Zod
-     * `.default()` (that is what makes an omission observable at all), so this is
-     * the default in every sense that matters at run time.
-     */
-    private static readonly RESUME_AUTHORITY_WHEN_UNDECLARED = 'service' as const;
-
-    /** Depth bound for the subflow chain walk — a corrupt correlation cycle
-     *  must not spin the gate. Far above any real nesting. */
-    private static readonly MAX_SUSPENSION_CHAIN_DEPTH = 32;
-
-    /** Depth bound for the alias → canonical hop in {@link resolveResumeAuthority}. */
-    private static readonly MAX_ALIAS_HOPS = 4;
-
-    /**
-     * Linked-run correlation prefixes the gate walks (#3853). Both park a
-     * parent on a child run, so in both the pending work — and therefore the
-     * authority that governs continuing it — belongs to the CHILD, even though
-     * `resumeInternal` handles the two oppositely:
-     *
-     *  - `subflow:` — the signal is DELEGATED down to the child, so the child's
-     *    node is literally where it lands.
-     *  - `map:` — the signal is not delegated; the `map` node RE-RUNS, and since
-     *    `$mapState.started` was advanced past the in-flight item before the
-     *    suspend, continuing here would advance the map *past* the item whose
-     *    child is still parked. Judging the parent's own `map` node (always
-     *    `resumeAuthority: 'any'`) let a raw resume skip a pending approval in a
-     *    batch-approval flow — the gate has to read the item, not the loop. And
-     *    since #27877 the gate does not let that advance happen at all: a
-     *    resume that reaches a `map:` link whose child is still suspended is
-     *    refused with a code naming the child run id, whatever the item's
-     *    authority — so no parent completes past an item that never ran, and no
-     *    item suspension is left orphaned. The engine's own up-bubble from the
-     *    completed child goes through `resumeInternal` and is not gated.
-     */
-    private static readonly LINKED_RUN_PREFIXES = ['subflow:', 'map:'] as const;
-
-    /**
-     * Follow the linked-run chain from `runId` to the suspension whose node
-     * actually governs a resume — see {@link LINKED_RUN_PREFIXES}. Returns every
-     * suspension the walk loaded, the caller's own first: the LAST one, not the
-     * id the caller holds, is what a resume really continues (or skips past),
-     * and each `map:` link with a successor is an item still parked under it
-     * (#27877). Empty when nothing is suspended under that id; stops at the
-     * last resolvable link when a child row is gone (that run is where
-     * `resumeInternal` will continue). The caller's own id is seen before the
-     * walk starts, so a corrupt correlation cycle back to it ends the chain
-     * there instead of listing the caller's run again as its own child.
-     */
-    private resolveSuspensionChain(runId: string): Promise<SuspendedRun[]> {
-        return this.walkSuspensionChain(runId, (id) => this.loadSuspendedRun(id));
-    }
-
-    /**
-     * [#29333] {@link resolveSuspensionChain} for a caller that is about to
-     * CANCEL the chain, read through the STRICT loader
-     * ({@link loadSuspendedRunStrict}, the read {@link cancelRun} itself takes).
-     *
-     * The degrading walk answers a link it cannot read as "nothing suspended
-     * there" and stops, which is right for the incidental readers (the resume
-     * gate) and wrong for a cancel: the runs below that link are left parked
-     * and nothing at `error` says so. This walk stops at the same place but
-     * says WHY: `unreadable` names the link whose read threw, with the cause,
-     * so the caller can still cancel what it read and record the rest. A link
-     * that is simply not found ends the chain as it does in the degrading walk.
-     *
-     * Same walk, same bounds: only the loader differs.
-     */
-    private resolveSuspensionChainForCancel(
+    private resumeInternal(
         runId: string,
-    ): Promise<{ chain: SuspendedRun[]; unreadable?: { runId: string; cause: unknown } }> {
-        return ResumeFacet.resolveSuspensionChainForCancel.call(resumeHost.of(this), runId);
-    }
-
-    /** The one chain walk behind {@link resolveSuspensionChain} and
-     *  {@link resolveSuspensionChainForCancel}; `load` answers `null` to stop. */
-    private async walkSuspensionChain(
-        runId: string,
-        load: (runId: string) => Promise<SuspendedRun | null>,
-    ): Promise<SuspendedRun[]> {
-        const seen = new Set<string>([runId]);
-        const chain: SuspendedRun[] = [];
-        let run = await load(runId);
-        for (let depth = 0; run && depth < AutomationEngine.MAX_SUSPENSION_CHAIN_DEPTH; depth++) {
-            chain.push(run);
-            const correlation = run.correlation;
-            const prefix = typeof correlation === 'string'
-                ? AutomationEngine.LINKED_RUN_PREFIXES.find(p => correlation.startsWith(p))
-                : undefined;
-            if (!prefix) return chain;
-            const childRunId = correlation!.slice(prefix.length);
-            if (!childRunId || seen.has(childRunId)) return chain;
-            seen.add(childRunId);
-            run = await load(childRunId);
-        }
-        // The depth bound stopped the walk on a run it loaded but never read.
-        if (run) chain.push(run);
-        return chain;
-    }
-
-    /** Read a suspended run from the hot cache, falling back to the durable
-     *  store. Read-only — never consumes the suspension.
-     *
-     *  Degrading form: a store read failure becomes `null`, i.e. "no such run".
-     *  Correct for the incidental readers (a gate lookup, a screen fetch) that
-     *  only need a best-effort answer. NOT correct for {@link resumeInternal},
-     *  which must tell a dead run from an unreachable store — it uses
-     *  {@link loadSuspendedRunStrict}. */
-    private loadSuspendedRun(runId: string): Promise<SuspendedRun | null> {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof loadSuspendedRun> = {
-            loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
-            logger: this.logger,
-        };
-        return loadSuspendedRun.call(host, runId);
-    }
-
-    /** {@link loadSuspendedRun} without the degradation: a store read failure
-     *  THROWS instead of reading as "no such run".
-     *
-     *  [#13617] STORE-AUTHORITATIVE. When a {@link SuspendedRunStore} is
-     *  configured, the store answers and {@link suspendedRuns} answers only for
-     *  a run the store never accepted ({@link cacheOnlySuspensions}). It used
-     *  to be the other way round — this process's map first, the store only on
-     *  a miss — which is a correct read for exactly one deployment shape: a
-     *  single process. Put several replicas behind a load balancer over one
-     *  database and that map is a per-replica snapshot of the node a run was
-     *  parked at THE LAST TIME THIS REPLICA TOUCHED IT, and nothing invalidates
-     *  it, because there is no invalidation channel to it at all.
-     *
-     *  The measured shape, a multi-level approval flow: replica A parks the run
-     *  at `lv1` and keeps it in its map. The `lv1` decision round-robins to
-     *  replica B, which advances the run to `lv2` in the store and in B's map;
-     *  A's map still says `lv1`. The `lv2` decision lands back on A, which read
-     *  its own map, resumed from `lv1`, and traversed to `lv2` a SECOND time —
-     *  the same level re-created as a fresh pending request tens of
-     *  milliseconds after the first one completed, so one approver approves
-     *  every level twice. Land the same one-beat-stale read on the FINAL level
-     *  and the run rolls back to the previous one instead of terminating. A
-     *  single replica shows zero duplicates because there is one map and it is
-     *  never behind.
-     *
-     *  Both callers that must not be wrong funnel through here: `resumeInternal`
-     *  (which node does this resume continue from) and {@link hasSuspendedRun}
-     *  (the approvals pre-flight that decides whether to record a decision at
-     *  all), so one seam settles both.
-     *
-     *  ⛔ NOT a re-ordering of the resume path. The suspension is still consumed
-     *  before `traverseNext` and {@link forgetSuspendedRun} is untouched —
-     *  the #13937 shape-4 ruling (maintainer 2026-09-01) keeps that order, for
-     *  exactly-once across a crash. This changes only WHICH suspension is
-     *  read, never when it is consumed.
-     *
-     *  A run read out of {@link suspendedRuns} (no store, or a run the store
-     *  never accepted) is handed out as a store hands a row: the same record
-     *  with its own copy of `variables`. So a resume that writes into its
-     *  values changes neither the held pause nor a value the parked run
-     *  shares (the trigger's record, the paused log entry). */
-    private loadSuspendedRunStrict(runId: string): Promise<SuspendedRun | null> {
-        // The body lives in ./run-resume.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof loadSuspendedRunStrict> = {
-            get store() { return readStore(); },
-            suspendedRuns: this.suspendedRuns,
-            cacheOnlySuspensions: this.cacheOnlySuspensions,
-            evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
-            logger: this.logger,
-        };
-        return loadSuspendedRunStrict.call(host, runId);
+        signal: ResumeSignal,
+        skipBubble: boolean,
+        childSummary?: FlowRunSummary,
+        childRefusal?: ChildRunRefusal,
+        childDroppedFields?: readonly DroppedFieldsEvent[],
+    ): Promise<AutomationResult> {
+        return this.suspension.resumeInternal(runId, signal, skipBubble, childSummary, childRefusal, childDroppedFields);
     }
 
     /**
@@ -4913,9 +2299,9 @@ export class AutomationEngine implements IAutomationService {
      * one before writing anything of your own; use `getRun` to display.
      */
     hasSuspendedRun(runId: string): Promise<boolean> {
-        return ResumeFacet.hasSuspendedRun.call(resumeHost.of(this), runId);
+        return this.suspension.hasSuspendedRun(runId);
     }
-    /** [ADR-0090 D10] The delegation a paused run carries, for the resume doors: see ./run-resume-delegation.ts. */ suspendedRunDelegation(runId: string) { return ResumeFacet.suspendedRunDelegation.call(resumeHost.of(this), runId); }
+    /** [ADR-0090 D10] The delegation a paused run carries, for the resume doors: see ./run-resume-delegation.ts. */ suspendedRunDelegation(runId: string) { return this.suspension.suspendedRunDelegation(runId); }
 
     /**
      * [#26477] Why the suspension behind `runId` can never be resumed — its
@@ -4931,12 +2317,12 @@ export class AutomationEngine implements IAutomationService {
      * flow and leaves the parked row — so {@link hasSuspendedRun} still
      * answers `true`, the decision used to be recorded, and only the resume
      * after it found the run could not continue. The classification is
-     * {@link resolveResumeTarget}, the one the resume's own never-dispatched
+     * `SuspensionModule#resolveResumeTarget`, the one the resume's own never-dispatched
      * exits use, so the two cannot disagree.
      *
      * Read-only: it settles nothing and records nothing; settling a
      * gone-for-good run is the resume's job
-     * ({@link settleUnresumableSuspension}). That is also why it may answer
+     * ({@link ExtensionsModule.settleUnresumableSuspension}). That is also why it may answer
      * before the host seals the boot: a flow that is "not registered yet"
      * cannot be resumed at that moment either, and a caller that refuses on
      * it writes nothing a later registration would have to undo (AGENTS.md
@@ -4946,49 +2332,7 @@ export class AutomationEngine implements IAutomationService {
      * does: an outage means "unknown", never "can continue".
      */
     unresumableSuspensionCause(runId: string): Promise<string | undefined> {
-        return ResumeFacet.unresumableSuspensionCause.call(resumeHost.of(this), runId);
-    }
-
-    /**
-     * [#26477, #28405] The one classification the resume and its pre-flight
-     * share — the body the run resumes on and its parked node, or the cause it
-     * can never continue. The body lives in ./run-resume.ts; its docblock is
-     * the contract.
-     */
-    private resolveResumeTarget(
-        runId: string,
-        run: Pick<SuspendedRun, 'flowName' | 'nodeId' | 'flowChecksum'>,
-    ): ReturnType<typeof resolveResumeTarget> {
-        const host: ThisParameterType<typeof resolveResumeTarget> = {
-            flows: this.flows,
-            flowChecksumOf: (...a) => this.flowChecksumOf(...a),
-            recoverStoredFlow: (...a) => this.recoverStoredFlow(...a),
-            heldFlowVersion: (...a) => this.heldFlowVersion(...a),
-        };
-        return resolveResumeTarget.call(host, runId, run);
-    }
-
-    /**
-     * [#28405] The stored version of flow `name` whose identity is `checksum`,
-     * read back through {@link setFlowHistorySource} and parsed the way
-     * {@link registerFlow} parses (the shared canonicalization, no arming and
-     * no registration checks: it executes one waiting run, it is not armed).
-     * `undefined` when no source is attached, nothing is stored under that
-     * identity, or the stored body no longer parses. REJECTS when the source
-     * does — see {@link FlowHistorySource}.
-     */
-    private recoverStoredFlow(name: string, checksum: string): Promise<FlowParsed | undefined> {
-        return ResumeFacet.recoverStoredFlow.call(resumeHost.of(this), name, checksum);
-    }
-
-    /**
-     * [#28405] A body this process registered under `name` whose identity is
-     * `checksum` — a code-loaded version, which has no history row (ADR-0009
-     * §2.4) — or `undefined`. Read from {@link flowVersionHistory}, so it is
-     * lost on restart and on {@link withdrawFlow}.
-     */
-    private heldFlowVersion(name: string, checksum: string): FlowParsed | undefined {
-        return ResumeFacet.heldFlowVersion.call(resumeHost.of(this), name, checksum);
+        return this.suspension.unresumableSuspensionCause(runId);
     }
 
     /**
@@ -5012,7 +2356,7 @@ export class AutomationEngine implements IAutomationService {
     suspendedMapParentOf(
         itemRunId: string,
     ): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string } | undefined> {
-        return ResumeFacet.suspendedMapParentOf.call(resumeHost.of(this), itemRunId);
+        return this.suspension.suspendedMapParentOf(itemRunId);
     }
 
     /**
@@ -5030,224 +2374,12 @@ export class AutomationEngine implements IAutomationService {
     suspensionOf(
         runId: string,
     ): Promise<{ runId: string; flowName: string; nodeId: string; correlation?: string; parentRunId?: string; person?: string; clientId?: string; impersonatedBy?: string } | undefined> {
-        return ResumeFacet.suspensionOf.call(resumeHost.of(this), runId);
-    }
-
-    /**
-     * Credit a completed child run's totals to the parent step waiting on it
-     * (#4354).
-     *
-     * A `subflow` / `map` child that PAUSED cannot report through
-     * `NodeExecutionResult.metrics` the way a synchronous one does: the parent's
-     * step for that node was written at suspend time, before the child had done
-     * anything. Without this, a sweep whose writes all happen inside a paused
-     * child would report `acted: 0` — a healthy run indistinguishable from a
-     * dead one, which is the exact confusion this feature exists to remove.
-     *
-     * The credit lands on the LAST step for the node, which is the entry that
-     * suspended awaiting this child — so a `map` re-entering once per item
-     * credits each item to its own step and nothing is counted twice.
-     *
-     * Both call sites are COMPLETION paths — the up-bubble is raised only from
-     * a child that completed, and the down-delegation path returns on
-     * `!childRes.success` before reaching here — which is what lets #15617's
-     * `failures` ride this seam under exactly its declared rule: the contained
-     * failures of a child that COMPLETED, never a failed child's own `failed`.
-     *
-     * #33019 — the same seam carries the child's `droppedFields` (its own
-     * answer's), folded onto that awaiting step through the one fold
-     * (`foldDropEvents`), so the parent's terminal answer — folded from its
-     * steps — reports a paused child's or a `map` item's dropped values
-     * wherever this method credits its totals. A failed child answers none.
-     */
-    private creditChildRun(
-        steps: StepLogEntry[],
-        nodeId: string,
-        child: FlowRunSummary | undefined,
-        childDroppedFields?: readonly DroppedFieldsEvent[],
-    ): void {
-        // The body lives in ./run-resume.ts (#25222).
-        creditChildRun(steps, nodeId, child, childDroppedFields);
-    }
-
-    /**
-     * @param skipBubble - Set when the caller is the subflow DELEGATION path,
-     *   which continues the parent itself after the child completes — the
-     *   child's own up-bubble must stay off so the parent isn't resumed twice.
-     * @param childSummary - #4354: totals of the child run whose completion
-     *   triggered this resume (the up-bubble path), credited to the awaiting step.
-     * @param childRefusal - [#18714] Set ONLY by {@link bubbleToParent}'s
-     *   refusal arm: the child this run is parked on finished `refused`, so
-     *   this run must refuse too instead of continuing past its `subflow` /
-     *   `map` node. Carried as a parameter rather than on the resume signal
-     *   because it is engine-internal control flow, not data the parent's
-     *   variable map should ever see — the reserved-name guard
-     *   (`applyResumeSignal`) polices that map, and a refusal is not a variable.
-     * @param childDroppedFields - #33019: the drop events of the child run
-     *   whose completion triggered this resume (the up-bubble path), folded
-     *   onto the awaiting step beside `childSummary`. A parameter for the same
-     *   reason: the parent's answer reads them from its steps, never from its
-     *   variable map.
-     */
-    private resumeInternal(
-        runId: string,
-        // Never `undefined` past the public door: `resume` normalises an
-        // absent caller signal to `{}` (commit 7307191db), and the engine's own
-        // continuations (subflow delegation / up-bubble, `map` re-entry)
-        // always hand over a built signal. Typed so, the chokepoints below
-        // cannot grow a falsy-signal branch again.
-        signal: ResumeSignal,
-        skipBubble: boolean,
-        childSummary?: FlowRunSummary,
-        childRefusal?: ChildRunRefusal,
-        childDroppedFields?: readonly DroppedFieldsEvent[],
-    ): Promise<AutomationResult> {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof resumeInternal> = {
-            resuming: this.resuming,
-            loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
-            logger: this.logger,
-            resolveResumeTarget: (...a) => this.resolveResumeTarget(...a),
-            flowChecksumOf: (...a) => this.flowChecksumOf(...a),
-            settleUnresumableSuspension: (...a) => this.settleUnresumableSuspension(...a),
-            creditChildRun: (...a) => this.creditChildRun(...a),
-            loadSuspendedRun: (...a) => this.loadSuspendedRun(...a),
-            resumeInternal: (...a) => this.resumeInternal(...a),
-            persistSuspendedRun: (...a) => this.persistSuspendedRun(...a),
-            watchLateBranches: (...a) => this.watchLateBranches(...a),
-            failSuspendedRun: (...a) => this.failSuspendedRun(...a),
-            consumedSuspensions: this.consumedSuspensions,
-            buildSubflowResumeSignal: (...a) => this.buildSubflowResumeSignal(...a),
-            refuseInvalidScreenInput: (...a) => this.refuseInvalidScreenInput(...a),
-            cloneVariablesAtPause: (...a) => this.cloneVariablesAtPause(...a),
-            resolveDecisionSegmentContext: (...a) => this.resolveDecisionSegmentContext(...a),
-            claimAdvance: (...a) => this.claimAdvance(...a),
-            evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
-            forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
-            executeNode: (...a) => this.executeNode(...a),
-            traverseNext: (...a) => this.traverseNext(...a),
-            recordLog: (...a) => this.recordLog(...a),
-            bubbleToParent: (...a) => this.bubbleToParent(...a),
-            finishRefusedRun: (...a) => this.finishRefusedRun(...a),
-            journalConsumedSuspension: (...a) => this.journalConsumedSuspension(...a),
-            failAncestors: (...a) => this.failAncestors(...a),
-            renderFlowTerminalMessage: (...a) => this.renderFlowTerminalMessage(...a),
-        };
-        return resumeInternal.call(host, runId, signal, skipBubble, childSummary, childRefusal, childDroppedFields);
-    }
-
-    /**
-     * Enforce a suspended `screen` node's declared field contract against the
-     * submitted bag, returning a refusal or `null` to allow (#4477).
-     *
-     * The render half of `screen` always worked — the trigger response and
-     * `GET …/runs/:runId/screen` carry `required` and `visibleWhen` intact, so
-     * a renderer had everything it needed. There was no validation half:
-     * `resume` accepted `{}` on a screen with an unconditional `required`
-     * field, accepted a visible conditional field's value being absent, and
-     * accepted keys the screen never declared — every one of them completing
-     * the run. A client that skipped the dialog and posted here directly was
-     * unconstrained by anything the flow author wrote.
-     *
-     * Scope, and the reasons for each edge:
-     *
-     *  - **Only `signal.variables`.** That is the screen's collected-values
-     *    channel (the executor surfaces `fields`, the runner posts `inputs`).
-     *    `signal.output` is the node-OUTPUT namespace, lands under
-     *    `${nodeId}.${key}`, and belongs to the approval-style resume envelope
-     *    — a different contract, not this one's to police.
-     *  - **Only a screen that declares fields** — see
-     *    {@link screenDeclaresInputContract}. An object-form screen and a
-     *    message-only screen declare no keys, so they constrain none (the same
-     *    pass-through `enforceActionParams` gives a param-less action).
-     *  - **Never an engine-built signal.** The subflow output mapping and the
-     *    `map` item handoff are the engine's own continuations; they carry
-     *    author-named output variables, not a screen submission. This is the
-     *    ONLY exemption, and it is spelled once: an absent signal is not a
-     *    case here — `resume` normalises it to `{}` (commit 7307191db) — because a bare
-     *    `if (!signal)` beside the flag was a second, unnamed spelling of the
-     *    same exemption that let `resume(runId)` skip every `required` the
-     *    author wrote.
-     *
-     * `visibleWhen` is evaluated against the SUBMITTED values first (layered
-     * over the run's variables, so a predicate may reference a prior node),
-     * because a hidden field's `required` must not fire — that is #3528's
-     * dead-end reproduced server-side. An unevaluable predicate is reported and
-     * treated as hidden: the client decides what the user saw, and a broken
-     * predicate is not evidence a field was shown.
-     */
-    private refuseInvalidScreenInput(
-        run: SuspendedRun,
-        runId: string,
-        signal: ResumeSignal,
-    ): AutomationResult | null {
-        return ResumeFacet.refuseInvalidScreenInput.call(resumeHost.of(this), run, runId, signal);
-    }
-
-    /**
-     * Build the resume signal that maps a completed subflow child's output
-     * into its parent — mirroring the synchronous path exactly: the engine's
-     * standard `signal.output` merge lands it under `${subflowNodeId}.output`,
-     * and `signal.variables` writes the bare `config.outputVariable` when the
-     * child's context carries one (`$parentOutputVariable`).
-     */
-    private buildSubflowResumeSignal(childContext: AutomationContext | undefined, childOutput: unknown): ResumeSignal {
-        return ResumeFacet.buildSubflowResumeSignal(childContext, childOutput);
-    }
-
-    /**
-     * Up-bubble for the subflow chain: when a TERMINAL run carries
-     * `$parentRunId`, resume that parent with this run's output. Recursion via
-     * the parent's own terminal exit bubbles multi-level chains. Best-effort —
-     * a failed parent continuation is logged, never thrown back at the
-     * caller who resumed the child.
-     *
-     * [#18714] "Terminal" is two outcomes, not one. The completion path was the
-     * only caller until this card, so a child that resumed to a REFUSAL left
-     * its parent parked at the awaiting node forever — visible in
-     * `listSuspendedRuns()`, resumable by nobody, because the child it waits on
-     * no longer exists. The refusal arm calls this with `refusal` set; every
-     * other thing this method does is identical on both outcomes.
-     *
-     * [#15556] Best-effort at the ENGINE layer only, since this call never
-     * throws either way: on the `'stranded'` exit — the one #15556's ruling
-     * names — it also records a {@link SubflowParentStrand} under the CHILD's
-     * own run id in {@link subflowParentStrands}, so the caller who resumed
-     * that child (`resumeInternal` returns before this method's caller sees
-     * anything beyond `success: true`) can retrieve it via
-     * {@link takeSubflowParentStrand} and tell its OWN caller the truth. The
-     * two tolerated arms below (`RESUME_IN_PROGRESS` / `STORE_UNAVAILABLE`)
-     * record nothing — #15556's ruling is scoped to the strand, and those two
-     * stay the functional degradation the old verdict already had right.
-     */
-    private bubbleToParent(
-        run: SuspendedRun,
-        output: Record<string, unknown>,
-        /** #4354 — this child's totals, credited to the parent's awaiting step. */
-        summary?: FlowRunSummary,
-        /**
-         * [#18714] Set when this child finished `refused` rather than
-         * `completed`. Everything about the bubble is unchanged — the same
-         * mapped signal, the same best-effort contract, the same per-outcome
-         * #4632 grading below — except that the parent ends on the child's
-         * refusal instead of continuing past its awaiting node. Carried to
-         * {@link resumeInternal} as its own argument, ⛔ never folded into
-         * `sig`: the signal is the parent's variable map, and a refusal is
-         * control flow, not a variable.
-         */
-        refusal?: ChildRunRefusal,
-        /**
-         * #33019 — this child's drop events (the ones its own terminal answer
-         * carries), credited to the parent's awaiting step beside `summary`.
-         */
-        droppedFields?: readonly DroppedFieldsEvent[], endingContext?: AutomationContext, // [ADR-0090 D10] ./run-parent-delegation.ts
-    ): Promise<void> {
-        return ResumeFacet.bubbleToParent.call(resumeHost.of(this), run, output, summary, refusal, droppedFields, endingContext);
+        return this.suspension.suspensionOf(runId);
     }
 
     /**
      * [#15556] Read — and clear — the {@link SubflowParentStrand}
-     * {@link bubbleToParent} recorded for `childRunId`'s most recent
+     * `SuspensionModule#bubbleToParent` recorded for `childRunId`'s most recent
      * completion, if any. `undefined` on every other outcome: no parent, a
      * parent that resumed cleanly, or a parent bubble that hit the tolerated
      * `RESUME_IN_PROGRESS` / `STORE_UNAVAILABLE` arms (#15556's ruling leaves
@@ -5266,119 +2398,7 @@ export class AutomationEngine implements IAutomationService {
      * reported on `childRunId`'s own {@link AutomationResult}, unchanged.
      */
     takeSubflowParentStrand(childRunId: string): SubflowParentStrand | undefined {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof takeSubflowParentStrand> = {
-            subflowParentStrands: this.subflowParentStrands,
-        };
-        return takeSubflowParentStrand.call(host, childRunId);
-    }
-
-    /**
-     * Terminally fail a suspended run: consume its continuation and record a
-     * `failed` log so it stops surfacing as resumable. Used when a subflow
-     * descendant fails — the ancestor awaiting it can never be resumed.
-     *
-     * [#15222] **And journal the pause it consumes, when the descendant whose
-     * failure got us here is itself repairable.** This consumption is exactly
-     * as terminal as the one `resumeInternal`'s catch arm makes — the paused
-     * row is deleted, `resume` then answers `RUN_NOT_FOUND` and `cancelRun` is
-     * a no-op — so leaving no snapshot left the operator exit reaching the
-     * stranded leaf and NOTHING above it: restoring the leaf completed it into
-     * an ancestor that never continues. The journal is written from the same
-     * one producer ({@link journalConsumedSuspension}) and carried into the
-     * durable terminal row by the same third argument to
-     * {@link recordLog} as the strand's own, so a chain is repairable from any
-     * replica and across a restart, not only from this process's memory.
-     *
-     * @param repairableDescendant - The descendant run whose failure consumed
-     *   this pause, and ONLY when a consumed-suspension snapshot is held for
-     *   it. `undefined` journals nothing, which is the honest answer for a
-     *   cascade nothing can re-arm from below: re-arming an ancestor whose
-     *   descendant is beyond repair promises a chain repair that cannot be
-     *   completed, and an operator acting on that promise resumes the ancestor
-     *   past a nested node whose child never ran.
-     *
-     * ⛔ The snapshot is taken BEFORE `forgetSuspendedRun`, from a `run` no
-     * traversal has touched: this seam is reached with the pause still live
-     * (the ancestor never resumed at all, or — on the delegation path — its
-     * own resume has not passed the consumption point yet), so `run.steps` is
-     * the pause's own step log and `run.variables` the pause's own scope. That
-     * is why there is no {@link cloneVariablesAtPause} here: the #15660
-     * aliasing hazard is a FAILED ATTEMPT writing through a shared scope
-     * object, and no attempt has run against this run.
-     */
-    private failSuspendedRun(
-        run: SuspendedRun,
-        error: string,
-        repairableDescendant?: string,
-    ): Promise<void> {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof failSuspendedRun> = {
-            journalConsumedSuspension: (...a) => this.journalConsumedSuspension(...a),
-            forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
-            recordLog: (...a) => this.recordLog(...a),
-        };
-        return failSuspendedRun.call(host, run, error, repairableDescendant);
-    }
-
-    /**
-     * [#23963] Answer a resume refused as GONE FOR GOOD, and settle the run it
-     * names in the same act.
-     *
-     * {@link resumeInternal} reaches this from its two never-dispatched exits:
-     * the run's flow is no longer registered, or the node it parked on was
-     * edited away. Both are the terminal `RUN_NOT_FOUND` class (#8684). The
-     * answer is unchanged, and the run now moves to the state the answer
-     * describes: the parked row is consumed and a `failed` history row records
-     * `cause`, the same text the caller is answered. `failed` and not
-     * `cancelled`, for {@link failSuspendedRun}'s reason: nobody decided to end
-     * this run (ADR-0044's `cancelled`, which a restore refuses as a deliberate
-     * act). It can never continue, and `error` is the column that says why.
-     * Retention's `onlyWhen` scope already holds `failed`, so the row ages out
-     * like any other history row and nothing there changes.
-     *
-     * Three guards, each against a different way the verdict could be wrong:
-     *
-     *  - **The boot is still filling the flow registry.** Before the host
-     *    seals the boot, an absent flow means "not registered YET": the plugin
-     *    re-arms overdue wait timers in its `start()`, and those resume runs
-     *    before its `kernel:ready` handler binds the inline app flows they
-     *    belong to. Recording the verdict there would kill a run whose flow
-     *    arrives a moment later (AGENTS.md "Startup registry reads"). The host
-     *    declares the boot complete with {@link sealNodeTypeVocabulary}, which
-     *    `AutomationServicePlugin` calls at `kernel:bootstrapped`, strictly
-     *    after every flow bind of the boot. Before the seal this answers the
-     *    refusal and records nothing, which is exactly what shipped before.
-     *    After it, a flow can leave only by an explicit withdrawal. An
-     *    embedded host that never seals keeps the pre-#23963 behaviour.
-     *  - **Another consumer got there first.** The row is consumed through
-     *    {@link claimAdvance}, the compare-and-set the resume path takes: the
-     *    store removes the row only while it is still parked where this
-     *    replica read it. `lost` means a concurrent resume or cancel already
-     *    consumed it and wrote its own outcome, so nothing is written here.
-     *    The answer stays the refusal this replica reached.
-     *  - **The store cannot say whether the row was consumed.** A claim that
-     *    throws answers `STORE_UNAVAILABLE`, as the resume path's claim does.
-     *    That tells the caller the row may still read `paused`, and a retry
-     *    settles it. Answering `RUN_NOT_FOUND` there would tell the caller the
-     *    matter is closed while the row it describes stayed parked.
-     *
-     * The history write is guarded the way the completion paths guard theirs
-     * (#16274): the run is already consumed when it runs, so a throw out of
-     * it must not turn the refusal into a rejected promise.
-     */
-    private settleUnresumableSuspension(run: SuspendedRun, cause: string): Promise<AutomationResult> {
-        // The body lives in ./run-resume.ts (#25222).
-        const readNodeTypeVocabularySealed = () => this.nodeTypeVocabularySealed;
-        const host: ThisParameterType<typeof settleUnresumableSuspension> = {
-            get nodeTypeVocabularySealed() { return readNodeTypeVocabularySealed(); },
-            claimAdvance: (...a) => this.claimAdvance(...a),
-            evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
-            forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
-            recordLog: (...a) => this.recordLog(...a),
-            logger: this.logger,
-        };
-        return settleUnresumableSuspension.call(host, run, cause);
+        return this.suspension.takeSubflowParentStrand(childRunId);
     }
 
     /**
@@ -5395,10 +2415,10 @@ export class AutomationEngine implements IAutomationService {
      * resumable. That path is reported at `error` (#4632/#6299) precisely
      * because nothing above it can tell the difference; see the catch below.
      *
-     * [#14332] WHERE THE RUN IS READ FROM: {@link loadSuspendedRunStrict} —
+     * [#14332] WHERE THE RUN IS READ FROM: `SuspensionModule#loadSuspendedRunStrict` —
      * the same store-authoritative read `resumeInternal` takes, and the STRICT
      * loader by deliberate choice rather than the degrading
-     * {@link loadSuspendedRun}. NOT FOUND (the store answered and holds no row
+     * `SuspensionModule#loadSuspendedRun`. NOT FOUND (the store answered and holds no row
      * for this id) reads as "already terminal / unknown" and returns `false`,
      * exactly as before; a store that cannot be READ throws out of the loader
      * into the catch below, which keeps this site's own #4632 DURABILITY record
@@ -5412,194 +2432,12 @@ export class AutomationEngine implements IAutomationService {
      * for a run THIS replica is holding — where the old cache-first read
      * cancelled from the local snapshot instead. That snapshot is the defect:
      * the row delete is by id and is therefore right either way, but
-     * {@link forgetSuspendedRun} notifies the executor of the node recorded on
+     * `SuspensionModule#forgetSuspendedRun` notifies the executor of the node recorded on
      * the SNAPSHOT, so a stale replica tore down the pause of a node the run had
      * already left and left the live one's armed.
      */
     cancelRun(runId: string, reason?: string): Promise<boolean> {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof cancelRun> = {
-            loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
-            logger: this.logger,
-            forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
-            recordLog: (...a) => this.recordLog(...a),
-        };
-        return cancelRun.call(host, runId, reason);
-    }
-
-    /**
-     * [#15660] The pause's variables, decoupled from the scope the resume is
-     * about to hand the downstream nodes.
-     *
-     * Called once per resume of a suspended run, BEFORE the failed attempt can
-     * run — see the call site for why no later placement works and for the
-     * measured cost. A JSON clone specifically, not `structuredClone`: the
-     * durable row for this same pause was written through `JSON` by the store,
-     * so this keeps the hot journal and the durable row the same shape. A
-     * `Date` that survived here as a `Date` while the row held a string would
-     * make `restoreConsumedSuspension`'s two sources disagree about the pause
-     * they both claim to describe.
-     *
-     * A value JSON cannot carry (a cycle) costs the copy, never the repair: the
-     * fallback is the aliased object this method exists to replace, which is
-     * exactly the behaviour that shipped before, so the operator exit is no
-     * worse than it was. It is reported at `warn` — the exit still works, and
-     * what it puts back may name post-resume state.
-     */
-    private cloneVariablesAtPause(run: SuspendedRun, runId: string): SuspendedRun['variables'] {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof cloneVariablesAtPause> = {
-            logger: this.logger,
-        };
-        return cloneVariablesAtPause.call(host, run, runId);
-    }
-
-    /**
-     * Record the suspension a resume consumed before its downstream node threw
-     * (#13909) — the one and only producer of a {@link ConsumedSuspension}.
-     *
-     * VERBATIM, and that word is load-bearing:
-     *
-     *  - `variablesAtPause` is the pause's OWN snapshot, deep-copied by
-     *    {@link cloneVariablesAtPause} before the failed attempt ran. The
-     *    resume's signal was folded into a separate `Map` built from
-     *    `run.variables`, never into this object, so what is journalled is the
-     *    state at the pause, not the state the failed attempt was working from.
-     *
-     *    ⚠️ [#15660] That last sentence used to be written against
-     *    `run.variables` itself, and was true only of its TOP-LEVEL keys. The
-     *    scope the downstream nodes run against is `new Map(Object.entries(
-     *    run.variables))` — the keys are copied, every value object is SHARED —
-     *    so an executor that keeps state in the scope and updates it in place
-     *    (`map`'s `<nodeId>.$mapState`) wrote through into this snapshot, and
-     *    the operator exit handed back post-resume state stamped as the pause.
-     *    Measured end to end in `consumed-suspension-snapshot-aliasing.test.ts`.
-     *    ⛔ Do not route the copy back to this method: by the time this runs the
-     *    mutation has already landed (the node mutates, THEN throws), so a copy
-     *    taken here copies the corruption. It has to be taken before the failed
-     *    attempt runs, which is where the caller takes it.
-     *  - `run.steps` is the live array `traverseNext` appended to, so it is
-     *    trimmed back to `stepCountAtPause` — the failed attempt's steps are
-     *    NOT part of the thing an operator puts back.
-     *  - Everything else (`nodeId`, `nodeType`, `context`, `correlation`,
-     *    `screen`, `startedAt`, `startTime`) is carried across untouched.
-     *
-     * Still shallow HERE, and for the reason it always was: a JSON clone in
-     * this method could throw on a circular value inside a catch arm that is
-     * already handling a failure. The one field that needed copying is copied
-     * by the caller instead, on the happy path, where a throw costs nothing.
-     */
-    private journalConsumedSuspension(
-        run: SuspendedRun,
-        stepCountAtPause: number,
-        error: string,
-        variablesAtPause: SuspendedRun['variables'],
-    ): ConsumedSuspension {
-        // The body lives in ./consumed-suspension-restore.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof journalConsumedSuspension> = {
-            get store() { return readStore(); },
-            consumedSuspensions: this.consumedSuspensions,
-        };
-        return journalConsumedSuspension.call(host, run, stepCountAtPause, error, variablesAtPause);
-    }
-
-    /**
-     * [#13937] Does the durable row describe a LATER strand than this
-     * process's hot copy? True only when the two name different pauses AND the
-     * hot copy's own history write landed — then the row can only be a later
-     * strand another replica recorded. Same pause: never (the hot copy is the
-     * more faithful witness of it). Different pause but the hot copy's write
-     * never reached the store (`persisted` not `'landed'`): never — the row
-     * predates this strand and says nothing about it (the #13617 exception).
-     * The pause identity is the pair {@link SuspendedRunStore.claimSuspension}
-     * compares: the node, and the correlation when one was minted.
-     */
-    private rowSupersedesJournal(
-        hot: ConsumedSuspension,
-        rowPause: { nodeId?: string; correlation?: string },
-    ): boolean {
-        // The body lives in ./consumed-suspension-restore.ts (#25222).
-        return rowSupersedesJournal(hot, rowPause);
-    }
-
-    /**
-     * [#15358] The two-witness READ of a run's consumed suspension — this
-     * process's hot journal against the durable terminal row — factored out of
-     * {@link restoreConsumedSuspension} so that {@link inspectConsumedSuspension}
-     * answers from the same reading and the two cannot disagree. PURE: it
-     * mutates nothing. A hot copy the row proves stale is REPORTED
-     * (`staleHot`) for the restore verb to drop; the read-only verb leaves it.
-     *
-     * [#13937] Two witnesses of one strand, and neither is trusted alone —
-     * the contract review of that ruling's services half measured both
-     * single-witness readings wrong, one store class apart:
-     *
-     *  - This process's HOT copy is the verbatim object the failure was
-     *    journalled from: the pause's own node, variables, step log as of the
-     *    pause. It is a per-process cache. The replica that stranded a run
-     *    keeps it after another replica restored, resumed and FINISHED the
-     *    run, and re-arming it then re-runs every node after the pause —
-     *    shape 2's silent double-run, through the restore verb's side door
-     *    (pinned in `stranded-run-status.test.ts`, red on the hot-only tree).
-     *  - The DURABLE row is the record every replica can read, and a
-     *    flattened, column-bounded copy of the same snapshot: the object
-     *    store rebuilds it from columns, DROPS it over a byte budget — and
-     *    says so in the row, `consumedSuspensionDropped` — and receives it
-     *    fire-and-forget. Read alone, a snapshot-less row sent a run the
-     *    store could not persist into NO_CONSUMED_SUSPENSION on the very
-     *    replica holding its copy (pinned in `stranded-run-object-store.test.ts`,
-     *    red on the durable-first tree).
-     *
-     * So: the hot copy is preferred whenever both describe the SAME pause
-     * ({@link rowSupersedesJournal}). When they describe different pauses,
-     * the newest strand wins — a hot copy whose own write never landed
-     * (`persisted` is not `'landed'`: the #13617 exception, a row the store
-     * was never handed says nothing) beats the older row, and a landed hot
-     * copy yields to the later strand another replica recorded. A row with
-     * neither a snapshot nor a drop notice is "the run moved on" only for a
-     * hot copy whose write did land — that copy is then stale rather than
-     * honoured. A hot copy answers alone where there is no row to ask: no
-     * store, no run history, a write that never landed or is still in flight.
-     *
-     * ⚠️ Sampling instant (#15358 contract review): the hot copy is read HERE,
-     * i.e. AFTER the caller's `await loadTerminal(...)`, where the inline read
-     * this replaced took it BEFORE that await. The decision table is the same;
-     * the sample time is later. With {@link MAX_CONSUMED_SUSPENSIONS} bounding
-     * the journal, an eviction that lands during that await now answers a
-     * refusal (`NO_CONSUMED_SUSPENSION`) where the old read would have restored
-     * from the copy it had already captured. The direction is refusal, never a
-     * double-run — the copy is gone either way; only which of the two verbs
-     * notices moved.
-     *
-     * @param terminal - The durable terminal row, already loaded by the
-     *   caller (each caller owns its own outage posture for that read).
-     */
-    private resolveConsumedSuspensionWitnesses(
-        runId: string,
-        terminal: RunRecord | null,
-    ): {
-        consumed?: ConsumedSuspension;
-        witness?: 'journal' | 'durable';
-        dropped?: ConsumedSuspensionDropNotice;
-        /** The hot copy describes a pause the run has since LEFT. */
-        staleHot: boolean;
-    } {
-        // The body lives in ./consumed-suspension-restore.ts (#25222).
-        const host: ThisParameterType<typeof resolveConsumedSuspensionWitnesses> = {
-            consumedSuspensions: this.consumedSuspensions,
-            rowSupersedesJournal: (...a) => this.rowSupersedesJournal(...a),
-        };
-        return resolveConsumedSuspensionWitnesses.call(host, runId, terminal);
-    }
-
-    /** Build a refusal from {@link restoreConsumedSuspension}. */
-    private refuseRestore(
-        runId: string,
-        refusal: SuspensionRestoreRefusal,
-        reason: string,
-    ): SuspensionRestoreResult {
-        return ResumeFacet.refuseRestore(runId, refusal, reason);
+        return this.run.cancelRun(runId, reason);
     }
 
     /**
@@ -5623,7 +2461,7 @@ export class AutomationEngine implements IAutomationService {
      * it exits from is `AutomationResult.status: 'stranded'`, stamped by the
      * resume that consumed the pause and then failed downstream. This method
      * changes no resume semantics for any pausing node type — the ordering,
-     * {@link forgetSuspendedRun} and `traverseNext` are all exactly as they
+     * `SuspensionModule#forgetSuspendedRun` and `traverseNext` are all exactly as they
      * were.
      *
      * ## Deliberate — never automatic
@@ -5662,7 +2500,7 @@ export class AutomationEngine implements IAutomationService {
      * A suspension is keyed by run id, so a restore cannot produce two
      * resumable pauses however many operators ask: the second call finds one
      * live and answers `RUN_SUSPENDED`. That holds across processes and across
-     * a restart, because the paused row is durable. {@link restoring} adds the
+     * a restart, because the paused row is durable. `SuspensionModule#restoring` adds the
      * in-process half — two callers racing in one process get one
      * `restored: true` and one `RESTORE_IN_PROGRESS`, rather than two calls
      * both claiming the restore.
@@ -5705,113 +2543,16 @@ export class AutomationEngine implements IAutomationService {
         runId: string,
         options?: { requestedBy?: string; reason?: string },
     ): Promise<SuspensionRestoreResult> {
-        // The body lives in ./consumed-suspension-restore.ts (#25222).
-        const host: ThisParameterType<typeof restoreConsumedSuspension> = {
-            resolveRestoreChain: (...a) => this.resolveRestoreChain(...a),
-            restoreOneConsumedSuspension: (...a) => this.restoreOneConsumedSuspension(...a),
-        };
-        return restoreConsumedSuspension.call(host, runId, options);
-    }
-
-    /**
-     * [#15222] The runs a chain restore of `runId` must re-arm besides it:
-     * `below` deepest-first (the descendants it is parked awaiting) and
-     * `above` nearest-first (the ancestors whose pauses its cascade consumed).
-     *
-     * READ-ONLY, and bounded in both directions by
-     * {@link MAX_RESTORE_CHAIN_HOPS}. A run joins the chain only when it is
-     * BOTH not currently suspended and holds a consumed-suspension snapshot —
-     * which is what makes a second restore of an already-repaired chain
-     * resolve to nothing and answer the flat `RUN_SUSPENDED`.
-     *
-     * The links are ones the engine already persists: a parent parked at a
-     * nested node carries `<kind>:<childRunId>` as its correlation
-     * ({@link nestedChildRunId}) and a child carries `$parentRunId` in its
-     * context. ⛔ No new column and no new marker on the journal — a durable
-     * marker would be a store change, and a hot-only one would make a chain
-     * resolvable in the process that stranded it and not in the replica that
-     * has to repair it after a restart, which is the one place this has to
-     * work.
-     */
-    private resolveRestoreChain(runId: string): Promise<{ below: string[]; above: string[] }> {
-        // The body lives in ./consumed-suspension-restore.ts (#25222).
-        const host: ThisParameterType<typeof resolveRestoreChain> = {
-            peekConsumedSuspension: (...a) => this.peekConsumedSuspension(...a),
-        };
-        return resolveRestoreChain.call(host, runId);
-    }
-
-    /**
-     * [#15222] Is there a consumed suspension to put back for `runId` — without
-     * putting anything back, and without evicting the stale hot copy the
-     * restore verb would drop? The read-only step of a chain walk, taking the
-     * same two witnesses {@link resolveConsumedSuspensionWitnesses} reconciles
-     * for every other reader.
-     *
-     * A run that is still SUSPENDED answers `undefined`: it is not a member to
-     * re-arm, and treating it as one would turn an idempotent second call into
-     * a chain of `RUN_SUSPENDED`s where the flat answer is the truthful one.
-     *
-     * @param chainOf - The run whose chain is being walked. Present only for a
-     *   HOP, and only so that an unreadable store is reported: the walk stops
-     *   there, and a chain silently truncated by an outage would read to an
-     *   operator as a complete repair. The named run's own read is not
-     *   reported here because {@link restoreOneConsumedSuspension} takes the
-     *   identical read immediately afterwards and refuses `STORE_UNAVAILABLE`
-     *   on it — one degradation, said once.
-     */
-    private peekConsumedSuspension(runId: string, chainOf?: string): Promise<ConsumedSuspension | undefined> {
-        // The body lives in ./consumed-suspension-restore.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof peekConsumedSuspension> = {
-            loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
-            get store() { return readStore(); },
-            resolveConsumedSuspensionWitnesses: (...a) => this.resolveConsumedSuspensionWitnesses(...a),
-            logger: this.logger,
-        };
-        return peekConsumedSuspension.call(host, runId, chainOf);
-    }
-
-    /**
-     * One run's half of {@link restoreConsumedSuspension}: every guard, both
-     * witnesses, the re-arm and the trace, for exactly one run id. The public
-     * verb is this call for a flat run, and this call per member — in a fixed
-     * order — for a nested chain (#15222).
-     *
-     * @param chainRestoreOf - Set when this run is being re-armed as a member
-     *   of another run's chain. It shapes the trace only; every guard above is
-     *   taken identically either way.
-     */
-    private restoreOneConsumedSuspension(
-        runId: string,
-        options?: { requestedBy?: string; reason?: string },
-        chainRestoreOf?: string,
-    ): Promise<SuspensionRestoreResult> {
-        // The body lives in ./consumed-suspension-restore.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof restoreOneConsumedSuspension> = {
-            restoring: this.restoring,
-            refuseRestore: (...a) => this.refuseRestore(...a),
-            resuming: this.resuming,
-            loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
-            logger: this.logger,
-            get store() { return readStore(); },
-            resolveConsumedSuspensionWitnesses: (...a) => this.resolveConsumedSuspensionWitnesses(...a),
-            consumedSuspensions: this.consumedSuspensions,
-            getRun: (...a) => this.getRun(...a),
-            persistSuspendedRun: (...a) => this.persistSuspendedRun(...a),
-            recordLog: (...a) => this.recordLog(...a),
-        };
-        return restoreOneConsumedSuspension.call(host, runId, options, chainRestoreOf);
+        return this.suspension.restoreConsumedSuspension(runId, options);
     }
 
     /**
      * [#15358] **Read-only**: would {@link restoreConsumedSuspension} have a
      * consumed suspension to put back for `runId`? Answers from the SAME two
      * witnesses that verb reads — this process's hot journal and the durable
-     * terminal row, reconciled by {@link resolveConsumedSuspensionWitnesses}
+     * terminal row, reconciled by `SuspensionModule#resolveConsumedSuspensionWitnesses`
      * — and re-arms nothing and writes nothing. The one incidental mutation is
-     * the strict suspension read's own: {@link loadSuspendedRunStrict} may
+     * the strict suspension read's own: `SuspensionModule#loadSuspendedRunStrict` may
      * evict a phantom `suspendedRuns` entry the store has already answered
      * "no row" for (#15832; `evictConsumedSuspension` touches `suspendedRuns`
      * only, never the consumed-suspension journal) — identical to
@@ -5856,43 +2597,7 @@ export class AutomationEngine implements IAutomationService {
      *   for the same observation.
      */
     inspectConsumedSuspension(runId: string): Promise<ConsumedSuspensionInspection> {
-        // The body lives in ./consumed-suspension-restore.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof inspectConsumedSuspension> = {
-            loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
-            get store() { return readStore(); },
-            resolveConsumedSuspensionWitnesses: (...a) => this.resolveConsumedSuspensionWitnesses(...a),
-        };
-        return inspectConsumedSuspension.call(host, runId);
-    }
-
-    /**
-     * Walk a failed run's `$parentRunId` chain and fail each suspended
-     * ancestor (see {@link failSuspendedRun}). Bounded so a corrupt context
-     * can't loop forever.
-     *
-     * [#15222] Each hop carries the run BELOW it, so every ancestor's pause is
-     * journalled for as long as the thing under it is repairable — the leaf on
-     * the first hop, the ancestor this walk just journalled on every hop after
-     * it. The chain therefore stays restorable to its full depth by induction,
-     * and stops being journalled at the exact hop where re-arming would stop
-     * being honest (an evicted journal, a store that dropped the snapshot).
-     *
-     * @param strandedRunId - The run that stranded and started this cascade.
-     *   Omitted by a caller that has no repairable run below the walk.
-     */
-    private failAncestors(
-        context: AutomationContext | undefined,
-        error: string,
-        strandedRunId?: string,
-    ): Promise<void> {
-        // The body lives in ./run-resume.ts (#25222).
-        const host: ThisParameterType<typeof failAncestors> = {
-            loadSuspendedRun: (...a) => this.loadSuspendedRun(...a),
-            failSuspendedRun: (...a) => this.failSuspendedRun(...a),
-            consumedSuspensions: this.consumedSuspensions,
-        };
-        return failAncestors.call(host, context, error, strandedRunId);
+        return this.suspension.inspectConsumedSuspension(runId);
     }
 
     /**
@@ -5905,11 +2610,7 @@ export class AutomationEngine implements IAutomationService {
      * {@link listSuspendedRunsDurable} to include those.
      */
     listSuspendedRuns(): Array<{ runId: string; flowName: string; nodeId: string; correlation?: string }> {
-        // The body lives in ./run-history.ts (#25222).
-        const host: ThisParameterType<typeof listSuspendedRuns> = {
-            suspendedRuns: this.suspendedRuns,
-        };
-        return listSuspendedRuns.call(host);
+        return this.suspension.listSuspendedRuns();
     }
 
     /**
@@ -5924,44 +2625,7 @@ export class AutomationEngine implements IAutomationService {
      * the per-id "no row" the strict loader rests on; see the merge below.
      */
     async listSuspendedRunsDurable(): Promise<Array<{ runId: string; flowName: string; nodeId: string; correlation?: string }>> {
-        return this.readSuspendedRuns('degrade');
-    }
-
-    /**
-     * The ONE reader of "which runs are parked" over BOTH run stores — the
-     * body of {@link listSuspendedRunsDurable}, and the read the §7.3 disable
-     * guard takes through {@link parkedRunsOf}, so the listing and the guard
-     * can never disagree about a run the store answered for.
-     *
-     * They differ in ONE thing, the posture on an enumeration that FAILS:
-     *  - `'degrade'` — the listing: warn, and answer from the cache alone.
-     *  - `'throw'` — a caller that decides a WRITE on what is ABSENT from the
-     *    answer: an outage is "unknown", never "not parked", so the store's
-     *    own failure propagates and nothing is decided on a short list.
-     *
-     * [#20725] And in WHAT it asks, through `flowNames`. Absent, it is the
-     * deployment-wide listing — `store.list()`, which a DB-backed store serves
-     * as one capped page. Given, it asks only for those flows' runs, and asks
-     * the durable store for ALL of them ({@link SuspendedRunStore.listByFlow},
-     * complete by contract, or `list()` filtered where a store offers only
-     * that): a guard deciding on a caller's absence from the answer must not
-     * read a page in which that caller's run could be row 1001. ⛔ Raising the
-     * listing's cap would not have been this: a bigger page is still a page.
-     */
-    private readSuspendedRuns(
-        onEnumerationFailure: 'degrade' | 'throw',
-        flowNames?: ReadonlySet<string>,
-    ): Promise<Array<{ runId: string; flowName: string; nodeId: string; correlation?: string }>> {
-        // The body lives in ./run-history.ts (#25222).
-        const readStore = () => this.store;
-        const host: ThisParameterType<typeof readSuspendedRuns> = {
-            get store() { return readStore(); },
-            logger: this.logger,
-            suspendedRuns: this.suspendedRuns,
-            cacheOnlySuspensions: this.cacheOnlySuspensions,
-            evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
-        };
-        return readSuspendedRuns.call(host, onEnumerationFailure, flowNames);
+        return this.suspension.listSuspendedRunsDurable();
     }
 
     /**
@@ -5970,7 +2634,7 @@ export class AutomationEngine implements IAutomationService {
      * UI flow-runner re-fetch the form after a refresh.
      *
      * Durable (#4515): the hot cache is the fast path, and a miss falls through
-     * to the {@link SuspendedRunStore} via the same {@link loadSuspendedRun}
+     * to the {@link SuspendedRunStore} via the same `SuspensionModule#loadSuspendedRun`
      * that {@link resume} rehydrates from — one loader, two callers. Without
      * that fallback a screen run that survived a restart could be *resumed* but
      * not *rendered*, which is precisely when a refresh-safe re-fetch matters.
@@ -5981,147 +2645,10 @@ export class AutomationEngine implements IAutomationService {
      * throws instead.
      */
     getSuspendedScreen(runId: string): Promise<ScreenSpec | null> {
-        return ResumeFacet.getSuspendedScreen.call(resumeHost.of(this), runId);
+        return this.suspension.getSuspendedScreen(runId);
     }
 
     // ── DAG Traversal Core ──────────────────────────────────
-
-    /**
-     * Append a run to the in-memory ring buffer, fold its {@link FlowRunSummary},
-     * log the one-line-per-run summary (#4354) and mirror a terminal run to
-     * durable history.
-     *
-     * @returns the same entry, now carrying `summary` — so a caller returning an
-     *   {@link AutomationResult} hands the counts straight back without a second
-     *   fold or a `getRun` round-trip.
-     */
-    // [#10101] `context` is the run's {@link AutomationContext}, passed by
-    // every call site (the same value each already hands `buildRunTrigger`) so
-    // a TERMINAL record can carry the two organization-attribution inputs the
-    // durable store resolves from: the triggering record snapshot (the
-    // SUBJECT — primary, per the cloud#1395 Option A ruling) and the acting
-    // tenant (the ruled fallback). Threaded as a parameter rather than read
-    // off the entry because `ExecutionLogEntry` deliberately keeps the
-    // published `trigger` block's shape (`ExecutionLogSchema`).
-    // [#13909] `consumedSuspension` is the suspension a resume consumed before
-    // the downstream node threw, passed ONLY by that one call site and copied
-    // straight onto the {@link RunRecord} below. It is deliberately a parameter
-    // rather than a field of {@link ExecutionLogEntry}: that interface is
-    // served verbatim by `GET /automation/:name/runs/:runId`, so carrying a
-    // whole variable map and run context on it would publish a paused run's
-    // internals for every failed run — a disclosure change with no card behind
-    // it, and the exact widening #7639 refused when it added `variables` to the
-    // `paused` sites only.
-    private recordLog(
-        entry: ExecutionLogEntry,
-        context?: AutomationContext,
-        consumedSuspension?: SuspendedRun,
-    ): ExecutionLogEntry {
-        return RunFacet.recordLog.call(runHost.of(this), entry, context, consumedSuspension);
-    }
-
-    /**
-     * [#15788] Finish a REFUSED run — record the terminal row and build the
-     * caller's result (#14945 ruling 2′, lane 2). Reached from either producer
-     * of {@link FlowRefusalSignal}: an `end` node declaring
-     * `outcome: 'refused'`, or a node returning
-     * {@link NodeExecutionResult.refuse} (#18110 / #18555).
-     *
-     * **ONE method, three producers.** `execute()`, `resumeInternal` and
-     * `executeWithoutRetry` each own a terminal exit, and this file's own
-     * history is what makes a shared chokepoint non-negotiable here: the
-     * author's `successMessage` (#9414) and the durable pause (#9510) were each
-     * implemented at one exit and missing from the others, so the run's
-     * user-visible outcome became a function of WHICH ROUTE it took — a
-     * triggered run, a resumed screen flow and a run that succeeded on retry
-     * are the same situation reached three ways. Same rule as
-     * `seedRunVariables` (#9704) and `validateNodeInputSchemas` (#9889): one
-     * method holds the shape, every path calls it.
-     *
-     * The envelope, member by member, is the ruling:
-     *
-     *  - `success: true` — the evaluation SUCCEEDED and said no. ⛔ Not
-     *    `false`: a caller branching on `success` must not route a refusal into
-     *    its error path, and the transport's `status: 'failed'` arm (#9378)
-     *    must not claim it.
-     *  - `status: 'refused'` — terminal, and DISTINCT from `failed`. Nothing
-     *    threw, so there is no `error` and no `errorMessage`.
-     *  - `refusalMessage` — the authored, already-rendered per-record text.
-     *  - ⛔ no `successMessage`. The flow's completion toast is for a
-     *    COMPLETION; stamping it here would toast "Account created!" over a
-     *    refusal to create one. This is also the half the ruling protects from
-     *    the other side — the paused-run `silent` contract is untouched
-     *    because this arm never runs for a pause.
-     *  - ⛔ no `runId`. That member's contract is "set when `status` is
-     *    `'paused'`, so callers can resume it", and a refused run is never
-     *    resumed — handing one back would advertise a verb that answers
-     *    `RUN_NOT_FOUND`.
-     *  - `flowLabel` — the refused run's own flow, as on every evaluation's
-     *    result: the refusal notice is still shown under the flow's name.
-     *
-     * The `recordLog` call is guarded exactly as the completion sites are
-     * (#16274 / #15555): a history write must never break the run that
-     * produced it, and `summary` is recomputed from the same pure function when
-     * the write had to be abandoned.
-     */
-    private finishRefusedRun(args: {
-        runId: string;
-        flowName: string;
-        flowVersion?: number;
-        startedAt: string;
-        durationMs: number;
-        /** [#32284] The run's `waitMs` — `undefined` only where it is not recorded. */
-        waitMs: number | undefined;
-        steps: StepLogEntry[];
-        /** Read for its `isOutput` variable declarations — see `output` below. */
-        flow: FlowParsed;
-        variables: Map<string, unknown>;
-        refusalMessage?: string;
-        context?: AutomationContext;
-    }): AutomationResult {
-        // The body lives in ./run-history.ts (#25222).
-        const host: ThisParameterType<typeof finishRefusedRun> = {
-            recordLog: (...a) => this.recordLog(...a),
-            logger: this.logger,
-        };
-        return finishRefusedRun.call(host, args);
-    }
-
-    /**
-     * Compact a run's step log for durable history. Delegates to the region-aware
-     * {@link compactStepLogForHistory} (#3234): under {@link MAX_PERSISTED_HISTORY_STEPS}
-     * the log is kept whole (stacks stripped); over budget it keeps the run's
-     * structural backbone (top-level + container steps + every failure) plus the
-     * most recent body steps, so a long loop's container survives and the Runs
-     * surface can still nest what it retains.
-     */
-    private compactStepsForHistory(steps: StepLogEntry[]): StepLogEntry[] {
-        return RunFacet.compactStepsForHistory(steps);
-    }
-
-    /**
-     * The node-type vocabulary this engine can validate against (ADR-0018).
-     * A type is known if it is structural (start/end), has a registered
-     * executor, or has a published action descriptor.
-     */
-    private knownNodeTypes(): Set<string> {
-        return ExtensionsFacet.knownNodeTypes.call(extensionsHost.of(this));
-    }
-
-    /**
-     * The node types one flow references that the CURRENT vocabulary does not
-     * cover. Pure — it reports, it never logs; the callers below decide whether
-     * the answer is authoritative yet.
-     *
-     * Covers nodes inside ADR-0031 regions (#4389). A node in a `loop` body is
-     * as executable as one beside it, so leaving regions out meant the warning
-     * that exists to predict NO_EXECUTOR went quiet on exactly the nodes whose
-     * failure is hardest to place at run time.
-     */
-    private unknownNodeTypes(flow: FlowParsed, known: Set<string>): string[] {
-        // The body lives in ./node-text-rendering.ts (#25222).
-        return unknownNodeTypes(flow, known);
-    }
 
     /**
      * Unknown-node-type audit over every ENABLED registered flow, against the
@@ -6137,7 +2664,7 @@ export class AutomationEngine implements IAutomationService {
      * sequence and not a property of the engine.
      */
     getUnknownNodeTypeAudit(): UnknownNodeTypeAuditEntry[] {
-        return ExtensionsFacet.getUnknownNodeTypeAudit.call(extensionsHost.of(this));
+        return this.extensions.getUnknownNodeTypeAudit();
     }
 
     /**
@@ -6169,7 +2696,7 @@ export class AutomationEngine implements IAutomationService {
      * summary reads engine state rather than scraping log lines.
      */
     sealNodeTypeVocabulary(): UnknownNodeTypeAuditEntry[] {
-        return ExtensionsFacet.sealNodeTypeVocabulary.call(extensionsHost.of(this));
+        return this.extensions.sealNodeTypeVocabulary();
     }
 
     /**
@@ -6184,468 +2711,7 @@ export class AutomationEngine implements IAutomationService {
      * than record a refusal the boot can contradict. Read-only; it never seals.
      */
     getSealedNodeTypeVocabulary(): string[] | undefined {
-        return ExtensionsFacet.getSealedNodeTypeVocabulary.call(extensionsHost.of(this));
-    }
-
-    /**
-     * Report — once per engine — that a flow ran on an engine whose node-type
-     * vocabulary was never sealed, so the ADR-0018 §M1 check never ran (#4792).
-     *
-     * #4771 made {@link sealNodeTypeVocabulary} the *only* moment node types are
-     * validated. `AutomationServicePlugin` calls it at `kernel:bootstrapped`, so
-     * every plugin-hosted deployment is covered — but a host that constructs
-     * `new AutomationEngine()` itself has no plugin doing it, and before #4771
-     * those hosts *did* get a verdict at `registerFlow` (an accurate one, since
-     * an embedded host controls its own ordering and typically registers
-     * executors first). For them the fix traded an unreliable warning for no
-     * warning at all, discoverable only by reading a changeset. "Documented" is
-     * not "enforced" (ADR-0049, #4632), so the omission has to say its own name.
-     *
-     * **Why the first `execute()` is the right moment.** It is the earliest point
-     * that is both safe and certain to be reached: the engine cannot know when a
-     * host has finished wiring, but a host that is *running flows* has finished —
-     * this very run resolves its executors from the same registry, and would fail
-     * `NO_EXECUTOR` otherwise. On the plugin path the seal already happened at
-     * `kernel:bootstrapped`, strictly before any `execute()`, so that path can
-     * never reach this line (pinned by test, so the warning cannot become noise).
-     *
-     * **Why it names the missing CALL and not the audit findings.** Running the
-     * unknown-type audit here and warning about what it finds would be the exact
-     * shape AGENTS.md "Startup registry reads" forbids: an unsealed engine is one
-     * whose host has *not* declared the vocabulary closed, so "no executor for
-     * `approval`" is still "not registered YET" — a verdict this process can
-     * contradict a line later, recorded in a log nobody can retract. That is
-     * #4771 rebuilt inside the embedded path. The missing call, by contrast, is a
-     * fact about the host that no later registration can change. A host that
-     * wants the findings without sealing has {@link getUnknownNodeTypeAudit},
-     * which is read-only by design.
-     *
-     * **Why it does not seal here.** Sealing would silently move the authority
-     * over "the vocabulary is closed" from the host to the first execution, and
-     * it would not be harmless: after the seal `registerFlow` validates inline,
-     * so an embedded host that registers a plugin's executors *after* running a
-     * flow — legal, ADR-0018 keeps the vocabulary open — would start getting the
-     * false "will fail at execution time" assertions #4771 exists to delete. The
-     * engine states the omission; the host still decides when the world is
-     * closed.
-     *
-     * Keep this text clear of {@link warnUnknownNodeTypes}'s "no registered
-     * executor or descriptor" phrase: tests and log filters use that substring
-     * to count *per-flow* findings, and a line that merely talks about them must
-     * not be counted as one.
-     */
-    private warnIfNodeTypeVocabularyNeverSealed(): void {
-        // The body lives in ./node-text-rendering.ts (#25222).
-        const readNodeTypeVocabularySealed = () => this.nodeTypeVocabularySealed;
-        const readNodeTypeSealOmissionWarned = () => this.nodeTypeSealOmissionWarned;
-        const writeNodeTypeSealOmissionWarned = (v: AutomationEngine['nodeTypeSealOmissionWarned']) => { this.nodeTypeSealOmissionWarned = v; };
-        const host: ThisParameterType<typeof warnIfNodeTypeVocabularyNeverSealed> = {
-            get nodeTypeVocabularySealed() { return readNodeTypeVocabularySealed(); },
-            get nodeTypeSealOmissionWarned() { return readNodeTypeSealOmissionWarned(); },
-            set nodeTypeSealOmissionWarned(v) { writeNodeTypeSealOmissionWarned(v); },
-            logger: this.logger,
-        };
-        warnIfNodeTypeVocabularyNeverSealed.call(host);
-    }
-
-    /** One warning per flow, shared by the boot audit and the post-seal path. */
-    private warnUnknownNodeTypes(entry: UnknownNodeTypeAuditEntry): void {
-        return ExtensionsFacet.warnUnknownNodeTypes.call(extensionsHost.of(this), entry);
-    }
-
-    /**
-     * [#23317] What {@link registerFlow} judges a canonical flow by after the
-     * parse — every registration check, in the order it runs them. The ONE
-     * list: `registerFlow` throws the first refusal, and
-     * {@link registrationCheckRefusals} collects them all for the stored pass,
-     * so a check added here is refused at registration and previewed by
-     * `os migrate meta --stored` alike.
-     *
-     * `advisory` turns on the schema-aware expression pass, which logs and
-     * never refuses: registration runs it, the stored pass does not, so the
-     * doors that canonicalize without registering log nothing new.
-     */
-    private registrationChecks(
-        options: { advisory: boolean },
-    ): ReadonlyArray<(flowName: string, flow: FlowParsed) => RegistrationCheckRefusal | undefined> {
-        return RegistrationFacet.registrationChecks.call(registrationHost.of(this), options);
-    }
-
-    /**
-     * [#23317] Every refusal {@link registerFlow} would raise for a flow that
-     * has passed the parse, without registering it — what the stored pass
-     * lists through {@link canonicalizeStoredFlow}.
-     *
-     * Never throws. A check that throws instead of refusing still names a flow
-     * `registerFlow` does not register (it throws the same error there), so it
-     * is listed as one refusal at the flow itself: the doors that canonicalize
-     * without registering must not start throwing for a check they never ran.
-     */
-    private registrationCheckRefusals(flowName: string, flow: FlowParsed): RegistrationCheckRefusal[] {
-        // The body lives in ./flow-registration-checks.ts (#25222).
-        const host: ThisParameterType<typeof registrationCheckRefusals> = {
-            registrationChecks: (...a) => this.registrationChecks(...a),
-        };
-        return registrationCheckRefusals.call(host, flowName, flow);
-    }
-
-    /**
-     * REJECT node `config` keys the node type's descriptor does not declare
-     * (#4277 — the error half of the #4045 unknown-key ladder; #4059 shipped
-     * the warn half).
-     *
-     * `FlowNodeSchema.config` is `z.record(z.unknown())`, so before #4059 a
-     * misspelled or invented config key was accepted in total silence:
-     * `visibleIf` instead of `visibleWhen` registered cleanly and then did
-     * nothing, which is exactly the failure shape that made #3528 take three
-     * passes to diagnose. The key is never read, so there is no runtime error
-     * to trace back — the only symptom is a feature that quietly does not
-     * happen.
-     *
-     * **Why an error is safe now.** An undeclared key falls into three
-     * populations, and when #4059 landed this seam could not tell them apart:
-     * an author typo (reject), a key the executor genuinely reads that its
-     * hand-written `configSchema` never declared (`notify.source` was exactly
-     * this — rejecting those breaks working apps), and dead config nobody
-     * reads. The #4045 reconciliation closed the second population — every
-     * read-but-undeclared key across the schema-carrying builtins was either
-     * declared on its descriptor or graduated into the ADR-0087 conversion
-     * layer, with ledger tests ratcheting both directions — and the #4059
-     * warning measured what remains in live metadata. What survives to this
-     * check today is typos and dead config, and both are metadata bugs the
-     * platform's contract-first rule says to reject at the producer, loudly
-     * (Prime Directive #12; ADR-0032 no-silent-failure).
-     *
-     * The rejection carries its prescription (the `UNKNOWN_KEY_GUIDANCE`
-     * pattern from `object.zod.ts`): every violation names its exact path, the
-     * declared key set, a did-you-mean when edit distance allows, and — for
-     * keys with documented history — a per-key tombstone from
-     * {@link FLOW_NODE_UNKNOWN_KEY_GUIDANCE}.
-     *
-     * **[#21982] One judge per node type.** For every builtin the spec judges
-     * ({@link builtinNodeConfigKeysJudged} — every builtin with an executor
-     * contract, `try_catch` included since its `retry` closed, #22343), the
-     * spec's key arm is the judge, at every door: `FlowSchema.parse` above
-     * already refused such a key, anchored at `nodes.N.config.<key>` in the
-     * contract's own words, before this walk runs. So this walk stands aside
-     * for those types and keeps the rest: every PLUGIN node type, whose
-     * contract the spec does not declare and whose descriptor `configSchema`
-     * is the only declaration there is. No builtin reaches it any more — the
-     * builtins it does not skip publish no `configSchema` (`decision`, `wait`,
-     * `connector_action`) or are exempt (`assignment`). The per-key tombstones below
-     * ({@link FLOW_NODE_UNKNOWN_KEY_GUIDANCE}) live on in the contracts' own
-     * unknown-key prescriptions for the types the spec now judges.
-     *
-     * Deliberate exemptions, unchanged from the warn era:
-     *  - **`assignment` is exempt wholesale**: with no `assignments` wrapper
-     *    its top-level config keys ARE the author's variable names
-     *    (logic-nodes.ts normalizes three shapes), so no fixed key set can
-     *    describe it — pinned as un-reconcilable by the form↔Zod ledger.
-     *  - Schemaless types (`decision`, `script`, `wait`, `subflow`,
-     *    `connector_action`) publish no `configSchema` ⇒ nothing is declared,
-     *    so nothing can be undeclared. `wait` / `connector_action` keep their
-     *    contracts on FlowNode SIBLING blocks (`waitEventConfig` /
-     *    `connectorConfig`), which this walk never touches.
-     *  - keyValue maps (`additionalProperties: true`, no fixed `properties`)
-     *    stop the walk: their keys are author data, not config keys.
-     *
-     * Hard-fail matches {@link validateFlowExpressions} below — a flow whose
-     * metadata is wrong never registers, and every `registerFlow` call site
-     * already try/catches per flow, so a bad flow is skipped loudly at boot
-     * rather than crashing the kernel. [#23317] The refusal is returned, not
-     * thrown: `registerFlow` throws it ({@link registrationChecks}).
-     */
-    private validateNodeConfigKeys(flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
-        // The body lives in ./flow-registration-checks.ts (#25222).
-        const host: ThisParameterType<typeof validateNodeConfigKeys> = {
-            actionDescriptors: this.actionDescriptors,
-            collectUndeclaredConfigKeys: (...a) => this.collectUndeclaredConfigKeys(...a),
-        };
-        return validateNodeConfigKeys.call(host, flowName, flow);
-    }
-
-    /**
-     * [#15429] The registration-time reader of a `decision` node's `mode`.
-     *
-     * `decision` publishes no descriptor `configSchema` (its Target column is
-     * derived from the out-edges), so {@link validateNodeConfigKeys}'
-     * schemaless exemption skips it and, until this pass, nothing at run time
-     * parsed its config at all — `mode` was export-only, enforced by `tsc`, the
-     * published JSON Schema and the objectui reconciliation, and a stored
-     * `mode: 'bogus'` registered clean and ran as whatever the traversal made
-     * of it. Now every decision's config goes through the spec's
-     * `DecisionConfigSchema` here and the flow is refused on any issue rooted
-     * at `mode`: a value outside `'exclusive' | 'inclusive'`, or a legal `mode`
-     * beside a non-empty `conditions` list (a list is first-match on its own,
-     * so a `mode` beside it would be accepted and never read — ruling A on
-     * #20168). The refusal is the schema's own sentence, shared with
-     * `os validate`'s `flow-decision-mode-invalid`, so build time and
-     * registration cannot disagree about the key.
-     *
-     * Judged on `mode` alone, deliberately. The same parse also refuses an
-     * undeclared key on a decision (the shape is `strictObject`), but that
-     * strictness binds at authoring by a standing decision (the module header
-     * of `schemaless-node-config.zod.ts`): a flow carrying an inert extra key
-     * registered and ran before this pass, and refusing it at boot would be a
-     * second behaviour change riding a ruling that ordered one. `os validate`
-     * keeps reporting that shape through its own advisory rule.
-     *
-     * Hard-fail, like {@link validateNodeConfigKeys}: a flow whose gateway
-     * declares a mode the engine does not have is wrong metadata, and the
-     * caller's per-flow try/catch skips it loudly at boot rather than arming a
-     * gateway that would run as something the author did not write. [#23317]
-     * The refusal is returned, not thrown: `registerFlow` throws it.
-     */
-    private validateDecisionModes(flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
-        // The body lives in ./flow-registration-checks.ts (#25222).
-        return validateDecisionModes(flowName, flow);
-    }
-
-    /**
-     * ADR-0041 — the registration-time half of `trigger-api`'s acceptance
-     * criteria: "a per-flow secret; HMAC signature verification". A flow whose
-     * binding resolves to the `api` trigger (the kind {@link
-     * deriveTriggerBinding} answers — `type: 'api'` or a start-node
-     * `triggerType: 'api'`) and whose start node carries no non-blank
-     * `config.secret` is refused, whatever its `status`: such a flow can never
-     * be armed, and an author who wrote it should hear so at publish time,
-     * not from a boot audit.
-     *
-     * It reads the BINDING's `config` — the same object `trigger-api`'s
-     * `start()` reads the secret from — so the two refusals judge one input
-     * and cannot disagree about which flows need a secret. The rule is kept in
-     * both places deliberately: `@objectstack/trigger-api` does not depend on
-     * this package (nor this package on it), and the trigger's own refusal is
-     * what protects a host that binds without this engine.
-     *
-     * Hard-fail, like {@link validateNodeConfigKeys}: every `registerFlow` call
-     * site already try/catches per flow, so a refused flow is skipped loudly
-     * at boot, and the `/automation` write doors answer the throw as `400
-     * VALIDATION_FAILED`. [#23317] The refusal is returned, not thrown:
-     * `registerFlow` throws it.
-     */
-    private validateApiTriggerSecret(flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
-        // The body lives in ./flow-registration-checks.ts (#25222).
-        const host: ThisParameterType<typeof validateApiTriggerSecret> = {
-            deriveTriggerBinding: (...a) => this.deriveTriggerBinding(...a),
-        };
-        return validateApiTriggerSecret.call(host, flowName, flow);
-    }
-
-    /**
-     * Walk `value` against `schema` in lockstep, collecting keys the schema does
-     * not declare into `violations`.
-     *
-     * Descends **only where the schema declares structure** — an object with fixed
-     * `properties`, or an array whose `items` do. It deliberately stops at a
-     * keyValue map (`additionalProperties: true` with no `properties`): those keys
-     * are author *data* (`filter: { status: 'stale' }`), not config keys, and
-     * flagging them would make the check useless noise.
-     *
-     * Descending matters rather than being thoroughness for its own sake: the
-     * #3528 typo class lives *inside* the `screen` field repeater, not at the top
-     * level. `visibleWhen` is a property of `fields[].items`, so a top-level-only
-     * comparison would miss `visibleIf` — the exact mistake this check exists to
-     * catch — while still reporting the rarer top-level ones. A test pins it.
-     */
-    private collectUndeclaredConfigKeys(
-        node: FlowNodeParsed,
-        schema: ConfigSchemaNode,
-        value: unknown,
-        path: string,
-        violations: UndeclaredConfigKey[],
-    ): void {
-        // The body lives in ./flow-registration-checks.ts (#25222).
-        const host: ThisParameterType<typeof collectUndeclaredConfigKeys> = {
-            collectUndeclaredConfigKeys: (...a) => this.collectUndeclaredConfigKeys(...a),
-        };
-        collectUndeclaredConfigKeys.call(host, node, schema, value, path, violations);
-    }
-
-    /**
-     * ADR-0032 §Decision 1a — parse-validate every predicate in the flow at
-     * registration. Predicates are bare CEL; this catches the #1491 class
-     * (`{record.x}` template braces in a condition → CEL parse error) and any
-     * other malformed predicate LOUDLY, with the offending location + source +
-     * a corrective hint, instead of letting it fail silently at run time.
-     *
-     * Two families of surface are checked:
-     *
-     *  1. The *structural* predicates every flow has — start/node
-     *     `config.condition` and `edge.condition`. Always bare CEL.
-     *  2. Every **descriptor-declared** bare-CEL slot named by
-     *     `FLOW_NODE_EXPRESSION_PATHS` (#4027) — the ledger records the dialect
-     *     each declared slot takes, and the `predicate` ones are checked here.
-     *
-     * (2) exists because assuming "node string fields are templates" is what let
-     * #3528 ship: `screen.fields[].visibleWhen` is declared *bare CEL*, this pass
-     * never traversed it, and an app authored it in the `{var}` template dialect
-     * its sibling config keys use. Nothing complained at any layer. The ledger is
-     * the declared list of such slots and is reconciled against the live
-     * descriptors by a test, so a newly declared expression key cannot go
-     * unvalidated again.
-     *
-     * Recording the dialect is what makes (2) safe rather than a regression:
-     * `{…}` is the #1491 brace-trap in a bare-CEL slot, and a `value` slot's
-     * expression is an envelope rather than a string. Until #19939 a third
-     * role recorded the single-brace `{var}` slots (`loop` / `map`
-     * `collection`), skipped because no validator implements that dialect; both
-     * are value slots now, and the role is gone.
-     *
-     * #1928 — when an object-schema resolver is wired ({@link setObjectSchemaResolver}),
-     * a second, schema-aware pass surfaces the checks `objectstack build` runs
-     * (unknown-field refs, likely bare-field typos, text/boolean fields misused
-     * in arithmetic) as ADVISORY warnings (logged, never thrown). Flow conditions
-     * bind the record's fields flat, so the schema pass uses `flattened` scope.
-     * The object they are typed against is the one the run binds: a
-     * time-relative flow's swept object, read off {@link deriveTriggerBinding}
-     * (#30396).
-     * The fatal set is unchanged by it but for one verdict: a flow VALUE
-     * envelope is typed with the same object where the run's `record` is that
-     * object's row — a record-triggered flow, or a time-relative sweep of the
-     * typed object, that rebinds neither `record` nor `previous` — and the date-text
-     * family it fails (#34451, {@link valueEnvelopeRefusals}) is thrown — in
-     * both modes, so the stored pass previews it. Any other flow's envelopes
-     * are judged untyped, as before. `advisory: false` skips the advisory pass: the stored pass
-     * previews refusals ({@link registrationCheckRefusals}), and an advisory
-     * finding is none.
-     *
-     * [#23317] The refusal is returned, not thrown: `registerFlow` throws it.
-     * Each failure is recorded with its site, so the stored pass lists it
-     * where the author wrote it.
-     */
-    private validateFlowExpressions(
-        flowName: string,
-        flow: FlowParsed,
-        options: { advisory: boolean },
-    ): RegistrationCheckRefusal | undefined {
-        return RegistrationFacet.validateFlowExpressions.call(registrationHost.of(this), flowName, flow, options);
-    }
-
-    /**
-     * Detect cycles in the flow graph (DAG validation).
-     * Uses DFS with coloring (white/gray/black) to detect back edges.
-     * Throws an error with cycle details if a cycle is found.
-     *
-     * ADR-0044: edges explicitly typed `back` (declared back-edges — e.g. a
-     * revise/rework loop re-entering an approval node) are excluded from the
-     * analysis: the graph **minus `back` edges** must be a DAG. An unmarked
-     * cycle is still rejected — authors opt in edge by edge. At run time a
-     * `back` edge traverses like any default edge; the re-entry runaway guard
-     * lives in {@link executeNode}.
-     */
-    private detectCycles(flow: FlowParsed): void {
-        // The body lives in ./flow-registration-checks.ts (#25222).
-        detectCycles(flow);
-    }
-
-    /**
-     * Get the runtime type name of a value for schema validation.
-     */
-    private getValueType(value: unknown): string {
-        return RegistrationFacet.getValueType(value);
-    }
-
-    /**
-     * Validate node input schemas before execution.
-     * Checks that node config matches declared inputSchema if present.
-     *
-     * [#9889] The ONE definition-level input-schema chokepoint, called by BOTH
-     * attempt paths — `execute()` (attempt 1) and `executeWithoutRetry` (every
-     * retry attempt) — the same chokepoint discipline `seedRunVariables`
-     * carries for the variable environment (#9704). Its verdict is a pure
-     * function of the flow definition (`_variables` is deliberately unused),
-     * so a refusal on attempt 1 must hold on every attempt: when only
-     * `execute()` called it, `errorHandling.strategy: 'retry'` ran the very
-     * nodes attempt 1 refused to run. ⛔ A repair to the validation rules
-     * belongs HERE, in the shared method — re-inlining either caller's copy
-     * re-opens the execute/executeWithoutRetry drift this file has now paid
-     * for six times (#9378, #9415, #9414, #9510, #9704, #9889).
-     *
-     * [#10025] Throws {@link InputSchemaViolationError}, not a bare `Error`:
-     * because the verdict cannot change between attempts, the maintainer ruled
-     * the refusal NON-RETRYABLE (2026-08-20, Option B taken whole), and
-     * `execute()`'s catch needs a typed throw to classify it as the
-     * never-dispatched `FLOW_INPUT_SCHEMA_INVALID` exit without sniffing
-     * message prose. The chokepoint contract above is unchanged — both attempt
-     * paths still call this method identically; what changed is what
-     * `execute()` does with the throw.
-     */
-    private validateNodeInputSchemas(flow: FlowParsed, _variables: Map<string, unknown>): void {
-        return RegistrationFacet.validateNodeInputSchemas.call(registrationHost.of(this), flow, _variables);
-    }
-
-    /**
-     * #3863 — publish a failed node's message under `<nodeId>.error` alongside
-     * the run-wide `$error`.
-     *
-     * `$error` names only the most recent failure, so a flow with more than one
-     * `fault` edge converging on a shared handler cannot tell which node it is
-     * handling. Keying by node id makes `{cleanup.error}` addressable from any
-     * downstream template, which is what a handler needs to branch or report.
-     * Merges into an existing entry so a node's earlier `output` survives.
-     */
-    private setNodeError(variables: Map<string, unknown>, nodeId: string, message: string): void {
-        // The body lives in ./node-text-rendering.ts (#25222).
-        setNodeError(variables, nodeId, message);
-    }
-
-    /**
-     * [#22450] A refusing `end` node's message, rendered in the run's language.
-     *
-     * The run stores the refusal already rendered
-     * (`sys_automation_run.refusal_message`, `AutomationResult.refusalMessage`),
-     * so the translation has to be picked HERE, as a template, before its
-     * `{{ }}` holes are filled — {@link renderFlowTextSlot}, at
-     * `flowRefusalMessageKey` (`@objectstack/spec/system`). This is the
-     * validation-message precedent (objectql's `authoredRuleMessage`) on the
-     * automation side.
-     */
-    private renderRefusalMessage(
-        flowName: string,
-        nodeId: string,
-        authored: string | undefined,
-        variables: Map<string, unknown>,
-        context: AutomationContext,
-    ): string | undefined {
-        // The body lives in ./node-text-rendering.ts (#25222).
-        const host: ThisParameterType<typeof renderRefusalMessage> = {
-            renderFlowTextSlot: (...a) => this.renderFlowTextSlot(...a),
-        };
-        return renderRefusalMessage.call(host, flowName, nodeId, authored, variables, context);
-    }
-
-    /**
-     * [#28054] A flow's terminal text — `successMessage` or `errorMessage` —
-     * rendered in the run's language, the way {@link renderRefusalMessage}
-     * renders a refusing `end` node's message: the translated TEMPLATE at
-     * `flowTerminalMessageKey` (`@objectstack/spec/system`) is picked in the
-     * run's locale, then its `{{ }}` holes are filled over `variables` through
-     * {@link renderFlowTextSlot}, the one text renderer. Every terminal exit
-     * calls it: a success exit over the variables the run finished with, a
-     * failure exit over the variables at the failure point. A hole over a
-     * variable the run never bound renders nothing, as in every text slot, and
-     * a message with no hole renders as written.
-     *
-     * `undefined` when the flow authors none, when the text renders empty, and
-     * when the authored template refuses to render (the doors compile it, so
-     * only a `{{ amount | currency }}` hole meeting no tenant default currency
-     * gets there): the run has already ended, so its verdict stands and the
-     * caller shows its own sentence, never raw holes; the warning names why.
-     */
-    private renderFlowTerminalMessage(
-        flowName: string,
-        key: FlowTerminalMessageKey,
-        authored: string | undefined,
-        variables: Map<string, unknown>,
-        context: AutomationContext,
-    ): string | undefined {
-        // The body lives in ./node-text-rendering.ts.
-        const host: ThisParameterType<typeof renderFlowTerminalMessage> = {
-            renderFlowTextSlot: (...a) => this.renderFlowTextSlot(...a),
-            logger: this.logger,
-        };
-        return renderFlowTerminalMessage.call(host, flowName, key, authored, variables, context);
+        return this.extensions.getSealedNodeTypeVocabulary();
     }
 
     /**
@@ -6658,7 +2724,7 @@ export class AutomationEngine implements IAutomationService {
      * #22507: a user-read flow string the server renders per run is translated
      * where it is rendered, in the run's locale, before its holes are filled,
      * and a client overlay never touches a server-rendered slot. Its callers
-     * are the refusing `end` node ({@link renderRefusalMessage}) and the
+     * are the refusing `end` node ({@link FlowCatalogModule.renderRefusalMessage}) and the
      * `screen` executor (its heading and body text, at `flowScreenCopyKey`).
      * One pick for all of them:
      *
@@ -6690,114 +2756,7 @@ export class AutomationEngine implements IAutomationService {
         variables: Map<string, unknown>,
         context: AutomationContext,
     ): string | undefined {
-        // The body lives in ./node-text-rendering.ts (#25222).
-        const host: ThisParameterType<typeof renderFlowTextSlot> = {
-            translatedFlowTemplate: (...a) => this.translatedFlowTemplate(...a),
-            logger: this.logger,
-        };
-        return renderFlowTextSlot.call(host, slot, variables, context);
-    }
-
-    /**
-     * [#22450, #22507] The translated TEMPLATE at `slot.key` for `requested`, or
-     * `undefined` when none is picked — see {@link renderFlowTextSlot} for
-     * every reason.
-     */
-    private translatedFlowTemplate(
-        slot: FlowTextSlotTranslation,
-        requested: string | undefined,
-    ): { template: string; locale: string } | undefined {
-        // The body lives in ./node-text-rendering.ts (#25222).
-        const readI18nServiceSource = () => this.i18nServiceSource;
-        const host: ThisParameterType<typeof translatedFlowTemplate> = {
-            get i18nServiceSource() { return readI18nServiceSource(); },
-            logger: this.logger,
-        };
-        return translatedFlowTemplate.call(host, slot, requested);
-    }
-
-    /**
-     * Execute a node with timeout support, fault edge handling, and step logging.
-     */
-    private executeNode(
-        node: FlowNodeParsed,
-        flow: FlowParsed,
-        variables: Map<string, unknown>,
-        context: AutomationContext,
-        steps: StepLogEntry[],
-    ): Promise<void> {
-        // The body lives in ./dag-traversal.ts (#25222).
-        const host: ThisParameterType<typeof executeNode> = {
-            renderRefusalMessage: (...a) => this.renderRefusalMessage(...a),
-            nodeExecutors: this.nodeExecutors,
-            executeWithTimeout: (...a) => this.executeWithTimeout(...a),
-            setNodeError: (...a) => this.setNodeError(...a),
-            executeNode: (...a) => this.executeNode(...a),
-            refuseUndeclaredSuspension: (...a) => this.refuseUndeclaredSuspension(...a),
-            traverseNext: (...a) => this.traverseNext(...a),
-        };
-        return executeNode.call(host, node, flow, variables, context, steps);
-    }
-
-    /**
-     * Traverse a node's out-edges and execute its successors. Split out of
-     * {@link executeNode} so {@link resume} can re-enter traversal from a
-     * suspended node without re-running the node body.
-     *
-     * Three declared mechanisms select a branch here, and #4414 found two of
-     * them doing nothing. They now compose as ONE model, applied in this order:
-     *
-     *  1. **`branchLabel`** (from a `decision`/`approval` executor or a resume
-     *     signal) narrows the edge set to out-edges carrying that `label`.
-     *     {@link DEFAULT_BRANCH_LABEL} is the engine's own sentinel for "the
-     *     node's declared conditions all failed" and is additionally claimed by
-     *     the BPMN default edge. A label NO edge claims is a metadata error —
-     *     traversal still falls back to the full edge set (a run mid-flight must
-     *     not die on it) but it is now **logged**, not silent: the decision had
-     *     computed a branch and nothing routed it, which is how app-crm's
-     *     convert-lead guard ran its abort screen AND its wizard.
-     *  2. **`edge.condition`** — evaluated per edge; a closed gate records a
-     *     `skipped` step (#4354). On a `decision` node the conditioned
-     *     out-edges are EXCLUSIVE (#15429): evaluated in declaration order,
-     *     the first one that holds is the branch and its later siblings are
-     *     passed over unevaluated, recording the same `skipped` step. A
-     *     decision declaring `config.mode: 'inclusive'` takes every one that
-     *     holds instead.
-     *  3. **`edge.isDefault`** — BPMN default flow. Traversed **only** when no
-     *     conditional sibling in the selected set matched. Before #4414 this key
-     *     had zero readers: it parsed, it was documented as "the default path
-     *     when no other conditions match", and it routed nothing — an author who
-     *     reached for it got an ordinary unconditional edge that ran on every
-     *     pass, in parallel with the branch that *did* match.
-     *
-     * A default edge is therefore NOT part of the unconditional parallel fan-out
-     * — that distinction is the whole point of the marker. An edge that carries
-     * both a `condition` and `isDefault` is self-contradictory (BPMN forbids it);
-     * the `condition` wins here, and the flow linter flags the shape at authoring
-     * time (`flow-default-edge-with-condition`) so it is caught before it runs —
-     * Prime Directive #12.
-     *
-     * @param branchLabel - When set, restrict traversal to out-edges whose
-     *   `label` matches — this is how an Approval node's `approve`/`reject`
-     *   decision selects its downstream branch.
-     */
-    private traverseNext(
-        node: FlowNodeParsed,
-        flow: FlowParsed,
-        variables: Map<string, unknown>,
-        context: AutomationContext,
-        steps: StepLogEntry[],
-        branchLabel?: string,
-    ): Promise<void> {
-        // The body lives in ./dag-traversal.ts (#25222).
-        const host: ThisParameterType<typeof traverseNext> = {
-            logger: this.logger,
-            evaluateCondition: (...a) => this.evaluateCondition(...a),
-            executeNode: (...a) => this.executeNode(...a),
-            resolveSuspensionChainForCancel: (...a) => this.resolveSuspensionChainForCancel(...a),
-            cancelRun: (...a) => this.cancelRun(...a),
-        };
-        return traverseNext.call(host, node, flow, variables, context, steps, branchLabel);
+        return this.evaluation.renderFlowTextSlot(slot, variables, context);
     }
 
     /**
@@ -6861,7 +2820,7 @@ export class AutomationEngine implements IAutomationService {
      * it parked (and any run that child is parked on) is cancelled before the
      * refusal is thrown, so no run is left parked under a caller that failed.
      * The arming gate declines such a caller first
-     * ({@link declineOntoRegionSuspendingCall}); this is the second door.
+     * ({@link EnablementModule.declineOntoRegionSuspendingCall}); this is the second door.
      */
     runRegion(
         region: FlowRegionParsed,
@@ -6870,188 +2829,7 @@ export class AutomationEngine implements IAutomationService {
         grouping?: { parentNodeId: string; iteration?: number; branch?: number; regionKind?: string; retryAttempt?: number },
         partialSteps?: StepLogEntry[],
     ): Promise<StepLogEntry[]> {
-        return RunFacet.runRegion.call(runHost.of(this), region, variables, context, grouping, partialSteps);
-    }
-
-    /**
-     * Race a node's execution against its `timeoutMs` guard, and reclaim the
-     * guard the moment the race settles (#4952).
-     *
-     * The guard used to be armed and then abandoned: when the node won the
-     * race, its `setTimeout` stayed ref'd in the event loop for the full
-     * `timeoutMs`. Same leak as the kernel's startup guards (#4813, PR #4874)
-     * and the health checks (#4875, PR #4950), with the widest blast radius of
-     * the three — this is the per-node hot path, so the orphan count grows with
-     * flow size × trigger frequency, and a one-shot process (`os` CLI running a
-     * flow) idles for the longest `timeoutMs` it happened to arm after its work
-     * is done.
-     *
-     * Clearing on settle rather than `unref()`-ing at arm time is deliberate.
-     * An unref'd guard also stops pinning the loop, but it stops being a guard
-     * as well: if the node never settles and nothing else keeps the loop alive,
-     * Node exits before the timer can fire and the timeout is never reported.
-     * The guard has to stay ref'd exactly as long as the race is undecided,
-     * which is what `clearTimeout` in a `finally` expresses.
-     *
-     * No `T | PromiseLike<T>` widening here (unlike the kernel and
-     * health-monitor helpers, whose hooks may be synchronous):
-     * `NodeExecutor.execute` is declared `Promise`-returning.
-     */
-    private executeWithTimeout(
-        promise: Promise<NodeExecutionResult>,
-        timeoutMs: number,
-        nodeId: string,
-    ): Promise<NodeExecutionResult> {
-        // The body lives in ./dag-traversal.ts (#25222).
-        return executeWithTimeout(promise, timeoutMs, nodeId);
-    }
-
-    /**
-     * The CEL scope a flow expression is evaluated in — ONE builder, shared by
-     * the predicate path ({@link evaluateCondition}) and the `value` path
-     * ({@link evaluateValueEnvelope}), extracted from the former in #15137.
-     *
-     * Flat variable keys carrying dots (`step.result`) become nested object
-     * paths, and the result is exposed two ways under `extra`: as a `vars`
-     * namespace (so `vars.step.result` keeps working) AND spread to top level
-     * (so bare identifiers like `status` / `previous.status` resolve — the
-     * natural authoring style for record-change start conditions, and what lets
-     * an assignment envelope write `joinNonEmpty(rows.map(r, r.subject), "\n")`
-     * against a `rows` variable).
-     *
-     * Shared deliberately: a predicate and a value expression that disagreed
-     * about what `rows` means would be two dialects wearing one name.
-     *
-     * ## No variable key reaches a prototype
-     *
-     * Every container the builder creates has no prototype, and a key with a
-     * `__proto__` segment binds nothing here — skipped, not refused;
-     * `./scope-key-segments.ts` states the rule and why `constructor` and
-     * `prototype` stay ordinary keys in the scope (the doors refuse them as
-     * names a flow or a resume signal writes). The text-hole scope
-     * (`textTemplateScope`) follows the same rule.
-     *
-     * ## No variable key writes into a value the run holds
-     *
-     * A dotted tail whose head names a value the run holds (`cfg.mode` over a
-     * declared `cfg`, `record.x` over the trigger record) is written into a
-     * copy the scope owns, never into the value: the expression reads the
-     * write, and the value — a flow's default, the trigger's record, the
-     * object `record` and `$record` share — keeps what it was.
-     *
-     * ## `current_user` — the run's user, or `null` (#19939)
-     *
-     * The scope also binds `current_user`, ADR-0068's canonical user root, from
-     * the run context the caller passes ({@link runUserOf}): the run's
-     * `EvalUser` when the run has a user, and `null` when it has none — never
-     * a pseudo-user (ADR-0118 D1, D4). It carries `id`, `positions`,
-     * `organizationId` and the `isPlatformAdmin` flag derived from them, and no
-     * email or name: the run context's email is for row policies only (see
-     * {@link runUserOf}). This is what the
-     * retired `{$User.Id}` value-slot token is refused in favour of, so it
-     * reads the same context the 17.x interpolator's `$User.Id` branch read.
-     *
-     * `vars` and `current_user` are bound AFTER the variables are spread, so
-     * each wins over a flow variable of the same name — which is then read as
-     * `vars["vars"]` / `vars["current_user"]` (the spec's
-     * `FLOW_SCOPE_CLAIMED_IDENTIFIERS`, measured from here).
-     *
-     * ## `record` — the record the run was handed, or unbound (#22642)
-     *
-     * This builder binds no `record` of its own. `record` resolves through the
-     * spread like any other name, so it is bound exactly when the variable map
-     * holds a `record` key:
-     *
-     *  - an entrance handed the run a record. {@link seedRunVariables} binds
-     *    `context.record` as `record` (and `$record`), and every entrance hands
-     *    its record there: a record-change trigger's row, a time-relative
-     *    sweep's row, the inbound hook's request body (`trigger-api`), a
-     *    `type: 'flow'` action's record (the row it loaded, or an empty record
-     *    carrying at most the `id` it was given), a parent's (`subflow` and
-     *    `map` spread the parent's context into the child's) and a `map` item
-     *    that carries a string `id`. The REST trigger route, a declared
-     *    endpoint and a cron schedule hand none;
-     *  - or the flow binds a variable named `record` itself: a declared
-     *    variable that has a value, or an assignment target.
-     *
-     * With neither, `record.X` faults `Unknown variable: record`, as every
-     * other unbound root does. It used to be bound to the variables map
-     * (`record: vars`, the formula engine's `record` slot, which `extra`
-     * overrides only when a `record` variable exists), so with no record in
-     * hand `record.assignee` silently read a variable named `assignee`. A
-     * variable is read by its name (`assignee`) or through `vars`
-     * (`vars.assignee`). ⛔ Never bind `record` to the variable map again: a
-     * record root that answers when the run holds no record is a second
-     * spelling of every variable, and it hides the author's mistake instead
-     * of naming it.
-     */
-    private celScope(
-        variables: Map<string, unknown>,
-        context?: AutomationContext,
-    ): { extra: Record<string, unknown> } {
-        // The body lives in ./dag-traversal.ts (#25222).
-        return celScope(variables, context);
-    }
-
-    /**
-     * Why a `value`-role envelope argument is malformed — the SINGLE notion of
-     * "malformed" this package has (#15137), composed of the two published
-     * primitives plus the one presence rule neither of them can state:
-     *
-     *  0. **Presence** (#16439) — a `null` / `undefined` argument. Neither
-     *     primitive judges it: the shape rule is a no-op on anything not
-     *     `isExpressionEnvelopeShaped` (neither shape is), and
-     *     `validateExpression` reads an absent `source` as "not authored"
-     *     (`ok: true`). Both therefore returned NO findings, and
-     *     {@link evaluateValueEnvelope} went on to read `envelope.source` off
-     *     nothing — a bare `TypeError` with no `where`, no source and no rule,
-     *     the one shape in that method's sweep that failed unattributed.
-     *  1. **Shape** — `FlowValueSlotSchema` (spec, #14149; the slot-neutral
-     *     name since #19938 — `AssignmentValueSchema` is the same rule). It is a no-op on
-     *     anything not `isExpressionEnvelopeShaped`, and on an envelope it
-     *     requires `ExpressionSchema` narrowed to `dialect: 'cel'`: a `template`
-     *     or `cron` envelope is refused, and so is `{ dialect: 'cel' }` with no
-     *     `source` — the one shape `validateExpression` lets through, because an
-     *     empty source reads as "not authored" (`ok: true`) there.
-     *  2. **CEL** — `validateExpression('value', …)` (formula), the same parse
-     *     the `predicate` role gets, minus the boolean expectation.
-     *
-     * Both messages lead with the published `VALUE_ENVELOPE_REFUSAL` sentence
-     * (slot-neutral since #19938 — `ASSIGNMENT_VALUE_ENVELOPE_REFUSAL` is the
-     * same string), so an author meets the rule before the detail however the
-     * envelope is wrong and whichever value slot it sits in. Neither string is
-     * re-spelled here.
-     *
-     * `registerFlow` turns the result into a throw and `objectstack validate`
-     * into a located finding (`@objectstack/lint` composes the same two calls) —
-     * the severity split the `predicate` role already uses. The RUN-TIME
-     * evaluator calls this too, which is the property that matters: the reject
-     * set of registration and the reject set of evaluation are one set, derived
-     * once. Two independently-derived notions of "malformed" is how a flow comes
-     * to register cleanly and then fault, or to be refused for a shape the
-     * executor would have run.
-     *
-     * [#34451] `fieldTypes` — handed ONLY by `registerFlow`'s pass (and the
-     * stored pass that previews it), as the field types of the object the
-     * run binds as `record`, read through {@link setObjectSchemaResolver} and
-     * handed only where that binding holds (a record-triggered flow or a sweep
-     * of the typed object, rebinding neither `record` nor `previous`) —
-     * adds one more refusal: the date-text verdict family over the
-     * envelope's `record.<field>` / `previous.<field>` reads
-     * (`ExprSchemaHint.flowValueEnvelope`, `@objectstack/formula`), the
-     * same call `objectstack validate` makes. `timestamp(record.<date
-     * field>)` checks clean as CEL and faults on the `YYYY-MM-DD` text on
-     * every run, so a flow carrying it is refused at registration rather
-     * than at each run. The evaluator never passes it, so registration's
-     * set is evaluation's plus that one family, never less: an envelope
-     * that registered is evaluated exactly as before.
-     */
-    private valueEnvelopeRefusals(
-        value: unknown,
-        fieldTypes?: Readonly<Record<string, string>>,
-    ): ValueEnvelopeRefusal[] {
-        // The body lives in ./dag-traversal.ts (#25222).
-        return valueEnvelopeRefusals(value, fieldTypes);
+        return this.run.runRegion(region, variables, context, grouping, partialSteps);
     }
 
     /**
@@ -7098,7 +2876,7 @@ export class AutomationEngine implements IAutomationService {
      * envelope-shaped object there stays the literal object it always was.
      *
      * `context` is the run's: it decides what `current_user` is in the scope
-     * ({@link celScope}) — the run's user, or `null` when the run has none or
+     * ({@link FlowEvaluation.celScope}) — the run's user, or `null` when the run has none or
      * no context is passed. Every executor passes the one it was handed.
      */
     evaluateValueEnvelope(
@@ -7107,12 +2885,7 @@ export class AutomationEngine implements IAutomationService {
         where: string,
         context?: AutomationContext,
     ): unknown {
-        // The body lives in ./dag-traversal.ts (#25222).
-        const host: ThisParameterType<typeof evaluateValueEnvelope> = {
-            valueEnvelopeRefusals: (...a) => this.valueEnvelopeRefusals(...a),
-            celScope: (...a) => this.celScope(...a),
-        };
-        return evaluateValueEnvelope.call(host, envelope, variables, where, context);
+        return this.evaluation.evaluateValueEnvelope(envelope, variables, where, context);
     }
 
     /**
@@ -7176,7 +2949,7 @@ export class AutomationEngine implements IAutomationService {
      * shared constructor rather than a second rule.
      *
      * `context` is the run's: it decides what `current_user` is in a CEL
-     * predicate's scope ({@link celScope}) — the run's user, or `null` when
+     * predicate's scope ({@link FlowEvaluation.celScope}) — the run's user, or `null` when
      * the run has none or no context is passed. Every engine site and the
      * `decision` executor pass the run's.
      */
@@ -7185,473 +2958,6 @@ export class AutomationEngine implements IAutomationService {
         variables: Map<string, unknown>,
         context?: AutomationContext,
     ): boolean {
-        // The body lives in ./dag-traversal.ts (#25222).
-        const host: ThisParameterType<typeof evaluateCondition> = {
-            celScope: (...a) => this.celScope(...a),
-        };
-        return evaluateCondition.call(host, expression, variables, context);
-    }
-
-    /**
-     * Retry execution with exponential backoff, jitter, and recursive protection.
-     * Uses an iterative loop with an internal retry flag to prevent recursive call stacking.
-     *
-     * ⚠️ [#9510] NOT a terminal-only method. Three results leave it: an attempt
-     * that succeeded, the exhausted-budget failure at the bottom, and — since
-     * the ADR-0019 suspend arm was restored to `executeWithoutRetry` — an
-     * attempt that PAUSED, returned unchanged from inside the loop. The paused
-     * one is non-terminal: the run is durably suspended and finishes later
-     * through `resume()`, not here. Its readers are told so explicitly (the
-     * loop below, `execute()`'s handoff, and the flow-dispatch status table in
-     * `@objectstack/runtime`) rather than discovering it by falling through a
-     * `success` check — a non-terminal result reaching a reader that assumes
-     * terminal is how this defect becomes a different one.
-     *
-     * Reads the PARSED `errorHandling` block straight — no `??` fallbacks
-     * (#4247). It used to declare every knob optional and re-state a default
-     * for each, and one of those copies disagreed with the schema
-     * (`maxRetries ?? 3` against `.default(0)`), which made the retry count a
-     * function of how the flow reached the engine rather than of what its
-     * author wrote. `this.flows` only ever holds `FlowSchema.parse` output —
-     * `registerFlow` parses, and the version-history rollback re-seats a
-     * previously parsed snapshot — so every field below is present, and typing
-     * the parameter as the parsed shape is what keeps a second set of defaults
-     * from growing back here: a knob the spec stops defaulting becomes a
-     * compile error, not a silent engine-side guess.
-     *
-     * `flowErrorMessage` is the author's terminal failure text
-     * (`flow.errorMessage`), passed for the same reason `errorHandling` is
-     * passed rather than re-read: `execute()` already holds the parsed flow,
-     * and the exhausted exit below must report the definition THIS dispatch
-     * started under — not whatever a hot-reload re-registered under the same
-     * name while the loop slept between attempts (#9414). `flowLabel` is
-     * passed for the same reason.
-     *
-     * [#28054] `flowErrorMessage` is a `{{ }}` template, rendered over the
-     * variables at the failure point — and those are the LAST attempt's, which
-     * only that attempt holds. So each attempt is handed this template and
-     * renders it at its own failure exit, and the exhausted exit reports the
-     * last attempt's rendering: still the definition this dispatch started
-     * under, filled from the run that failed last. An attempt that never
-     * dispatched (its flow vanished or was disabled between attempts) bound no
-     * variable, so the template renders over none.
-     */
-    private retryExecution(
-        flowName: string,
-        context: AutomationContext | undefined,
-        startTime: number,
-        errorHandling: NonNullable<FlowParsed['errorHandling']>,
-        flowErrorMessage: string | undefined,
-        flowLabel: string,
-    ): Promise<AutomationResult> {
-        return RunFacet.retryExecution.call(runHost.of(this), flowName, context, startTime, errorHandling, flowErrorMessage, flowLabel);
-    }
-
-    /**
-     * Seed a run's variable map from the flow's DECLARED variables — the one
-     * place `declared` is turned into `bound` (#4697).
-     *
-     * Two sources, in this precedence:
-     *
-     * 1. `context.params[name]`, for an `isInput` variable, when the caller
-     *    supplied it. The boundary is `!== undefined`, so an explicit `false`,
-     *    `null`, `0` or `''` is a supplied value and wins over the default —
-     *    only *absence* falls through.
-     * 2. `defaultValue`, when the declaration carries one. This is the half
-     *    that did not exist before #4697: a declared variable the caller left
-     *    out stayed **unbound**, and conditions are strict CEL, where reading
-     *    an unbound name ABORTS the predicate (`Unknown variable: X`) instead
-     *    of yielding `false`. A screen flow collecting an optional checkbox hit
-     *    exactly that — the runner returns only the fields the user touched, so
-     *    the untouched path aborted the outgoing edge and the run stopped
-     *    (hotcrm#643). The workaround was an `assignment` node per screen,
-     *    mirroring the screen field's own `defaultValue`.
-     *
-     * `defaultValue` is honoured for a NON-input variable too: params are not
-     * readable there by definition, so the default is the only thing that can
-     * bind it, and "declared means bound" would otherwise hold for half the
-     * declarations. A declaration with no `defaultValue` behaves exactly as
-     * before — existing flows are untouched.
-     *
-     * Each run binds its OWN copy of an object or list default (arrays and
-     * plain objects copied at every depth): the default is the registered
-     * flow's, and a run that changed it in place would change it for the flow
-     * and for every later run in the process.
-     *
-     * Seeding happens BEFORE the trigger record is flattened to top-level
-     * names, and that flattening skips names already present. So a declared
-     * variable — bound from a param or from its default — shadows a record
-     * field of the same name, which is the rule params already followed; a
-     * default cannot make the same name resolve from a different source
-     * depending on whether the caller passed it.
-     */
-    private seedDeclaredVariables(
-        flow: FlowParsed,
-        context?: AutomationContext,
-    ): Map<string, unknown> {
-        // The body lives in ./dag-traversal.ts (#25222).
-        return seedDeclaredVariables(flow, context);
-    }
-
-    /**
-     * Seed a run's COMPLETE variable environment — the one chokepoint every
-     * attempt of every run goes through (#9704).
-     *
-     * `seedDeclaredVariables` above turns the flow's own DECLARATIONS into
-     * bindings; this adds everything the ENGINE owns on top of them, in the
-     * order the precedence rules require:
-     *
-     *  1. declared variables (params, then `defaultValue`) — seeded first, so
-     *     the record flattening below cannot shadow a flow input;
-     *  2. the trigger record: `$record` is the canonical handle, `record` a
-     *     friendlier alias so templates and conditions can write
-     *     `{record.title}` / `record.status`, plus the record's own fields
-     *     flattened to top-level names so bare references (`status`, `budget`)
-     *     resolve in start conditions and edge predicates — WITHOUT clobbering
-     *     anything already bound. All three read the run's OWN copy of the
-     *     record (arrays and plain objects at every depth), so nothing the run
-     *     does to it reaches the object the trigger handed over;
-     *  3. `previous`, bound ALWAYS — to `null` on the create/insert leg, since
-     *     there is no prior row — so a start condition can DISCRIMINATE create
-     *     from update on a `record-after-write` flow: `previous == null` is the
-     *     create leg (#3427). Binding it only when truthy left `previous` an
-     *     unknown CEL variable on insert, so ANY reference to it (even
-     *     `previous == null`) threw "Unknown variable: previous" and failed the
-     *     whole condition. Like the record, it is the run's OWN copy;
-     *  4. `$runId`, so a pausing node (e.g. Approval) can map its external
-     *     state back to this run for resume (ADR-0019), and `$flowName` /
-     *     `$flowLabel`, so externalized state carries a human-readable origin.
-     *     All three are captured in the variable snapshot, so they survive a
-     *     suspend/resume.
-     *
-     * ⚠️ It is ONE method because the two callers drifting apart is the defect
-     * it repairs, not a tidiness preference. `execute()` seeded all of the
-     * above and `executeWithoutRetry()` — the method `retryExecution` re-runs
-     * the flow through on EVERY retry attempt — seeded only (1) and `$record`,
-     * so a retry attempt ran in a strictly smaller environment than the first
-     * one: conditions are strict CEL, where reading an unbound name ABORTS the
-     * predicate instead of yielding `false` (#4697), so the retry failed for a
-     * reason attempt 1 never hit, which reads as a flaky flow rather than a
-     * defect. The two methods had already drifted once per card on four
-     * separate exits (#9378, #9415, #9414, #9510) before this one, always in
-     * the same direction — the copy that is not `execute()` is the one a repair
-     * forgets. `buildRunTrigger` is the same chokepoint pattern, for the same
-     * reason. ⛔ So a change here belongs here: re-inlining either caller's copy
-     * re-opens the drift, and `retry-attempt-pause.test.ts` pins the two
-     * snapshots against EACH OTHER precisely so it cannot happen silently.
-     *
-     * The caller mints `runId` and passes it in rather than this helper minting
-     * one, because the run id is the caller's own bookkeeping: it keys the log
-     * row, the continuation and the returned envelope, and a helper that
-     * produced a second one would put a `$runId` in the snapshot that names no
-     * run anybody can resume.
-     */
-    private seedRunVariables(
-        flow: FlowParsed,
-        flowName: string,
-        context: AutomationContext | undefined,
-        runId: string,
-    ): Map<string, unknown> {
-        // The body lives in ./dag-traversal.ts (#25222).
-        const host: ThisParameterType<typeof seedRunVariables> = {
-            seedDeclaredVariables: (...a) => this.seedDeclaredVariables(...a),
-        };
-        // [#31696] `$flowName` is the flow's own name, never a slot key.
-        return seedRunVariables.call(host, flow, this.flowSlotName(flowName), context, runId);
-    }
-
-    /**
-     * Execute a flow without triggering retry logic (used by retryExecution to prevent recursion).
-     *
-     * [#9510] It exits the way `execute()` exits, and that parity is the
-     * contract rather than a coincidence: a run that suspends here is a durable
-     * ADR-0019 pause — continuation persisted, `paused` log row — not a failed
-     * attempt, because it is the SAME event happening on a later attempt. Two
-     * answers for one user-visible situation is what this method's missing
-     * suspend arm produced.
-     *
-     * [#28054] `dispatched` carries the `errorMessage` template of the
-     * definition the retried dispatch started under; the failure exit renders
-     * it over this attempt's variables in place of the re-read flow's own (see
-     * {@link retryExecution}).
-     */
-    private executeWithoutRetry(
-        flowName: string,
-        context?: AutomationContext,
-        dispatched?: { errorMessage: string | undefined },
-    ): Promise<AutomationResult> {
-        // The body lives in ./dag-traversal.ts (#25222).
-        const host: ThisParameterType<typeof executeWithoutRetry> = {
-            flows: this.flows,
-            isFlowEnabled: (...a) => this.isFlowEnabled(...a),
-            describeDisabledFlow: (...a) => this.describeDisabledFlow(...a),
-            nextRunId: (...a) => this.nextRunId(...a),
-            noteRunStarted: (...a) => this.dispatch.noteRunStarted(...a),
-            seedRunVariables: (...a) => this.seedRunVariables(...a),
-            resolveRunContext: (...a) => this.resolveRunContext(...a),
-            evaluateCondition: (...a) => this.evaluateCondition(...a),
-            validateNodeInputSchemas: (...a) => this.validateNodeInputSchemas(...a),
-            executeNode: (...a) => this.executeNode(...a),
-            recordLog: (...a) => this.recordLog(...a),
-            logger: this.logger,
-            finishRefusedRun: (...a) => this.finishRefusedRun(...a),
-            persistSuspendedRun: (...a) => this.persistSuspendedRun(...a),
-            watchLateBranches: (...a) => this.watchLateBranches(...a),
-            flowChecksumOf: (...a) => this.flowChecksumOf(...a),
-            renderFlowTerminalMessage: (...a) => this.renderFlowTerminalMessage(...a),
-            flowSlotPackage: (...a) => this.flowSlotPackage(...a),
-        };
-        return executeWithoutRetry.call(host, flowName, context, dispatched);
-    }
-
-    static {
-        extensionsHost.install((engine) => ({
-            get actionDescriptors() { return engine.actionDescriptors; },
-            get boundFlowTriggers() { return engine.boundFlowTriggers; },
-            connectorInstance: (...a) => engine.connectorInstance(...a),
-            get connectorProviders() { return engine.connectorProviders; },
-            get connectors() { return engine.connectors; },
-            get credentialHandleProviders() { return engine.credentialHandleProviders; },
-            declineOntoBranchSuspendingCall: (...a) => engine.declineOntoBranchSuspendingCall(...a),
-            declineOntoDisabledSubflows: (...a) => engine.declineOntoDisabledSubflows(...a),
-            declineOntoRegionSuspendingCall: (...a) => engine.declineOntoRegionSuspendingCall(...a),
-            declineOntoSubflowRetriedCallout: (...a) => engine.declineOntoSubflowRetriedCallout(...a),
-            declineOntoSuspendingSubflowNotice: (...a) => engine.declineOntoSuspendingSubflowNotice(...a),
-            deriveTriggerBinding: (...a) => engine.deriveTriggerBinding(...a),
-            get disabledHolderDispatchSaid() { return engine.disabledHolderDispatchSaid; },
-            execute: (...a) => engine.execute(...a),
-            executeKey: (...a) => engine.executeKey(...a),
-            flowKeyNow: (...a) => engine.flowKeyNow(...a),
-            get flowRefusals() { return engine.flowRefusals; },
-            flowSlotName: (...a) => engine.flowSlotName(...a),
-            get flowSlots() { return engine.flowSlots; },
-            get flows() { return engine.flows; },
-            getUnknownNodeTypeAudit: (...a) => engine.getUnknownNodeTypeAudit(...a),
-            isDisabledHolderSlot: (...a) => engine.isDisabledHolderSlot(...a),
-            isFlowEnabled: (...a) => engine.isFlowEnabled(...a),
-            knownNodeTypes: (...a) => engine.knownNodeTypes(...a),
-            get logger() { return engine.logger; },
-            loneSharedFlowKey: (...a) => engine.loneSharedFlowKey(...a),
-            get nodeExecutors() { return engine.nodeExecutors; },
-            get nodeTypeVocabularySealed() { return engine.nodeTypeVocabularySealed; },
-            set nodeTypeVocabularySealed(v) { engine.nodeTypeVocabularySealed = v; },
-            get organizationLocaleResolver() { return engine.organizationLocaleResolver; },
-            get policyDisabledFlows() { return engine.policyDisabledFlows; },
-            readScheduledWorkPolicy: (...a) => engine.dispatch.readScheduledWorkPolicy(...a),
-            resolveTriggerBinding: (...a) => engine.resolveTriggerBinding(...a),
-            settleFlowName: (...a) => engine.settleFlowName(...a),
-            get sharedSlotTriggerWarned() { return engine.sharedSlotTriggerWarned; },
-            triggerRun: (...a) => engine.triggerRun(...a),
-            get triggers() { return engine.triggers; },
-            unknownNodeTypes: (...a) => engine.unknownNodeTypes(...a),
-            warnUnknownNodeTypes: (...a) => engine.warnUnknownNodeTypes(...a),
-        }));
-        flowSlotsHost.install((engine) => ({
-            activateFlowTrigger: (...a) => engine.activateFlowTrigger(...a),
-            armedFlowPackage: (...a) => engine.armedFlowPackage(...a),
-            bindPackagelessActivation: (...a) => engine.bindPackagelessActivation(...a),
-            codeRegisteredInstance: (...a) => engine.codeRegisteredInstance(...a),
-            get connectorNameResolver() { return engine.connectorNameResolver; },
-            get connectors() { return engine.connectors; },
-            deactivateFlowTrigger: (...a) => engine.deactivateFlowTrigger(...a),
-            disabledHolderHookRefused: (...a) => engine.disabledHolderHookRefused(...a),
-            durableFlowHolder: (...a) => engine.durableFlowHolder(...a),
-            executeKey: (...a) => engine.executeKey(...a),
-            get executionLogs() { return engine.executionLogs; },
-            get flowActivationStore() { return engine.flowActivationStore; },
-            flowArmHolder: (...a) => engine.flowArmHolder(...a),
-            get flowArms() { return engine.flowArms; },
-            flowCallerPackage: (...a) => engine.flowCallerPackage(...a),
-            flowHolder: (...a) => engine.flowHolder(...a),
-            get flowHoldersSealed() { return engine.flowHoldersSealed; },
-            flowKeyNow: (...a) => engine.flowKeyNow(...a),
-            flowKeyOfRun: (...a) => engine.flowKeyOfRun(...a),
-            get flowLedgerDisabled() { return engine.flowLedgerDisabled; },
-            flowNameRefusal: (...a) => engine.flowNameRefusal(...a),
-            get flowNameResolver() { return engine.flowNameResolver; },
-            get flowShadowing() { return engine.flowShadowing; },
-            flowSlotPackage: (...a) => engine.flowSlotPackage(...a),
-            get flowSlots() { return engine.flowSlots; },
-            get flowStatusDisabled() { return engine.flowStatusDisabled; },
-            get flowVersionHistory() { return engine.flowVersionHistory; },
-            get flows() { return engine.flows; },
-            isDisabledHolderSlot: (...a) => engine.isDisabledHolderSlot(...a),
-            isDisabledSoleHolder: (...a) => engine.isDisabledSoleHolder(...a),
-            isFlowEnabled: (...a) => engine.isFlowEnabled(...a),
-            isPackagedFlow: (...a) => engine.isPackagedFlow(...a),
-            isShippedFlowName: (...a) => engine.isShippedFlowName(...a),
-            loaderOwnerOf: (...a) => engine.loaderOwnerOf(...a),
-            get logger() { return engine.logger; },
-            moveFlowRecords: (...a) => engine.moveFlowRecords(...a),
-            get movedFlowKeys() { return engine.movedFlowKeys; },
-            get packagedFlowDefaultSource() { return engine.packagedFlowDefaultSource; },
-            set packagedFlowDefaultSource(v) { engine.packagedFlowDefaultSource = v; },
-            get packagedFlowDefaults() { return engine.packagedFlowDefaults; },
-            set packagedFlowDefaults(v) { engine.packagedFlowDefaults = v; },
-            packagedFlowOwner: (...a) => engine.packagedFlowOwner(...a),
-            packagedFlowSlotOwner: (...a) => engine.packagedFlowSlotOwner(...a),
-            get packagedFlowSource() { return engine.packagedFlowSource; },
-            set packagedFlowSource(v) { engine.packagedFlowSource = v; },
-            get pendingFlowActivationBinds() { return engine.pendingFlowActivationBinds; },
-            get policyDisabledFlows() { return engine.policyDisabledFlows; },
-            rejudgeSubflowCallers: (...a) => engine.rejudgeSubflowCallers(...a),
-            resolveConnectorInstanceFor: (...a) => engine.resolveConnectorInstanceFor(...a),
-            resolveFlowKey: (...a) => engine.resolveFlowKey(...a),
-            settleFlowName: (...a) => engine.settleFlowName(...a),
-            sharedFlowNameRefusal: (...a) => engine.sharedFlowNameRefusal(...a),
-            get sharedSlotTriggerWarned() { return engine.sharedSlotTriggerWarned; },
-            get subflowDeclinedFlows() { return engine.subflowDeclinedFlows; },
-            get subflowNoticeDeclinedFlows() { return engine.subflowNoticeDeclinedFlows; },
-            get subflowRegionDeclinedFlows() { return engine.subflowRegionDeclinedFlows; },
-            get subflowBranchDeclinedFlows() { return engine.subflowBranchDeclinedFlows; },
-            get subflowRetryDeclinedFlows() { return engine.subflowRetryDeclinedFlows; },
-            get suspendedRuns() { return engine.suspendedRuns; },
-        }));
-        registrationHost.install((engine) => ({
-            activateFlowTrigger: (...a) => engine.activateFlowTrigger(...a),
-            bareFlowKey: (...a) => engine.bareFlowKey(...a),
-            canonicalizeFlow: (...a) => engine.canonicalizeFlow(...a),
-            deactivateFlowTrigger: (...a) => engine.deactivateFlowTrigger(...a),
-            deriveTriggerBinding: (...a) => engine.deriveTriggerBinding(...a),
-            evaluateCondition: (...a) => engine.evaluateCondition(...a),
-            evaluateValueEnvelope: (...a) => engine.evaluateValueEnvelope(...a),
-            executeWithTimeout: (...a) => engine.executeWithTimeout(...a),
-            get flowArms() { return engine.flowArms; },
-            get flowAtRestFindings() { return engine.flowAtRestFindings; },
-            get flowChecksums() { return engine.flowChecksums; },
-            flowKeyOfRun: (...a) => engine.flowKeyOfRun(...a),
-            get flowRefusals() { return engine.flowRefusals; },
-            get flowShadowing() { return engine.flowShadowing; },
-            flowSlotName: (...a) => engine.flowSlotName(...a),
-            get flowSlots() { return engine.flowSlots; },
-            get flowStatusDisabled() { return engine.flowStatusDisabled; },
-            get flowVersionHistory() { return engine.flowVersionHistory; },
-            get flows() { return engine.flows; },
-            getActionDescriptor: (...a) => engine.getActionDescriptor(...a),
-            getValueType: (...a) => engine.getValueType(...a),
-            isFlowEnabled: (...a) => engine.isFlowEnabled(...a),
-            isPackagedFlow: (...a) => engine.isPackagedFlow(...a),
-            judgeFlowRegistration: (...a) => engine.judgeFlowRegistration(...a),
-            knownNodeTypes: (...a) => engine.knownNodeTypes(...a),
-            get logger() { return engine.logger; },
-            loneSharedFlowKey: (...a) => engine.loneSharedFlowKey(...a),
-            moveFlowRecords: (...a) => engine.moveFlowRecords(...a),
-            get nodeExecutors() { return engine.nodeExecutors; },
-            get nodeTypeVocabularySealed() { return engine.nodeTypeVocabularySealed; },
-            get objectSchemaResolver() { return engine.objectSchemaResolver; },
-            packagedSubflowCallers: (...a) => engine.packagedSubflowCallers(...a),
-            placeFlowSlot: (...a) => engine.placeFlowSlot(...a),
-            get policyDisabledFlows() { return engine.policyDisabledFlows; },
-            refuseUnderReachingCallers: (...a) => engine.refuseUnderReachingCallers(...a),
-            refuseUnpackagedDefaultActive: (...a) => engine.refuseUnpackagedDefaultActive(...a),
-            registrationChecks: (...a) => engine.registrationChecks(...a),
-            rejudgeSubflowCallers: (...a) => engine.rejudgeSubflowCallers(...a),
-            renderFlowTextSlot: (...a) => engine.renderFlowTextSlot(...a),
-            renderRefusalMessage: (...a) => engine.renderRefusalMessage(...a),
-            resolveRunContext: (...a) => engine.resolveRunContext(...a),
-            seedRunVariables: (...a) => engine.seedRunVariables(...a),
-            servedBareFlowKey: (...a) => engine.servedBareFlowKey(...a),
-            setNodeError: (...a) => engine.setNodeError(...a),
-            get sharedSlotTriggerWarned() { return engine.sharedSlotTriggerWarned; },
-            get subflowDeclinedFlows() { return engine.subflowDeclinedFlows; },
-            get subflowNoticeDeclinedFlows() { return engine.subflowNoticeDeclinedFlows; },
-            get subflowRegionDeclinedFlows() { return engine.subflowRegionDeclinedFlows; },
-            get subflowBranchDeclinedFlows() { return engine.subflowBranchDeclinedFlows; },
-            get subflowRetryDeclinedFlows() { return engine.subflowRetryDeclinedFlows; },
-            unknownNodeTypes: (...a) => engine.unknownNodeTypes(...a),
-            get userGrantsResolver() { return engine.userGrantsResolver; },
-            validateApiTriggerSecret: (...a) => engine.validateApiTriggerSecret(...a),
-            validateDecisionModes: (...a) => engine.validateDecisionModes(...a),
-            validateFlowExpressions: (...a) => engine.validateFlowExpressions(...a),
-            validateNodeConfigKeys: (...a) => engine.validateNodeConfigKeys(...a),
-            validateNodeInputSchemas: (...a) => engine.validateNodeInputSchemas(...a),
-            valueEnvelopeRefusals: (...a) => engine.valueEnvelopeRefusals(...a),
-            warnUnknownNodeTypes: (...a) => engine.warnUnknownNodeTypes(...a),
-            withdrawFlowKey: (...a) => engine.withdrawFlowKey(...a),
-        }));
-        enablementHost.install((engine) => ({
-            bareFlowKey: (...a) => engine.bareFlowKey(...a),
-            describeDisabledSubflows: (...a) => engine.describeDisabledSubflows(...a),
-            disabledPackagedSubflows: (...a) => engine.disabledPackagedSubflows(...a),
-            get flowArms() { return engine.flowArms; },
-            get flowCallKey() { return engine.flowCallKey; },
-            get flowLedgerDisabled() { return engine.flowLedgerDisabled; },
-            get flowSlots() { return engine.flowSlots; },
-            get flowStatusDisabled() { return engine.flowStatusDisabled; },
-            get flowVersionHistory() { return engine.flowVersionHistory; },
-            get flows() { return engine.flows; },
-            isPackagedFlow: (...a) => engine.isPackagedFlow(...a),
-            get logger() { return engine.logger; },
-            resolveFlowKey: (...a) => engine.resolveFlowKey(...a),
-            resolvedFlowCallKey: (...a) => engine.resolvedFlowCallKey(...a),
-            servedBareFlowKey: (...a) => engine.servedBareFlowKey(...a),
-            get subflowDeclinedFlows() { return engine.subflowDeclinedFlows; },
-            get subflowNoticeDeclinedFlows() { return engine.subflowNoticeDeclinedFlows; },
-            get subflowRegionDeclinedFlows() { return engine.subflowRegionDeclinedFlows; },
-            get subflowBranchDeclinedFlows() { return engine.subflowBranchDeclinedFlows; },
-            get subflowRetryDeclinedFlows() { return engine.subflowRetryDeclinedFlows; },
-            toggleFlowKey: (...a) => engine.toggleFlowKey(...a),
-        }));
-        runHost.install((engine) => ({
-            get activeRecordFlows() { return engine.activeRecordFlows; },
-            cancelRun: (...a) => engine.cancelRun(...a),
-            compactStepsForHistory: (...a) => engine.compactStepsForHistory(...a),
-            get consumedSuspensions() { return engine.consumedSuspensions; },
-            describeDisabledFlow: (...a) => engine.describeDisabledFlow(...a),
-            get entryFlowChecksums() { return engine.entryFlowChecksums; },
-            evaluateCondition: (...a) => engine.evaluateCondition(...a),
-            executeKey: (...a) => engine.executeKey(...a),
-            executeNode: (...a) => engine.executeNode(...a),
-            executeWithoutRetry: (...a) => engine.executeWithoutRetry(...a),
-            get executionLogs() { return engine.executionLogs; },
-            failRunBeforeFirstNode: (...a) => engine.failRunBeforeFirstNode(...a),
-            finishRefusedRun: (...a) => engine.finishRefusedRun(...a),
-            flowCallerPackage: (...a) => engine.flowCallerPackage(...a),
-            flowChecksumOf: (...a) => engine.flowChecksumOf(...a),
-            flowKeyNow: (...a) => engine.flowKeyNow(...a),
-            flowSlotPackage: (...a) => engine.flowSlotPackage(...a),
-            get flows() { return engine.flows; },
-            isFlowEnabled: (...a) => engine.isFlowEnabled(...a),
-            get logger() { return engine.logger; },
-            get maxLogSize() { return engine.maxLogSize; },
-            nextRunId: (...a) => engine.nextRunId(...a),
-            noteRunStarted: (...a) => engine.dispatch.noteRunStarted(...a),
-            persistSuspendedRun: (...a) => engine.persistSuspendedRun(...a),
-            watchLateBranches: (...a) => engine.watchLateBranches(...a),
-            recordLog: (...a) => engine.recordLog(...a),
-            renderFlowTerminalMessage: (...a) => engine.renderFlowTerminalMessage(...a),
-            resolveFlowKey: (...a) => engine.resolveFlowKey(...a),
-            resolveRunContext: (...a) => engine.resolveRunContext(...a),
-            resolveSuspensionChainForCancel: (...a) => engine.resolveSuspensionChainForCancel(...a),
-            retryExecution: (...a) => engine.retryExecution(...a),
-            get runSummaryLog() { return engine.runSummaryLog; },
-            seedRunVariables: (...a) => engine.seedRunVariables(...a),
-            get store() { return engine.store; },
-            validateNodeInputSchemas: (...a) => engine.validateNodeInputSchemas(...a),
-            warnIfNodeTypeVocabularyNeverSealed: (...a) => engine.warnIfNodeTypeVocabularyNeverSealed(...a),
-            get userGrantsResolver() { return engine.userGrantsResolver; },
-        }));
-        resumeHost.install((engine) => ({
-            buildSubflowResumeSignal: (...a) => engine.buildSubflowResumeSignal(...a),
-            get cacheOnlySuspensions() { return engine.cacheOnlySuspensions; },
-            canonicalizeFlow: (...a) => engine.canonicalizeFlow(...a),
-            evaluateCondition: (...a) => engine.evaluateCondition(...a),
-            get flowChecksums() { return engine.flowChecksums; },
-            get flowHistorySource() { return engine.flowHistorySource; },
-            flowKeyNow: (...a) => engine.flowKeyNow(...a),
-            get flowVersionHistory() { return engine.flowVersionHistory; },
-            get flows() { return engine.flows; },
-            loadSuspendedRun: (...a) => engine.loadSuspendedRun(...a),
-            loadSuspendedRunStrict: (...a) => engine.loadSuspendedRunStrict(...a),
-            get logger() { return engine.logger; },
-            resolveCanonicalDescriptor: (...a) => engine.resolveCanonicalDescriptor(...a),
-            resolveResumeTarget: (...a) => engine.resolveResumeTarget(...a),
-            resumeInternal: (...a) => engine.resumeInternal(...a),
-            get store() { return engine.store; },
-            get subflowParentStrands() { return engine.subflowParentStrands; },
-            get suspendedRuns() { return engine.suspendedRuns; },
-            walkSuspensionChain: (...a) => engine.walkSuspensionChain(...a),
-            warnAdvanceClaimDegraded: (...a) => engine.warnAdvanceClaimDegraded(...a),
-        }));
+        return this.evaluation.evaluateCondition(expression, variables, context);
     }
 }

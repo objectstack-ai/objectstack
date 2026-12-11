@@ -126,11 +126,11 @@ async function boot(n: number, opts: { omit?: string[] } = {}): Promise<Rig> {
 
 /** The private expansion and the resolvers, as the request opener calls them. */
 const department = (rig: Rig, value = ROOT) =>
-  (rig.svc as any).expandBusinessUnitUsers(value, ORG) as Promise<string[]>;
+  (rig.svc as any).holders.expandBusinessUnitUsers(value, ORG) as Promise<string[]>;
 const resolveSpec = (rig: Rig, a: { type: string; value: string }) =>
-  (rig.svc as any).resolveApproverSpec(a, undefined, ORG, Date.now()) as Promise<string[]>;
+  (rig.svc as any).resolver.resolveApproverSpec(a, undefined, ORG, Date.now()) as Promise<string[]>;
 const resolveExpression = (rig: Rig, a: { type: string; value: string; resolveAs: string }, onDirectoryFailure?: 'refuse' | 'literal') =>
-  (rig.svc as any).resolveExpressionApprovers(a, {}, ORG, Date.now(), undefined, undefined, onDirectoryFailure) as Promise<{
+  (rig.svc as any).resolver.resolveExpressionApprovers(a, {}, ORG, Date.now(), undefined, undefined, onDirectoryFailure) as Promise<{
     slots: Array<{ id: string; subGroup?: string }>;
     raw: string[];
   }>;

@@ -3387,6 +3387,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       schemas: {
         label: "參數 / 傳回結構",
         description: "工具接收的輸入與輸出形態"
+      },
+      binding: {
+        label: "綁定",
+        description: "工具執行的操作或流程（必填）：本軟體套件宣告的，或者對於應用程式自訂套件中的工具，該應用程式宣告的。"
       }
     },
     fields: {
@@ -3408,11 +3412,19 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       parameters: {
         label: "參數",
-        helpText: "輸入參數——定義形如：{name: {type: \"string\", description: \"...\"}}"
+        helpText: "模型呼叫工具時提供的內容：每個參數一行，包括類型、說明以及是否必填"
       },
       outputSchema: {
         label: "輸出 Schema",
         helpText: "用於驗證的輸出結構（可選）"
+      },
+      binding: {
+        label: "綁定",
+        helpText: "選擇本軟體套件（或自訂套件所自訂的應用程式）的一個操作（屬於物件或頂層）或流程，再把它的每個輸入對應為常數、上方的某個參數或目前使用者。"
+      },
+      effect: {
+        label: "影響",
+        helpText: "綁定流程時必填，綁定動作時不允許填寫。read：呼叫不會變更任何資料，本套件的流程無需詢問即可執行。write：每次呼叫都要等待當事人確認。"
       }
     }
   },
@@ -3464,11 +3476,21 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       tools: {
         label: "工具",
-        helpText: "工具名（支援萬用字元：action_*）"
+        helpText: "工具名，每項一個（物件上的操作寫作 action_<object>__<action>）"
       },
       context: {
         label: "上下文包",
         helpText: "此技能使用的上下文包（填名稱）。工具中須包含 get_record_context。透過 MCP 呼叫時，提示詞可額外接收一個可選的記錄 ID"
+      },
+      answersFrom: {
+        label: "作答依據",
+        helpText: "存放作答依據原文的物件和欄位。設定後，產品內助理在檢索或讀過這些原文之前不會給出答覆。工具中須包含 search_knowledge"
+      },
+      "answersFrom.object": {
+        label: "物件"
+      },
+      "answersFrom.fields": {
+        label: "原文欄位"
       },
       triggerConditions: {
         label: "觸發條件",

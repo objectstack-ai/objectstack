@@ -3387,6 +3387,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       schemas: {
         label: "参数 / 返回结构",
         description: "工具接收的输入与输出形态"
+      },
+      binding: {
+        label: "绑定",
+        description: "工具运行的操作或流程（必填）：本软件包声明的，或者对于应用定制包中的工具，该应用声明的。"
       }
     },
     fields: {
@@ -3408,11 +3412,19 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       parameters: {
         label: "参数",
-        helpText: "输入参数——定义形如：{name: {type: \"string\", description: \"...\"}}"
+        helpText: "模型调用工具时提供的内容：每个参数一行，包括类型、说明以及是否必填"
       },
       outputSchema: {
         label: "输出 Schema",
         helpText: "用于校验的输出结构（可选）"
+      },
+      binding: {
+        label: "绑定",
+        helpText: "选择本软件包（或定制包所定制的应用）的一个操作（属于对象或顶层）或流程，再把它的每个输入映射为常量、上方的某个参数或当前用户。"
+      },
+      effect: {
+        label: "影响",
+        helpText: "绑定流程时必填，绑定动作时不允许填写。read：调用不会改动任何数据，本包的流程无需询问即可运行。write：每次调用都要等待当事人确认。"
       }
     }
   },
@@ -3464,11 +3476,21 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       tools: {
         label: "工具",
-        helpText: "工具名（支持通配符：action_*）"
+        helpText: "工具名，每项一个（对象上的操作写作 action_<object>__<action>）"
       },
       context: {
         label: "上下文包",
         helpText: "此技能使用的上下文包（填名称）。工具中须包含 get_record_context。通过 MCP 调用时，提示词可额外接收一个可选的记录 ID"
+      },
+      answersFrom: {
+        label: "作答依据",
+        helpText: "存放作答依据原文的对象和字段。设置后，产品内助手在检索或读过这些原文之前不会给出答复。工具中须包含 search_knowledge"
+      },
+      "answersFrom.object": {
+        label: "对象"
+      },
+      "answersFrom.fields": {
+        label: "原文字段"
       },
       triggerConditions: {
         label: "触发条件",

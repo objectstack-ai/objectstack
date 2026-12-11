@@ -113,7 +113,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "Gestor",
-        help: "O gestor direto deste usuário. Forma a cadeia hierárquica que o escopo de hierarquia `own_and_reports` percorre."
+        help: "O gestor direto deste usuário. Forma a cadeia hierárquica que o roteamento de aprovações e o acesso dos gestores aos registros seguem."
       },
       primary_business_unit_id: {
         label: "Unidade de negócios principal",
@@ -158,7 +158,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "Convide alguém pelo endereço de e-mail. A pessoa entra nesta organização com a função escolhida quando aceita o convite.",
         successMessage: "Convite enviado para {{ result.email }}",
         outcomeMessages: {
-          sent: "Convite enviado para {{ result.email }}",
+          sent: "Convite criado para {{ result.email }}. O e-mail está sendo enviado; o status de entrega aparece no convite.",
           link_only: "Convite criado para {{ result.email }}. O e-mail não está configurado neste servidor, portanto nenhuma mensagem foi enviada. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
         },
         notices: {
@@ -177,6 +177,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
               member: "Membro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidade de negócio",
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+          },
+          positions: {
+            label: "Cargos",
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
@@ -215,6 +223,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "Conjunto de permissões",
             helpText: "Opcional. Concede este conjunto de permissões ao novo usuário, para que ele possa abrir seus apps no primeiro login."
+          },
+          position: {
+            label: "Cargo",
+            helpText: "Opcional. O cargo que este usuário ocupa desde o início. Etapas de aprovação e regras de compartilhamento que citam um cargo alcançam apenas quem o ocupa."
           }
         },
         resultDialog: {
@@ -223,7 +235,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "E-mail",
             "user.phoneNumber": "Número de telefone",
-            permissionSet: "Conjunto de permissões",
+            permissionSetLabel: "Conjunto de permissões",
+            positionLabel: "Cargo",
             temporaryPassword: "Senha temporária: copie-a agora, ela é mostrada apenas uma vez e nunca é armazenada"
           }
         }
@@ -318,14 +331,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "Personificar usuário",
-        confirmText: "Iniciar uma sessão de personificação para este usuário? Use apenas em casos legítimos de suporte — as ações serão registradas.",
-        successMessage: "Personificando o usuário agora"
-      },
       set_user_manager: {
         label: "Definir gestor",
-        description: "Defina o gestor deste usuário. A cadeia hierárquica orienta o roteamento de aprovações e o escopo de registros own_and_reports.",
+        description: "Defina o gestor deste usuário. A cadeia hierárquica decide quem aprova as solicitações deste usuário e permite que os gestores vejam os registros de quem se reporta a eles.",
         successMessage: "Gestor atualizado",
         params: {
           managerId: {
@@ -334,9 +342,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      impersonate_user: {
+        label: "Personificar usuário",
+        confirmText: "Iniciar uma sessão de personificação para este usuário? Use apenas em casos legítimos de suporte — as ações serão registradas.",
+        successMessage: "Personificando o usuário agora"
+      },
       remove_user_manager: {
         label: "Remover gestor",
-        confirmText: "Remover o gestor deste usuário? Ele não se reportará a ninguém até que um gestor seja definido novamente; o roteamento de aprovações e o escopo de registros own_and_reports acompanham a mudança.",
+        confirmText: "Remover o gestor deste usuário? Ele não se reportará a ninguém até que um gestor seja definido novamente; o roteamento de aprovações e os registros que seus gestores podem ver acompanham a mudança.",
         successMessage: "Gestor removido"
       },
       list_platform_admins: {
@@ -501,7 +514,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Motivo da revogação",
-        help: "Por que a sessão foi revogada (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, password_reset, …)."
+        help: "Por que a sessão foi revogada (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, …)."
       },
       sso_provider_id: {
         label: "Provedor de SSO",
@@ -732,7 +745,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "Convide alguém pelo endereço de e-mail. A pessoa entra nesta organização com a função escolhida quando aceita o convite.",
         successMessage: "Convite enviado para {{ result.email }}",
         outcomeMessages: {
-          sent: "Convite enviado para {{ result.email }}",
+          sent: "Convite criado para {{ result.email }}. O e-mail está sendo enviado; o status de entrega aparece no convite.",
           link_only: "Convite criado para {{ result.email }}. O e-mail não está configurado neste servidor, portanto nenhuma mensagem foi enviada. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
         },
         notices: {
@@ -751,6 +764,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
               member: "Membro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidade de negócio",
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+          },
+          positions: {
+            label: "Cargos",
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
@@ -844,7 +865,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "Convide alguém pelo endereço de e-mail. A pessoa entra nesta organização com a função escolhida quando aceita o convite.",
         successMessage: "Convite enviado para {{ result.email }}",
         outcomeMessages: {
-          sent: "Convite enviado para {{ result.email }}",
+          sent: "Convite criado para {{ result.email }}. O e-mail está sendo enviado; o status de entrega aparece no convite.",
           link_only: "Convite criado para {{ result.email }}. O e-mail não está configurado neste servidor, portanto nenhuma mensagem foi enviada. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
         },
         notices: {
@@ -863,6 +884,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
               member: "Membro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidade de negócio",
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+          },
+          positions: {
+            label: "Cargos",
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
@@ -957,6 +986,20 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Equipe",
         help: "Equipe opcional a atribuir quando o convite for aceito"
       },
+      delivery_status: {
+        label: "Entrega do e-mail",
+        help: "O que aconteceu com o e-mail do convite: “Enviando” até o servidor de e-mail responder e, depois, “Enviado” ou “Falhou”. Se falhou, reenvie o convite ou copie o link do convite e compartilhe-o de outra forma.",
+        options: {
+          sending: "Enviando",
+          sent: "Enviado",
+          failed: "Falhou",
+          not_sent: "Não enviado (o e-mail não está configurado)"
+        }
+      },
+      delivery_error: {
+        label: "Motivo da falha no envio",
+        help: "O motivo informado pelo servidor de e-mail para o e-mail do convite não ter sido enviado. Fica vazio, a menos que “Entrega do e-mail” mostre “Falhou”."
+      },
       business_unit_id: {
         label: "Unidade de negócios de destino",
         help: "Unidade de negócios em que o convidado é colocado ao aceitar. Deve estar dentro da subárvore delegada ao emissor."
@@ -1002,7 +1045,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "Convide alguém pelo endereço de e-mail. A pessoa entra nesta organização com a função escolhida quando aceita o convite.",
         successMessage: "Convite enviado para {{ result.email }}",
         outcomeMessages: {
-          sent: "Convite enviado para {{ result.email }}",
+          sent: "Convite criado para {{ result.email }}. O e-mail está sendo enviado; o status de entrega aparece no convite.",
           link_only: "Convite criado para {{ result.email }}. O e-mail não está configurado neste servidor, portanto nenhuma mensagem foi enviada. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
         },
         notices: {
@@ -1021,6 +1064,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
               member: "Membro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidade de negócio",
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+          },
+          positions: {
+            label: "Cargos",
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
@@ -1035,7 +1086,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         description: "Reenviar o convite para {{ record.email }}? A data de expiração recomeça, e um convite que já expirou é substituído por um novo.",
         successMessage: "Convite reenviado",
         outcomeMessages: {
-          sent: "Convite reenviado para {{ result.email }}",
+          sent: "Convite renovado para {{ result.email }}. O e-mail está sendo enviado; o status de entrega aparece no convite.",
           link_only: "Convite renovado para {{ result.email }}. O e-mail não está configurado neste servidor, portanto nenhuma mensagem foi enviada. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
         },
         notices: {
@@ -1055,6 +1106,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
             acceptUrl: "Link do convite"
           }
         }
+      },
+      admit_invitation: {
+        label: "Adicionar diretamente à organização",
+        confirmText: "Para quem já se cadastrou com este endereço ({{ record.email }}). Primeiro, confirme que quem cadastrou esta conta é a pessoa que você convidou. Ela entra nesta organização com a função do convite, e o convite é marcado como aceito. A entrada na organização não altera o status de verificação do endereço dela; ela terá acesso depois de entrar novamente. Se ainda não houver conta com este endereço, use “Criar usuário”.",
+        successMessage: "{{ result.email }} foi adicionado à organização. O acesso fica disponível depois de entrar novamente."
       },
       accept_invitation: {
         label: "Aceitar convite",
@@ -1094,11 +1150,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "Por organização"
-      },
       all_teams: {
         label: "Todas"
+      },
+      by_org: {
+        label: "Por organização"
       }
     },
     _actions: {
@@ -1230,7 +1286,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "Organograma"
+        label: "Organograma",
+        emptyState: {
+          title: "Ainda não há unidades de negócios",
+          message: "Unidades de negócios são suas divisões, departamentos e escritórios. Adicione primeiro a unidade do topo e depois as que ficam abaixo dela; assim as regras de compartilhamento poderão compartilhar registros com uma unidade e as unidades abaixo dela."
+        }
       },
       active: {
         label: "Ativas"
@@ -1309,7 +1369,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         help: "Usuário proprietário desta chave de API"
       },
       active_organization_id: {
-        label: "Organização ativa",
+        label: "Organização",
         help: "Organização em que esta chave se autentica — herdada de quem a criou e estabelecida como a organização ativa da solicitação"
       },
       scopes: {
@@ -1328,9 +1388,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "Motivo da revogação",
-        help: "Por que a chave foi revogada, quando isso decide quem pode restaurá-la. Redefinição de senha pelo administrador: somente um administrador da plataforma pode restaurar a chave. Fim da associação à organização: o proprietário saiu da organização e ninguém pode restaurar a chave; um membro cria uma nova. Suspensa por um administrador: um administrador da plataforma revogou uma chave que não é dele, e somente um administrador da plataforma pode restaurá-la. Desativada pelo diretório: o diretório da organização (SCIM) desativou ou excluiu o proprietário, e ninguém pode restaurar a chave, nem mesmo depois que o proprietário for reativado; o proprietário cria uma nova. Limpo quando a chave é restaurada. Vazio para uma chave que o proprietário revogou na lista de Chaves de API.",
+        help: "Por que a chave foi revogada, quando isso decide quem pode restaurá-la. Redefinição de senha pelo administrador: somente um administrador da plataforma pode restaurar a chave. Seed de desenvolvimento retirado: um servidor fora do modo de desenvolvimento retirou a chave porque o proprietário ainda tinha a senha do seed de desenvolvimento, e somente um administrador da plataforma pode restaurá-la. Fim da associação à organização: o proprietário saiu da organização e ninguém pode restaurar a chave; um membro cria uma nova. Suspensa por um administrador: um administrador da plataforma revogou uma chave que não é dele, e somente um administrador da plataforma pode restaurá-la. Desativada pelo diretório: o diretório da organização (SCIM) desativou ou excluiu o proprietário, e ninguém pode restaurar a chave, nem mesmo depois que o proprietário for reativado; o proprietário cria uma nova. Limpo quando a chave é restaurada. Vazio para uma chave que o proprietário revogou na lista de Chaves de API.",
         options: {
           admin_password_reset: "Redefinição de senha pelo administrador",
+          dev_seed_retired: "Seed de desenvolvimento retirado",
           organization_membership_ended: "Fim da associação à organização",
           administrator_suspended: "Suspensa por um administrador",
           scim_deactivated: "Desativada pelo diretório"
@@ -4585,9 +4646,6 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Calendários de trabalho",
     description: "Calendários de trabalho: o horário semanal, o fuso horário em que ele vale e até quando os feriados estão mantidos. Prazos contados em tempo útil os leem.",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "Código",
         help: "Código de máquina pelo qual fórmulas, escalonamentos de aprovação e pacotes nomeiam este calendário, por exemplo cn_standard: letras minúsculas, dígitos e sublinhados."
@@ -4638,6 +4696,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "Domingo",
         help: "Períodos de trabalho nesse dia no fuso horário do calendário, HH:mm-HH:mm separados por vírgulas, por exemplo 09:00-12:00, 13:00-18:00. Um período termina depois de começar, no mesmo dia; 24:00 é o término mais tardio. Deixe em branco para um dia de folga."
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {

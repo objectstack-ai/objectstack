@@ -53,6 +53,7 @@ import { ApprovalService } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
 import { ApprovalsTranslations } from './translations/index.js';
 import { relaxTenantColumns } from './pre-18-tenant-column.testkit.js';
+import { reassignSubmitterRefusalUserMessage } from './reassign-refusal-user-message.js';
 
 const SYSTEM = { isSystem: true, positions: [], permissions: [] } as any;
 
@@ -564,6 +565,93 @@ describe('[#25573] excludeSubmitter keeps the submitter from approving their own
           + 'cannot approve it. Another approver on the step decides it; if you hold the only slot, reassign it to someone else.',
       });
       expect(sent.filter((e) => e.source?.id === excluded.id && e.topic === 'approval.comment')).toEqual([]);
+    });
+  });
+
+  // The reassign door's refusal of a target that hands the request back to
+  // its submitter, as the administrator reads it: the error's `userMessage`,
+  // in the caller's language, naming the submitter by display name and never
+  // by id, saying why and what to do. The `message` keeps its English (the
+  // address included) for the developer and the log.
+  describe('the reassign refusal of the submitter, in the administrator\'s language', () => {
+    const DISPLAY_NAME = 'Zhang San';
+    let localized: ApprovalService;
+    const refusalOf = (requestId: string, to: string, actorId: string, context: any): Promise<any> =>
+      localized.reassign(requestId, { actorId, to } as any, context).then(
+        () => { throw new Error('expected a refusal'); }, (err) => err);
+    const otherAdmin = as('u_owner', ORG, ['organization_admin']);
+    const submitterAdmin = {
+      userId: 'u_sub', tenantId: ORG,
+      positions: ['category_manager', 'buyer', 'treasury'], permissions: ['organization_admin'],
+    } as any;
+
+    beforeAll(async () => {
+      await engine.update('sys_user', { id: 'u_sub', name: DISPLAY_NAME }, { context: SYSTEM } as any);
+      const i18n = createMemoryI18n();
+      for (const [locale, data] of Object.entries(ApprovalsTranslations)) {
+        i18n.loadTranslations(locale, data as Record<string, unknown>);
+      }
+      localized = new ApprovalService({
+        engine: engine as any,
+        clock: { now: () => new Date(now += 1000) },
+        logger: { warn: () => {}, info: () => {}, error: () => {}, debug: () => {} } as any,
+        i18nServiceSource: () => i18n,
+      });
+    });
+    afterAll(async () => {
+      await engine.update('sys_user', { id: 'u_sub', name: 'u_sub' }, { context: SYSTEM } as any);
+    });
+
+    it('excludeSubmitter: the refusal names the submitter in each console locale; the message is unchanged', async () => {
+      const row = await open('reassign_i18n', [{ type: 'user', value: 'u_bob' }], ON);
+      const bob = as('u_bob', ORG);
+      const expected: Record<string, string> = {
+        'zh-CN': '不能转签给提交人Zhang San：这一审批步骤不允许提交人审批自己的请求。请选择其他人。',
+        'ja-JP': 'このリクエストを申請者のZhang Sanさんに再割り当てすることはできません。この承認ステップでは、申請者が自分のリクエストを承認できません。他の人を選んでください。',
+        'es-ES': 'No puede reasignar esta solicitud a la persona que la envió, Zhang San: este paso de aprobación no permite que quien envía una solicitud la apruebe. Elija a otra persona.',
+        en: 'You cannot reassign this request to its submitter, Zhang San: this approval step does not let the submitter approve their own request. Choose someone else.',
+      };
+      for (const [locale, text] of Object.entries(expected)) {
+        for (const to of ['u_sub', 'u_sub@example.com']) {
+          const err = await refusalOf(row.id, to, 'u_bob', { ...bob, locale });
+          expect(err.userMessage, `${locale} ${to}`).toBe(text);
+          expect(err.userMessage).not.toContain('u_sub');
+          expect(err.message).toBe(`VALIDATION_FAILED: cannot reassign to '${to}' — it names the request's submitter, `
+            + 'and this approval step sets excludeSubmitter, so the submitter cannot approve it. The request and its '
+            + 'approvers are unchanged. Reassign to someone else.');
+        }
+      }
+      // A caller who asked in no language, on a service with no i18n, reads the English.
+      await expect(svc.reassign(row.id, { actorId: 'u_bob', to: 'u_sub' } as any, bob))
+        .rejects.toMatchObject({ userMessage: expected.en });
+      expect((await svc.getRequest(row.id, SYSTEM))?.pending_approvers).toEqual(['u_bob']);
+    });
+
+    it('excludeSubmitter: a position only the submitter holds is named, and so is its holder', async () => {
+      const row = await open('reassign_i18n_position', [{ type: 'user', value: 'u_bob' }], ON);
+      const err = await refusalOf(row.id, 'position:category_manager', 'u_bob', { ...as('u_bob', ORG), locale: 'zh-CN' });
+      expect(err.userMessage).toBe('不能转签给岗位「category_manager」：本组织中只有提交人Zhang San担任该岗位，'
+        + '而这一审批步骤不允许提交人审批自己的请求。请选择其他人。');
+      expect(err.message).toMatch(/^VALIDATION_FAILED: cannot reassign to 'position:category_manager' — the only holder/);
+    });
+
+    it('the override: another administrator is told why, and the submitter-administrator is spoken to', async () => {
+      const row = await open('reassign_i18n_override', [{ type: 'user', value: 'u_bob' }]);
+      const other = await refusalOf(row.id, 'u_sub', 'u_owner', { ...otherAdmin, locale: 'zh-CN' });
+      expect(other.userMessage).toBe('不能转签给提交人Zhang San：以管理员身份转签时，不能把请求交给提交它的人。请选择其他人。');
+      expect(other.message).toMatch(/^VALIDATION_FAILED: cannot reassign to 'u_sub' — it names the request's submitter, and a reassign made through/);
+      const own = await refusalOf(row.id, 'position:buyer', 'u_sub', { ...submitterAdmin, locale: 'zh-CN' });
+      expect(own.userMessage).toBe('此请求由您提交，且您担任岗位「buyer」，因此不能以管理员身份把它转签给该岗位。请选择一位不是提交人的人。');
+      const ownEn = await refusalOf(row.id, 'u_sub', 'u_sub', { ...submitterAdmin, locale: 'en' });
+      expect(ownEn.userMessage).toBe('You submitted this request, so you cannot reassign it to yourself through the '
+        + 'administrator override. Choose someone who did not submit it.');
+      expect((await svc.getRequest(row.id, SYSTEM))?.pending_approvers).toEqual(['u_bob']);
+    });
+
+    it('a submitter whose name cannot be read is "the submitter", never an id', () => {
+      expect(reassignSubmitterRefusalUserMessage('excludeSubmitter', {}, undefined)).toBe('You cannot reassign this '
+        + 'request to its submitter: this approval step does not let the submitter approve their own request. '
+        + 'Choose someone else.');
     });
   });
 });

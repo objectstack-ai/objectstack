@@ -113,7 +113,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "マネージャー",
-        help: "このユーザーの直属のマネージャー。`own_and_reports` 階層スコープがたどるレポートラインを形成します。"
+        help: "このユーザーの直属のマネージャー。承認ルーティングとマネージャーによる部下のレコード閲覧は、このレポートラインに従います。"
       },
       primary_business_unit_id: {
         label: "主所属ビジネスユニット",
@@ -158,7 +158,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         description: "メールアドレスを指定して招待します。招待が承諾されると、選択したロールでこの組織に参加します。",
         successMessage: "{{ result.email }} に招待を送信しました",
         outcomeMessages: {
-          sent: "{{ result.email }} に招待を送信しました",
+          sent: "{{ result.email }} への招待を作成しました。メールを送信中です。送信結果は招待レコードで確認できます。",
           link_only: "{{ result.email }} の招待を作成しました。このサーバーではメールが設定されていないため、メールは配信されていません。招待の承諾には確認済みのメールアドレスが必要です。メールがない場合、承諾できるのはソーシャルまたは SSO サインインでアドレスが確認される招待者だけです。それ以外の方は、プラットフォーム管理者がアカウントを作成してください。"
         },
         notices: {
@@ -177,6 +177,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
               member: "メンバー",
               external: "外部メンバー"
             }
+          },
+          businessUnitId: {
+            label: "事業部門",
+            helpText: "任意。招待を承諾したときに所属する事業部門です。1つ以上の役職と一緒に選択してください。あなたが人員を配置できる部門のみ表示されます。"
+          },
+          positions: {
+            label: "役職",
+            helpText: "任意。招待を承諾したときに就く役職です。事業部門と一緒に選択してください。あなたが割り当てられる役職のみ表示されます。"
           }
         }
       },
@@ -215,6 +223,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "権限セット",
             helpText: "任意。この権限セットを新しいユーザーに付与し、初回サインインから自分のアプリを開けるようにします。"
+          },
+          position: {
+            label: "役職",
+            helpText: "任意。このユーザーが作成時から就く役職です。役職を指定した承認ステップや共有ルールは、その役職の担当者にしか届きません。"
           }
         },
         resultDialog: {
@@ -223,7 +235,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "メールアドレス",
             "user.phoneNumber": "電話番号",
-            permissionSet: "権限セット",
+            permissionSetLabel: "権限セット",
+            positionLabel: "役職",
             temporaryPassword: "一時パスワード：今すぐコピーしてください。表示は一度きりで、保存されません"
           }
         }
@@ -318,14 +331,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "代理ログイン",
-        confirmText: "このユーザーとして代理ログインを開始しますか？正当なサポート対応時のみ使用してください。操作は監査ログに記録されます。",
-        successMessage: "代理ログイン中"
-      },
       set_user_manager: {
         label: "マネージャーを設定",
-        description: "このユーザーのマネージャーを設定します。レポートラインは承認ルーティングと own_and_reports のレコード範囲を決定します。",
+        description: "このユーザーのマネージャーを設定します。レポートラインによって、このユーザーの申請を誰が承認するかが決まり、マネージャーは部下のレコードを閲覧できるようになります。",
         successMessage: "マネージャーを更新しました",
         params: {
           managerId: {
@@ -334,9 +342,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      impersonate_user: {
+        label: "代理ログイン",
+        confirmText: "このユーザーとして代理ログインを開始しますか？正当なサポート対応時のみ使用してください。操作は監査ログに記録されます。",
+        successMessage: "代理ログイン中"
+      },
       remove_user_manager: {
         label: "マネージャーを解除",
-        confirmText: "このユーザーのマネージャーを解除しますか?マネージャーを再設定するまで、このユーザーには報告先がありません。承認ルーティングと own_and_reports レコードスコープもこの変更に従います。",
+        confirmText: "このユーザーのマネージャーを解除しますか？マネージャーを再設定するまで、このユーザーには報告先がありません。承認ルーティングとマネージャーが閲覧できるレコードもこの変更に従います。",
         successMessage: "マネージャーを解除しました"
       },
       list_platform_admins: {
@@ -501,7 +514,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "失効理由",
-        help: "セッションが失効した理由（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、password_reset など）。"
+        help: "セッションが失効した理由（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、dev_seed_retired、password_reset など）。"
       },
       sso_provider_id: {
         label: "SSO プロバイダー",
@@ -732,7 +745,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         description: "メールアドレスを指定して招待します。招待が承諾されると、選択したロールでこの組織に参加します。",
         successMessage: "{{ result.email }} に招待を送信しました",
         outcomeMessages: {
-          sent: "{{ result.email }} に招待を送信しました",
+          sent: "{{ result.email }} への招待を作成しました。メールを送信中です。送信結果は招待レコードで確認できます。",
           link_only: "{{ result.email }} の招待を作成しました。このサーバーではメールが設定されていないため、メールは配信されていません。招待の承諾には確認済みのメールアドレスが必要です。メールがない場合、承諾できるのはソーシャルまたは SSO サインインでアドレスが確認される招待者だけです。それ以外の方は、プラットフォーム管理者がアカウントを作成してください。"
         },
         notices: {
@@ -751,6 +764,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
               member: "メンバー",
               external: "外部メンバー"
             }
+          },
+          businessUnitId: {
+            label: "事業部門",
+            helpText: "任意。招待を承諾したときに所属する事業部門です。1つ以上の役職と一緒に選択してください。あなたが人員を配置できる部門のみ表示されます。"
+          },
+          positions: {
+            label: "役職",
+            helpText: "任意。招待を承諾したときに就く役職です。事業部門と一緒に選択してください。あなたが割り当てられる役職のみ表示されます。"
           }
         }
       },
@@ -844,7 +865,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         description: "メールアドレスを指定して招待します。招待が承諾されると、選択したロールでこの組織に参加します。",
         successMessage: "{{ result.email }} に招待を送信しました",
         outcomeMessages: {
-          sent: "{{ result.email }} に招待を送信しました",
+          sent: "{{ result.email }} への招待を作成しました。メールを送信中です。送信結果は招待レコードで確認できます。",
           link_only: "{{ result.email }} の招待を作成しました。このサーバーではメールが設定されていないため、メールは配信されていません。招待の承諾には確認済みのメールアドレスが必要です。メールがない場合、承諾できるのはソーシャルまたは SSO サインインでアドレスが確認される招待者だけです。それ以外の方は、プラットフォーム管理者がアカウントを作成してください。"
         },
         notices: {
@@ -863,6 +884,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
               member: "メンバー",
               external: "外部メンバー"
             }
+          },
+          businessUnitId: {
+            label: "事業部門",
+            helpText: "任意。招待を承諾したときに所属する事業部門です。1つ以上の役職と一緒に選択してください。あなたが人員を配置できる部門のみ表示されます。"
+          },
+          positions: {
+            label: "役職",
+            helpText: "任意。招待を承諾したときに就く役職です。事業部門と一緒に選択してください。あなたが割り当てられる役職のみ表示されます。"
           }
         }
       },
@@ -957,9 +986,23 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "チーム",
         help: "承認時に割り当てるオプションのチーム"
       },
+      delivery_status: {
+        label: "メール送信状況",
+        help: "招待メールの送信状況です。メールサーバーが応答するまでは「送信中」、その後「送信済み」または「送信失敗」になります。送信に失敗した場合は、招待を再送信するか、招待リンクをコピーして別の方法で共有してください。",
+        options: {
+          sending: "送信中",
+          sent: "送信済み",
+          failed: "送信失敗",
+          not_sent: "未送信（メール未設定）"
+        }
+      },
+      delivery_error: {
+        label: "送信失敗の理由",
+        help: "招待メールを送信できなかった理由（メールサーバーの応答）です。「メール送信状況」が「送信失敗」の場合のみ値が入ります。"
+      },
       business_unit_id: {
         label: "配属先ビジネスユニット",
-        help: "承認時に招待されたユーザーが配属されるビジネスユニット。発行者の委任されたサブツリー内にある必要があります。"
+        help: "承認時に招待されたユーザーが配属されるビジネスユニット。発行者の委任されたサブツリー内にある必要があります。保留中の招待の配属先になっているビジネスユニットは、その招待を取り消すか別のユニットに変更するまで削除できません。承認済み、辞退済み、取り消し済み、期限切れの招待は削除を妨げません。"
       },
       positions: {
         label: "配属先ポジション",
@@ -1002,7 +1045,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         description: "メールアドレスを指定して招待します。招待が承諾されると、選択したロールでこの組織に参加します。",
         successMessage: "{{ result.email }} に招待を送信しました",
         outcomeMessages: {
-          sent: "{{ result.email }} に招待を送信しました",
+          sent: "{{ result.email }} への招待を作成しました。メールを送信中です。送信結果は招待レコードで確認できます。",
           link_only: "{{ result.email }} の招待を作成しました。このサーバーではメールが設定されていないため、メールは配信されていません。招待の承諾には確認済みのメールアドレスが必要です。メールがない場合、承諾できるのはソーシャルまたは SSO サインインでアドレスが確認される招待者だけです。それ以外の方は、プラットフォーム管理者がアカウントを作成してください。"
         },
         notices: {
@@ -1021,6 +1064,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
               member: "メンバー",
               external: "外部メンバー"
             }
+          },
+          businessUnitId: {
+            label: "事業部門",
+            helpText: "任意。招待を承諾したときに所属する事業部門です。1つ以上の役職と一緒に選択してください。あなたが人員を配置できる部門のみ表示されます。"
+          },
+          positions: {
+            label: "役職",
+            helpText: "任意。招待を承諾したときに就く役職です。事業部門と一緒に選択してください。あなたが割り当てられる役職のみ表示されます。"
           }
         }
       },
@@ -1035,7 +1086,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         description: "{{ record.email }} に招待を再送しますか？有効期限は改めて始まります。すでに期限切れの招待は新しい招待に置き換えられます。",
         successMessage: "招待を再送しました",
         outcomeMessages: {
-          sent: "{{ result.email }} に招待を再送しました",
+          sent: "{{ result.email }} への招待を更新しました。メールを送信中です。送信結果は招待レコードで確認できます。",
           link_only: "{{ result.email }} の招待を更新しました。このサーバーではメールが設定されていないため、メールは配信されていません。招待の承諾には確認済みのメールアドレスが必要です。メールがない場合、承諾できるのはソーシャルまたは SSO サインインでアドレスが確認される招待者だけです。それ以外の方は、プラットフォーム管理者がアカウントを作成してください。"
         },
         notices: {
@@ -1055,6 +1106,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
             acceptUrl: "招待リンク"
           }
         }
+      },
+      admit_invitation: {
+        label: "組織に直接追加",
+        confirmText: "このアドレス（{{ record.email }}）ですでにアカウントを登録した人が対象です。まず、このアカウントを登録したのが招待した本人であることを確認してください。確認すると、相手は招待のロールでこの組織に参加し、招待は承認済みになります。参加しても相手のアドレスの確認状態は変わらず、再度サインインすると組織に入れます。このアドレスのアカウントがまだない場合は、「ユーザーを作成」を使ってください。",
+        successMessage: "{{ result.email }} を組織に追加しました。再度サインインすると組織に入れます。"
       },
       accept_invitation: {
         label: "招待を受諾",
@@ -1094,11 +1150,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "組織別"
-      },
       all_teams: {
         label: "すべて"
+      },
+      by_org: {
+        label: "組織別"
       }
     },
     _actions: {
@@ -1188,7 +1244,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       parent_business_unit_id: {
         label: "親ビジネスユニット",
-        help: "組織ツリーの自己参照。null = テナントのルート。子ユニットが残っているユニットは、子ユニットを別の親に付け替えるか削除するまで削除できません。"
+        help: "組織ツリーの自己参照。null = テナントのルート。ユニット自身やその配下のユニットを親にすることはできません。子ユニットが残っているユニットは、子ユニットを別の親に付け替えるか削除するまで削除できません。"
       },
       timezone: {
         label: "タイムゾーン",
@@ -1230,7 +1286,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "組織図"
+        label: "組織図",
+        emptyState: {
+          title: "ビジネスユニットはまだありません",
+          message: "ビジネスユニットは事業部・部門・拠点のことです。最上位のユニットを先に追加し、その下のユニットを続けて追加します。共有ルールで、あるユニットとその配下のユニットにレコードを共有できるようになります。"
+        }
       },
       active: {
         label: "有効"
@@ -1309,7 +1369,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "この API キーを所有するユーザー"
       },
       active_organization_id: {
-        label: "アクティブ組織",
+        label: "所属組織",
         help: "このキーが認証する組織 — 作成時に発行者から継承され、リクエストのアクティブ組織として確立されます"
       },
       scopes: {
@@ -1328,9 +1388,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "失効理由",
-        help: "キーが失効した理由で、誰が復元できるかを左右する場合に記録されます。管理者によるパスワードの強制リセット：キーを復元できるのはプラットフォーム管理者のみです。組織メンバーシップの終了：所有者が組織を離れたため、誰もキーを復元できません。組織のメンバーが新しいキーを作成します。管理者による一時停止：プラットフォーム管理者が自分のものではないキーを失効させたため、キーを復元できるのはプラットフォーム管理者のみです。ディレクトリによる無効化：組織のディレクトリ（SCIM）が所有者を無効化または削除したため、所有者が再有効化された後も含め、誰もキーを復元できません。所有者が新しいキーを作成します。キーを復元するとクリアされます。所有者が API キー一覧から失効させたキーでは空です。",
+        help: "キーが失効した理由で、誰が復元できるかを左右する場合に記録されます。管理者によるパスワードの強制リセット：キーを復元できるのはプラットフォーム管理者のみです。開発用シードの廃止：開発モード以外で起動したサーバーが、所有者がまだ開発用シードのパスワードを使っていたためキーを廃止しました。キーを復元できるのはプラットフォーム管理者のみです。組織メンバーシップの終了：所有者が組織を離れたため、誰もキーを復元できません。組織のメンバーが新しいキーを作成します。管理者による一時停止：プラットフォーム管理者が自分のものではないキーを失効させたため、キーを復元できるのはプラットフォーム管理者のみです。ディレクトリによる無効化：組織のディレクトリ（SCIM）が所有者を無効化または削除したため、所有者が再有効化された後も含め、誰もキーを復元できません。所有者が新しいキーを作成します。キーを復元するとクリアされます。所有者が API キー一覧から失効させたキーでは空です。",
         options: {
           admin_password_reset: "管理者によるパスワードの強制リセット",
+          dev_seed_retired: "開発用シードの廃止",
           organization_membership_ended: "組織メンバーシップの終了",
           administrator_suspended: "管理者による一時停止",
           scim_deactivated: "ディレクトリによる無効化"
@@ -4585,9 +4646,6 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "稼働カレンダー",
     description: "稼働カレンダー：週ごとの稼働時間、その時間帯の基準となるタイムゾーン、祝日をどこまで登録済みか。稼働時間で数える期日はこれを参照します。",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "コード",
         help: "数式、承認エスカレーション、パッケージがこのカレンダーを指すときの機械コード（例: cn_standard）。英小文字、数字、アンダースコアのみ使用できます。"
@@ -4638,6 +4696,9 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "日曜日",
         help: "その日の稼働時間帯（カレンダーのタイムゾーン基準）。HH:mm-HH:mm 形式をカンマで区切ります。例: 09:00-12:00, 13:00-18:00。時間帯は同じ日の中で開始より後に終わる必要があり、最も遅い終了は 24:00 です。休みの日は空欄にします。"
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {

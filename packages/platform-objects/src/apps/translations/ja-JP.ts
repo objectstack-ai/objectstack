@@ -39,9 +39,7 @@ export const jaJP: TranslationData = {
         nav_account_menu_setup: { label: 'セットアップ' },
         nav_account_profile: { label: 'プロフィール' },
         nav_account_preferences: { label: '設定' },
-        nav_account_notifications: { label: '通知' },
         nav_account_notification_settings: { label: '通知設定' },
-        nav_account_approvals: { label: '承認待ち' },
         nav_account_memberships: { label: '所属組織' },
         nav_account_linked: { label: '連携アカウント' },
         nav_account_sessions: { label: 'アクティブセッション' },
@@ -100,7 +98,9 @@ export const jaJP: TranslationData = {
         nav_api_keys: { label: 'API キー' },
         nav_access_directory: { label: '役職と権限' },
 
-        nav_approvals_inbox: { label: '承認センター' },
+        // Approvals: the engine's tables, kept as the admin view. The inbox left
+        // Setup for the approvals app; its key is tombstoned in
+        // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'リクエスト' },
         nav_approval_actions: { label: 'アクション履歴' },
         nav_approval_delegations: { label: '委任 (不在時)' },
@@ -151,7 +151,6 @@ export const jaJP: TranslationData = {
         group_overview: { label: '概要' },
         nav_app_builder: { label: 'アプリビルダー' },
         nav_metadata_directory: { label: 'すべてのメタデータタイプ' },
-        nav_packages: { label: 'パッケージ' },
         group_data_model: { label: 'データモデル' },
         nav_objects: { label: 'オブジェクト' },
         group_ux: { label: 'ユーザー体験' },
@@ -260,12 +259,12 @@ export const jaJP: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: 'クラウド接続',
-      subtitle:
+      description:
         'このランタイムを ObjectStack コントロールプレーンに接続すると、組織のプライベートパッケージを閲覧してここにインストールできます。',
     },
     connect_agent: {
       label: 'AI アシスタントを接続',
-      subtitle: 'Claude や Doubao などの AI アシスタントから、このシステムのデータを調べたり用事を済ませたりできます。',
+      description: 'Claude や Doubao などの AI アシスタントから、このシステムのデータを調べたり用事を済ませたりできます。',
     },
     authorized_assistants: {
       label: '承認済みの AI アシスタント',
@@ -275,5 +274,6 @@ export const jaJP: TranslationData = {
     // Platform record pages (#15743) -- see `en.ts` for the key set.
     sys_user_detail: { label: 'ユーザー' },
     sys_organization_detail: { label: '組織' },
+    workbench_home: { label: 'ホーム' },
   },
 };

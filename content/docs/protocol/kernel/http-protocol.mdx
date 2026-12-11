@@ -1375,10 +1375,11 @@ declaration to shadow a built-in route:
 | `type: 'object_operation'` | delegated to the same `callData` binding that serves `/api/v1/data/{object}` — byte-identical `data` |
 | `type: 'flow'` | delegated to the same automation pipeline as `POST /api/v1/automation/{name}/trigger` — the same execution context builder, the same `execute` call, and **the same response contract**: a refused or failed run is classified into the same real status codes (404, a stored flow with no `start` node included, as it is never armed / 409 `FLOW_DISABLED` / 422 `FLOW_INPUT_SCHEMA_INVALID` / 400 `FLOW_FAILED`), from one shared definition all three flow doors read. Branch on the status and `error.code`, never on an inner success flag |
 | `authRequired: true` (or omitted) + anonymous caller | `401` `UNAUTHENTICATED`, the same envelope every seam answers |
-| `rateLimit` armed and exhausted | `429` + `Retry-After`, never with a cache directive |
+| `rateLimit` armed and exhausted | `429` + `Retry-After`, never with a cache directive from the endpoint (a credentialed request's answer carries the door's rule, below) |
 | `cacheTtlSeconds: 30` on a successful GET | `Cache-Control: private, max-age=30` — `private` is a security rule, not tuning: any response can be RLS-trimmed |
 | `cacheTtlSeconds: 0` | `Cache-Control: no-store` |
-| an error answer (401/429/5xx) | never carries `Cache-Control`, and `outputMapping` is never applied to it |
+| an error answer (401/429/5xx) | carries no `Cache-Control` from the endpoint's policy, and `outputMapping` is never applied to it |
+| any answer under the API namespace to a request carrying `Cookie`, `Authorization`, `X-Api-Key` or `X-Admin-Session-Token` | `Cache-Control: private, no-store` and a `Vary` naming the credential headers, whatever the endpoint declares — an explicit `public`, `private` or `no-store` the answer already carries is kept, and a `304` is left as sent ([HARDENING.md § Authenticated answers](https://github.com/objectstack-ai/objectstack/blob/main/docs/HARDENING.md#authenticated-answers-are-private-to-the-caller)) |
 
 ### What an unmatched request answers
 

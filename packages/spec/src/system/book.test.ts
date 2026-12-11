@@ -10,6 +10,8 @@ import {
   audienceAllows,
   resolveBookClaimedDocs,
   resolveDocAudiences,
+  resolveDocAudienceReader,
+  resolveBookPlacement,
   docAudienceAllows,
   ResolvedEntrySchema,
   ResolvedGroupSchema,
@@ -376,6 +378,173 @@ describe('resolveBookTree — a doc a sibling book claims is not this book\'s or
   });
 });
 
+// Ruling 7511624561 on ADR-0046 §6.2.1 / ADR-0048 §3.3: a package-scoped book
+// prefers its own package's doc of a name over the environment's package-less
+// entry of that name, in pinned pages and in derived membership; the entry
+// appears in a book only where none of its packages ships that name.
+describe('resolveBookTree — a package scope prefers its own doc over the environment\'s entry of a name', () => {
+  const alpha: ResolverDoc = { name: 'shared_doc', label: 'alpha doc', packageId: 'com.qa.alpha' };
+  const beta: ResolverDoc = { name: 'shared_doc', label: 'beta doc', packageId: 'com.qa.beta' };
+  const entry: ResolverDoc = { name: 'shared_doc', label: 'environment doc' };
+  const labels = (tree: ResolvedBook) =>
+    Object.fromEntries(tree.groups.map((g) => [g.key, g.entries.map((e) => e.label ?? e.doc)]));
+  const pinBook = (pages: Book['groups'][number]['pages']): Book => ({
+    name: 'alpha_manual',
+    groups: [{ key: 'start', label: 'Start', pages }],
+  });
+
+  for (const [order, corpus] of [
+    ['entry listed last', [alpha, entry]],
+    ['entry listed first', [entry, alpha]],
+  ] as const) {
+    it(`a string pin resolves to the scope's own doc (${order})`, () => {
+      expect(labels(resolveBookTree(pinBook(['shared_doc']), [...corpus], 'com.qa.alpha'))).toEqual({
+        start: ['alpha doc'],
+      });
+    });
+
+    it(`a { doc } pin resolves to the scope's own doc (${order})`, () => {
+      const tree = resolveBookTree(pinBook([{ doc: 'shared_doc', badge: 'new' }]), [...corpus], 'com.qa.alpha');
+      expect(tree.groups[0].entries).toEqual([{ doc: 'shared_doc', label: 'alpha doc', description: undefined, badge: 'new', icon: undefined }]);
+    });
+
+    it(`derived membership lists the name once, as the scope's own doc (${order})`, () => {
+      const tree = resolveBookTree(deriveImplicitPackageBook('com.qa.alpha', 'Alpha'), [...corpus]);
+      expect(labels(tree)).toEqual({ all: ['alpha doc'] });
+    });
+
+    it(`the '...' rest lists the name once, as the scope's own doc (${order})`, () => {
+      const book: Book = { name: 'alpha_manual', groups: [{ key: 'start', label: 'Start', include: '*', pages: ['...'] }] };
+      expect(labels(resolveBookTree(book, [...corpus], 'com.qa.alpha'))).toEqual({ start: ['alpha doc'] });
+    });
+
+    it(`the Uncategorized orphan pass lists the name once, as the book's own doc (${order})`, () => {
+      const book: Book = { name: 'alpha_manual', groups: [{ key: 'start', label: 'Start', include: 'none_*' }] };
+      expect(labels(resolveBookTree(book, [...corpus], 'com.qa.alpha'))).toEqual({
+        start: [],
+        uncategorized: ['alpha doc'],
+      });
+    });
+
+    it(`explicit placement: the entry's own \`group\` does not add it beside the scope's doc (${order})`, () => {
+      const placed: ResolverDoc = { ...entry, group: 'start' };
+      const book: Book = { name: 'alpha_manual', groups: [{ key: 'start', label: 'Start', include: '*' }] };
+      const list = corpus[0] === entry ? [placed, alpha] : [alpha, placed];
+      expect(labels(resolveBookTree(book, list, 'com.qa.alpha'))).toEqual({ start: ['alpha doc'] });
+    });
+  }
+
+  it('two holders and the entry: each holder\'s book shows its own doc; another scope\'s pin gets the entry', () => {
+    const corpus = [alpha, beta, entry];
+    expect(labels(resolveBookTree(pinBook(['shared_doc']), corpus, 'com.qa.alpha'))).toEqual({ start: ['alpha doc'] });
+    expect(labels(resolveBookTree(pinBook(['shared_doc']), corpus, 'com.qa.beta'))).toEqual({ start: ['beta doc'] });
+    expect(labels(resolveBookTree(pinBook(['shared_doc']), corpus, 'com.qa.gamma'))).toEqual({ start: ['environment doc'] });
+    expect(labels(resolveBookTree(deriveImplicitPackageBook('com.qa.beta'), corpus))).toEqual({ all: ['beta doc'] });
+  });
+
+  it('two holders, no entry: a pin from a third scope still resolves (cross-package pin, unscoped lookup)', () => {
+    expect(labels(resolveBookTree(pinBook(['shared_doc']), [alpha, beta], 'com.qa.gamma'))).toEqual({ start: ['beta doc'] });
+  });
+
+  it('a group\'s own `package` scopes its pins: a cross-package group pin prefers that package\'s doc', () => {
+    const book: Book = {
+      name: 'alpha_manual',
+      groups: [{ key: 'beta', label: 'Beta', package: 'com.qa.beta', pages: ['shared_doc'] }],
+    };
+    expect(labels(resolveBookTree(book, [beta, entry, alpha], 'com.qa.alpha'))).toEqual({ beta: ['beta doc'] });
+  });
+
+  it('as intended: a non-holder package\'s implicit book still lists the entry (no own doc of the name)', () => {
+    const tree = resolveBookTree(deriveImplicitPackageBook('com.qa.beta', 'Beta'), [alpha, entry]);
+    expect(labels(tree)).toEqual({ all: ['environment doc'] });
+  });
+
+  it('a book with no package scope has no own doc to yield to: one doc per name, the package-less one, in either order', () => {
+    const unscoped: Book = { name: 'shared_manual', groups: [{ key: 'pins', label: 'Pins', pages: ['shared_doc'] }] };
+    expect(labels(resolveBookTree(unscoped, [alpha, entry]))).toEqual({ pins: ['environment doc'] });
+    expect(labels(resolveBookTree(unscoped, [entry, alpha]))).toEqual({ pins: ['environment doc'] });
+    const derived: Book = { name: 'shared_manual', groups: [{ key: 'all', label: 'All', include: '*' }] };
+    expect(labels(resolveBookTree(derived, [alpha, entry]))).toEqual({ all: ['environment doc'] });
+    expect(labels(resolveBookTree(derived, [entry, alpha]))).toEqual({ all: ['environment doc'] });
+  });
+
+  // The book's packages are judged as ONE set: a group scoped to a package
+  // that ships no doc of the name does not take the environment's entry in
+  // place of the book's own doc, whatever order the groups come in.
+  describe('a book whose groups carry different package scopes', () => {
+    const groupsIn = (order: 'non-holder first' | 'own first'): Book['groups'] => {
+      const other = { key: 'beta', label: 'Beta', package: 'com.qa.beta', include: '*' };
+      const own = { key: 'own', label: 'Own', include: '*' };
+      return order === 'non-holder first' ? [other, own] : [own, other];
+    };
+
+    for (const order of ['non-holder first', 'own first'] as const) {
+      for (const [listed, corpus] of [
+        ['entry listed last', [alpha, entry]],
+        ['entry listed first', [entry, alpha]],
+      ] as const) {
+        it(`derived membership: the name is the book's own doc (${order}, ${listed})`, () => {
+          const book: Book = { name: 'alpha_manual', groups: groupsIn(order) };
+          expect(labels(resolveBookTree(book, [...corpus], 'com.qa.alpha'))).toEqual({ beta: [], own: ['alpha doc'] });
+        });
+
+        it(`the '...' rest: the name is the book's own doc (${order}, ${listed})`, () => {
+          const book: Book = {
+            name: 'alpha_manual',
+            groups: groupsIn(order).map((g) => ({ ...g, pages: ['...'] })),
+          };
+          expect(labels(resolveBookTree(book, [...corpus], 'com.qa.alpha'))).toEqual({ beta: [], own: ['alpha doc'] });
+        });
+
+        it(`explicit placement: the entry's own \`group\` does not place it in the non-holder group (${order}, ${listed})`, () => {
+          const placed: ResolverDoc = { ...entry, group: 'beta' };
+          const list = corpus[0] === entry ? [placed, alpha] : [alpha, placed];
+          const book: Book = { name: 'alpha_manual', groups: groupsIn(order).map((g) => ({ ...g, include: 'none_*' })) };
+          expect(labels(resolveBookTree(book, list, 'com.qa.alpha'))).toEqual({
+            beta: [],
+            own: [],
+            uncategorized: ['alpha doc'],
+          });
+        });
+      }
+    }
+
+    it('the orphan pass: the entry is no orphan of a book one of whose packages stamps the name', () => {
+      const book: Book = {
+        name: 'gamma_manual',
+        groups: [{ key: 'alpha', label: 'Alpha', package: 'com.qa.alpha', include: 'none_*' }],
+      };
+      expect(labels(resolveBookTree(book, [entry, alpha], 'com.qa.gamma'))).toEqual({
+        alpha: [],
+        uncategorized: ['alpha doc'],
+      });
+    });
+
+    it('CONTROL: where none of the book\'s packages ships the name, the entry is the book\'s doc of it', () => {
+      const book: Book = { name: 'gamma_manual', groups: groupsIn('non-holder first') };
+      expect(labels(resolveBookTree(book, [alpha, entry], 'com.qa.gamma'))).toEqual({ beta: ['environment doc'], own: [] });
+    });
+
+    it('a pin keeps the per-scope order: a non-holder group\'s pin reads the package-less doc', () => {
+      const book: Book = {
+        name: 'alpha_manual',
+        groups: [{ key: 'beta', label: 'Beta', package: 'com.qa.beta', pages: ['shared_doc'] }],
+      };
+      expect(labels(resolveBookTree(book, [alpha, entry], 'com.qa.alpha'))).toEqual({ beta: ['environment doc'] });
+    });
+  });
+
+  // The pin lookup's second step: a book of a package that ships no doc of
+  // the name reads the package-less doc before any other package's.
+  it('a third package\'s book pinning the name reads the package-less doc, not another package\'s', () => {
+    for (const corpus of [[alpha, entry], [entry, alpha], [alpha, beta, entry], [entry, beta, alpha]]) {
+      expect(labels(resolveBookTree(pinBook(['shared_doc']), corpus, 'com.qa.gamma'))).toEqual({ start: ['environment doc'] });
+      const tree = resolveBookTree(pinBook([{ doc: 'shared_doc' }]), corpus, 'com.qa.gamma');
+      expect(tree.groups[0].entries[0].label).toBe('environment doc');
+    }
+  });
+});
+
 describe('deriveImplicitPackageBook + audience', () => {
   it('synthesizes a one-group book including every doc of the package', () => {
     const book = deriveImplicitPackageBook('app_todo', 'Todo');
@@ -524,6 +693,173 @@ describe('resolveDocAudiences — union over claiming books (§6.7)', () => {
   it('an unknown doc (absent from the corpus map) gets the org default', () => {
     expect(docAudienceAllows(undefined, { authenticated: true })).toBe(true);
     expect(docAudienceAllows(undefined, { authenticated: false })).toBe(false);
+  });
+});
+
+describe('resolveDocAudienceReader — a book\'s audience claim reaches only the doc it resolves to (§6.7)', () => {
+  const PKG = 'com.qa.alpha';
+  const NAME = 'shared_doc';
+  const own: ResolverDoc = { name: NAME, label: 'alpha doc', packageId: PKG };
+  const environments: ResolverDoc = { name: NAME, label: 'environment doc' };
+  const pinning = (audience: Book['audience'], packageId?: string, name = 'alpha_manual'): Book & { packageId?: string } => ({
+    name, audience, groups: [{ key: 'start', label: 'Start', pages: [NAME] }], ...(packageId ? { packageId } : {}),
+  });
+  const anonymous = { authenticated: false };
+  const member = { authenticated: true, permissionSets: [], systemPermissions: [] };
+  const orders: Array<[string, ResolverDoc[]]> = [
+    ['package doc listed first', [own, environments]],
+    ['environment doc listed first', [environments, own]],
+  ];
+
+  it.each(orders)('a package book\'s public claim reaches only its own package\'s doc (%s)', (_, corpus) => {
+    const reader = resolveDocAudienceReader([pinning('public', PKG)], corpus, anonymous);
+    expect(reader.doc({ name: NAME, packageId: PKG })).toBe(true);
+    expect(reader.doc({ name: NAME })).toBe(false);
+    expect(reader.doc({ name: NAME, packageId: null })).toBe(false);
+    // The bare address serves the environment's own doc.
+    expect(reader.address(NAME)).toBe(false);
+    // The book's tree lists its own package's doc, never the namesake.
+    expect(resolveBookTree(pinning('public', PKG), corpus, PKG).groups[0]!.entries).toEqual([
+      { doc: NAME, label: 'alpha doc', description: undefined },
+    ]);
+  });
+
+  it.each(orders)('a package book\'s rule claims its own package\'s doc of a shared name, not the namesake (%s)', (_, corpus) => {
+    const book = { name: 'alpha_manual', audience: 'public' as const, packageId: PKG, groups: [{ key: 'all', label: 'All', include: 'shared_*' }] };
+    const reader = resolveDocAudienceReader([book], corpus, anonymous);
+    expect([reader.doc({ name: NAME, packageId: PKG }), reader.doc({ name: NAME })]).toEqual([true, false]);
+    expect(resolveBookTree(book, corpus, PKG).groups[0]!.entries.map((e) => e.label)).toEqual(['alpha doc']);
+  });
+
+  it('the environment\'s own doc, absent from the corpus, is judged as its own: unclaimed, so org', () => {
+    const reader = resolveDocAudienceReader([pinning('public', PKG)], [own], anonymous);
+    expect(reader.doc({ name: NAME })).toBe(false);
+    expect(reader.doc({ name: NAME, packageId: PKG })).toBe(true);
+  });
+
+  it.each(orders)('an environment book\'s gate on its own doc is not opened by a package book claiming the name (%s)', (_, corpus) => {
+    const books = [pinning('org', PKG), pinning({ permissionSet: 'env_ops' }, undefined, 'env_manual')];
+    const reader = resolveDocAudienceReader(books, corpus, member);
+    expect(reader.doc({ name: NAME })).toBe(false);
+    expect(reader.address(NAME)).toBe(false);
+    expect(reader.doc({ name: NAME, packageId: PKG })).toBe(true);
+    // The name's union is the union over both docs, as before.
+    expect(resolveDocAudiences(books, corpus).get(NAME)).toEqual(['org', { permissionSet: 'env_ops' }]);
+    expect(reader.name(NAME)).toBe(true);
+  });
+
+  it('a verdict never admits what the name\'s union refuses', () => {
+    // A package-gated doc served without its stamp is not opened by being unclaimed.
+    const reader = resolveDocAudienceReader([pinning({ permissionSet: 'alpha_ops' }, PKG)], [own], member);
+    expect(reader.doc({ name: NAME, packageId: PKG })).toBe(false);
+    expect(reader.doc({ name: NAME })).toBe(false);
+  });
+
+  it('CONTROL: with no namesake, a package book\'s claim and the bare address read the package\'s doc', () => {
+    const reader = resolveDocAudienceReader([pinning('public', PKG)], [own], anonymous);
+    expect([reader.doc({ name: NAME, packageId: PKG }), reader.address(NAME), reader.name(NAME)]).toEqual([true, true, true]);
+    // A name the corpus does not hold reads org.
+    expect(reader.address('missing_doc')).toBe(false);
+    expect(resolveDocAudienceReader([], [], member).address('missing_doc')).toBe(true);
+  });
+
+  it.each([
+    ['pinned page', { key: 'uncategorized', label: 'Misc', pages: [NAME] }],
+    ['include rule', { key: 'uncategorized', label: 'Misc', include: NAME }],
+  ])('a group keyed `uncategorized` (%s) claims nothing, on every reading of the claim', (_, group) => {
+    const book = { name: 'alpha_manual', audience: 'public' as const, packageId: PKG, groups: [group] };
+    const corpus = [own];
+    // The tree still places the doc; the claim and the audience do not move.
+    expect(resolveBookTree(book, corpus, PKG).groups.map((g) => g.entries.map((e) => e.doc))).toEqual([[NAME]]);
+    expect([...resolveBookClaimedDocs(book, corpus, PKG)]).toEqual([]);
+    expect(resolveDocAudiences([book], corpus).get(NAME)).toEqual(['org']);
+    const reader = resolveDocAudienceReader([book], corpus, anonymous);
+    expect([reader.doc({ name: NAME, packageId: PKG }), reader.address(NAME), reader.name(NAME)]).toEqual([false, false, false]);
+  });
+});
+
+describe('a book\'s claim is the docs its tree places, for every book BookSchema accepts (§6.7)', () => {
+  const PKG = 'com.qa.alpha';
+  const corpus: ResolverDoc[] = [
+    { name: 'a_one', label: 'a one', packageId: PKG },
+    { name: 'b_one', label: 'b one', packageId: PKG },
+  ];
+  const anonymous = { authenticated: false };
+  const SHAPES: Array<[string, Book['groups']]> = [
+    ['two rule groups sharing a key', [
+      { key: 'k', label: 'First', include: 'a_*' },
+      { key: 'k', label: 'Second', include: 'b_*' },
+    ]],
+    ['two rule groups sharing a key, the second matching nothing', [
+      { key: 'k', label: 'First', include: 'a_*' },
+      { key: 'k', label: 'Second', include: 'z_*' },
+    ]],
+    ['two pinned groups sharing a key', [
+      { key: 'k', label: 'First', pages: ['a_one'] },
+      { key: 'k', label: 'Second', pages: ['b_one'] },
+    ]],
+    ['a rule group and a pinned group sharing a key', [
+      { key: 'k', label: 'First', include: 'a_*' },
+      { key: 'k', label: 'Second', pages: ['b_one', '...'] },
+    ]],
+    ['a pinned group and a rule group sharing a key', [
+      { key: 'k', label: 'First', pages: ['b_one'] },
+      { key: 'k', label: 'Second', include: 'a_*' },
+    ]],
+    ['a rule group keyed `uncategorized` beside a rule group', [
+      { key: 'uncategorized', label: 'Shelf', include: 'a_*' },
+      { key: 'k', label: 'Second', include: 'b_*' },
+    ]],
+  ];
+
+  /** The names the tree places outside every group keyed `uncategorized` — read off the tree alone. */
+  const treeClaims = (book: Book): string[] =>
+    resolveBookTree(book, corpus, PKG).groups
+      .filter((g) => g.key !== 'uncategorized')
+      .flatMap((g) => g.entries.flatMap((e) => (e.doc ? [e.doc] : [])));
+
+  it.each(SHAPES)('%s: the claimed names, the claimed docs and the audiences are the tree\'s', (_, groups) => {
+    const authored = { name: 'manual', audience: 'public' as const, groups };
+    // The authored book is schema-valid; the resolver reads it with its stamped package.
+    expect(BookSchema.safeParse(authored).success).toBe(true);
+    const book = { ...authored, packageId: PKG };
+    const placed = treeClaims(book);
+    expect([...resolveBookClaimedDocs(book, corpus, PKG)].sort()).toEqual([...new Set(placed)].sort());
+    // The claimed docs are the docs the tree's claimed entries stand for.
+    const placement = resolveBookPlacement(book, corpus, PKG);
+    const standFor = placement.tree.groups
+      .filter((g) => g.key !== 'uncategorized')
+      .flatMap((g) => g.entries.map((e) => placement.docOf(e)))
+      .filter((d): d is ResolverDoc => d !== undefined);
+    expect(new Set([...placement.pages.values()].flat())).toEqual(new Set(standFor));
+    // Each doc's audience: `public` exactly where the tree places it as claimed, else `org`.
+    const audiences = resolveDocAudiences([book], corpus);
+    const reader = resolveDocAudienceReader([book], corpus, anonymous);
+    for (const d of corpus) {
+      const claimed = placed.includes(d.name);
+      expect([d.name, audiences.get(d.name)]).toEqual([d.name, [claimed ? 'public' : 'org']]);
+      expect([d.name, reader.doc(d), reader.name(d.name)]).toEqual([d.name, claimed, claimed]);
+    }
+  });
+
+  it('the doc a shadowed rule group selected stays `org`; the one the tree shows turns `public`', () => {
+    const book = { name: 'manual', audience: 'public' as const, packageId: PKG, groups: SHAPES[0]![1] };
+    expect(treeClaims(book)).not.toContain('a_one');
+    expect(resolveDocAudiences([book], corpus).get('a_one')).toEqual(['org']);
+    expect(resolveDocAudiences([book], corpus).get('b_one')).toEqual(['public']);
+  });
+
+  it('an entry stands for the doc its book resolved, also where the book places it without claiming', () => {
+    const namesake: ResolverDoc = { name: 'a_one', label: 'other a one', packageId: 'com.qa.beta' };
+    const docsWithNamesake = [namesake, ...corpus];
+    for (const book of [
+      deriveImplicitPackageBook(PKG),
+      { name: 'shelf', packageId: PKG, groups: [{ key: 'uncategorized', label: 'Shelf', pages: ['a_one'] }] },
+    ]) {
+      const placement = resolveBookPlacement(book, docsWithNamesake, PKG);
+      const entry = placement.tree.groups.flatMap((g) => g.entries).find((e) => e.doc === 'a_one')!;
+      expect([book.name, placement.docOf(entry)]).toEqual([book.name, corpus[0]]);
+    }
   });
 });
 

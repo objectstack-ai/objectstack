@@ -339,10 +339,12 @@ import {
 import { buildPluginList, type PluginListHost } from './auth-manager-plugin-list.js';
 import { resolveTurnstileKeys } from './turnstile-sign-up.js';
 import { publicBaseUrlOf } from './public-base-url.js';
+import { publicPasswordLength } from './public-password-length.js';
 import { assertTrustedAppSchemes, registeredAppSchemesOf } from './one-time-token-handoff.js';
 import type { MintScimConnectionCredentialInput, MintedScimConnectionCredential } from './scim-connection-service.js';
 import type { OrganizationBoundaryJudge } from './scim-group-projection.js';
 import type { OidcAuthorizeGateAnswer, OidcAuthorizeGateRefusal } from './oauth-authorize-refusal.js';
+import { SignUpOfferResolver, type SignUpOfferOption } from './sign-up-offer.js';
 
 /**
  * Detect WebContainer (StackBlitz) environment.
@@ -887,6 +889,29 @@ export interface AuthManagerOptions extends Partial<AuthConfig> {
    * login page and the sign-in checks read, is never failed by it.
    */
   organizationEditions?: (request: { acceptLanguage?: string }) => readonly OrganizationEditionChoice[];
+
+  /**
+   * What an account created on this deployment gets, for the register page
+   * to say under its title. `getPublicConfig()` calls it per request with
+   * that request's `accept-language` header and serves the answer as
+   * `features.signUpOffer`, title and lines exactly as returned, so the host
+   * resolves its own copy in the request language (objectui is a
+   * product-neutral renderer and carries no product words). Unset, or
+   * answering `undefined`, serves no offer and the register page is
+   * unchanged.
+   *
+   * Display text only: nothing in this package reads it to change behaviour.
+   * The answer is checked against the public contract
+   * (`features.signUpOffer`: a non-blank title and one to three non-blank
+   * lines, each at most 40 characters) before it is served. An answer that fails it, an option that
+   * throws, or one that answers a promise (the option is synchronous) serves
+   * no offer and is reported once at `error` naming this option and the
+   * first issue (a throw by its error class, its message in the log meta; at
+   * most 32 distinct failures per process): the rest of the public config,
+   * which the login page and the sign-in checks read, is never failed by it.
+   * See `./sign-up-offer.ts`.
+   */
+  signUpOffer?: SignUpOfferOption;
 
   /**
    * [objectstack#40089] This host serves its own organization entries in the
@@ -3206,6 +3231,9 @@ export class AuthManager {
    * exactly the deployments where sign-up would not mail either. [#30107]
    * `getPublicConfig()`'s `features.emailDelivery` serves the same answer, so
    * the forgot-password page stops saying a reset link was sent where none is.
+   * [#40439] Public because the user-import door asks it as well: `auth-plugin.ts`
+   * wires `IdentityImportDeps.emailServiceAvailable` here, so an import on a
+   * deployment that does not deliver mail hands out one-time passwords.
    *
    * ⛔ An implementation WITHOUT the member is NOT live: the contract says an
    * absent member is unknown, and the flow asking — a success answer that only
@@ -3214,7 +3242,7 @@ export class AuthManager {
    * "a service object is wired" — true on every default boot, whose transport
    * logs instead of sending. A throwing member is unknown too.
    */
-  private isEmailDeliveryLive(): boolean {
+  public isEmailDeliveryLive(): boolean {
     const email = this.getEmailService();
     if (!email || typeof email.isConfigured !== 'function') return false;
     try {
@@ -5967,6 +5995,20 @@ export class AuthManager {
   private readonly reportedOrganizationEditionFailures = new Set<string>();
 
   /**
+   * The host's `signUpOffer` option, resolved per request and checked against
+   * the public contract, its failures reported once (`./sign-up-offer.ts`).
+   * Read through getters, so the config assigned later in the constructor is
+   * the one it sees.
+   */
+  private readonly signUpOfferResolver = new SignUpOfferResolver(
+    () => this.config.signUpOffer,
+    (message, meta) => {
+      if (this.config.logger) this.audienceLogError(message, meta);
+      else console.error(message, meta);
+    },
+  );
+
+  /**
    * The organization-create choices the host declares for this request, checked
    * against the public contract (`features.organizationEditions`, unique
    * `edition` values included). `undefined` when the host declares none, so the
@@ -6110,6 +6152,10 @@ export class AuthManager {
         audience.posture,
         emailPasswordConfig.requireEmailVerification,
       ),
+      // The length range the password doors enforce, read the way better-auth
+      // resolves it, so the console forms state and check the real rule
+      // (`public-password-length.ts`).
+      ...publicPasswordLength(emailPasswordConfig),
     };
 
     // Extract enabled features
@@ -6162,6 +6208,7 @@ export class AuthManager {
 
     const turnstileKeys = resolveTurnstileKeys();
     const organizationEditions = this.resolveOrganizationEditions(request);
+    const signUpOffer = this.signUpOfferResolver.resolve(acceptLanguageHeader(request));
 
     // [#7481, maintainer ruling 2026-08-11] `passkeys` / `magicLink` are
     // deliberately NOT advertised here — see PUBLIC_AUTH_FEATURES_NOT_ADVERTISED
@@ -6271,6 +6318,11 @@ export class AuthManager {
       // served only when it declares some (registered in
       // PUBLIC_AUTH_CONFIG_NON_FLAG_KEYS); absent, the door takes no edition.
       ...(organizationEditions ? { organizationEditions } : {}),
+      // What an account created here gets, the host's title and lines as
+      // given, served only when it sets one (registered in
+      // PUBLIC_AUTH_CONFIG_NON_FLAG_KEYS); absent, the register page is
+      // unchanged.
+      ...(signUpOffer ? { signUpOffer } : {}),
     };
 
     // Dev-only login hint (15.1 third-party eval): the empty-DB auto-seeded

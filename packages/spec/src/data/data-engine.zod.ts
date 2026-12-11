@@ -1109,10 +1109,38 @@ function foldQueryTransportBag(
   // vocabulary, so the parse is done here instead.
   const parsed = QueryAstWithCountSchema.safeParse(bag);
   if (!parsed.success) {
-    for (const issue of parsed.error.issues) ctx.addIssue({ ...issue, path: [...issue.path] });
+    for (const issue of parsed.error.issues) {
+      ctx.addIssue({ ...issue, path: pathAsSent(issue.path, input, bag, slotParam) });
+    }
     return z.NEVER;
   }
   return parsed.data;
+}
+
+/**
+ * An AST issue's path, re-rooted at the key the caller sent the slot under.
+ *
+ * The AST parse runs over the FOLDED bag, so an issue inside a slot that
+ * arrived under a transport spelling (`$filter`, `filter`, `$top`, …) comes
+ * back rooted at the canonical key (`where`, `limit`, …), a key the caller's
+ * body does not have. Read against that body, the path walked to `undefined`,
+ * and the boundary mapper (`zodIssuesToFields`) reported a present value of
+ * the wrong kind as `required`, at a field the caller never wrote. The head is
+ * re-rooted only while the folded slot still holds the value the caller sent:
+ * a value the lowering replaced (a `FilterArray`, a sort record, a numeric
+ * string) has a shape of its own, which the rest of the path describes.
+ */
+function pathAsSent(
+  path: readonly PropertyKey[],
+  input: Record<string, unknown>,
+  bag: Record<string, unknown>,
+  slotParam: (canonical: string) => string,
+): PropertyKey[] {
+  const [head, ...rest] = path;
+  if (typeof head !== 'string') return [...path];
+  const sent = slotParam(head);
+  if (sent === head || !Object.prototype.hasOwnProperty.call(input, sent)) return [...path];
+  return bag[head] === input[sent] ? [sent, ...rest] : [...path];
 }
 
 /**

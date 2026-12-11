@@ -56,29 +56,73 @@ describe('AutomationEngine', () => {
     });
 
     describe('Execution-log ring buffer (P1-2)', () => {
+        // [#38905 item 4] The ring is the run module's private state, so each
+        // case reads it through the engine's public run reads and never
+        // through a field.
+        const trivial = (name: string) => ({
+            name,
+            label: name,
+            type: 'autolaunched',
+            nodes: [
+                { id: 'start', type: 'start', label: 'Start' },
+                { id: 'end', type: 'end', label: 'End' },
+            ],
+            edges: [{ id: 'e1', source: 'start', target: 'end' }],
+        });
+        const ledgerWithRead = () => ({
+            claim: async () => true,
+            read: async () => null,
+        });
+
         it('defaults the cap to DEFAULT_MAX_EXECUTION_LOG_SIZE', () => {
             const e = new AutomationEngine(createTestLogger());
             expect(DEFAULT_MAX_EXECUTION_LOG_SIZE).toBeGreaterThan(0);
-            expect((e as unknown as { maxLogSize: number }).maxLogSize).toBe(
-                DEFAULT_MAX_EXECUTION_LOG_SIZE,
-            );
+            // With a ledger that reads and no store cap, the missed-run bound
+            // IS the ring's bound — the one public read of it.
+            e.setFlowDispatchStore(ledgerWithRead() as never);
+            expect(e.missedRunLimit()).toBe(DEFAULT_MAX_EXECUTION_LOG_SIZE);
         });
 
         it('honours a configured maxLogSize and evicts oldest beyond it', async () => {
             const e = new AutomationEngine(createTestLogger(), undefined, { maxLogSize: 3 });
-            expect((e as unknown as { maxLogSize: number }).maxLogSize).toBe(3);
+            e.setFlowDispatchStore(ledgerWithRead() as never);
+            expect(e.missedRunLimit()).toBe(3);
 
-            // Drive the private ring buffer directly: push 5, keep newest 3.
-            // `steps` is required on the entry (recordLog folds it into the run
-            // summary, #4354) — an empty log is the honest value for a synthetic
-            // entry that never ran a node.
-            const rec = (e as any).recordLog.bind(e);
-            for (let i = 0; i < 5; i++) {
-                rec({ id: `run_${i}`, flowName: 'f', status: 'success', steps: [] });
+            e.registerFlow('f', trivial('f'));
+            for (let i = 0; i < 5; i++) expect((await e.execute('f')).success).toBe(true);
+            // No store: the ring is the only source, so five runs read back as three.
+            expect(await e.listRuns('f', { limit: 100 })).toHaveLength(3);
+        });
+
+        it('the oldest entry is the one evicted: its run no longer reads back without a store', async () => {
+            const e = new AutomationEngine(createTestLogger(), undefined, { maxLogSize: 2 });
+            e.registerFlow('f', trivial('f'));
+            const ids: string[] = [];
+            for (let i = 0; i < 3; i++) {
+                await e.execute('f');
+                const runs = await e.listRuns('f', { limit: 100 });
+                const fresh = runs.map((r) => r.id).find((id) => !ids.includes(id));
+                ids.push(fresh!);
             }
-            const buf = (e as unknown as { executionLogs: Array<{ id: string }> }).executionLogs;
-            expect(buf).toHaveLength(3);
-            expect(buf.map((l) => l.id)).toEqual(['run_2', 'run_3', 'run_4']);
+            expect(await e.getRun(ids[0])).toBeNull();
+            expect((await e.getRun(ids[1]))?.id).toBe(ids[1]);
+            expect((await e.getRun(ids[2]))?.id).toBe(ids[2]);
+        });
+
+        it('two engines keep two rings: a run of one is never read back from the other', async () => {
+            const a = new AutomationEngine(createTestLogger(), undefined, { maxLogSize: 1 });
+            const b = new AutomationEngine(createTestLogger());
+            a.registerFlow('f', trivial('f'));
+            b.registerFlow('f', trivial('f'));
+            await a.execute('f');
+            const [aRun] = await a.listRuns('f');
+            expect(await b.getRun(aRun.id)).toBeNull();
+            expect(await b.listRuns('f')).toEqual([]);
+            await b.execute('f');
+            await b.execute('f');
+            // b's two runs do not evict a's one: each ring has its own bound.
+            expect((await a.getRun(aRun.id))?.id).toBe(aRun.id);
+            expect(await b.listRuns('f', { limit: 100 })).toHaveLength(2);
         });
     });
 
@@ -3741,5 +3785,942 @@ describe('AutomationEngine - the deployment switch (#17396)', () => {
             expect(Object.keys(row ?? {}), `'${row?.name}' carries no unboundCause`).not.toContain('unboundCause');
         }
         expect(engine.getTriggerBindingAudit(), 'control: the sibling door is empty for the same reason').toHaveLength(0);
+    });
+});
+
+// [#38905 item 3] The node-type registry moved off the engine's own fields into
+// a module each engine builds for itself. Two engines in one process are two
+// hosts (one per tenant or environment is the common embedded shape), so
+// nothing one of them registers, seals or unregisters is the other's.
+describe('#38905 item 3 — each engine owns its node-type registry', () => {
+    /** Logger that records each warn() message. */
+    function warnLogger(warnings: string[]) {
+        const logger: any = {
+            info: () => {},
+            warn: (msg: string) => warnings.push(String(msg)),
+            error: () => {},
+            debug: () => {},
+            child: () => logger,
+        };
+        return logger;
+    }
+
+    const PROBE = 'iso_probe';
+    const probeExecutor = (calls: string[], tag: string, configSchema?: Record<string, unknown>): NodeExecutor => ({
+        type: PROBE,
+        descriptor: defineActionDescriptor({
+            type: PROBE, version: '1.0.0', name: `Probe ${tag}`, category: 'custom', paradigms: ['flow'], source: 'plugin',
+            ...(configSchema ? { configSchema } : {}),
+        }),
+        async execute() { calls.push(tag); return { success: true }; },
+    });
+    const probeFlow = (name: string, type: string, config?: Record<string, unknown>) => ({
+        name,
+        label: name,
+        type: 'autolaunched' as const,
+        nodes: [
+            { id: 'start', type: 'start', label: 'Start' },
+            { id: 'probe', type, label: 'Probe', ...(config ? { config } : {}) },
+            { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [
+            { id: 'e1', source: 'start', target: 'probe' },
+            { id: 'e2', source: 'probe', target: 'end' },
+        ],
+    });
+
+    it('an executor and its descriptor registered on one engine are not on another, and only that engine runs its node', async () => {
+        const calls: string[] = [];
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerNodeExecutor(probeExecutor(calls, 'a'));
+
+        expect(a.getRegisteredNodeTypes()).toContain(PROBE);
+        expect(b.getRegisteredNodeTypes()).not.toContain(PROBE);
+        expect(a.getActionDescriptor(PROBE)?.name).toBe('Probe a');
+        expect(b.getActionDescriptor(PROBE)).toBeUndefined();
+        expect(a.getActionDescriptors().map((d) => d.type)).toContain(PROBE);
+        expect(b.getActionDescriptors().map((d) => d.type)).not.toContain(PROBE);
+
+        a.registerFlow('iso_run', probeFlow('iso_run', PROBE));
+        b.registerFlow('iso_run', probeFlow('iso_run', PROBE));
+        expect((await a.execute('iso_run')).success).toBe(true);
+        expect((await b.execute('iso_run')).success).toBe(false);
+        expect(calls).toEqual(['a']);
+    });
+
+    it('unregistering on one engine leaves the other its executor and descriptor', async () => {
+        const calls: string[] = [];
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerNodeExecutor(probeExecutor(calls, 'a'));
+        b.registerNodeExecutor(probeExecutor(calls, 'b'));
+
+        a.unregisterNodeExecutor(PROBE);
+
+        expect(a.getRegisteredNodeTypes()).not.toContain(PROBE);
+        expect(a.getActionDescriptor(PROBE)).toBeUndefined();
+        expect(b.getRegisteredNodeTypes()).toContain(PROBE);
+        expect(b.getActionDescriptor(PROBE)?.name).toBe('Probe b');
+        b.registerFlow('iso_left', probeFlow('iso_left', PROBE));
+        expect((await b.execute('iso_left')).success).toBe(true);
+        expect(calls).toEqual(['b']);
+    });
+
+    it('an alias is published only on its engine and runs that engine\'s canonical executor', async () => {
+        const calls: string[] = [];
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerNodeExecutor(probeExecutor(calls, 'a'));
+        b.registerNodeExecutor(probeExecutor(calls, 'b'));
+        a.registerNodeAlias('iso_probe_old', PROBE);
+
+        const alias = a.getActionDescriptor('iso_probe_old');
+        expect(alias?.aliasOf).toBe(PROBE);
+        expect(alias?.deprecated).toBe(true);
+        expect(b.getActionDescriptor('iso_probe_old')).toBeUndefined();
+        expect(b.getRegisteredNodeTypes()).not.toContain('iso_probe_old');
+
+        a.registerFlow('iso_alias', probeFlow('iso_alias', 'iso_probe_old'));
+        expect((await a.execute('iso_alias')).success).toBe(true);
+        expect(calls).toEqual(['a']);
+    });
+
+    it('sealing one engine closes only its vocabulary, and only it judges a later registration', () => {
+        const warnA: string[] = [];
+        const warnB: string[] = [];
+        const a = new AutomationEngine(warnLogger(warnA));
+        const b = new AutomationEngine(warnLogger(warnB));
+        a.registerNodeExecutor(probeExecutor([], 'a'));
+
+        expect(a.sealNodeTypeVocabulary()).toEqual([]);
+        expect(a.getSealedNodeTypeVocabulary()).toContain(PROBE);
+        expect(b.getSealedNodeTypeVocabulary()).toBeUndefined();
+
+        a.registerFlow('iso_unknown', probeFlow('iso_unknown', 'iso_nowhere'));
+        b.registerFlow('iso_unknown', probeFlow('iso_unknown', 'iso_nowhere'));
+        const finding = (w: string) => w.includes('no registered executor or descriptor');
+        expect(warnA.filter(finding)).toHaveLength(1);
+        expect(warnB.filter(finding), 'an unsealed engine draws no verdict from an absence').toEqual([]);
+    });
+
+    it('the unknown-type audit reads the engine\'s own executors', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerNodeExecutor(probeExecutor([], 'a'));
+        a.registerFlow('iso_audit', probeFlow('iso_audit', PROBE));
+        b.registerFlow('iso_audit', probeFlow('iso_audit', PROBE));
+
+        expect(a.getUnknownNodeTypeAudit()).toEqual([]);
+        expect(b.getUnknownNodeTypeAudit().map((e) => [e.flowName, e.unknownTypes])).toEqual([['iso_audit', [PROBE]]]);
+    });
+
+    it('a descriptor\'s declared config keys judge a flow only on the engine that registered it', () => {
+        const declared = { type: 'object', properties: { count: { type: 'number' } } };
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerNodeExecutor(probeExecutor([], 'a', declared));
+        b.registerNodeExecutor(probeExecutor([], 'b'));
+
+        expect(() => a.registerFlow('iso_keys', probeFlow('iso_keys', PROBE, { count: 1, bogus: 2 }))).toThrow(/bogus/);
+        expect(() => b.registerFlow('iso_keys', probeFlow('iso_keys', PROBE, { count: 1, bogus: 2 })), 'no configSchema declares nothing').not.toThrow();
+    });
+});
+
+// [#38905 item 3b] The trigger registry, the flow-to-trigger bindings, the
+// connector instances and the connector provider factories moved off the
+// engine's own fields into the module each engine builds for itself. Two
+// engines in one process are two hosts, so nothing one of them registers,
+// binds or unregisters is the other's.
+describe('#38905 item 3b — each engine owns its trigger bindings and connector registries', () => {
+    /** A record-change trigger that records what it was handed and keeps each armed callback. */
+    function recordingTrigger() {
+        const armed = new Map<string, (ctx: unknown) => Promise<unknown>>();
+        const started: string[] = [];
+        const stopped: string[] = [];
+        const trigger = {
+            type: 'record_change',
+            start(binding: { flowName: string }, callback: (ctx: unknown) => Promise<unknown>) {
+                started.push(binding.flowName);
+                armed.set(binding.flowName, callback);
+            },
+            stop(flowName: string) {
+                stopped.push(flowName);
+                armed.delete(flowName);
+            },
+        };
+        return { trigger: trigger as never, armed, started, stopped };
+    }
+
+    /** start (record-after-update on `task`, optionally with a start condition) → end. */
+    const updateFlow = (name: string, condition?: string) => ({
+        name,
+        label: `Label ${name}`,
+        type: 'autolaunched' as const,
+        nodes: [
+            {
+                id: 'start', type: 'start' as const, label: 'Start',
+                config: { objectName: 'task', triggerType: 'record-after-update', ...(condition ? { condition } : {}) },
+            },
+            { id: 'end', type: 'end' as const, label: 'End' },
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'end' }],
+    });
+
+    const connectorDef = (name: string) => ({
+        name,
+        label: name,
+        type: 'api' as const,
+        authentication: { type: 'none' as const },
+        actions: [{ key: 'ping', label: 'Ping', effect: 'read' as const, inputSchema: { type: 'object' } }],
+    });
+
+    it('a trigger registered on one engine binds only that engine\'s flows, and unregistering it unbinds only them', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        const ra = recordingTrigger();
+        a.registerFlow('iso_bound', updateFlow('iso_bound'));
+        b.registerFlow('iso_bound', updateFlow('iso_bound'));
+        // Registered after the flow: the trigger arms the flow already there.
+        a.registerTrigger(ra.trigger);
+
+        expect(a.getRegisteredTriggerTypes()).toEqual(['record_change']);
+        expect(b.getRegisteredTriggerTypes()).toEqual([]);
+        expect(a.getActiveTriggerBindings()).toEqual([{ flowName: 'iso_bound', triggerType: 'record_change' }]);
+        expect(b.getActiveTriggerBindings()).toEqual([]);
+        expect(ra.started).toEqual(['iso_bound']);
+
+        a.unregisterTrigger('record_change');
+        expect(ra.stopped).toEqual(['iso_bound']);
+        expect(a.getActiveTriggerBindings()).toEqual([]);
+        expect(a.getRegisteredTriggerTypes()).toEqual([]);
+    });
+
+    it('unregistering a flow unbinds it from its engine\'s trigger and leaves the other engine\'s binding', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        const ra = recordingTrigger();
+        const rb = recordingTrigger();
+        a.registerTrigger(ra.trigger);
+        b.registerTrigger(rb.trigger);
+        a.registerFlow('iso_unbind', updateFlow('iso_unbind'));
+        b.registerFlow('iso_unbind', updateFlow('iso_unbind'));
+
+        a.unregisterFlow('iso_unbind');
+        expect(ra.stopped).toEqual(['iso_unbind']);
+        expect(rb.stopped).toEqual([]);
+        expect(a.getActiveTriggerBindings()).toEqual([]);
+        expect(b.getActiveTriggerBindings()).toEqual([{ flowName: 'iso_unbind', triggerType: 'record_change' }]);
+    });
+
+    it('the runtime-state rows read the engine\'s own bindings: bound where its trigger armed the flow, unbound with the reason elsewhere', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerTrigger(recordingTrigger().trigger);
+        a.registerFlow('iso_state', updateFlow('iso_state'));
+        b.registerFlow('iso_state', updateFlow('iso_state'));
+
+        const [rowA] = a.getFlowRuntimeStates();
+        const [rowB] = b.getFlowRuntimeStates();
+        expect(rowA).toMatchObject({ name: 'iso_state', enabled: true, bound: true, triggerType: 'record_change', object: 'task' });
+        expect(rowA).not.toHaveProperty('reason');
+        expect(rowB).toMatchObject({ name: 'iso_state', enabled: true, bound: false, triggerType: 'record_change', object: 'task' });
+        expect(rowB.reason).toMatch(/no 'record_change' trigger is registered/);
+        expect(b.getTriggerBindingAudit().map((entry) => entry.flowName)).toEqual(['iso_state']);
+        expect(a.getTriggerBindingAudit()).toEqual([]);
+    });
+
+    it('the record-update preview names a flow only on the engine whose trigger armed it, and only when its start condition holds', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerTrigger(recordingTrigger().trigger);
+        a.registerFlow('iso_preview', updateFlow('iso_preview', "record.status == 'done'"));
+        b.registerFlow('iso_preview', updateFlow('iso_preview', "record.status == 'done'"));
+
+        const done = { object: 'task', previous: { id: 't1', status: 'open' }, record: { id: 't1', status: 'done' } };
+        expect(a.listRecordUpdateStarts(done)).toEqual([{ name: 'iso_preview', label: 'Label iso_preview', startsApproval: false }]);
+        expect(a.listRecordUpdateStarts({ ...done, record: { id: 't1', status: 'open' } })).toEqual([]);
+        expect(b.listRecordUpdateStarts(done)).toEqual([]);
+    });
+
+    it('a trigger-fired run runs the flow on the engine whose trigger armed it', async () => {
+        const a = new AutomationEngine(createTestLogger());
+        const ra = recordingTrigger();
+        a.registerTrigger(ra.trigger);
+        a.registerFlow('iso_fire', updateFlow('iso_fire'));
+
+        const fired = ra.armed.get('iso_fire');
+        expect(fired).toBeDefined();
+        await fired!({ record: { id: 't1' }, object: 'task', event: 'afterUpdate' });
+        const runs = await a.listRuns('iso_fire');
+        expect(runs.map((run) => run.status)).toEqual(['completed']);
+    });
+
+    it('a connector registered on one engine is not on another; degraded, replaced and unregistered there alone', async () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        const ping = async () => ({ pong: true });
+        a.registerConnector(connectorDef('iso_conn'), { ping });
+
+        expect(a.getRegisteredConnectors()).toEqual(['iso_conn']);
+        expect(b.getRegisteredConnectors()).toEqual([]);
+        expect(a.resolveConnectorAction('iso_conn', 'ping')).toBe(ping);
+        expect(b.resolveConnectorAction('iso_conn', 'ping')).toBeUndefined();
+        expect(a.resolveConnectorActionEffect('iso_conn', 'ping')).toBe('read');
+        expect(a.resolveConnectorActionInputSchema('iso_conn', 'ping')).toEqual({ type: 'object' });
+        expect(a.getConnectorOrigin('iso_conn')).toBe('plugin');
+        expect(b.getConnectorOrigin('iso_conn')).toBeUndefined();
+        expect(a.getConnectorDescriptors().map((d) => [d.name, d.state])).toEqual([['iso_conn', 'ready']]);
+        expect(b.getConnectorDescriptors()).toEqual([]);
+
+        // A degraded husk of a declarative instance on the other engine: no
+        // cross-origin collision with the plugin's instance on the first.
+        b.registerDegradedConnector(connectorDef('iso_conn'), 'upstream unreachable', 'declarative');
+        expect(b.getConnectorDegradedReason('iso_conn')).toBe('upstream unreachable');
+        expect(a.getConnectorDegradedReason('iso_conn')).toBeUndefined();
+        expect(b.getConnectorDescriptors().map((d) => [d.name, d.state, d.origin])).toEqual([['iso_conn', 'degraded', 'declarative']]);
+
+        a.unregisterConnector('iso_conn');
+        expect(a.getRegisteredConnectors()).toEqual([]);
+        expect(b.getRegisteredConnectors()).toEqual(['iso_conn']);
+    });
+
+    it('a connector provider and its credential-handle flag are registered and withdrawn on one engine only', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        const factory = (async () => ({ def: connectorDef('x'), handlers: {} })) as never;
+        a.registerConnectorProvider('iso_provider', factory, { credentialHandle: true });
+
+        expect(a.getRegisteredConnectorProviders()).toEqual(['iso_provider']);
+        expect(b.getRegisteredConnectorProviders()).toEqual([]);
+        expect(a.getConnectorProvider('iso_provider')).toBe(factory);
+        expect(b.getConnectorProvider('iso_provider')).toBeUndefined();
+        expect(a.providerAppliesCredentialHandle('iso_provider')).toBe(true);
+        expect(b.providerAppliesCredentialHandle('iso_provider')).toBe(false);
+
+        // Re-registering without the flag withdraws it (ADR-0143 D4).
+        a.registerConnectorProvider('iso_provider', factory);
+        expect(a.providerAppliesCredentialHandle('iso_provider')).toBe(false);
+        a.registerConnectorProvider('iso_provider', factory, { credentialHandle: true });
+        a.unregisterConnectorProvider('iso_provider');
+        expect(a.getRegisteredConnectorProviders()).toEqual([]);
+        expect(a.providerAppliesCredentialHandle('iso_provider')).toBe(false);
+    });
+});
+
+describe('#38905 item 5 — each engine owns its suspensions', () => {
+    /** start → hold (pauses) → end. */
+    const pausingFlow = (name: string) => ({
+        name,
+        label: `Label ${name}`,
+        type: 'autolaunched' as const,
+        nodes: [
+            { id: 'start', type: 'start' as const, label: 'Start' },
+            { id: 'hold', type: 'iso_hold', label: 'Hold' },
+            { id: 'end', type: 'end' as const, label: 'End' },
+        ],
+        edges: [
+            { id: 'e1', source: 'start', target: 'hold' },
+            { id: 'e2', source: 'hold', target: 'end' },
+        ],
+    });
+
+    /** An engine with the pausing node type and the pausing flow, over `store` when given. */
+    function pausingEngine(logger = createTestLogger(), store?: InMemorySuspendedRunStore) {
+        const engine = new AutomationEngine(logger, store);
+        engine.registerNodeExecutor({
+            type: 'iso_hold',
+            descriptor: openPauser('iso_hold'),
+            async execute() { return { success: true, suspend: true, correlation: 'iso' }; },
+        } as unknown as NodeExecutor);
+        engine.registerFlow('iso_pause', pausingFlow('iso_pause'));
+        return engine;
+    }
+
+    /** A store without `claimSuspension`: the advance claim degrades to in-process. */
+    function storeWithoutClaim() {
+        const store = new InMemorySuspendedRunStore();
+        (store as { claimSuspension?: unknown }).claimSuspension = undefined;
+        return store;
+    }
+
+    it('a run parked on one engine is parked on that engine only', async () => {
+        const a = pausingEngine();
+        const b = pausingEngine();
+        const paused = await a.execute('iso_pause');
+        expect(paused.status).toBe('paused');
+        const runId = paused.runId!;
+
+        expect(a.listSuspendedRuns().map((run) => run.runId)).toEqual([runId]);
+        expect(b.listSuspendedRuns()).toEqual([]);
+        expect(await a.hasSuspendedRun(runId)).toBe(true);
+        expect(await b.hasSuspendedRun(runId)).toBe(false);
+        expect((await b.resume(runId)).code).toBe('RUN_NOT_FOUND');
+
+        expect((await a.resume(runId)).success).toBe(true);
+        expect(a.listSuspendedRuns()).toEqual([]);
+    });
+
+    it('the store each engine is constructed with, or later attached, is that engine\'s alone', async () => {
+        const storeA = new InMemorySuspendedRunStore();
+        const storeB = new InMemorySuspendedRunStore();
+        const a = pausingEngine(createTestLogger(), storeA);
+        const b = pausingEngine();
+        b.setSuspendedRunStore(storeB);
+
+        const onA = (await a.execute('iso_pause')).runId!;
+        const onB = (await b.execute('iso_pause')).runId!;
+
+        expect((await storeA.list()).map((run) => run.runId)).toEqual([onA]);
+        expect((await storeB.list()).map((run) => run.runId)).toEqual([onB]);
+        // Read back through each engine's own durable listing, which reads its own store.
+        expect((await a.listSuspendedRunsDurable()).map((run) => run.runId)).toEqual([onA]);
+        expect((await b.listSuspendedRunsDurable()).map((run) => run.runId)).toEqual([onB]);
+    });
+
+    it('each engine says once that its advance claim is in-process only', async () => {
+        const warnsOf = (logger: { warn: ReturnType<typeof vi.fn> }) =>
+            logger.warn.mock.calls.filter((call) => String(call[0]).includes('no cross-replica advance guarantee')).length;
+        const loggerA = { ...createTestLogger(), warn: vi.fn() };
+        const loggerB = { ...createTestLogger(), warn: vi.fn() };
+        const a = pausingEngine(loggerA, storeWithoutClaim());
+        const b = pausingEngine(loggerB, storeWithoutClaim());
+
+        for (let i = 0; i < 2; i++) {
+            const runId = (await a.execute('iso_pause')).runId!;
+            expect((await a.resume(runId)).success).toBe(true);
+        }
+        expect(warnsOf(loggerA), 'said once on the first engine, not once per resume').toBe(1);
+        expect(warnsOf(loggerB), 'nothing said yet on the second engine').toBe(0);
+
+        const runId = (await b.execute('iso_pause')).runId!;
+        expect((await b.resume(runId)).success).toBe(true);
+        expect(warnsOf(loggerB), 'the second engine says it for itself').toBe(1);
+        expect(warnsOf(loggerA)).toBe(1);
+    });
+});
+
+// [#38905 item 6] The logger and the late-set readers moved off the engine's
+// own fields into one `EngineCollaborators` holder each engine builds, and the
+// evaluation members into `FlowEvaluation` over it. Each case reads through the
+// engine's public doors only: a reader set on one engine reaches that engine's
+// runs, after its modules were built, and never another engine's.
+describe('#38905 item 6 — each engine evaluates over its own collaborators', () => {
+    /** start → probe (records the context it runs with) → end, run as the user. */
+    const probeFlow = (name: string) => ({
+        name,
+        label: `Label ${name}`,
+        type: 'autolaunched' as const,
+        runAs: 'user' as const,
+        nodes: [
+            { id: 'start', type: 'start' as const, label: 'Start' },
+            { id: 'probe', type: 'iso_probe', label: 'Probe' },
+            { id: 'end', type: 'end' as const, label: 'End' },
+        ],
+        edges: [
+            { id: 'e1', source: 'start', target: 'probe' },
+            { id: 'e2', source: 'probe', target: 'end' },
+        ],
+    });
+
+    /** An engine with the probe node type and the probe flow, and the contexts the probe saw. */
+    function probingEngine() {
+        const seen: AutomationContext[] = [];
+        const engine = new AutomationEngine(createTestLogger());
+        engine.registerNodeExecutor({
+            type: 'iso_probe',
+            async execute(_node: unknown, _variables: unknown, context: AutomationContext) {
+                seen.push(context);
+                return { success: true };
+            },
+        } as unknown as NodeExecutor);
+        engine.registerFlow('iso_probe_flow', probeFlow('iso_probe_flow'));
+        return { engine, seen };
+    }
+
+    it('a grants and a currency resolver set on one engine reach that engine\'s runs only', async () => {
+        const a = probingEngine();
+        const b = probingEngine();
+        // Set after construction: the run module reads the holder at call time.
+        a.engine.setUserGrantsResolver(async () => ({ positions: ['pos_a'], permissions: ['set_a'] }));
+        a.engine.setTenantCurrencyResolver(() => 'EUR');
+
+        expect((await a.engine.execute('iso_probe_flow', { userId: 'u1', tenantId: 't1' })).success).toBe(true);
+        expect((await b.engine.execute('iso_probe_flow', { userId: 'u1', tenantId: 't1' })).success).toBe(true);
+
+        expect(a.seen).toHaveLength(1);
+        expect(a.seen[0].positions).toEqual(['pos_a']);
+        expect(a.seen[0].permissions).toContain('set_a');
+        expect(a.seen[0].currency).toBe('EUR');
+        expect(b.seen).toHaveLength(1);
+        expect(b.seen[0].positions, 'no resolver on the second engine: nothing resolved').toBeUndefined();
+        expect(b.seen[0].currency).toBeUndefined();
+    });
+
+    it('a function resolver and an organization-locale resolver answer on their own engine only, and detach', async () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        const handler = async () => 'ok';
+        a.setFunctionResolver((name) => (name === 'iso_fn' ? handler : undefined));
+        a.setOrganizationLocaleResolver(async () => 'fr-FR');
+
+        expect(a.resolveFunction('iso_fn')?.handler).toBe(handler);
+        expect(b.resolveFunction('iso_fn')).toBeUndefined();
+        // The extensions module reads the same holder the setter wrote.
+        expect(await a.organizationLocale({ tenantId: 't1' } as AutomationContext)).toBe('fr-FR');
+        expect(await b.organizationLocale({ tenantId: 't1' } as AutomationContext)).toBeUndefined();
+
+        a.setFunctionResolver(null);
+        a.setOrganizationLocaleResolver(null);
+        expect(a.resolveFunction('iso_fn')).toBeUndefined();
+        expect(await a.organizationLocale({ tenantId: 't1' } as AutomationContext)).toBeUndefined();
+    });
+
+    it('an i18n reader set on one engine translates that engine\'s text slots only', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        const key = 'flows.iso_flow.refusals.end.message';
+        a.setI18nServiceSource(() => ({
+            t: (k: string) => (k === key ? 'Traduit' : k),
+            getLocales: () => ['fr-FR'],
+        }));
+        const slot = { key, authored: 'Authored', subject: 'iso slot', shownAs: 'the refusal' };
+        const context = { locale: 'fr-FR' } as AutomationContext;
+
+        expect(a.renderFlowTextSlot(slot, new Map(), context)).toBe('Traduit');
+        expect(b.renderFlowTextSlot(slot, new Map(), context)).toBe('Authored');
+    });
+
+    it('a run\'s condition is still evaluated through the engine\'s own member', async () => {
+        const engine = new AutomationEngine(createTestLogger());
+        engine.registerFlow('iso_guarded', {
+            name: 'iso_guarded',
+            label: 'Guarded',
+            type: 'autolaunched',
+            nodes: [
+                { id: 'start', type: 'start', label: 'Start', config: { condition: 'go == true' } },
+                { id: 'end', type: 'end', label: 'End' },
+            ],
+            edges: [{ id: 'e1', source: 'start', target: 'end' }],
+            variables: [{ name: 'go', type: 'boolean', isInput: true }],
+        } as never);
+        const spy = vi.spyOn(engine, 'evaluateCondition');
+
+        await engine.execute('iso_guarded', { params: { go: true } });
+        expect(spy).toHaveBeenCalled();
+    });
+});
+
+// [#38905 item 7] The activation ledger's projection and store, the
+// package-less binds, the scheduled-work policy's record and the arming gate's
+// five decline records moved off the engine's own fields into
+// `EnablementModule`. Each engine builds its own module, so a flip, a policy
+// refusal or a decline on one engine is that engine's alone; the slot module
+// moves the records through the module's `rekeyFlow`, and a withdrawal drops
+// them through its `forgetFlow`.
+import { InMemoryFlowActivationStore } from './flow-activation-store.js';
+import { registerSubflowNode } from './builtin/subflow-node.js';
+
+describe('#38905 item 7 — each engine owns its enablement and activation ledger', () => {
+    const PRIOR = process.env[SCHEDULED_WORK_ENV];
+    afterEach(() => {
+        if (PRIOR === undefined) delete process.env[SCHEDULED_WORK_ENV];
+        else process.env[SCHEDULED_WORK_ENV] = PRIOR;
+    });
+
+    /** start → end, shipped by a code package, on a record-change trigger when `triggered`. */
+    const packaged = (name: string, triggered = false, extra: Record<string, unknown> = {}) => ({
+        name,
+        label: name,
+        type: 'autolaunched' as const,
+        _packageId: 'crm',
+        nodes: [
+            { id: 'start', type: 'start' as const, label: 'Start', config: triggered ? { objectName: 'lead', triggerType: 'record-after-create' } : {} },
+            { id: 'end', type: 'end' as const, label: 'End' },
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'end' }],
+        ...extra,
+    });
+
+    /** A packaged record-triggered caller: start → subflow(child) → end. */
+    const packagedCaller = (name: string, child: string) => ({
+        name,
+        label: name,
+        type: 'autolaunched' as const,
+        _packageId: 'crm',
+        nodes: [
+            { id: 'start', type: 'start' as const, label: 'Start', config: { objectName: 'lead', triggerType: 'record-after-create' } },
+            { id: 'call', type: 'subflow', label: 'Call', config: { flowName: child } },
+            { id: 'end', type: 'end' as const, label: 'End' },
+        ],
+        edges: [
+            { id: 'e1', source: 'start', target: 'call' },
+            { id: 'e2', source: 'call', target: 'end' },
+        ],
+    });
+
+    /** A schedule flow, refused by the scheduled-work policy while the switch is off. */
+    const scheduled = (name: string) => ({
+        name,
+        label: name,
+        type: 'schedule' as const,
+        status: 'active',
+        nodes: [
+            { id: 'start', type: 'start' as const, label: 'Start', config: { schedule: { type: 'cron', expression: '0 8 * * *' }, organization: 'org_a' } },
+            { id: 'end', type: 'end' as const, label: 'End' },
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'end' }],
+    });
+
+    /** An engine over its own in-memory ledger, the loader's set from the pull, and the two triggers. */
+    function ledgerEngine() {
+        const engine = withLoaderSetFromPull(new AutomationEngine(createTestLogger()));
+        const store = new InMemoryFlowActivationStore();
+        engine.setFlowActivationStore(store);
+        registerSubflowNode(engine, { logger: createTestLogger(), getService: () => undefined } as never);
+        const recordChange = recordingTrigger('record_change');
+        const schedule = recordingTrigger('schedule');
+        engine.registerTrigger(recordChange.trigger);
+        engine.registerTrigger(schedule.trigger);
+        return { engine, store, recordChange, schedule };
+    }
+
+    const stateOf = (engine: AutomationEngine, name: string) =>
+        engine.getFlowRuntimeStates().find((s) => s.name === name);
+
+    /** The engine's enablement module, read for the records no public door lists. */
+    const enablementOf = (engine: AutomationEngine) =>
+        (engine as unknown as { enablement: { policyDisabledReason(n: string): string | undefined } }).enablement;
+
+    it('a flip on one engine writes that engine\'s ledger and switches that engine\'s flow only', async () => {
+        process.env[SCHEDULED_WORK_ENV] = 'true';
+        const a = ledgerEngine();
+        const b = ledgerEngine();
+        a.engine.registerFlow('iso_led', packaged('iso_led', true));
+        b.engine.registerFlow('iso_led', packaged('iso_led', true));
+
+        await a.engine.toggleFlow('iso_led', false);
+
+        expect(await a.store.list()).toEqual([expect.objectContaining({ name: 'iso_led', active: false })]);
+        expect(await b.store.list(), 'nothing written to the second engine\'s ledger').toEqual([]);
+        expect(stateOf(a.engine, 'iso_led')).toMatchObject({ enabled: false, bound: false });
+        expect(stateOf(b.engine, 'iso_led')).toMatchObject({ enabled: true, bound: true });
+        expect((await a.engine.execute('iso_led')).code).toBe('FLOW_DISABLED');
+        expect((await b.engine.execute('iso_led')).success).toBe(true);
+
+        // A third engine over the first engine's durable rows reads them at boot;
+        // the second engine, hydrating its own empty ledger, disarms nothing.
+        const c = withLoaderSetFromPull(new AutomationEngine(createTestLogger()));
+        c.setFlowActivationStore(a.store);
+        c.registerFlow('iso_led', packaged('iso_led'));
+        expect(await c.hydrateFlowActivations()).toEqual(['iso_led']);
+        expect(await b.engine.hydrateFlowActivations()).toEqual([]);
+        expect((await b.engine.execute('iso_led')).success).toBe(true);
+    });
+
+    it('a policy refusal recorded on one engine is not cleared by another engine arming the same name', () => {
+        delete process.env[SCHEDULED_WORK_ENV];
+        const a = ledgerEngine();
+        a.engine.registerFlow('iso_digest', scheduled('iso_digest'));
+        expect(stateOf(a.engine, 'iso_digest')?.unboundCause).toBe('deployment_policy');
+
+        process.env[SCHEDULED_WORK_ENV] = 'true';
+        const b = ledgerEngine();
+        b.engine.registerFlow('iso_digest', scheduled('iso_digest'));
+        // The second engine arms it, which clears ITS record of a refusal.
+        expect(b.schedule.started.map((s) => s.flowName)).toEqual(['iso_digest']);
+        expect(stateOf(b.engine, 'iso_digest')).toMatchObject({ bound: true });
+        expect(enablementOf(b.engine).policyDisabledReason('iso_digest')).toBeUndefined();
+
+        // The first engine's record still says what happened there.
+        expect(stateOf(a.engine, 'iso_digest')?.unboundCause).toBe('deployment_policy');
+        expect(enablementOf(a.engine).policyDisabledReason('iso_digest')).toBe(SCHEDULED_WORK_DISABLED_REASON);
+    });
+
+    it('a decline onto a disabled subflow on one engine is that engine\'s alone, and re-judged there', () => {
+        process.env[SCHEDULED_WORK_ENV] = 'true';
+        const a = ledgerEngine();
+        const b = ledgerEngine();
+        a.engine.registerFlow('iso_child', packaged('iso_child', false, { status: 'obsolete' }));
+        b.engine.registerFlow('iso_child', packaged('iso_child'));
+        a.engine.registerFlow('iso_caller', packagedCaller('iso_caller', 'iso_child'));
+        b.engine.registerFlow('iso_caller', packagedCaller('iso_caller', 'iso_child'));
+
+        expect(stateOf(a.engine, 'iso_caller')).toMatchObject({ enabled: true, bound: false, unboundCause: 'disabled_subflow' });
+        expect(stateOf(b.engine, 'iso_caller')).toMatchObject({ enabled: true, bound: true });
+        expect(stateOf(b.engine, 'iso_caller')?.unboundCause).toBeUndefined();
+
+        // Republished active on the first engine: its callers are re-judged
+        // there, and the decline record goes.
+        a.engine.registerFlow('iso_child', packaged('iso_child'));
+        expect(stateOf(a.engine, 'iso_caller')).toMatchObject({ enabled: true, bound: true });
+        expect(stateOf(a.engine, 'iso_caller')?.unboundCause).toBeUndefined();
+    });
+
+    it('a withdrawal drops the flow\'s records through the enablement module', () => {
+        delete process.env[SCHEDULED_WORK_ENV];
+        const { engine } = ledgerEngine();
+        engine.registerFlow('iso_digest', scheduled('iso_digest'));
+        const enablement = enablementOf(engine) as unknown as { forgetFlow(n: string): void; policyDisabledReason(n: string): string | undefined };
+        expect(enablement.policyDisabledReason('iso_digest')).toBe(SCHEDULED_WORK_DISABLED_REASON);
+        const forget = vi.spyOn(enablement, 'forgetFlow');
+
+        engine.withdrawFlow('iso_digest');
+
+        expect(forget).toHaveBeenCalledWith('iso_digest');
+        expect(enablement.policyDisabledReason('iso_digest')).toBeUndefined();
+    });
+
+    it('a slot change moves the flow\'s records through the enablement module', () => {
+        delete process.env[SCHEDULED_WORK_ENV];
+        const { engine } = ledgerEngine();
+        engine.registerFlow('iso_digest', scheduled('iso_digest'));
+        const enablement = enablementOf(engine) as unknown as { rekeyFlow(f: string, t: string): void; policyDisabledReason(n: string): string | undefined };
+        const rekey = vi.spyOn(enablement, 'rekeyFlow');
+
+        // The slot module's move, as a second package's slot makes it.
+        slotsOf(engine)
+            .moveFlowRecords([{ from: 'iso_digest', to: 'com.acme.alpha/iso_digest' }]);
+
+        expect(rekey).toHaveBeenCalledWith('iso_digest', 'com.acme.alpha/iso_digest');
+        expect(enablement.policyDisabledReason('iso_digest')).toBeUndefined();
+        expect(enablement.policyDisabledReason('com.acme.alpha/iso_digest')).toBe(SCHEDULED_WORK_DISABLED_REASON);
+    });
+});
+
+// [#38905 item 6, carried] Suspension and Extensions reach `evaluateCondition`
+// back through the engine, so an instance spy on the engine's member still
+// observes the calls they make: the screen's `visibleWhen` on resume
+// (`SuspensionModule#refuseInvalidScreenInput`) and the record-update preview's
+// start condition (`ExtensionsModule#listRecordUpdateStarts`).
+describe('#38905 item 6 — the modules reach evaluateCondition through the engine', () => {
+    it('a screen field\'s visibleWhen on resume is evaluated through the engine\'s own member', async () => {
+        const engine = new AutomationEngine(createTestLogger());
+        registerScreenNodes(engine, { logger: { info() {}, warn() {}, error() {} } } as never);
+        engine.registerFlow('iso_screen', {
+            name: 'iso_screen', label: 'Screen', type: 'screen',
+            nodes: [
+                { id: 'start', type: 'start', label: 'Start' },
+                {
+                    id: 'ask', type: 'screen', label: 'Ask', config: {
+                        fields: [
+                            { name: 'wants', label: 'Wants', type: 'boolean' },
+                            { name: 'why', label: 'Why', type: 'text', required: true, visibleWhen: 'wants == true' },
+                        ],
+                    },
+                },
+                { id: 'end', type: 'end', label: 'End' },
+            ],
+            edges: [{ id: 'e1', source: 'start', target: 'ask' }, { id: 'e2', source: 'ask', target: 'end' }],
+        } as never);
+        const paused = await engine.execute('iso_screen');
+        expect(paused.status).toBe('paused');
+        const spy = vi.spyOn(engine, 'evaluateCondition');
+
+        // Hidden (wants is false), so the required `why` is not enforced.
+        const done = await engine.resume(paused.runId!, { variables: { wants: false } });
+        expect(done.success).toBe(true);
+        expect(spy).toHaveBeenCalledWith('wants == true', expect.any(Map), expect.objectContaining({ flowName: 'iso_screen' }));
+    });
+
+    it('the record-update preview\'s start condition is evaluated through the engine\'s own member', () => {
+        const engine = new AutomationEngine(createTestLogger());
+        engine.registerTrigger(recordingTrigger('record_change').trigger);
+        engine.registerFlow('iso_preview', recordChangeFlow('iso_preview', { condition: 'true' }));
+        const spy = vi.spyOn(engine, 'evaluateCondition');
+
+        const starts = engine.listRecordUpdateStarts({ object: 'task', record: { id: 'r1' }, previous: { id: 'r1' } } as never);
+        expect(starts.map((s) => s.name)).toEqual(['iso_preview']);
+        expect(spy).toHaveBeenCalled();
+    });
+});
+
+// [#38905 item 8] The flows an engine holds and what each registration records
+// beside them (version history, refusal records, each body's content identity)
+// are its flow catalogue's: built per engine, so two engines never share one.
+// The catalogue removes a withdrawn flow's slot through the slot module, the
+// slot module moves the catalogue's records through `rekeyFlow`, and a resume
+// stamps a recovered body's identity through `stampChecksum`.
+describe('#38905 item 8 — each engine owns its flow catalogue', () => {
+    /** start → end, versioned `version`. */
+    const plain = (name: string, version = 1) => ({
+        name,
+        label: name,
+        version,
+        type: 'autolaunched' as const,
+        nodes: [
+            { id: 'start', type: 'start' as const, label: 'Start' },
+            { id: 'end', type: 'end' as const, label: 'End' },
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'end' }],
+    });
+
+    type CatalogView = {
+        rekeyFlow(from: string, to: string): void;
+        stampChecksum(flow: unknown, checksum: string): void;
+        readFlows(): ReadonlyMap<string, unknown>;
+        readFlowVersionHistory(): ReadonlyMap<string, ReadonlyArray<unknown>>;
+    };
+    /** The engine's flow catalogue, read for the records no public door lists. */
+    const catalogOf = (engine: AutomationEngine) => (engine as unknown as { catalog: CatalogView }).catalog;
+
+    it('a registration on one engine is held, versioned and refused by that engine only', async () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerFlow('iso_cat', plain('iso_cat', 1));
+        a.registerFlow('iso_cat', plain('iso_cat', 2));
+
+        expect(await a.listFlows()).toEqual(['iso_cat']);
+        expect(await b.listFlows(), 'nothing held by the second engine').toEqual([]);
+        expect(await b.getFlow('iso_cat')).toBeNull();
+        expect(a.getFlowVersionHistory('iso_cat').map((v) => v.version)).toEqual([1, 2]);
+        expect(b.getFlowVersionHistory('iso_cat')).toEqual([]);
+
+        // A refusal recorded on the second engine is its record alone.
+        b.recordFlowRefusal('iso_cat', Object.assign(new Error('refused here'), { code: 'X_REFUSED' }));
+        expect(b.getFlowRegistration('iso_cat')).toMatchObject({ state: 'refused', reason: { code: 'X_REFUSED' } });
+        expect(a.getFlowRegistration('iso_cat')).toEqual({ state: 'registered' });
+    });
+
+    it('a body\'s content identity is recorded by the engine that registered it', async () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerFlow('iso_sum', plain('iso_sum'));
+        const held = await a.getFlow('iso_sum');
+
+        expect(a.getFlowBodyChecksum(held)).toEqual(expect.any(String));
+        expect(b.getFlowBodyChecksum(held), 'the second engine never registered that body').toBeUndefined();
+    });
+
+    it('a withdrawal drops the catalogue\'s records and removes the slot through the slot module', async () => {
+        const engine = new AutomationEngine(createTestLogger());
+        engine.registerFlow('iso_cat', plain('iso_cat'));
+        const withdrawSlot = vi.spyOn(slotsOf(engine), 'withdrawSlot');
+
+        engine.withdrawFlow('iso_cat');
+
+        expect(withdrawSlot).toHaveBeenCalledWith('iso_cat');
+        expect(await engine.getFlow('iso_cat')).toBeNull();
+        expect(engine.getFlowVersionHistory('iso_cat')).toEqual([]);
+        expect(engine.getFlowSlots('iso_cat'), 'the slot went with its flow').toEqual([]);
+    });
+
+    it('a slot change moves the catalogue\'s records through its rekeyFlow', () => {
+        const engine = new AutomationEngine(createTestLogger());
+        engine.registerFlow('iso_cat', plain('iso_cat'));
+        const catalog = catalogOf(engine);
+        const rekey = vi.spyOn(catalog, 'rekeyFlow');
+
+        // The slot module's move, as a second package's slot makes it.
+        slotsOf(engine)
+            .moveFlowRecords([{ from: 'iso_cat', to: 'com.acme.alpha/iso_cat' }]);
+
+        expect(rekey).toHaveBeenCalledWith('iso_cat', 'com.acme.alpha/iso_cat');
+        expect(catalog.readFlows().has('iso_cat')).toBe(false);
+        expect(catalog.readFlows().has('com.acme.alpha/iso_cat')).toBe(true);
+        expect(catalog.readFlowVersionHistory().get('com.acme.alpha/iso_cat')).toHaveLength(1);
+    });
+
+    it('a body a resume recovers is stamped through the catalogue and read back as its identity', async () => {
+        const engine = new AutomationEngine(createTestLogger());
+        engine.setFlowHistorySource(async (name) => plain(name, 7));
+        const stamp = vi.spyOn(catalogOf(engine), 'stampChecksum');
+
+        const recovered = await (engine as unknown as {
+            suspension: { recoverStoredFlow(name: string, checksum: string): Promise<unknown> };
+        }).suspension.recoverStoredFlow('iso_old', 'sum_pinned');
+
+        expect(recovered).toMatchObject({ name: 'iso_old', version: 7 });
+        expect(stamp).toHaveBeenCalledWith(recovered, 'sum_pinned');
+        expect(engine.getFlowBodyChecksum(recovered)).toBe('sum_pinned');
+        expect(new AutomationEngine(createTestLogger()).getFlowBodyChecksum(recovered)).toBeUndefined();
+    });
+});
+
+// [#38905 item 9] The `(package, name)` slot table and the records beside it
+// (the shared-slot declines said, where each moved key went, the name
+// resolvers and the boot's holder seal) are the slot module's: built per
+// engine, so two engines never share one. The engine holds no slot state of
+// its own, and no host its members are read through.
+type SlotsView = {
+    moveFlowRecords(moved: Array<{ from: string; to: string }>): void;
+    withdrawSlot(key: string): void;
+    flowKeyNow(key: string): string;
+    warnSharedSlotOnce(key: string): boolean;
+    forgetSharedSlot(key: string): void;
+    readFlowNameResolver(): unknown;
+};
+/** The engine's flow slot module, read for the records no public door lists. */
+function slotsOf(engine: AutomationEngine): SlotsView {
+    return (engine as unknown as { slots: SlotsView }).slots;
+}
+
+describe('#38905 item 9 — each engine owns its flow slots', () => {
+    const plain = (name: string) => ({
+        name,
+        label: name,
+        version: 1,
+        type: 'autolaunched' as const,
+        nodes: [
+            { id: 'start', type: 'start' as const, label: 'Start' },
+            { id: 'end', type: 'end' as const, label: 'End' },
+        ],
+        edges: [{ id: 'e1', source: 'start', target: 'end' }],
+    });
+
+    it('two engines never share a slot table', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerFlow('iso_slot', plain('iso_slot'));
+
+        expect(a.getFlowSlots('iso_slot')).toEqual([{ packageId: null, name: 'iso_slot' }]);
+        expect(a.flowSlotKey(null, 'iso_slot')).toBe('iso_slot');
+        expect(b.getFlowSlots('iso_slot'), 'the second engine registered nothing').toEqual([]);
+        expect(b.flowSlotKey(null, 'iso_slot')).toBeUndefined();
+    });
+
+    it('where a moved key went is the moving engine\'s alone', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        a.registerFlow('iso_slot', plain('iso_slot'));
+        b.registerFlow('iso_slot', plain('iso_slot'));
+
+        slotsOf(a).moveFlowRecords([{ from: 'iso_slot', to: 'com.acme.alpha/iso_slot' }]);
+
+        expect(slotsOf(a).flowKeyNow('iso_slot')).toBe('com.acme.alpha/iso_slot');
+        expect(slotsOf(b).flowKeyNow('iso_slot'), 'the second engine moved nothing').toBe('iso_slot');
+    });
+
+    it('a shared-slot decline is said once per engine, and said again once forgotten', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+
+        expect(slotsOf(a).warnSharedSlotOnce('com.acme.alpha/iso_slot')).toBe(true);
+        expect(slotsOf(a).warnSharedSlotOnce('com.acme.alpha/iso_slot')).toBe(false);
+        expect(slotsOf(b).warnSharedSlotOnce('com.acme.alpha/iso_slot'), 'the second engine said nothing').toBe(true);
+        slotsOf(a).forgetSharedSlot('com.acme.alpha/iso_slot');
+        expect(slotsOf(a).warnSharedSlotOnce('com.acme.alpha/iso_slot')).toBe(true);
+    });
+
+    it('a name resolver attached to one engine is not read by another', () => {
+        const a = new AutomationEngine(createTestLogger());
+        const b = new AutomationEngine(createTestLogger());
+        const resolver = () => undefined;
+
+        a.setFlowNameResolver(resolver as never);
+
+        expect(slotsOf(a).readFlowNameResolver()).toBe(resolver);
+        expect(slotsOf(b).readFlowNameResolver()).toBeUndefined();
+    });
+
+    it('a withdrawal removes the slot through the slot module', () => {
+        const engine = new AutomationEngine(createTestLogger());
+        engine.registerFlow('iso_slot', plain('iso_slot'));
+        const withdrawSlot = vi.spyOn(slotsOf(engine), 'withdrawSlot');
+
+        engine.withdrawFlow('iso_slot');
+
+        expect(withdrawSlot).toHaveBeenCalledWith('iso_slot');
+        expect(engine.getFlowSlots('iso_slot')).toEqual([]);
     });
 });

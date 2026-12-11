@@ -212,7 +212,7 @@ model: opus
 - 测试:新增/更新覆盖;跑受影响包的 `pnpm test` / `pnpm typecheck`,为报告留真实输出。
 - 范围按本地验证范围节圈定;`packages/cli` 的卡本地只欠 `unit` 层,`integration` 层声明给 CI。
 - `packages/cli` 卡与 driver/kernel 启动路径的分层跑法住 pm-dispatch `references/dev-traps.md`,碰到才读。
-- diff 改 AI 客户端所见或所为(MCP 工具文本或结果、`skills/**`、问数、文档工具、验收写「agent 会…」)⇒ 报告前欠一次真机核查,照 pm-dispatch `references/dev-live-check.md`。
+- diff 改 AI 客户端所见或所为(MCP 工具文本或结果、`skills/**`、问数、文档工具、验收写「agent 会…」)⇒ 报告前欠真机核查;PR 声称 dev 量得出的数字(提速、大小、计数)⇒ `## Tests` 带实测值;皆照 pm-dispatch `references/dev-live-check.md`。
 - diff 触界面 ⇒ 欠不欠 `## Screenshots` 与界面质量自检、欠多少,照 pm-dispatch `references/dev-ui-quality.md`。
 - Draft PR 指向 `main`,正文首行 `Fixes #<n>`;合并不应关卡时用 `Part of #<n>`,并说明留下哪一半。
 - ⛔ 不为压 3,000 行人审线拆卡:超线一个 PR 走人审。
@@ -299,6 +299,7 @@ model: opus
 - 两种读法通向两种架构时同此;⛔ 不写投机代码。
 - 返回 `status: "needs_decision"`,每个问题带选项、真实代价与工作量、推荐,写进 `open_questions`。
 - 需维护者裁的事 dev ⛔ 不直接问他:报 `needs_decision`,席位转决策线程。
+- 维护者直接答了你 ⇒ 同轮把原话、出处、时间贴到决策卡(`post-stamped.mjs`,写预算外一笔),先于依赖 push;PR 正文行首 `Ruling-ref:` 引之,PR 已开则报席代写;速读末行请裁而缺该行 ⇒ `check:pm-pr-ruling-ref` 红。
 - 派发词标只读读数 ⇒ 不 commit、不开 PR,`status: "reading"` 贴决策卡;要实测才建闭包跑测。
 - 框架唯一副本在 pm-dispatch SKILL.md 〈升级与决策〉;派发词逐字粘贴,dev ⛔ 不留副本。
 - 每个方案逐轴分析,推荐也按那些轴给理由;派发词没带,停下向 PM 索取,⛔ 不自拟一套轴。

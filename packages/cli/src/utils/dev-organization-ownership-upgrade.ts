@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
-import { resolveTelemetryDbPath } from './telemetry-datasource.js';
+import { legacyTelemetrySiblingPath, resolveTelemetryDbPath } from './telemetry-datasource.js';
 
 /**
  * `os dev`'s in-place upgrade of a development database still in the v17
@@ -243,7 +243,10 @@ export function upgradeDevelopmentDatabase(input: DevelopmentUpgradeInput): Deve
       lines: [`This development database is not a local SQLite file, so os dev cannot keep a copy of it and does not upgrade it in place. ${manual}`],
     };
   }
-  const sibling = resolveTelemetryDbPath({ primaryPath: input.sqliteFile, env: input.env, dev: true });
+  // The telemetry file `OS_TELEMETRY_DB` names, else the legacy sibling an
+  // earlier development boot left beside the database (ADR-0057 §3.6): the boot
+  // merges that one back into the database, and the copy keeps it as it was.
+  const sibling = resolveTelemetryDbPath({ env: input.env }) ?? legacyTelemetrySiblingPath(input.sqliteFile);
   const stamp = (input.now ?? new Date()).toISOString().replace(/[:.]/g, '-');
   const backupDir = join(dirname(input.sqliteFile), 'backups', `organization-ownership-${stamp}`);
   mkdirSync(backupDir, { recursive: true });

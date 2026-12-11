@@ -282,6 +282,17 @@ for R in objectstack-ai/objectstack objectstack-ai/objectui objectstack-ai/cloud
   # empty description — the same drift the priority:p0 comment above
   # records for objectui.
   gh label create tracking            -R "$R" -c cfd3d7 -d "Generated anchor/tracker issue — not dispatchable; exempt from the half-state sweep's findings" 2>/dev/null || true
+  # lean-close marks a card closed through scripts/pm/close-cards.mjs, which
+  # writes it in the same stroke as the close (comment · labels · close) and
+  # never alone: `label:lean-close` is therefore the list of every close that
+  # tool made, each under a closing comment whose first line names its class
+  # and the condition that reopens it. Named readers: triage's weekly count of
+  # closures by class and of those reopened (triage-duties.md, the 24h flow
+  # line), which pushes a reopen rate above one in ten to the maintainer.
+  # Ruling: R1 of the triage analysis, answered 「同意」 (ruling record
+  # 7509993518). Per-repo loop: close-cards takes --repo, and triage closes in
+  # every repo it grades. Colour cfd3d7: a record of a past act, not a state.
+  gh label create lean-close          -R "$R" -c cfd3d7 -d "Closed through close-cards.mjs: the comment names its class and when to reopen; not a state" 2>/dev/null || true
   # ⛔ RETIRED, on the header's terms — row absent, label OBJECT left exactly as
   # it is: pm:blocking, the derived cache of the Blocked-by: reverse index that
   # used to have a row here. The blocking relation has ONE

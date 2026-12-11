@@ -64,7 +64,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "Quell-ID",
+        label: "Gewährt über",
         help: "Regelname / Team-ID, wenn source != manual"
       },
       granted_by: {
@@ -313,7 +313,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_queues: {
-        label: "Alle"
+        label: "Alle",
+        emptyState: {
+          title: "Noch keine Warteschlangen",
+          message: "Eine Warteschlange ist eine Gruppe von Personen, die eingehende Arbeit teilen: Ein Datensatz wartet darin, bis eine von ihnen ihn übernimmt. Legen Sie eine Warteschlange an und fügen Sie dann ihre Mitglieder hinzu."
+        }
       }
     },
     _validations: {
@@ -353,7 +357,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_queue: {
-        label: "Nach Warteschlange"
+        label: "Nach Warteschlange",
+        emptyState: {
+          title: "Noch keine Warteschlangenmitglieder",
+          message: "Jede Zeile nimmt einen Benutzer, ein Team, eine Position oder eine Geschäftseinheit in eine Warteschlange auf; deren Personen können die dort wartenden Datensätze sehen, bearbeiten und übernehmen. Legen Sie zuerst eine Warteschlange an."
+        }
       }
     }
   },
@@ -415,12 +423,35 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_object: {
-        label: "Nach Objekt"
+        label: "Nach Objekt",
+        emptyState: {
+          title: "Noch keine Zuweisungsregeln",
+          message: "Eine Zuweisungsregel schickt jeden neuen Datensatz, der ihre Bedingung erfüllt, an eine Warteschlange oder eine Person. Die Regeln eines Objekts werden der Reihe nach geprüft; die erste passende gilt."
+        }
       }
     },
     _validations: {
       assignment_rule_name_shape: {
         message: "Der Name muss mit einem Kleinbuchstaben beginnen und darf nur Kleinbuchstaben, Ziffern und Unterstriche enthalten, z. B. route_web_leads. Er kennzeichnet die Regel und darf nicht der Name einer Regel sein, die eine installierte App bereitstellt."
+      }
+    }
+  },
+  sys_sharing_rule_backfill: {
+    label: "Sharing Rule Backfill",
+    pluralLabel: "Sharing Rule Backfills",
+    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    fields: {
+      rule: {
+        label: "Sharing Rule",
+        help: "The name of the declared sharing rule."
+      },
+      version: {
+        label: "Version",
+        help: "The hash of the declaration the backfill completed for."
+      },
+      completed_at: {
+        label: "Completed At",
+        help: "When the backfill for this version completed."
       }
     }
   }

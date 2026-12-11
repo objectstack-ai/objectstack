@@ -1,13 +1,6 @@
 # @objectstack/metadata-fs
 
-## 19.0.0-next.5
-
-### Patch Changes
-
-- Updated dependencies [bb2c500]
-  - @objectstack/metadata-core@19.0.0-next.5
-
-## 19.0.0-next.4
+## 19.0.0
 
 ### Patch Changes
 
@@ -32,62 +25,47 @@
   A read that breaks these rules is answered as not found, the same as a missing item. A by-name save that breaks them is refused before anything is written. An explicit `path` passed to `FilesystemLoader.save()` is used as given. The file-system metadata repository (`@objectstack/metadata-fs`) follows the same name rules.
   
   <!-- adr-0087: not-required (runtime-interface-only packages/metadata/src/plugin.ts#MetadataPluginOptions) the changed default belongs to a runtime plugin option with no metadata surface, so the ledger has nothing to rewrite; the opt-in and the move into source are stated above -->
-- Updated dependencies [3c617a2]
-- Updated dependencies [f42afe7]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [fc7534a]
-- Updated dependencies [b706ec6]
-- Updated dependencies [724b369]
-  - @objectstack/metadata-core@19.0.0-next.4
-
-## 19.0.0-next.3
-
-### Patch Changes
-
-- Updated dependencies [c279520]
-- Updated dependencies [d2caaec]
-- Updated dependencies [319b06f]
-- Updated dependencies [d59478f]
-- Updated dependencies [898b056]
-- Updated dependencies [61cde6d]
-- Updated dependencies [c1fb1fe]
-  - @objectstack/metadata-core@19.0.0-next.3
-
-## 19.0.0-next.2
-
-### Patch Changes
-
-- @objectstack/metadata-core@19.0.0-next.2
-
-## 19.0.0-next.1
-
-### Patch Changes
-
-- Updated dependencies [eb683b8]
-- Updated dependencies [adb65d1]
-- Updated dependencies [d58bf7a]
-- Updated dependencies [520cf3f]
-  - @objectstack/metadata-core@19.0.0-next.1
-
-## 19.0.0-next.0
-
-### Patch Changes
-
 - Updated dependencies [61722e9]
 - Updated dependencies [2495486]
 - Updated dependencies [e114324]
 - Updated dependencies [170ca48]
 - Updated dependencies [a23164e]
 - Updated dependencies [6db1dc2]
+- Updated dependencies [eb683b8]
 - Updated dependencies [70194ff]
 - Updated dependencies [70d07fd]
 - Updated dependencies [28588d0]
 - Updated dependencies [c45dd80]
 - Updated dependencies [021524c]
+- Updated dependencies [adb65d1]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
 - Updated dependencies [2a6f26a]
+- Updated dependencies [d58bf7a]
 - Updated dependencies [66452df]
-  - @objectstack/metadata-core@19.0.0-next.0
+- Updated dependencies [c279520]
+- Updated dependencies [520cf3f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [d59478f]
+- Updated dependencies [898b056]
+- Updated dependencies [61cde6d]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [fc7534a]
+- Updated dependencies [b706ec6]
+- Updated dependencies [724b369]
+- Updated dependencies [bb2c500]
+- Updated dependencies [2affdcd]
+- Updated dependencies [ec852d7]
+  - @objectstack/metadata-core@19.0.0
+
+## 19.0.0-next.2
+
+### Patch Changes
+
+- @objectstack/metadata-core@19.0.0-next.2
 
 ## 18.6.0
 

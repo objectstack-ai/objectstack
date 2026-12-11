@@ -119,12 +119,21 @@ export default defineStack({
     sharingModel: 'private',
     fields: { title: { type: 'text', label: 'Title' } },
   }],
+  flows: [{
+    name: 'parity_flow',
+    label: 'Lookup flow',
+    type: 'autolaunched',
+    nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'end', type: 'end', label: 'End' }],
+    edges: [{ id: 'e1', source: 'start', target: 'end', type: 'default' }],
+  }],
   tools: [{
     name: 'parity_lookup',
     label: 'Lookup',
     description: 'Look up a ticket',
     parameters: { type: 'object', properties: {} },
     outputSchema: { type: 'object' },
+    binding: { type: 'flow', name: 'parity_flow' },
+    effect: 'read',
   }],
 }, { strict: false });
 `,

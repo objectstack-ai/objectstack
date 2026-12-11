@@ -18,6 +18,7 @@ import { ExpressionEvaluator } from '@object-ui/core';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useAuth } from '@object-ui/auth';
 import { SettingsField } from './SettingsField';
+import { BrandingLogoUpload, isBrandingLogoRow } from './BrandingLogoUpload';
 import type { MapRefusalAt } from './SettingsMapField';
 import { fieldWording, settingsFieldRefusals } from './settingsFieldRefusals';
 import {
@@ -477,7 +478,7 @@ export function SettingsView() {
    * sign-in already read, so this asks no new request. The read goes through a
    * ref so the effect keys on the namespace alone (AGENTS.md #10).
    */
-  const { getAuthConfig } = useAuth();
+  const { getAuthConfig, refreshAuthConfig } = useAuth();
   const getAuthConfigRef = useRef(getAuthConfig);
   useEffect(() => {
     getAuthConfigRef.current = getAuthConfig;
@@ -639,8 +640,17 @@ export function SettingsView() {
    * decides those. `loading` is not flipped, so the form does not flash its
    * placeholder. A failed re-read keeps what is on screen: the save or action
    * itself succeeded, so the page must not turn into an error.
+   *
+   * objectstack#39255 — the served auth config is read again too. A save can
+   * move what it serves (`features.emailDelivery` once mail is set up, the
+   * sign-in doors), and the console reads it once per signed-in stretch, so
+   * without this the invite dialogs kept saying no email goes out until a
+   * reload. A failed re-read keeps the old answer, as above.
    */
   const reread = async (ns: string) => {
+    void Promise.resolve(refreshAuthConfig?.()).catch(() => {
+      // Keep the answer the console holds; the next sign-in reads again.
+    });
     const seq = ++readSeqRef.current;
     try {
       const fresh = await getSettingsNamespace(ns);
@@ -922,21 +932,22 @@ export function SettingsView() {
             const key = spec.key;
             const resolved = key ? values[key] : undefined;
             const current = key ? liveValues[key] : undefined;
-            return (
+            const onChange = (v: unknown) => {
+              if (!key) return;
+              setDraft((d) => ({ ...d, [key]: v }));
+              // Clear this field's rejection the moment it is edited. The
+              // error describes the value the server saw, so keeping it on
+              // screen while the user types contradicts what is in the box —
+              // and the next save re-derives the set from scratch anyway.
+              setFieldErrors((e) => (key in e ? omitKey(e, key) : e));
+            };
+            const row = (
               <SettingsField
                 key={(key ?? `_layout_${idx}`) + idx}
                 spec={spec}
                 resolved={resolved}
                 value={current}
-                onChange={(v) => {
-                  if (!key) return;
-                  setDraft((d) => ({ ...d, [key]: v }));
-                  // Clear this field's rejection the moment it is edited. The
-                  // error describes the value the server saw, so keeping it on
-                  // screen while the user types contradicts what is in the box —
-                  // and the next save re-derives the set from scratch anyway.
-                  setFieldErrors((e) => (key in e ? omitKey(e, key) : e));
-                }}
+                onChange={onChange}
                 onAction={spec.type === 'action_button' ? () => onAction(spec.id ?? key ?? 'test') : undefined}
                 locked={resolved?.locked}
                 saving={saving}
@@ -960,6 +971,12 @@ export function SettingsView() {
                 onClearSaved={key ? () => onClearSaved(key) : undefined}
               />
             );
+            // The logo's Upload image control (objectstack#39547), under its row.
+            return isBrandingLogoRow(namespace, key) ? (
+              <BrandingLogoUpload key={key} value={current} onUploaded={onChange} disabled={!!resolved?.locked || saving}>
+                {row}
+              </BrandingLogoUpload>
+            ) : row;
           })}
       </div>
 

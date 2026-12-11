@@ -39,9 +39,7 @@ export const ar: TranslationData = {
         nav_account_menu_setup: { label: 'الإعداد' },
         nav_account_profile: { label: 'الملف الشخصي' },
         nav_account_preferences: { label: 'التفضيلات' },
-        nav_account_notifications: { label: 'الإشعارات' },
         nav_account_notification_settings: { label: 'إعدادات الإشعارات' },
-        nav_account_approvals: { label: 'بانتظار موافقتي' },
         nav_account_memberships: { label: 'مؤسساتي' },
         nav_account_linked: { label: 'الحسابات المرتبطة' },
         nav_account_sessions: { label: 'الجلسات النشطة' },
@@ -100,10 +98,9 @@ export const ar: TranslationData = {
         nav_api_keys: { label: 'مفاتيح API' },
         nav_access_directory: { label: 'المناصب والأذونات' },
 
-        // صندوق الموافقات = the Approvals Inbox component (#7234) — the surface
-        // with decision actions. The three below are the engine's raw tables; the
-        // first and last read as plugin-approvals' ar object plural labels.
-        nav_approvals_inbox: { label: 'صندوق الموافقات' },
+        // Approvals: the engine's tables, kept as the admin view. The inbox left
+        // Setup for the approvals app; its key is tombstoned in
+        // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'طلبات الموافقة' },
         nav_approval_actions: { label: 'سجل الموافقات' },
         // `تفويضات الموافقة` matches sys_approval_delegation's object plural
@@ -164,7 +161,6 @@ export const ar: TranslationData = {
         group_overview: { label: 'نظرة عامة' },
         nav_app_builder: { label: 'منشئ التطبيقات' },
         nav_metadata_directory: { label: 'كل أنواع البيانات الوصفية' },
-        nav_packages: { label: 'الحزم' },
         group_data_model: { label: 'نموذج البيانات' },
         nav_objects: { label: 'الكائنات' },
         group_ux: { label: 'تجربة المستخدم' },
@@ -273,11 +269,11 @@ export const ar: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: 'الاتصال السحابي',
-      subtitle: 'اربط وقت التشغيل هذا بمستوى تحكم ObjectStack لتصفح الحزم الخاصة بمؤسستك وتثبيتها هنا.',
+      description: 'اربط وقت التشغيل هذا بمستوى تحكم ObjectStack لتصفح الحزم الخاصة بمؤسستك وتثبيتها هنا.',
     },
     connect_agent: {
       label: 'ربط مساعد ذكاء اصطناعي',
-      subtitle: 'ابحث عن البيانات وأنجز المهام في هذا النظام مباشرةً من Claude وDoubao ومساعدي الذكاء الاصطناعي الآخرين.',
+      description: 'ابحث عن البيانات وأنجز المهام في هذا النظام مباشرةً من Claude وDoubao ومساعدي الذكاء الاصطناعي الآخرين.',
     },
     authorized_assistants: {
       label: 'مساعدو الذكاء الاصطناعي المصرّح لهم',
@@ -287,5 +283,6 @@ export const ar: TranslationData = {
     // Platform record pages (#15743) -- see `en.ts` for the key set.
     sys_user_detail: { label: 'المستخدم' },
     sys_organization_detail: { label: 'المؤسسة' },
+    workbench_home: { label: 'الرئيسية' },
   },
 };

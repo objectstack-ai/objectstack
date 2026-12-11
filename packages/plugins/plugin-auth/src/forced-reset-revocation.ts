@@ -17,11 +17,15 @@
  *
  * ## What this module does
  *
- * - Every live `sys_session` row of the user is revoked through the existing
- *   mechanism (ADR-0069 D4, the shape `enforceSessionControls` and
+ * - Every live `sys_session` row that acts for the user is revoked through the
+ *   existing mechanism (ADR-0069 D4, the shape `enforceSessionControls` and
  *   `membership-ended-session.ts` write): `expires_at` a second in the past,
  *   plus `revoked_at` / `revoke_reason` for the audit trail. better-auth's
  *   session read then answers `null` and the next request is unauthenticated.
+ *   That is the user's own sessions and every session the user opened acting
+ *   as another account (`impersonated_by`, {@link endSessionsActingFor}), walked
+ *   by key, so every one is reached however many rows the user holds and
+ *   whatever rows leave the set while it is read.
  * - Every unrevoked `sys_api_key` row the user owns is revoked: `revoked: true`,
  *   the flag the key-admission seam (`resolveApiKeyAdmission`) filters on, so
  *   the very next call with the key resolves no principal. The same write
@@ -31,6 +35,12 @@
  *   the key, because the reset may answer a compromise and the owner's account
  *   is the one in question. A key already revoked before the reset is not
  *   written, so its reason (none) stays truthful.
+ *   The boot-time retirement of a development-seed credential
+ *   (`dev-seed-credential-retirement.ts`) runs this same revocation with its
+ *   own reason, `dev_seed_retired` ({@link DEV_SEED_RETIRED_REVOKE_REASON}),
+ *   on sessions and keys alike, since no administrator reset anything there;
+ *   a key it revoked is restored by a platform administrator only, as one a
+ *   forced reset revoked.
  *
  * - Every sign-in account linked to the user other than its password
  *   (`sys_account` rows of a provider other than `credential`: a social,
@@ -101,6 +111,19 @@ import {
  */
 export const FORCED_RESET_REVOKE_REASON = 'admin_password_reset';
 
+/**
+ * The reason the boot-time retirement of a development-seed credential
+ * records (`dev-seed-credential-retirement.ts`), on the same two columns: a
+ * server outside development mode retired what the seed issued, and no
+ * administrator reset any password. A key carrying it is restored by a
+ * platform administrator only, exactly as one carrying
+ * {@link FORCED_RESET_REVOKE_REASON} (`api-key-restore-guard.ts`).
+ */
+export const DEV_SEED_RETIRED_REVOKE_REASON = 'dev_seed_retired';
+
+/** The reasons this module's revocation can record. */
+export type ForcedRevocationReason = typeof FORCED_RESET_REVOKE_REASON | typeof DEV_SEED_RETIRED_REVOKE_REASON;
+
 /** How many rows of one kind this revocation will consider for one user. */
 const DEFAULT_MAX_ROW_SCAN = 500;
 
@@ -122,7 +145,7 @@ export interface ForcedResetRevocationEngine {
 
 /** What the revocation did. Counts are rows really written. */
 export interface ForcedResetRevocationOutcome {
-  /** Sessions revoked. */
+  /** Sessions revoked: the user's own, and those it opened acting as another account. */
   sessions: number;
   /** API keys revoked. */
   apiKeys: number;
@@ -235,8 +258,106 @@ export function isLiveSession(row: Record<string, any>, now: number): boolean {
   return true;
 }
 
+/** What {@link endSessionsActingFor} did. */
+export interface EndedSessions {
+  /** Live sessions tombstoned. */
+  ended: number;
+  /** Live sessions whose tombstone write was refused. */
+  failed: number;
+  /** `false` when a read did not finish, so a live session may remain. */
+  read: boolean;
+}
+
 /**
- * Revoke every live session and every unrevoked API key of `userId`, unlink
+ * Tombstone every live `sys_session` row that acts for `userId`: the rows it
+ * signed in as itself (`user_id`), and the rows it opened acting as another
+ * account (`impersonated_by`), which read as that account and act for this
+ * one. Never throws.
+ *
+ * Each set is walked by key, never by offset: a page is the next rows ordered
+ * by `id` whose `id` is past the last one read, so a row that leaves the set
+ * between two reads (a sign-out or a revoke deletes it, another writer
+ * tombstones it, this arm tombstones it) cannot shift a later row out of
+ * reach. That is also why the query itself filters to unrevoked rows
+ * (`revoked_at: null`): the walk does not depend on the set staying put.
+ * Expiry is judged on each row read ({@link isLiveSession}), not in the query:
+ * a row with no readable `expires_at` reads as live, which an
+ * `expires_at: { $gt: … }` predicate would narrow away. A full page that
+ * brings no row not already read means the engine is not paging; the walk
+ * stops there and reports the read unfinished, so the outcome never claims a
+ * completeness it did not reach.
+ */
+export async function endSessionsActingFor(
+  engine: ForcedResetRevocationEngine & { find(object: string, query?: unknown, opts?: unknown): Promise<unknown> },
+  userId: string,
+  opts: {
+    pageSize?: number;
+    now?: number;
+    /** The `revoke_reason` each tombstone records. Absent ⇒ {@link FORCED_RESET_REVOKE_REASON}. */
+    reason?: ForcedRevocationReason;
+  } = {},
+): Promise<EndedSessions> {
+  const reason = opts.reason ?? FORCED_RESET_REVOKE_REASON;
+  const pageSize = Math.max(1, opts.pageSize ?? DEFAULT_MAX_ROW_SCAN);
+  const now = opts.now ?? Date.now();
+  const result: EndedSessions = { ended: 0, failed: 0, read: true };
+  for (const column of ['user_id', 'impersonated_by'] as const) {
+    const seen = new Set<string>();
+    let after: string | undefined;
+    for (;;) {
+      const where: Record<string, unknown> = { [column]: userId, revoked_at: null };
+      if (after !== undefined) where.id = { $gt: after };
+      let page: Array<Record<string, any>>;
+      try {
+        page = rowsOf(
+          await engine.find(
+            SystemObjectName.SESSION,
+            { where, fields: ['id', 'expires_at', 'revoked_at'], orderBy: [{ field: 'id', order: 'asc' }], limit: pageSize },
+            { context: SYSTEM_CTX },
+          ),
+        );
+      } catch {
+        result.read = false;
+        break;
+      }
+      let fresh = 0;
+      for (const row of page) {
+        const id = row?.id ? String(row.id) : '';
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        fresh += 1;
+        if (!isLiveSession(row, now)) continue;
+        try {
+          await engine.update(
+            SystemObjectName.SESSION,
+            {
+              id,
+              expires_at: new Date(now - 1000),
+              revoked_at: new Date(now),
+              revoke_reason: reason,
+            },
+            { context: SYSTEM_CTX },
+          );
+          result.ended += 1;
+        } catch {
+          result.failed += 1;
+        }
+      }
+      if (page.length < pageSize) break;
+      const last = page[page.length - 1]?.id;
+      if (fresh === 0 || !last) {
+        result.read = false;
+        break;
+      }
+      after = String(last);
+    }
+  }
+  return result;
+}
+
+/**
+ * Revoke every live session that acts for `userId` ({@link endSessionsActingFor})
+ * and every unrevoked API key of it, unlink
  * every sign-in account linked to it other than its password, end its OAuth
  * grants, disable the OAuth applications it registered and revoke the SCIM
  * credentials it minted. Never throws; the outcome says what landed.
@@ -246,6 +367,7 @@ export async function revokeSessionsAndApiKeys(
   userId: string,
   opts: {
     logger?: { warn(msg: string): void };
+    /** How many rows of one kind one read considers (sessions: one page of a paged read). */
     maxRowScan?: number;
     /**
      * better-auth's own grant store ({@link vendorOAuthGrants}), where the
@@ -255,8 +377,16 @@ export async function revokeSessionsAndApiKeys(
     oauthFallback?: MountedOAuthGrants;
     /** Who each revoked SCIM credential's audit row names: the administrator who forced the reset. Absent ⇒ none written. */
     auditActorId?: string;
+    /**
+     * The reason each ended session (`revoke_reason`) and each revoked key
+     * (`revoked_reason`) records. Absent ⇒ {@link FORCED_RESET_REVOKE_REASON},
+     * an administrator's forced reset; the development-seed retirement passes
+     * {@link DEV_SEED_RETIRED_REVOKE_REASON}.
+     */
+    reason?: ForcedRevocationReason;
   } = {},
 ): Promise<ForcedResetRevocationOutcome> {
+  const reason = opts.reason ?? FORCED_RESET_REVOKE_REASON;
   const outcome: ForcedResetRevocationOutcome = {
     sessions: 0,
     apiKeys: 0,
@@ -286,36 +416,10 @@ export async function revokeSessionsAndApiKeys(
   let incomplete = false;
 
   // ── Sessions ────────────────────────────────────────────────────────────
-  try {
-    const sessions = rowsOf(
-      await engine.find(
-        SystemObjectName.SESSION,
-        { where: { user_id: userId }, fields: ['id', 'expires_at', 'revoked_at'], limit: maxScan + 1 },
-        { context: SYSTEM_CTX },
-      ),
-    );
-    if (sessions.length > maxScan) incomplete = true;
-    for (const row of sessions.slice(0, maxScan)) {
-      if (!isLiveSession(row, now) || !row.id) continue;
-      try {
-        await engine.update(
-          SystemObjectName.SESSION,
-          {
-            id: String(row.id),
-            expires_at: new Date(now - 1000),
-            revoked_at: new Date(now),
-            revoke_reason: FORCED_RESET_REVOKE_REASON,
-          },
-          { context: SYSTEM_CTX },
-        );
-        outcome.sessions += 1;
-      } catch {
-        outcome.failed += 1;
-      }
-    }
-  } catch {
-    incomplete = true;
-  }
+  const sessions = await endSessionsActingFor(engine as Parameters<typeof endSessionsActingFor>[0], userId, { pageSize: maxScan, now, reason });
+  outcome.sessions += sessions.ended;
+  outcome.failed += sessions.failed;
+  if (!sessions.read) incomplete = true;
 
   // ── API keys ────────────────────────────────────────────────────────────
   try {
@@ -334,7 +438,7 @@ export async function revokeSessionsAndApiKeys(
       try {
         await engine.update(
           SystemObjectName.API_KEY,
-          { id: String(row.id), revoked: true, revoked_reason: FORCED_RESET_REVOKE_REASON },
+          { id: String(row.id), revoked: true, revoked_reason: reason },
           { context: SYSTEM_CTX },
         );
         outcome.apiKeys += 1;

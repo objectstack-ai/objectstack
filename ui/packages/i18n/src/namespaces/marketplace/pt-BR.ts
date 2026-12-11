@@ -11,6 +11,27 @@
  */
 const pt = {
   marketplace: {
+    // objectstack#39798 — the install's question about an earlier install's sample rows, and the not-loaded notice.
+    earlierSampleData: {
+      title: "Os dados de exemplo de uma instalação anterior ainda estão aqui",
+      body: "{{count}} registros de exemplo de uma instalação anterior de {{name}} ainda estão aqui. Esta instalação ainda não carregou seus próprios dados de exemplo. O que fazer com eles?",
+      body_one: "{{count}} registro de exemplo de uma instalação anterior de {{name}} ainda está aqui. Esta instalação ainda não carregou seus próprios dados de exemplo. O que fazer com ele?",
+      body_many: "{{count}} registros de exemplo de uma instalação anterior de {{name}} ainda estão aqui. Esta instalação ainda não carregou seus próprios dados de exemplo. O que fazer com eles?",
+      body_other: "{{count}} registros de exemplo de uma instalação anterior de {{name}} ainda estão aqui. Esta instalação ainda não carregou seus próprios dados de exemplo. O que fazer com eles?",
+      bodyInLanguages: "{{count}} registros de exemplo de uma instalação anterior de {{name}} ainda estão aqui, em {{languages}}. Esta instalação ainda não carregou seus próprios dados de exemplo. O que fazer com eles?",
+      bodyInLanguages_one: "{{count}} registro de exemplo de uma instalação anterior de {{name}} ainda está aqui, em {{languages}}. Esta instalação ainda não carregou seus próprios dados de exemplo. O que fazer com ele?",
+      bodyInLanguages_many: "{{count}} registros de exemplo de uma instalação anterior de {{name}} ainda estão aqui, em {{languages}}. Esta instalação ainda não carregou seus próprios dados de exemplo. O que fazer com eles?",
+      bodyInLanguages_other: "{{count}} registros de exemplo de uma instalação anterior de {{name}} ainda estão aqui, em {{languages}}. Esta instalação ainda não carregou seus próprios dados de exemplo. O que fazer com eles?",
+      keep: "Mantê-los e carregar também os novos dados de exemplo",
+      clear: "Excluir esses {{count}} registros e carregar os novos dados de exemplo",
+      clear_one: "Excluir esse {{count}} registro e carregar os novos dados de exemplo",
+      clear_many: "Excluir esses {{count}} registros e carregar os novos dados de exemplo",
+      clear_other: "Excluir esses {{count}} registros e carregar os novos dados de exemplo",
+      none: "Continuar sem dados de exemplo",
+      notLoadedRestored: "Este aplicativo foi restaurado após a redefinição do banco de dados. Seus dados de exemplo não foram carregados.",
+      notLoadedHeld: "Este aplicativo foi instalado sem seus dados de exemplo.",
+      load: "Carregar dados de exemplo",
+    },
     objectExtensions: {
       title: "Altera objetos existentes",
       intro: "A instalação altera estes objetos que já existem neste ambiente:",
@@ -34,7 +55,7 @@ const pt = {
       confirm: "Conceder",
       confirming: "Concedendo…",
       dismiss: "Dispensar",
-      confirmedToast: "\"{{set}}\" agora está concedido a {{anchor}}.",
+      confirmedToast: "\"{{set}}\" agora está concedido a todos os usuários autenticados (a posição Everyone).",
       dismissedToast: "Sugestão de \"{{set}}\" dispensada.",
       guestUnsupported: "Não é possível conceder aqui: os conjuntos da posição Guest não são derivados de sugestões aceitas.",
       acceptedState: "\"{{set}}\" foi aceito para todos os usuários autenticados (a posição Everyone).",
@@ -239,7 +260,7 @@ const pt = {
       preview: {
         title: "Instalar {{name}}?",
         reinstallTitle: "Reinstalar {{name}}?",
-        keepsCustomizations: "As personalizações de {{name}} neste ambiente são mantidas: a reinstalação substitui apenas os metadados do próprio pacote, e as alterações salvas no pacote de personalização permanecem como estão.",
+        keepsCustomizations: "As personalizações de {{name}} neste ambiente são mantidas: instalar por cima substitui apenas os metadados do próprio pacote, e as alterações salvas no pacote de personalização permanecem como estão.",
         intro: "A instalação adiciona o seguinte a este runtime:",
         reading: "Lendo o que este pacote adiciona…",
         unreadable: "Não foi possível ler, antes da instalação, o que este pacote adiciona. O resultado da instalação informa o que foi carregado.",
@@ -252,6 +273,8 @@ const pt = {
         suggestsEveryone: "Depois, ele sugere conceder \"{{set}}\" a todos os usuários autenticados (a posição Everyone). Nada é concedido até que você aceite.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: 'A reinstalação registra este pacote novamente, com o seguinte:',
+        // objectstack#39472 — the opening line of an install over an OLDER version: the update's, not the reinstall's.
+        updateIntro: 'A atualização instala a v{{version}} sobre a v{{from}} instalada, com o seguinte:',
         sampleLanguage: 'Idioma dos dados de exemplo',
         sampleLanguageReading: 'Lendo…',
         sampleLanguageAll: 'todos os idiomas que o aplicativo inclui',

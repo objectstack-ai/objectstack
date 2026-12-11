@@ -10553,7 +10553,12 @@ export class ObjectStackProtocolImplementation implements
      *     / 422; Q5), names it badly, or names no usable target (400);
      *  5. the ADR-0087 D1 protocol handshake;
      *  6. the target id names an installed package (`RESOURCE_CONFLICT` / 409;
-     *     Q3: ⛔ never into an existing base) or the namespace is owned;
+     *     Q3: ⛔ never into an existing base) or the namespace is owned — and
+     *     the id is judged again at the base write, where it is claimed for
+     *     this copy until it settles: a concurrent copy that installed or is
+     *     installing the id meanwhile refuses this one `RESOURCE_CONFLICT` /
+     *     409, nothing written, and a rollback never removes a base another
+     *     install re-installed under the id;
      *  7. an item does not convert to today's protocol (`INVALID_METADATA` /
      *     422);
      *  8. a name collides with an environment row or an item a managed package
@@ -10636,6 +10641,10 @@ export class ObjectStackProtocolImplementation implements
      * `error`, once: the base and some of its rows are still there while the
      * import has answered failure, and on a 5xx a boundary withholds the
      * message that says so.
+     *
+     * The base is removed only while it is still the one the import wrote
+     * (`context.ownsBase`): a base another install re-installed under the id
+     * meanwhile is left in place, and the error and the log line say so.
      */
     private async rollBackUnmanagedImport(
         cause: any,
@@ -10645,6 +10654,7 @@ export class ObjectStackProtocolImplementation implements
             failed: { type: string; name: string };
             copiedCount: number;
             actor?: string;
+            ownsBase?: () => boolean;
         },
     ): Promise<Error> {
         // [#25467 cut 35] The body moved to `protocol-unmanaged-import.ts` (see `UnmanagedImportHost`).
@@ -10982,7 +10992,10 @@ export class ObjectStackProtocolImplementation implements
      * package-less row its read falls back to), and the version must be that
      * holder's: another holder's, or one attributed to no package or to the
      * environment while another slot holds the name, answers 404 `VERSION_NOT_FOUND`.
-     * A name one holder holds, named bare, restores any of its versions as before.
+     * A name one holder holds, named bare, restores a version of that holder's slot
+     * (its own, the environment's, or one attributed to no package); a version
+     * recorded as another package's (a holder whose row was deleted) answers 404
+     * `VERSION_NOT_FOUND` naming that package, with nothing written (#40495).
      * `packageId` on any other type is refused `400 VALIDATION_ERROR`, and one naming
      * no installed package where no row is stored is refused
      * `422 WRITABLE_PACKAGE_REQUIRED` (`protocol-history-slots.ts`).
@@ -11075,12 +11088,14 @@ export class ObjectStackProtocolImplementation implements
      *         holds a row of the name nor ships it while another slot holds
      *         one (`not-held-by-qualifier`). The history and rollback doors'
      *         rule (`historySlotOf`).
-     * @throws `VERSION_NOT_FOUND` — 404 (#33308), with `packageId`, when an
-     *         explicit version belongs to another holder's slot, or is
-     *         attributed to no package while two hold the name, saying whose
-     *         it is: nothing is compared. With `packageId` the default `to`
-     *         side is that holder's own active row and the default `from`
-     *         side is found among its own versions.
+     * @throws `VERSION_NOT_FOUND` — 404 (#33308, #40495), with `packageId`,
+     *         or named bare where one row slot holds the name, when an
+     *         explicit version belongs to another holder's slot (named bare:
+     *         a package whose row was deleted), or is attributed to no
+     *         package while two hold the name, saying whose it is: nothing
+     *         is compared. In both cases the default `to` side is that
+     *         holder's own active row and the default `from` side is found
+     *         among its slot's versions.
      * @throws `VALIDATION_ERROR` — 400 (#33308), when `packageId` is named
      *         on a type not stored per `(package, name)`: refused, never
      *         accepted and dropped.

@@ -161,6 +161,7 @@ export const ar: TranslationData = {
     },
   },
   permissions: {
+    biz_member: { label: 'أعضاء تطبيق البداية', description: 'يعرض الشركات وجهات الاتصال ومقالات المساعدة وينشئها ويعدّلها.' },
     biz_staff: { label: 'موظفو تطبيق البداية', description: 'يعرض الشركات وجهات الاتصال ومقالات المساعدة ويصدّرها.' },
   },
 };

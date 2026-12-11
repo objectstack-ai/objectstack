@@ -1111,7 +1111,9 @@ export const CEILINGS = new Map([
   // the ratchet card, the maintainer's words of 2026-11-27 05:20Z, verbatim and untranslated:
   // 「后续遇到这种问题，能适当放宽token 的限制」.
   //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 27) / 4) == ceil(8958 / 4)
-  ['skills/objectstack-data/SKILL.md', 2240],
+  // 2240 -> 2238 (2026-12-09, #40526): § Object Definition no longer lists RLS among what
+  // widens a `private` object (a read policy only narrows); the row follows the measurement down.
+  ['skills/objectstack-data/SKILL.md', 2238],
   // 5997 -> 6008 (the formula skills follow-ups of PRs #34443 and #34447): the
   // `label(record.f)` row teaches a multi-select (`multiple: true`) reading each
   // selected label in stored order, joined with `, `, and the built-ins line
@@ -1161,7 +1163,16 @@ export const CEILINGS = new Map([
   // Authority: the ruling of record that orders the entry file down to router size, decision
   // record #34691 S3 = A.
   //   ceil(($(wc -c < skills/objectstack-formula/SKILL.md) - 27) / 4) == ceil(8972 / 4)
-  ['skills/objectstack-formula/SKILL.md', 2243], //     -53 (was 6055), then -5 A2′ (was 6002), then +11 (was 5997), then +82 (was 6008), then -2 (was 6090), then -3845 (was 6088)
+  // 2243 -> 2252: trap 5 names a date ordered against a number beside date arithmetic, the
+  // refusal `validateExpression` now makes for a formula field, a rule and a flow condition
+  // (`date-number-ordering` and its arms). One sentence changed, no bullet added; the file sat
+  // one byte under its ceiling, 8991 bytes (8971 priced, the 20-byte release-stamp line
+  // unpriced) -> 9027 (9007 priced). Nothing in a router this size restates that sentence, so
+  // there is no deletion to show: the row moves by the measured 9 tokens, pinned AT the
+  // measurement, under the note of record 7216253348 (a PR's own legitimate change, at most 10
+  // tokens over).
+  //   ceil(($(wc -c < skills/objectstack-formula/SKILL.md) - 20) / 4) == ceil(9007 / 4)
+  ['skills/objectstack-formula/SKILL.md', 2252], //     -53 (was 6055), then -5 A2′ (was 6002), then +11 (was 5997), then +82 (was 6008), then -2 (was 6090), then -3845 (was 6088), then +9 (was 2243)
   // 6333 -> 6315: the top-level group list gains `packages` (`name` / `description` by
   // `manifest.id`, the `os lint` warning `i18n/missing-package` and what clears it), and the
   // `_relatedLists` row's remedy names both routes under a `.custom` arrangement (the owner's
@@ -1198,7 +1209,15 @@ export const CEILINGS = new Map([
   // 2250 -> 2248: the write tag is the platform table's (`zh-Hans`, `ja`; `zh-CN` a read
   // alias, ruling F of #29349), paid by trims in the same file; the shrink is banked.
   //   ceil(($(wc -c < skills/objectstack-i18n/SKILL.md) - 27) / 4) == ceil(8989 / 4)
-  ['skills/objectstack-i18n/SKILL.md', 2248],
+  // 2248 -> 2251: the key map's `picklists.{picklist}` line names `description` beside `label`
+  // and `options.{value}`, the slot the contract declares (`translation.zod.ts`, the picklist
+  // translation's `description`). One line changed, no bullet added; the file sat AT its
+  // ceiling, 9009 bytes (8989 priced, the 20-byte release-stamp line unpriced) -> 9022 (9002
+  // priced). Nothing in a router this size restates that line, so there is no deletion to
+  // show: the row moves by the measured 3 tokens, pinned AT the measurement, under the note
+  // of record 7216253348 (a PR's own legitimate change, at most 10 tokens over).
+  //   ceil(($(wc -c < skills/objectstack-i18n/SKILL.md) - 20) / 4) == ceil(9002 / 4)
+  ['skills/objectstack-i18n/SKILL.md', 2251],
   // 12705 -> 12984 (2026-08-31 app-repo-principles raise, see the block above).
   // The largest of the five and the frame the other four are read under: what an
   // app IS (metadata under the platform's spec, authored from these skills,
@@ -2131,7 +2150,16 @@ export const CEILINGS = new Map([
   // 21383 -> 21496 bytes -> 5374 tokens, zero headroom before, ceiling +28 over 5346, the measured
   // remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(21496 / 4)
-  ['skills/objectstack-data/rules/security.md', 5374],
+  // 5374 -> 5409 (2026-12-09, #40526): § Row-Level Security says a `select` policy only
+  // narrows what `sharingModel` gives (others' rows come from `public_read*` narrowed, or
+  // `private` widened by `readScope` / a sharing rule) and that persona scope reads
+  // `current_user.*`, never a literal person id. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST in
+  // this file: the replaced RLS bullet (138 bytes) and 51 bytes of restatement in
+  // § Access depth. 21496 -> 21635 bytes -> 5409 tokens, the measured remainder, pinned AT
+  // the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(21635 / 4)
+  ['skills/objectstack-data/rules/security.md', 5409],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
@@ -2895,7 +2923,14 @@ export const CEILINGS = new Map([
   // verbatim: +103 bytes of text `main` had already landed in the entry. 14338 -> 14441 bytes ->
   // 3611 tokens, pinned AT the measurement; authority as the block above.
   //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14441 / 4)
-  ['skills/objectstack-data/references/examples-objects.md', 3611],
+  // 3611 -> 3623 (2026-12-09, #40526): the Quick-Start `sharingModel: 'private'` comment
+  // says when `private` is right instead of `// required in practice` (per-role readers
+  // then need a sharing rule or `readScope`, not a select policy). Raise path the
+  // standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B);
+  // the deletion is the replaced comment itself. 14441 -> 14490 bytes -> 3623 tokens,
+  // pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14490 / 4)
+  ['skills/objectstack-data/references/examples-objects.md', 3623],
   // 970 -> 934: one row for `relationship/inline-edit-needs-bulk`, and the closing "target a
   // lint-clean model" paragraph cut — it restated the table's rows one by one. 3829 -> 3735
   // bytes -> ceil(3735 / 4) = 934; the row follows the measurement down, zero headroom.

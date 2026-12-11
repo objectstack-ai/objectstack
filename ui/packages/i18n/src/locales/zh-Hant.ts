@@ -62,6 +62,7 @@ const zhHant = {
     remove: '移除 {{label}}',
     selectFirst: '請先選擇{{fields}}',
     selectRecord: '選擇記錄',
+    multipleSelection: '（可多選）',
     recordCount: '{{count}} 條記錄',
     recordCount_one: '{{count}} 條記錄',
     recordCount_other: '{{count}} 條記錄',
@@ -217,7 +218,7 @@ const zhHant = {
     discardMessage: '您有未儲存的更改。如果現在關閉此表單，您的編輯將會丟失。',
     // objectui#4024 — the create/edit dialog's `sr-only` accessible
     // description, used when the form declares no `description` of its own.
-    dialogDescriptionFallback: '填寫表單欄位,然後提交或取消。',
+    dialogDescriptionFallback: '填寫表單欄位，然後提交或取消。',
     sectionNav: '表單分組',
     sectionNavErrors: '待修正欄位：{{number}}',
     deniedDescription: '您沒有此欄位的編輯權限。',
@@ -403,6 +404,20 @@ const zhHant = {
         linkRemove: "移除",
         clearFormatting: "清除格式",
         sourceNotice: "這段文字含有編輯器無法顯示的格式，因此以 HTML 開啟。儲存時不會刪除任何內容。",
+        mode: "編輯模式",
+        modeVisual: "可視",
+        modeSource: "原始碼",
+        markdownSourceNotice: "此內容包含可視編輯器無法保留的格式，已用原始碼模式開啟。",
+        imageDropped: "此處暫不支援圖片，貼上的圖片已略去。",
+        forceVisualTitle: "用可視模式開啟？",
+        forceVisualBody: "可視編輯器無法保留其中部分格式。在可視模式下第一次編輯會改寫這些格式，無法保留的部分將被移除。",
+        forceVisualCancel: "保留原始碼",
+        forceVisualConfirm: "仍用可視模式開啟",
+        sectionHeading: "章節標題",
+        subsectionHeading: "小節標題",
+        codeBlock: "程式碼塊",
+        table: "插入表格",
+        horizontalRule: "分隔線",
       },
     },
     options: {
@@ -441,6 +456,7 @@ const zhHant = {
       genericBody: '通知自身的正文',
       genericTopic: '傳送時所用的主題',
       genericPayload: '該主題傳送的其他任意值，按其鍵名引用',
+      senderAvatar: '僅在 HTML 郵件中顯示觸發通知者的頭像。其他場合、無人觸發或頭像不合要求、收件人無權檢視時為空。',
     },
     quietHours: {
       timeZone: '時區',
@@ -890,6 +906,13 @@ const zhHant = {
       invalidOption: '"{{value}}" 不在允許的選項範圍內',
       requiredValue: '此欄位為必填項',
       matchAmbiguous: '匹配到多條已有記錄，請使用唯一值或記錄 ID',
+      invalidEmail: '郵箱格式無效',
+      invalidPhone: '手機號格式無效，請使用以 + 開頭的國際格式',
+      identityMissing: '該行需要郵箱或手機號',
+      phoneNotEnabled: '本系統未開啟手機號登入，不能匯入手機號',
+      inviteNeedsEmail: '傳送邀請需要該行有郵箱：請補充郵箱，或換一種登入設定',
+      inviteNeedsMailService: '傳送邀請需要能投遞的郵件服務：請先配置，或換一種登入設定',
+      userExists: '已存在使用該郵箱或手機號的使用者',
       // 匯入選項 / 寫入模式
       options: '匯入選項',
       writeMode: '當某行匹配到已有記錄時',
@@ -1643,6 +1666,8 @@ const zhHant = {
     viewAll: '檢視全部',
     new: '新建',
     add: '新增',
+    // 相關列表「新增」被拒:物件的 API 不提供關聯所用的寫入(OBJECT_API_METHOD_NOT_ALLOWED)。
+    addRefusedApiMethod: '這裡不能直接關聯已有的{{object}}記錄：應用不允許對{{object}}做這類修改。如確需關聯，請聯絡管理員。',
     activity: '動態',
     // objectstack#27524 — 動態 (was 時間線), the record page's stream: its
     // panel, its tab and the strip's label; the right column's ⊟, and the
@@ -1933,6 +1958,7 @@ const zhHant = {
     showEmptyFields_other: '顯示 {{count}} 個空欄位',
     hideEmptyFields: '隱藏空欄位',
     noValue: '無',
+    longTextTabAdd: '新增{{field}}',
     unresolvedReference: '未解析的引用：{{value}} 未能解析為使用者',
     unresolvedLookupReference: '未解析的引用：{{value}} 在本屏未能解析為記錄',
     restrictedLookupReference: '受限記錄',
@@ -2551,6 +2577,15 @@ const zhHant = {
       invalidFormat: '{{setting}}的格式不正確。',
       invalidFormatHelp: '{{setting}}的格式不正確。{{help}}',
       invalidFormatPick: '請從列表中選擇{{setting}}。',
+      logoUpload: '上傳圖片',
+      logoUploading: '正在上傳…',
+      logoUploadHint: 'PNG、JPG、WebP 或 SVG，不超過 1 MB。',
+      logoUploaded: '已上傳。儲存後即用作 Logo。',
+      logoRefusedType: '請選擇 PNG、JPG、WebP 或 SVG 圖片。',
+      logoRefusedSize: 'Logo 不能超過 1 MB。',
+      logoRefusedContent: '此檔案的內容與檔名所示的圖片型別不符。請選擇 PNG、JPG、WebP 或 SVG 圖片。',
+      logoUploadFailed: '圖片上傳失敗：{{error}}',
+      logoUploadIncomplete: '上傳未完成，Logo 未更改。請重試。',
     },
     firstRunChecklist: {
       title: '完成初始設定',
@@ -2993,6 +3028,12 @@ const zhHant = {
       positionsHint: '職位：可對映一列職位機器名，多個用“;”分隔。每個職位按 Setup 中指派職位的同樣規則分配；不存在或你無權指派的職位會在該行報錯，使用者照常建立。',
       managerHint: '上級：可對映一列每位使用者的上級，填上級的郵箱(開啟手機號登入時也可填手機號)。所有行匯入後才關聯上級，所以檔案後面的上級也算數；找不到或無法關聯的上級會在該行報錯，使用者照常建立。',
       passwordsDownload: '下載 CSV',
+      deliveryTitle: '每位新建使用者的登入方式',
+      delivery: {
+        email: '郵件邀請',
+        sms: '簡訊邀請',
+        temporary: '一次性密碼',
+      },
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {
@@ -3254,6 +3295,8 @@ const zhHant = {
         presets: '預設',
         presetOtherSource: '此檢視讀取的是其他資料來源。',
         presetFilterUnsupported: '此檢視的篩選條件無法在此應用：{{message}}',
+        showInternalTrail: '顯示內部記錄',
+        showInternalTrailHint: '同時列出平台在每次操作旁寫下的記錄：設定項的儲存值、設定歷史、中繼資料儲存與版本。',
         action: '操作',
         allActions: '全部操作',
         object: '物件',
@@ -3343,6 +3386,11 @@ const zhHant = {
         twoFactorLocked: '失敗次數過多，您的賬戶已被暫時鎖定，請稍後再試。',
         managedPasswordSignIn: "此部署通過其身份提供方登入，這裡不能使用密碼。請點選上方的身份提供方按鈕登入。",
         managedPasswordReset: "此部署通過其身份提供方登入，這裡不設定也不重置密碼。請在登入頁點選身份提供方按鈕登入。",
+        invalidOrigin: "本系統不接受從當前頁面地址發起的登入。請改用 {{url}} 開啟此頁面後重試。",
+        invalidOriginNoUrl: "本系統不接受從當前頁面地址發起的登入。請使用管理員提供的地址開啟本系統後重試。",
+        accountDisabled: "你的賬號已被停用，無法登入。請聯絡管理員重新啟用。",
+        passwordTooShort: "該密碼短於本系統要求的最小長度。請設定更長的密碼，或向管理員詢問最小長度要求。",
+        passwordTooLong: "該密碼超過了本系統允許的長度。請設定更短的密碼。",
       },
       // objectui#3546 slice three — phone/OTP sign-in. `{seconds}` is LoginForm's own
       // literal `.replace()` hole, not i18next interpolation: keep the single braces.
@@ -3402,6 +3450,14 @@ const zhHant = {
         terms: '條款',
       },
     },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: '至少使用 {{min}} 個字元。',
+      tooShort: '密碼太短，請至少使用 {{min}} 個字元。',
+      tooLong: '密碼太長，最多可使用 {{max}} 個字元。',
+    },
     register: {
       title: '建立賬戶',
       description: '建立賬號，開始搭建。',
@@ -3413,11 +3469,11 @@ const zhHant = {
       emailLabel: '郵箱',
       emailPlaceholder: 'name@example.com',
       passwordLabel: '密碼',
-      passwordPlaceholder: '建立密碼（至少8個字元）',
+      passwordPlaceholder: '建立密碼（至少{min}個字元）',
       confirmPasswordLabel: '確認密碼',
       confirmPasswordPlaceholder: '確認您的密碼',
       passwordMismatchError: '兩次輸入的密碼不一致',
-      passwordTooShortError: '密碼至少需要8個字元',
+      passwordTooShortError: '密碼至少需要{min}個字元',
       nameRequiredError: '請輸入姓名',
       emailRequiredError: '請輸入郵箱地址',
       emailInvalidError: '請輸入有效的郵箱地址，例如 name@example.com',
@@ -3448,6 +3504,8 @@ const zhHant = {
         emailDomainNotAllowed: '該郵箱的域名不允許在此註冊，請使用組織郵箱，或聯絡管理員獲取邀請。',
         invitationSentTo: '此邀請傳送至 {{email}}，請使用該郵箱註冊以接受邀請。',
         invitationAddressOnly: '此邀請只能由收到邀請的郵箱接受，請使用該郵箱註冊。',
+        invalidOrigin: "本系統不接受從當前頁面地址發起的註冊。請改用 {{url}} 開啟此頁面後重試。",
+        invalidOriginNoUrl: "本系統不接受從當前頁面地址發起的註冊。請使用管理員提供的地址開啟本系統後重試。",
       },
       verifyInbox: {
         title: '請檢查您的郵箱',
@@ -3473,6 +3531,7 @@ const zhHant = {
       // objectui#3546 slice three — the SMS reset branch of the same form.
       phoneLabel: '手機號',
       phonePlaceholder: '+1 555 000 0000',
+      phoneDescription: '輸入您的手機號，我們將通過簡訊傳送驗證碼。',
       otpCodeLabel: '驗證碼',
       otpCodePlaceholder: '6 位驗證碼',
       sendOtpButton: '獲取驗證碼',
@@ -3486,6 +3545,8 @@ const zhHant = {
       phoneSuccessDescription: '您的密碼已重置，現在可以使用新密碼登入了。',
       noDeliveryTitle: '此處無法通過郵件傳送重置連結',
       noDeliveryDescription: '此部署不傳送郵件，因此密碼重置連結無法送達。請聯絡管理員：管理員可以在“系統設定 → 使用者與組織 → 使用者”中為你設定新密碼。',
+      noDeliveryAdminHint: '你就是管理員？請在執行本系統的電腦上執行：',
+      noDeliveryAdminCommand: 'objectstack user set-password <你的郵箱>',
     },
     setPassword: {
       title: '設定一個備用密碼',
@@ -3550,6 +3611,8 @@ const zhHant = {
       or: '或',
       // objectui#3546 slice three.
       resendUnavailable: '本系統可能未配置郵件傳送服務。如果問題持續存在，請聯絡支援。',
+      noDeliveryTitle: '此處無法傳送驗證郵件',
+      noDeliveryDescription: '此部署不傳送郵件，因此驗證連結無法送達。請聯絡管理員：需要由管理員為你建立賬號，或准許你的賬號加入。',
     },
     setup: {
       welcomeTitle: '歡迎使用 ObjectStack',
@@ -3736,6 +3799,13 @@ const zhHant = {
     unauthorized: '您沒有權限執行此操作。',
     forbidden: '訪問被拒絕。',
     unknown: '發生未知錯誤。',
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: '這裡不能新建{{object}}記錄：應用不允許新建{{object}}記錄。如確需新建，請聯絡管理員。',
+      update: '這裡不能修改{{object}}記錄：應用不允許修改{{object}}記錄。如確需修改，請聯絡管理員。',
+      delete: '這裡不能刪除{{object}}記錄：應用不允許刪除{{object}}記錄。如確需刪除，請聯絡管理員。',
+    },
   },
   refusalDetails: {
     more: '更多',
@@ -4207,8 +4277,6 @@ const zhHant = {
   layout: {
     appSwitcher: {
       switchApplication: '切換應用',
-      currentApp: '當前應用',
-      otherApps: '其他應用',
       yourApps: '你的應用',
       searchApps: '搜尋應用…',
       noAppsMatch: '沒有匹配的應用',
@@ -4252,6 +4320,7 @@ const zhHant = {
       relativeMinutesAgo: '{{count}} 分鐘前',
       relativeHoursAgo: '{{count}} 小時前',
       relativeDaysAgo: '{{count}} 天前',
+      changeJoiner: '；',
     },
     metadata: {
       label: '中繼資料',
@@ -4556,6 +4625,7 @@ const zhHant = {
     description: '請填寫以下資訊以繼續操作。',
     selectPlaceholder: '請選擇 {{label}}',
     requiredError: '{{label}} 為必填項',
+    placementIncomplete: '還需選擇{{label}}：安置需要同時選業務單元和至少一個職位，或者都不選。',
     lookupPlaceholder: '{{label}} 的記錄 ID',
     lookupHelpText: '該引數未配置引用物件，無法使用記錄選擇器。請直接填寫記錄 ID，或聯絡管理員修正該動作引數。',
     unresolvedParam: '無法顯示該引數：它所依據的欄位不在物件中繼資料中，因此無法構建它所需的控制項。請聯絡管理員修正該動作定義。',
@@ -5031,7 +5101,11 @@ const zhHant = {
   // shared object (objectstack#39419). `{{object}}` is the object's label.
   shareRecipientAccess: {
     cannotOpen: '無法開啟{{object}}',
-    remedy: '此使用者無法開啟任何{{object}}記錄：其權限集均未授予{{object}}的檢視權限，因此共享給他的記錄不起作用。請為其分配一個授予{{object}}檢視權限的權限集。',
+    remedy: '此使用者無法開啟任何{{object}}記錄：其權限集均未授予{{object}}的檢視權限，因此共享給此使用者的記錄不起作用。請為其分配一個授予{{object}}檢視權限的權限集。',
+  },
+  sharingRuleRef: {
+    deleted: '已刪除的規則',
+    deletedHint: '已沒有共享規則對應此值：該規則已被刪除。儲存值：{{value}}',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: '環境時區在建立時已按你的瀏覽器設為 {{zone}}，可在「系統設定 → 公司設定 → 語言與區域」中修改。',
@@ -5342,6 +5416,7 @@ const zhHant = {
       create_seed: '為物件生成示例資料',
       delete_field: '刪除一個欄位',
       delete_package: '刪除一個應用包',
+      describe_flow: '檢視流程配置',
       describe_metadata: '檢視中繼資料的內容',
       describe_object: '檢視物件的結構',
       get_active_package: '確認當前應用包',
@@ -5351,6 +5426,7 @@ const zhHant = {
       get_record_history: '讀取這條記錄的修改歷史',
       list_flow_runs: '檢視自動化執行記錄',
       list_metadata: '列出已有中繼資料',
+      list_my_approvals: '檢視待我審批',
       list_objects: '列出已有物件',
       list_packages: '列出已有應用包',
       load_tools: '載入更多工具',
@@ -5778,8 +5854,8 @@ const zhHant = {
       not_in: '不屬於',
       starts_with: '以…開頭',
       ends_with: '以…結尾',
-      is_null: '為 null',
-      is_not_null: '不為 null',
+      is_null: '無值',
+      is_not_null: '有值',
       exists: '已設定',
       notExists: '未設定',
     },
@@ -6160,6 +6236,24 @@ const zhHant = {
     notFound: '“{{name}}”不在此列表中。',
     retry: '重試',
     refresh: '重新整理',
+    // objectstack#39833 — 職位設定頁上的職位成員區塊(PositionHoldersSection)。
+    holders: {
+      title: '職位成員',
+      add: '新增成員',
+      remove: '移除',
+      empty: '此職位還沒有成員。',
+      pickTitle: '選擇要分配此職位的組織成員（已擔任此職位的人不在列表中）',
+      nameColumn: '姓名',
+      emailColumn: '郵箱',
+      noMembers: '本組織還沒有可分配的成員。',
+      allMembersHold: '本組織的成員都已擔任此職位。',
+      membersFailed: '無法讀取本組織的成員。',
+      removeTitle: '將 {{name}} 從此職位移除？',
+      removeBody: '{{name}} 將不再是此職位的成員，也不再獲得它分配的權限集。之後可以再次新增。',
+      addFailed: '分配失敗，請重試。',
+      removeFailed: '移除失敗，請重試。',
+      loadFailed: '無法讀取職位成員。',
+    },
   },
   element: {
     number: {
@@ -6379,6 +6473,13 @@ const zhHant = {
     noSwitchPermission: "開啟或關閉表單需要修改應用配置的權限，你目前沒有。",
     shippedOff: "關閉（應用自帶關閉）",
     statusUnknown: "未知（無法讀取所屬應用中的此表單）",
+    afterSubmit: "提交後：{{owner}} · {{notify}}",
+    afterSubmitNoRule: "無分配規則",
+    afterSubmitRules: "分配規則 {{names}}",
+    afterSubmitNoFlow: "無提醒流程",
+    afterSubmitFlows: "提醒流程 {{names}}",
+    afterSubmitUnreadable: "提交後：無法讀取",
+    afterSubmitHowTo: "如何設定",
   },
   slackSetup: {
     title: "Slack 私信",

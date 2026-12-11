@@ -75,10 +75,16 @@ describe('publicFormRowOf', () => {
     expect(publicFormRowOf(null)).toBeNull();
   });
 
-  it('names a form by its served label, else its title, else its first section, else its name; a package-less item has none', () => {
+  it('names a form by its served label, else its title, else its object, else its name; a package-less item has none', () => {
     expect(publicFormRowOf(formItem({ label: undefined }))?.title).toBe('Contact us');
+    // objectstack#40303 — a section's heading names a part of the form, never the form.
     const sectioned = { title: undefined, sections: [{ name: 'contact_us', label: 'Get in touch', fields: [] }] };
-    expect(publicFormRowOf(formItem({ label: undefined, ...sectioned }))?.title).toBe('Get in touch');
+    const objectLabelOf = (name: string) => (name === 'crm_lead' ? 'Lead' : undefined);
+    expect(publicFormRowOf(formItem({ label: undefined, ...sectioned }), objectLabelOf)?.title).toBe('Lead');
+    expect(publicFormRowOf(formItem({ label: undefined, ...sectioned }))?.title).toBe('web_to_lead');
+    expect(publicFormRowOf(formItem({ label: undefined, ...sectioned, object: 'crm_other' }), objectLabelOf)?.title).toBe(
+      'web_to_lead',
+    );
     expect(publicFormRowOf(formItem({ label: '', title: undefined }))?.title).toBe('web_to_lead');
     expect(publicFormRowOf(formItem({ name: 'crm_lead.web_to_lead', label: '', title: undefined }))?.title).toBe(
       'web_to_lead',

@@ -46,6 +46,7 @@ import {
   type KnowledgeRecordSyncRetry,
 } from './knowledge-record-sync-queue.js';
 import { KnowledgeSourceLoader } from './knowledge-source-loader.js';
+import { reconcileRunError, syncAttemptError } from './knowledge-sync-state.js';
 import { SEARCH_TERM_HOOK_PACKAGE, bindSearchTermHooks } from './knowledge-search-terms.js';
 import { registerTermPreviewAction } from './knowledge-term-preview.js';
 import { registerStopWordAddAction } from './knowledge-stop-word-add.js';
@@ -77,7 +78,7 @@ export function isServiceNotRegisteredError(err: unknown, name: string): boolean
  * a restart — the tail of every "no embedder" answer below.
  */
 const EMBEDDER_SETTINGS_REMEDY =
-  'under Settings → AI & Embedder, then restart the server: the embedder settings are read when it starts';
+  'under Setup → Apps & AI → AI Model Service, then restart the server: the embedder settings are read when it starts';
 
 /** The `ai.embedder_*` keys a complete provider needs, named in the "not saved" answer. */
 const EMBEDDER_REQUIRED_KEYS =
@@ -747,9 +748,9 @@ export class KnowledgeServicePlugin implements Plugin {
     if (bindSearchTermHooks(hookEngine, this.service)) {
       this.unsubscribes.push(() => hookEngine?.unregisterHooksByPackage?.(SEARCH_TERM_HOOK_PACKAGE));
     }
-    // [#38710 step 3] The handlers of `sys_search_term.preview_terms` (Setup →
-    // Search Terms → Preview Terms) and `add_stop_word` (one offered stop word,
-    // written as the caller), which the segmenter's object declares and the
+    // [#38710 step 3] The handlers of `sys_search_term.preview_terms`
+    // (Setup → Apps & AI → Search Terms → Preview Terms) and `add_stop_word`
+    // (one offered stop word, written as the caller), which the segmenter's object declares and the
     // platform action door gates on `manage_platform_settings`: they read
     // through this service's own cut and the stores' counts.
     const actionEngine = engine as { registerAction?: (o: string, n: string, h: (ctx: never) => unknown, p?: string) => void } | undefined;
@@ -961,6 +962,11 @@ export class KnowledgeServicePlugin implements Plugin {
    * The worker throws what a retry can change, so the queue retries it on the
    * {@link KnowledgeServicePluginOptions.recordSyncRetry} budget; on the last
    * attempt it also says, at `error`, that the message is now a dead letter.
+   * The error the queue keeps for a failed attempt (its `last_error`, and so
+   * its dead letter) is the platform's sentence: the record's id, the
+   * attempts and the error's class, code and status, never the error's own
+   * text, which is said in this node's log (`warn` on an attempt the queue
+   * retries).
    *
    * [#38413] Where the queue has `IQueueService.subscribeBatch` (the database
    * queue), the worker subscribes with it and takes up to
@@ -987,18 +993,31 @@ export class KnowledgeServicePlugin implements Plugin {
       return;
     }
     const retry = resolveRecordSyncRetry(this.options.recordSyncRetry);
-    // [ADR-0161] One failure per dead letter, never one per attempt.
-    const lastAttempt = async (message: QueueMessage, err: unknown): Promise<void> => {
-      if (message.attempts < retry.maxAttempts) return;
-      await service.recordSyncFailure(message.data, err, { attempt: message.attempts, maxAttempts: retry.maxAttempts });
+    // [ADR-0161] One failure per dead letter, never one per attempt. The
+    // queue stores the error it is handed as the message's `last_error` (and
+    // its dead letter): it gets the platform's sentence (`syncAttemptError`:
+    // the record's id, the attempts, the error's class, code and status),
+    // and the error's own text goes to this node's log only.
+    const failed = async (message: QueueMessage, err: unknown): Promise<Error> => {
       const named = readRecordSyncMessage(message.data);
+      const raw = err instanceof Error ? err.message : String(err);
+      const queued = syncAttemptError(named?.recordId ?? '?', message.attempts, retry.maxAttempts, err);
+      if (message.attempts < retry.maxAttempts) {
+        ctx.logger.warn?.(
+          `KnowledgeServicePlugin: the sync of record '${named?.recordId ?? '?'}' of source '${named?.source ?? '?'}' ` +
+            `failed attempt ${message.attempts} of ${retry.maxAttempts} (${raw}); the queue retries it.`,
+        );
+        return queued;
+      }
+      await service.recordSyncFailure(message.data, err, { attempt: message.attempts, maxAttempts: retry.maxAttempts });
       const report =
         `KnowledgeServicePlugin: the sync of record '${named?.recordId ?? '?'}' of source '${named?.source ?? '?'}' ` +
-        `failed its last attempt (${message.attempts} of ${retry.maxAttempts}: ${err instanceof Error ? err.message : String(err)}) ` +
+        `failed its last attempt (${message.attempts} of ${retry.maxAttempts}: ${raw}) ` +
         `and is now a dead letter on queue '${KNOWLEDGE_RECORD_SYNC_QUEUE}'. The record's document stays as it was ` +
         'until the record\'s next save or the reconcile; replay the message, or rebuild the source with os knowledge rebuild.';
       if (ctx.logger.error) ctx.logger.error(report);
       else ctx.logger.warn?.(report);
+      return queued;
     };
     // [#38413] A queue that consumes in batches hands the worker up to
     // RECORD_SYNC_BATCH_SIZE messages per call, each settled by its own
@@ -1018,8 +1037,7 @@ export class KnowledgeServicePlugin implements Plugin {
             continue;
           }
           const error = result ? result.error : new Error('the batch answered no result for this message');
-          await lastAttempt(messages[i]!, error);
-          outcomes.push({ ok: false, error });
+          outcomes.push({ ok: false, error: await failed(messages[i]!, error) });
         }
         return outcomes;
       }, { maxBatch: RECORD_SYNC_BATCH_SIZE });
@@ -1028,8 +1046,7 @@ export class KnowledgeServicePlugin implements Plugin {
         try {
           await service.processRecordSync(message.data, message.timestamp);
         } catch (err) {
-          await lastAttempt(message, err);
-          throw err;
+          throw await failed(message, err);
         }
       });
     }
@@ -1151,7 +1168,19 @@ export class KnowledgeServicePlugin implements Plugin {
       await jobs.schedule(
         RECONCILE_JOB,
         { type: 'cron', expression: cron, timezone },
-        async (): Promise<JobRunOutcome> => reconcileJobOutcome(await service.reconcileSources()),
+        async (): Promise<JobRunOutcome> => {
+          try {
+            return reconcileJobOutcome(await service.reconcileSources());
+          } catch (err) {
+            // The job service stores a thrown run's error in its run history:
+            // it is handed the platform's sentence (the error's class, code
+            // and status), and the error's own text is said in this node's log.
+            ctx.logger.warn?.(
+              `KnowledgeServicePlugin: the reconcile job run stopped (${err instanceof Error ? err.message : String(err)}).`,
+            );
+            throw reconcileRunError(err);
+          }
+        },
       );
     } catch (err) {
       ctx.logger.warn?.(
@@ -1519,18 +1548,29 @@ export class KnowledgeServicePlugin implements Plugin {
   }
 }
 
+/** Where a reconcile run's stored reason sends its reader for each source's own reason. */
+const RECONCILE_REASON_IN_LOG =
+  "Each reason, which may quote the embedding provider or the store, is in the server log of the node that ran " +
+  'the reconcile; it is not kept here.';
+
 /**
  * The run outcome of one reconcile job run: `degraded`, naming each source
  * whose walk failed, lost its lease or timed out, when one did; `completed`
  * otherwise (a source another node held, or one the reconcile does not walk,
  * is not a failure). Never a throw: a retry would walk every source again.
+ *
+ * ⛔ The reason (the job run's stored error) is the platform's sentence: each
+ * source's id and status, never a walk's own message, which may quote the
+ * embedding provider or the store and is said in this node's log.
  */
 export function reconcileJobOutcome(report: KnowledgeReconcileReport): JobRunOutcome {
   if (report.unfinished.length === 0) return { outcome: 'completed' };
-  const named = report.unfinished.map((u) => `${u.sourceId} (${u.status}${u.message === undefined ? '' : `: ${u.message}`})`);
+  const named = report.unfinished.map((u) => `${u.sourceId} (${u.status})`);
   return {
     outcome: 'degraded',
-    reason: `${report.unfinished.length} of ${report.sources.length} source(s) not reconciled: ${named.join('; ')}`,
+    reason:
+      `${report.unfinished.length} of ${report.sources.length} source(s) not reconciled: ${named.join('; ')}. ` +
+      RECONCILE_REASON_IN_LOG,
   };
 }
 

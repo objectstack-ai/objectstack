@@ -287,11 +287,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "Subject / Title",
-        help: "メールの件名です。SMS は本文が空の場合にのみこれを送信します。変数: {{ title }} と {{ body }}（通知自体のタイトルと本文）、{{ topic }}、およびトピックが送るその他の値には {{ payload.<key> }}。"
+        help: "メールの件名です。SMS は本文が空の場合にのみこれを送信します。変数: {{ topic }}、選択したトピックが送る各値（{{ name }} または {{ payload.name }} と書きます。トピックの選択欄に一覧があります）、および通知として送られるトピックでのみ {{ title }} と {{ body }}（通知自体のタイトルと本文）。"
       },
       body: {
         label: "Body",
-        help: "テンプレート本文です。`format` に従って解釈されます。変数: {{ title }} と {{ body }}（通知自体のタイトルと本文）、{{ topic }}、およびトピックが送るその他の値には {{ payload.<key> }}。"
+        help: "テンプレート本文です。`format` に従って解釈されます。変数: {{ topic }}、選択したトピックが送る各値（{{ name }} または {{ payload.name }} と書きます。トピックの選択欄に一覧があります）、および通知として送られるトピックでのみ {{ title }} と {{ body }}（通知自体のタイトルと本文）。"
       },
       format: {
         label: "Body Format",
@@ -356,6 +356,18 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       label: {
         label: "Label",
         help: "Diagnostic label / event type — surfaced on X-Objectstack-Event"
+      },
+      event: {
+        label: "イベント",
+        help: "この配信を送ったレコード変更の種類。隣の「Label」列には、受信側システムが受け取るのと同じイベント名がそのまま表示されます。フローからの呼び出しでは空です。",
+        options: {
+          "data.record.created": "レコード作成",
+          "data.record.updated": "レコード更新",
+          "data.record.deleted": "レコード削除",
+          "data.record.restored": "レコード復元",
+          "data.records.updated": "レコード一括更新",
+          "data.records.deleted": "レコード一括削除"
+        }
       },
       url: {
         label: "Target URL",

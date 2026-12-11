@@ -2183,9 +2183,8 @@ export class SchemaRegistry {
 
   /**
    * [#30377] Be told that {@link enablePackage} has switched a DISABLED package
-   * back on, after its served folds are dropped: never for an enable of a
-   * package that was already enabled (`enableOnInstall: true` on a fresh
-   * install). Returns the unsubscribe.
+   * back on, after its served folds are dropped: never for one already enabled
+   * (a fresh install is {@link onPackageInstalled}'s). Returns the unsubscribe.
    *
    * For state derived from what a disable withholds, so it is brought current
    * on every enable door at once (`PATCH /packages/:id/enable`, an install's
@@ -2199,6 +2198,7 @@ export class SchemaRegistry {
     return StorageFacet.onPackageEnabled.call(storageHost.of(this), listener);
   }
 
+  /** [#40387] Be told that `ObjectQL.registerApp` (every install door: the artifact load, a reload, the `manifest` service, a marketplace install) has registered a package body (a first install, an upgrade or a re-install), at the end of its run (`StorageFacet.announcePackageInstalled`, whose docblock is the contract). Returns the unsubscribe. */ onPackageInstalled(listener: (packageId: string) => void): () => void { return StorageFacet.onPackageInstalled.call(this, listener); }
   private announcePackageEnabled(id: string): void {
     // [#33949 codemod] The body moved to `registry-storage.ts`, its docblock with it (see `StorageHost`).
     return StorageFacet.announcePackageEnabled.call(storageHost.of(this), id);
@@ -5617,10 +5617,10 @@ export class SchemaRegistry {
 
   /** [#39536] A stored `picklist_extension` row's `replace` / `refusal` / `withdraw` / `extenders` request of its package's contribution to a list (`PicklistsFacet.storedPicklistExtension`, whose docblock is the contract). */ storedPicklistExtension<R extends StoredPicklistExtensionRequest>(request: R): StoredPicklistExtensionAnswer<R> { return PicklistsFacet.storedPicklistExtension.call(picklistsHost.of(this), request) as StoredPicklistExtensionAnswer<R>; }
   /**
-   * The resolved options of a picklist — its own, then every extension's, in
-   * registration order — or `undefined` when the name reaches no list.
-   * Extensions held for an unregistered list resolve nothing on their own: a
-   * list exists only once its owner declares it.
+   * The resolved options of a picklist — its own, then every extension's in
+   * registration order, a DISABLED package's withheld (kept registered) — or
+   * `undefined` when the name reaches no list; extensions held for a list no
+   * owner declares yet resolve nothing on their own.
    *
    * [ADR-0150 D3/D4, child E6] The name is resolved by R's package-scoped
    * resolver from `callerPackageId`, the package that WROTE the reference: its

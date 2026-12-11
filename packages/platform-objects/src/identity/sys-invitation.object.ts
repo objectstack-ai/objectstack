@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { ObjectSchema, Field } from '@objectstack/spec/data';
+import { PLATFORM_ADMIN_USERS_GATE } from './platform-admin-action-gate.js';
 import { F } from '@objectstack/spec/shared';
 import {
   BUILTIN_MEMBERSHIP_ROLE_OPTIONS,
@@ -10,6 +11,7 @@ import {
 } from '@objectstack/spec/identity';
 import { INVITE_USER_OUTCOME_MESSAGES, RESEND_INVITATION_OUTCOME_MESSAGES, MAIL_NOT_DELIVERED_NOTICES } from './invite-outcome-messages.js';
 import { MEMBERSHIP_ROLE_PARAM_HELP } from './membership-role-help.js';
+import { INVITE_PLACEMENT_AI_CLAUSE, INVITE_PLACEMENT_PARAMS } from './invite-placement-params.js';
 
 /**
  * The display label of each invitation status. Keyed by the spec enum, so a
@@ -34,6 +36,21 @@ const INVITATION_STATUS_COLORS: Partial<Record<InvitationStatus, string>> = {
   rejected: 'red',
   canceled: 'red',
 };
+
+/**
+ * What became of the invitation's mail, mirrored from the invitation mail's
+ * `sys_email` row by plugin-auth (`invitation-delivery-outcome.ts`,
+ * `INVITATION_DELIVERY_STATES`): `sending` while the row is `queued`, then
+ * `sent`, `failed` (the row's error lands in `delivery_error`), or `not_sent`
+ * when a log-only transport recorded the mail instead of sending it. Empty
+ * when no mail was attempted (no email service on this server).
+ */
+const INVITATION_DELIVERY_STATE_OPTIONS = [
+  { value: 'sending', label: 'Sending', color: 'blue' },
+  { value: 'sent', label: 'Sent', color: 'green' },
+  { value: 'failed', label: 'Failed', color: 'red' },
+  { value: 'not_sent', label: 'Not sent (mail is not configured)', color: 'gray' },
+];
 
 /**
  * sys_invitation — System Invitation Object
@@ -73,7 +90,10 @@ export const SysInvitation = ObjectSchema.create({
   // Title by invitee email rather than organization_id: the latter is null in
   // single-org mode (renders "Invitation to null"), and the recipient email is
   // the more useful identifier in both modes anyway.
-  highlightFields: ['email', 'organization_id', 'status'],
+  // `delivery_status` second: a phone draws a list row as a card whose
+  // subtitle reads these fields, not the view's columns, so a pending
+  // invitation whose mail failed reads Failed on the phone's Pending list too.
+  highlightFields: ['email', 'delivery_status', 'organization_id', 'status'],
 
   // Custom actions — generic CRUD is suppressed (better-auth-managed).
   // Mirror the `invite_user` toolbar action from sys_user here so admins
@@ -120,12 +140,15 @@ export const SysInvitation = ObjectSchema.create({
         // `member` alone. Declared on the param, not inherited from the
         // field, so the gate narrows this dialog and no other picker.
         { field: 'role', required: true, options: [...INVITATION_ROLE_OPTIONS], helpText: MEMBERSHIP_ROLE_PARAM_HELP },
+        // [ADR-0105 D8] Optional placement: unit + positions, both or neither,
+        // narrowed by the console to what this caller may delegate (#39629).
+        ...INVITE_PLACEMENT_PARAMS,
       ],
       // ADR-0011 identity-actions note, bucket E: exposed by plain declaration.
       ai: {
         exposed: true,
         description:
-          'Invite a person by email address to join the current organization with a role (params: email, role). They join when they accept the invitation. Use when the user asks to invite someone who is not a member yet; the role options are only the roles the caller may grant.',
+          'Invite a person by email address to join the current organization with a role (params: email, role). They join when they accept the invitation. Use when the user asks to invite someone who is not a member yet; the role options are only the roles the caller may grant.' + ' ' + INVITE_PLACEMENT_AI_CLAUSE,
       },
     },
     {
@@ -171,7 +194,10 @@ export const SysInvitation = ObjectSchema.create({
         'Resend the invitation to {{ record.email }}? The expiry date starts over, and an invitation that has already expired is replaced by a new one.',
       icon: 'send',
       variant: 'secondary',
-      locations: ['record_row'],
+      // `record`: the record page header as well as the row menu, so an
+      // invitation whose `delivery_status` reads Failed offers the resend
+      // right where the failure shows, beside Copy Invite Link.
+      locations: ['record'],
       type: 'api',
       target: '/api/v1/auth/organization/invite-member',
       bodyExtra: { resend: true },
@@ -245,6 +271,55 @@ export const SysInvitation = ObjectSchema.create({
       // ADR-0011 identity-actions note, bucket H: human-only, no `ai` block.
       // It answers the accept link, a bearer credential.
     },
+    {
+      // ADR-0093 D1 amendment, "or a platform administrator adds it" (ruling
+      // record 7520317234): the way in for an invitee who already registered
+      // but cannot accept, because accepting needs a verified address and a
+      // deployment without mail verifies none. plugin-auth's
+      // `organization/admit-invitation` adds the account the invitation names
+      // with the invitation's role, organization and team, ends the invitation
+      // `accepted` and runs the follow-up an acceptance runs. It never marks
+      // the address verified, which is why the confirmation asks the
+      // administrator to make sure the account is the person they invited.
+      name: 'admit_invitation',
+      label: 'Add to Organization Directly',
+      icon: 'user-check',
+      // A confirmed addition, not a removal: `primary`, never `danger`.
+      variant: 'primary',
+      // `record`, as `copy_invitation_link`: the record page header carries
+      // it as well as the row menu.
+      locations: ['record'],
+      type: 'api',
+      target: '/api/v1/auth/organization/admit-invitation',
+      recordIdParam: 'invitationId',
+      // The door's platform-admin gate (ADR-0068), declared where both action
+      // doors read it, as on `sys_member.add_member`, whose mount gate this
+      // door shares.
+      requiredPermissions: [...PLATFORM_ADMIN_USERS_GATE],
+      // Offered to the standing the door admits, on the rows
+      // `copy_invitation_link` is offered on: not cloud-managed (the door
+      // refuses there, as accept-invitation is refused), pending, and before
+      // `expires_at` (the door refuses an expired row too). Every pending row
+      // qualifies, account or not: the row cannot know whether an account
+      // uses the address, so the door looks it up when clicked and sends the
+      // administrator to Create User when none does. `has()` and the
+      // `!= null` half as on `copy_invitation_link`.
+      visible: "current_user.isPlatformAdmin == true && features.cloudManaged != true && has(record.status) && record.status == 'pending' && has(record.expires_at) && record.expires_at != null && datetime(record.expires_at) > now()",
+      requiresFeature: 'organization',
+      // ⛔ No `requiresMembershipReach`: the door is gated on platform-admin
+      // standing, not a membership grade, as `add_member` is.
+      confirmText:
+        'For someone who already signed up with this address ({{ record.email }}). First make sure the person who signed up for this account is the person you invited. '
+        + 'They join this organization with the invitation\'s role, and the invitation is marked accepted. '
+        + 'Joining does not change their address\'s verification state; they get in after signing in again. '
+        + 'If no account uses this address yet, use Create User instead.',
+      // The door answers the admitted address as `email`.
+      successMessage: '{{ result.email }} was added to the organization. They get in after signing in again.',
+      refreshAfter: true,
+      // ADR-0011 identity-actions note: added after the assessment, so in no
+      // bucket and human-only, with no `ai` block, until a ruling assesses it.
+      // It vouches for an address no mail has proven.
+    },
 
     // ── Recipient-side actions (the invited user) ────────────────────
     //
@@ -316,7 +391,9 @@ export const SysInvitation = ObjectSchema.create({
       name: 'pending',
       label: 'Pending',
       data: { provider: 'object', object: 'sys_invitation' },
-      columns: ['email', 'role', 'organization_id', 'inviter_id', 'expires_at'],
+      // `delivery_status`: a pending invitation whose mail failed reads
+      // Failed here, on the page Setup opens first.
+      columns: ['email', 'delivery_status', 'role', 'organization_id', 'inviter_id', 'expires_at'],
       filter: [{ field: 'status', operator: 'equals', value: 'pending' }],
       sort: [{ field: 'expires_at', order: 'asc' }],
       pagination: { pageSize: 50 },
@@ -458,6 +535,33 @@ export const SysInvitation = ObjectSchema.create({
       description: 'Optional team to assign upon acceptance',
     }),
 
+    // ── The invitation mail's delivery (ObjectStack extension fields) ──
+    // invite-member answers before the send's own result is known, so the
+    // toast cannot say whether the mail went out. These two say it, on the
+    // record and in the Pending list: plugin-auth mirrors them from the
+    // invitation mail's `sys_email` row (`related_object: 'sys_invitation'`)
+    // on every write of that row, so a queued send that fails later shows too
+    // (`invitation-delivery-outcome.ts`). Written by the server only; the
+    // identity write guard refuses them on a user-context write, as every
+    // field outside the managed update whitelist.
+    delivery_status: Field.select({
+      label: 'Email Delivery',
+      required: false,
+      readonly: true,
+      options: INVITATION_DELIVERY_STATE_OPTIONS,
+      description:
+        'What became of the invitation email: Sending until the mail server answers, then Sent, or Failed. '
+        + 'When it failed, resend the invitation, or copy its invite link and share it another way.',
+    }),
+
+    delivery_error: Field.textarea({
+      label: 'Why the Email Failed',
+      required: false,
+      readonly: true,
+      description:
+        'The mail server\'s reason the invitation email could not be sent. Empty unless Email Delivery reads Failed.',
+    }),
+
     // ── [ADR-0105 D8] Placement intent (ObjectStack extension fields) ──
     // Carried on the invitation and applied WITH the better-auth membership
     // on acceptance, so a delegated (plant) admin's invitee arrives already
@@ -465,11 +569,17 @@ export const SysInvitation = ObjectSchema.create({
     // Issuance is authorized against the issuer's `adminScope` (ADR-0090
     // D12) by the `invitation-placement` service — an invitation can never
     // place what its issuer could not have assigned directly.
+    //
+    // Keeps the lookup default `set_null`: only a pending, unexpired invitation
+    // carries live placement, and `restrict` cannot be conditioned on status.
+    // plugin-security's `business-unit-pending-invitation-delete-refusal.ts`
+    // refuses the unit's delete (`409 DELETE_RESTRICTED`) while one holds it.
     business_unit_id: Field.lookup('sys_business_unit', {
       label: 'Placement Business Unit',
       required: false,
       description:
-        'Business unit the invitee is placed under on acceptance. Must lie inside the issuer\'s delegated subtree.',
+        'Business unit the invitee is placed under on acceptance. Must lie inside the issuer\'s delegated subtree. ' +
+        'A business unit that a pending invitation places into cannot be deleted until the invitation is canceled or moved to another unit; accepted, declined, canceled and expired invitations do not block it.',
     }),
 
     positions: Field.json({

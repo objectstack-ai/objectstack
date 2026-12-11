@@ -13,7 +13,7 @@ license: Apache-2.0
 compatibility: Requires @objectstack/spec 19.x (Zod v4 schemas)
 metadata:
   author: objectstack-ai
-  version: "19.0.0-next.5"
+  version: "19.0.0"
   domain: ai
   tags: agent, tool, skill, knowledge, context-pack, llm, embedding, mcp
 ---
@@ -61,10 +61,10 @@ export default defineSkill({
   `name`), `description`, `instructions` and `tools` line; a `'build'` skill
   counts nothing. Over it, `os validate`, `os build` and the metadata save
   refuse the app; a save that trims it always lands.
-- **Every `tools` name resolves** to a platform tool
+- **Name every tool in `tools`**: a platform tool
   (`PLATFORM_PROVIDED_TOOL_NAMES`, `@objectstack/spec/system`), this
-  stack's action tool, `action_*` or a `stack.tools` record,
-  or `os validate` warns (`ai-skill-tool-unresolved`). Over MCP a skill is its
+  stack's action tool or a `stack.tools` record. `os validate` warns on any
+  other and refuses a wildcard (`action_*`). Over MCP a skill is its
   `instructions`, as a prompt: the HTTP door offers it only when the server
   lists every tool it binds.
 - **`triggerConditions`** ☁️ route on context the client reports (`appName`,

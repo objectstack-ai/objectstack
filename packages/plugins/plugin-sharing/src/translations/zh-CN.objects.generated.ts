@@ -64,7 +64,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "来源 ID",
+        label: "授予来源",
         help: "当 source != manual 时，对应规则名 / 团队 ID"
       },
       granted_by: {
@@ -313,7 +313,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_queues: {
-        label: "全部"
+        label: "全部",
+        emptyState: {
+          title: "还没有队列",
+          message: "队列是一组共同处理新工作的人：记录在队列中等待，直到其中一人接手。先创建队列，再添加队列成员。"
+        }
       }
     },
     _validations: {
@@ -353,7 +357,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_queue: {
-        label: "按队列"
+        label: "按队列",
+        emptyState: {
+          title: "还没有队列成员",
+          message: "每一行把一个用户、团队、岗位或业务单元加入一个队列，其中的人就能查看、编辑并接手在该队列中等待的记录。请先创建队列。"
+        }
       }
     }
   },
@@ -415,12 +423,35 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_object: {
-        label: "按对象"
+        label: "按对象",
+        emptyState: {
+          title: "还没有分配规则",
+          message: "分配规则把每条符合条件的新记录交给一个队列或一个人。同一对象的规则按顺序尝试，第一条匹配的规则生效。"
+        }
       }
     },
     _validations: {
       assignment_rule_name_shape: {
         message: "名称须以小写字母开头，且只能包含小写字母、数字和下划线，如 route_web_leads。它用于标识该规则，不能与已安装应用提供的规则同名。"
+      }
+    }
+  },
+  sys_sharing_rule_backfill: {
+    label: "共享规则补授记录",
+    pluralLabel: "共享规则补授记录",
+    description: "每条代码声明的共享规则已补授到哪个版本。",
+    fields: {
+      rule: {
+        label: "共享规则",
+        help: "代码声明的共享规则的名称。"
+      },
+      version: {
+        label: "版本",
+        help: "已完成补授的规则声明的哈希值。"
+      },
+      completed_at: {
+        label: "完成时间",
+        help: "该版本补授完成的时间。"
       }
     }
   }

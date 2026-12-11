@@ -142,8 +142,9 @@
  * `&&`, and the mode exits 0 on every path. When it cannot decide -- no version
  * commit, history it cannot reach, an unreadable tree or `pre.json`, npm
  * unreadable -- it prints a `::warning::` and annotates nothing; one changeset
- * it cannot parse is skipped with its own warning. A shallow clone (the
- * version-pr job checks out at depth 1) is deepened in place, bounded:
+ * it cannot parse is skipped with its own warning. A shallow clone (any
+ * depth-1 checkout; the version-pr job checks out full history) is deepened in
+ * place, bounded:
  * `git fetch --no-tags --deepen=N origin HEAD-SHA` with N = 100, 200, 400, 800,
  * 1600, until the version commit and its first parent are both present. That is
  * all the history the step reads; the changesets come from that commit's tree.

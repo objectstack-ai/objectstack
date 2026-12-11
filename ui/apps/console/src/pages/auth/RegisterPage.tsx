@@ -43,6 +43,10 @@
  *    every exit of the post-signup step, as `/login` does (#30338). *  - On a deployment with no account yet (the server's `hasOwner: false`), the
  *    card says the account being created owns the deployment, the way `/login`
  *    leads that visitor here.
+ *  - For an ordinary sign-up, draws the host's sign-up offer
+ *    (`features.signUpOffer`: what the account gets) under the card's
+ *    description; never for an invitation sign-up or the first owner
+ *    (objectstack#40020).
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -85,6 +89,42 @@ function RouterLink(props: { href: string; className?: string; children: React.R
     <Link to={props.href} className={props.className}>
       {props.children}
     </Link>
+  );
+}
+
+/** What the host says an account created here gets (`features.signUpOffer`). */
+type HostSignUpOffer = NonNullable<NonNullable<AuthPublicConfig['features']>['signUpOffer']>;
+
+/**
+ * objectstack#40020 — the host's sign-up offer, drawn as given as ONE line of
+ * small text under the card's description (maintainer ruling, option A: no
+ * panel, no check list, so the form keeps its place on a phone). The title
+ * comes first in medium weight; each item follows after a middle dot. The
+ * items are a real list (named by the title) laid out inline; each item is
+ * an inline block, so the line breaks between items, never inside a short
+ * one (an item wider than the card still wraps within itself). The host
+ * resolved every word in the
+ * request language; the page adds none of its own (ADR-0060: the renderer
+ * stays product-neutral), the dot being punctuation.
+ */
+function SignUpOfferNote({ offer }: { offer: HostSignUpOffer }) {
+  return (
+    <div
+      data-testid="register-sign-up-offer"
+      className="text-center text-[13px] leading-relaxed text-muted-foreground"
+    >
+      <span id="register-sign-up-offer-title" className="font-medium text-foreground">
+        {offer.title}
+      </span>
+      <ul aria-labelledby="register-sign-up-offer-title" className="inline">
+        {offer.lines.map((line, index) => (
+          <li key={index} className="inline-block max-w-full">
+            <span aria-hidden="true" className="mx-1.5">·</span>
+            {line}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -331,6 +371,11 @@ export function RegisterPage() {
   // A hand-off `redirect` returns to the "go back to the app" landing instead
   // (#30157, `./handoffRedirect` rule 6).
   const mailCallbackURL = verificationCallbackURL(redirect);
+  // objectstack#40020 — what the host says the account gets, for an ordinary
+  // sign-up only: an invitee joins an organization that exists, and the first
+  // owner creates the deployment; neither is the account the offer describes.
+  const hostOffer =
+    !invitationRedirect && !firstOwner ? authConfig?.features?.signUpOffer : undefined;
 
   // #27509 — the server no longer knows this invitation: no form to fill.
   if (invitationRedirect && invitationArrival.gone) {
@@ -412,6 +457,8 @@ export function RegisterPage() {
         errorMessages={signUpRefusalMessages(
           t,
           invitationRedirect ? { preview: invitationArrival.preview } : undefined,
+          // A refused origin names the served address to open instead (objectstack#40296).
+          { publicBaseUrl: authConfig?.features?.publicBaseUrl },
         )}
         // #27509 — a refused invitee re-reads the preview: the invitation may
         // have gone away since the page opened.
@@ -435,7 +482,7 @@ export function RegisterPage() {
           emailPlaceholder: t('auth.register.emailPlaceholder', { defaultValue: 'name@example.com' }),
           passwordLabel: t('auth.register.passwordLabel', { defaultValue: 'Password' }),
           passwordPlaceholder: t('auth.register.passwordPlaceholder', {
-            defaultValue: 'Create a password (min. 8 characters)',
+            defaultValue: 'Create a password (min. {min} characters)',
           }),
           confirmPasswordLabel: t('auth.register.confirmPasswordLabel', {
             defaultValue: 'Confirm Password',
@@ -447,7 +494,7 @@ export function RegisterPage() {
             defaultValue: 'Passwords do not match',
           }),
           passwordTooShortError: t('auth.register.passwordTooShortError', {
-            defaultValue: 'Password must be at least 8 characters',
+            defaultValue: 'Password must be at least {min} characters',
           }),
           nameRequiredError: t('auth.register.nameRequiredError', { defaultValue: 'Enter your name' }),
           emailRequiredError: t('auth.register.emailRequiredError', {
@@ -475,6 +522,7 @@ export function RegisterPage() {
         consent={legalLinks.privacyUrl || legalLinks.termsUrl
           ? <RegisterConsent privacyUrl={legalLinks.privacyUrl} termsUrl={legalLinks.termsUrl} />
           : undefined}
+        intro={hostOffer ? <SignUpOfferNote offer={hostOffer} /> : undefined}
       />
       </Card>
       <AuthFooter privacyUrl={legalLinks.privacyUrl} termsUrl={legalLinks.termsUrl} />

@@ -227,9 +227,9 @@ Enforce allowed state transitions:
 | :--- | :--- | :--- |
 | `field` | `string` | State field name |
 | `transitions` | `Record<string, string[]>` | Map of current state → allowed next states (enforced on **update**) |
-| `initialStates` | `string[]` (optional) | States a record may be **created** in. Server-rejects an insert whose state field is outside this list — without it a `select` field permits any declared option as the initial value (a record could be born already `approved`). An active machine that runs on insert (its `events` include `insert`, the default) with no `initialStates`, or an empty list, is refused at publish and by `os validate` (`state-machine-no-initial-states`): "without `initialStates` a record can be created already `approved` or `done` and skip the whole process." Only a machine whose `events` leave out `insert` (e.g. `events: ['update']`) may omit it, "because the engine never runs it on create and would never read its `initialStates`." |
+| `initialStates` | `string[]` (optional) | States a record may **enter** the machine in. Server-rejects an insert whose state field is outside this list, and an update whose state written onto an empty stored state (absent, `null` or `''`) is outside it — without it a `select` field permits any declared option as the initial value (a record could be born already `approved`). An active machine that runs on insert (its `events` include `insert`, the default) with no `initialStates`, or an empty list, is refused at publish and by `os validate` (`state-machine-no-initial-states`): "without `initialStates` a record can be created already `approved` or `done` and skip the whole process." Only a machine whose `events` leave out `insert` (e.g. `events: ['update']`) may omit it, because the engine never runs it on create; when such a machine declares `initialStates`, they judge its update entry. |
 
-`transitions` governs updates; `initialStates` governs the create. A rule may declare either or both.
+`transitions` governs updates; `initialStates` governs entry into the machine — the create, and an update that writes a state onto an empty stored state. A rule may declare either or both.
 
 **Seed data is exempt from the state machine** (#3433). Curated fixtures loaded by `SeedLoaderService` may be born in any declared state — a project seeded `completed`, an opportunity `closed_won` — without `initialStates` or `transitions` being enforced. Seeds are established facts, not lifecycle events. Every other validation still applies, and `os lint` warns if a seeded value is not a state the machine declares, so typos surface before boot.
 
@@ -321,7 +321,7 @@ A refused save then reads `Total $1,200.00 is below what was received ($1,500.00
 | Root | Holds |
 | :--- | :--- |
 | `record` | The record the rule judged: the stored row with this write applied |
-| `previous` | The stored row before an update. On insert there is none, so a `previous` hole renders empty |
+| `previous` | The stored row before an update, on a multi-row update too (each refused row reads its own). On insert there is none, so a `previous` hole renders empty |
 
 `objectstack validate`, `objectstack compile` and the publish gate refuse a single-brace token (`{total_price}`, `${total_price}`), a hole over any other root (`{{ user.name }}`), a hole that reads through a field (`{{ record.account.name }}`), a field the object does not declare, and logic in a hole. Each refusal names the spelling to use. A rule stored before these checks keeps loading and is judged at its next save.
 
@@ -333,7 +333,7 @@ A refused save then reads `Total $1,200.00 is below what was received ($1,500.00
 | `currency`, `currency:EUR` | An amount in the organization's default currency, or in the ISO 4217 code written in capitals |
 | `percent`, `percent:1` | A 0–1 ratio as a percentage |
 | `date`, `date:long`, `date:iso` | A calendar date |
-| `datetime`, `datetime:long`, `datetime:iso` | An instant, in the organization's time zone, UTC when none is set (`iso` stays UTC) |
+| `datetime`, `datetime:long`, `datetime:iso` | An instant, in the organization's time zone, UTC when none is set. A write that carries no time zone, such as a platform job or an anonymous form submission, renders in the server's time zone (`iso` stays UTC) |
 | `upper`, `lower`, `trim`, `truncate:80` | Text, changed or cut with an ellipsis |
 | `default:'n/a'` | The text given, when the field is empty |
 

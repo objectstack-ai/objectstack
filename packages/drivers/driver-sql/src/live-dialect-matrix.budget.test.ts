@@ -27,12 +27,17 @@
  * server is required and no cell of the matrix is involved.
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { getHooks } from 'vitest/suite';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SqlDriver } from './index.js';
-import { LIVE_CELL_TIMEOUT_MS } from './live-dialect-matrix.testkit.js';
+import {
+  declareDialectCell,
+  LIVE_CELL_TIMEOUT_MS,
+  type DialectCell,
+} from './live-dialect-matrix.testkit.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -190,5 +195,124 @@ describe('[#16434] the seam-level suite option behaves the way the seam assumes'
         'cell-level discrimination) or the runner default moved; re-derive LIVE_CELL_TIMEOUT_MS ' +
         'rather than editing this number',
     ).toBe(5_000);
+  });
+});
+
+// ── Hooks inside a cell ──────────────────────────────────────────────────────
+//
+// The suite option above reaches tests only; hooks take their timeout from the
+// runner's `hookTimeout` at REGISTRATION. `declareDialectCell` makes that default
+// answer LIVE_CELL_TIMEOUT_MS while a live cell is being collected. These pins
+// read the timeout the RUNNER resolved for each registered hook — the
+// `Symbol.for('VITEST_CLEANUP_TIMEOUT')` key `@vitest/runner` stamps on every
+// `beforeAll` / `beforeEach` with the very number it wrapped the hook in — not
+// the testkit's own accessor, so a seam the runner never consults reads red.
+// `afterAll` / `afterEach` resolve through the same `getDefaultHookTimeout()`
+// call but carry no such key; the stamped pair is the observable half.
+//
+// The cells are FAKES that never connect: `available: true` makes
+// `declareDialectCell` run `measure`, and `live` alone picks the branch.
+
+/** The timeout `@vitest/runner` resolved for a registered before-hook. */
+const RESOLVED_TIMEOUT = Symbol.for('VITEST_CLEANUP_TIMEOUT');
+
+/** vitest's own hook default (`hookTimeout ??= 1e4`, node). */
+const VITEST_DEFAULT_HOOK_TIMEOUT_MS = 10_000;
+
+function fakeCell(id: 'pg' | 'sqlite', live: boolean): DialectCell {
+  return {
+    id,
+    label: `fake ${id} (never connects)`,
+    env: live ? 'OS_TEST_NEVER_SET' : null,
+    available: true,
+    live,
+    hasLegacyStorageForm: !live,
+    config: () => {
+      throw new Error('a fake cell never connects');
+    },
+  };
+}
+
+/** Resolved timeouts of the before-hooks registered on `suite` itself. */
+function resolvedBeforeHookTimeouts(suite: Parameters<typeof getHooks>[0]): number[] {
+  const hooks = getHooks(suite);
+  const read = [...hooks.beforeAll, ...hooks.beforeEach].map(
+    (hook) => (hook as unknown as Record<symbol, unknown>)[RESOLVED_TIMEOUT] as number,
+  );
+  // Non-vacuity: the four no-op hooks below were registered on this suite, and
+  // the runner still stamps its resolved number on the before pair.
+  expect(hooks.afterAll.length + hooks.afterEach.length, 'no after-hooks registered — this pin reads nothing').toBe(2);
+  expect(read.length, 'no before-hooks registered — this pin reads nothing').toBe(2);
+  for (const t of read) expect(typeof t, 'the runner no longer stamps the resolved hook timeout').toBe('number');
+  return read;
+}
+
+function registerNoopHooks(): void {
+  beforeAll(() => {});
+  beforeEach(() => {});
+  afterEach(() => {});
+  afterAll(() => {});
+}
+
+describe('a hook inside a cell gets the budget of that cell', () => {
+  declareDialectCell(fakeCell('pg', true), 'hook budget pin', () => {
+    describe('live cell, hooks in the consumer\'s own describe', () => {
+      registerNoopHooks();
+      it('run under LIVE_CELL_TIMEOUT_MS, not the hook default', (ctx) => {
+        expect(
+          resolvedBeforeHookTimeouts(ctx.task.suite!),
+          `a hook inside a live cell was registered with vitest's ${VITEST_DEFAULT_HOOK_TIMEOUT_MS} ms ` +
+            'hook default — the live cell budget reaches tests only again, and live DDL in a ' +
+            '`beforeAll` times out on a loaded runner',
+        ).toEqual([LIVE_CELL_TIMEOUT_MS, LIVE_CELL_TIMEOUT_MS]);
+      });
+
+      describe('and one describe deeper', () => {
+        registerNoopHooks();
+        it('still run under LIVE_CELL_TIMEOUT_MS', (ctx) => {
+          expect(resolvedBeforeHookTimeouts(ctx.task.suite!)).toEqual([
+            LIVE_CELL_TIMEOUT_MS,
+            LIVE_CELL_TIMEOUT_MS,
+          ]);
+        });
+      });
+
+      describe('but an explicit hook timeout', () => {
+        const OWN_BUDGET = 1_337;
+        beforeAll(() => {}, OWN_BUDGET);
+        beforeEach(() => {}, OWN_BUDGET);
+        it('keeps the value its own site chose', (ctx) => {
+          const hooks = getHooks(ctx.task.suite!);
+          const read = [...hooks.beforeAll, ...hooks.beforeEach].map(
+            (hook) => (hook as unknown as Record<symbol, unknown>)[RESOLVED_TIMEOUT],
+          );
+          expect(read).toEqual([OWN_BUDGET, OWN_BUDGET]);
+        });
+      });
+    });
+  });
+
+  declareDialectCell(fakeCell('sqlite', false), 'hook budget pin', () => {
+    describe('SQLite cell', () => {
+      registerNoopHooks();
+      it('keeps vitest\'s hook default', (ctx) => {
+        expect(
+          resolvedBeforeHookTimeouts(ctx.task.suite!),
+          'a hook inside a SQLite cell no longer runs at vitest’s hook default — the live budget ' +
+            'leaked out of the live cell, or this package grew a package-wide `hookTimeout` ' +
+            '(declined for the same reason as `testTimeout`: no cell-level discrimination)',
+        ).toEqual([VITEST_DEFAULT_HOOK_TIMEOUT_MS, VITEST_DEFAULT_HOOK_TIMEOUT_MS]);
+      });
+    });
+  });
+
+  describe('a file-level describe collected AFTER a live cell', () => {
+    registerNoopHooks();
+    it('keeps vitest\'s hook default too', (ctx) => {
+      expect(resolvedBeforeHookTimeouts(ctx.task.suite!)).toEqual([
+        VITEST_DEFAULT_HOOK_TIMEOUT_MS,
+        VITEST_DEFAULT_HOOK_TIMEOUT_MS,
+      ]);
+    });
   });
 });

@@ -69,6 +69,7 @@ import { canonicalClientAddress } from './client-address-canonical.js';
 import { readRequestClientAddress } from './request-client-address.js';
 import { PRINCIPAL_SESSION_TOKEN_PREFIX } from './principal-session-mint.js';
 import { IMPERSONATE_USER_PATH } from './impersonation-bearer-rotation.js';
+import { GET_SESSION_PATH } from './anonymous-session-refusal.js';
 import {
   lockedAccountRefusal,
   readLockoutRequestState,
@@ -580,6 +581,26 @@ export async function findSignInAccount(
 export const LOCKED_ACCOUNT_ROW_FIELDS = ['locked_until'] as const;
 
 /**
+ * Endpoints that never open a session, so the lock's refusal at session
+ * creation never runs on them and has nothing to read a record for.
+ *
+ * `/get-session` is here because every authenticated request pays it: each
+ * door reads the session of record through `api.getSession` before its
+ * handler runs. Recording the holder there was one more `sys_session` read by
+ * token, serially ahead of the endpoint's own read of the same row
+ * (objectstack#40640). The endpoint finds, refreshes or deletes the session it
+ * is shown and never creates one: better-auth's `getSession` route calls only
+ * `findSession`, `updateSession` and `deleteSession`, and this plugin opens a
+ * session only on its own named routes (impersonation, the invitation one-step
+ * door) and in the principal mint, outside any request.
+ *
+ * A deny-list on purpose: a path that is not named here keeps the read, so a
+ * door that does open a session can never lose its record by being missed.
+ * Name a path only once it is shown to never open a session.
+ */
+const LOCKOUT_RECORD_SKIPPED_PATHS: ReadonlySet<string> = new Set([GET_SESSION_PATH]);
+
+/**
  * Record, before the endpoint runs, what the request is for
  * {@link refuseLockedAccountSession}: its endpoint path, and the account
  * whose live session of record it presents — the stored `sys_session` row its
@@ -591,8 +612,10 @@ export const LOCKED_ACCOUNT_ROW_FIELDS = ['locked_until'] as const;
  * supported runtime, including the one whose endpoint context does not reach
  * them (WebContainer: the request-state polyfill in `auth-manager.ts`).
  *
- * Only while the lockout is on. The first record in a request state stands: a
- * nested call never replaces the outer call's. No holder is recorded when the
+ * Only while the lockout is on, and never on {@link LOCKOUT_RECORD_SKIPPED_PATHS}:
+ * nothing is recorded there, so a later call in the same request state that
+ * can open a session still records its own. The first record in a request
+ * state stands: a nested call never replaces the outer call's. No holder is recorded when the
  * request presents no token, the token names no live row, or the read fails,
  * and no holder exempts nothing. Never throws.
  */
@@ -602,6 +625,7 @@ export async function recordLockoutRequest(
 ): Promise<void> {
   if ((Number(this.config.lockoutThreshold) || 0) <= 0) return;
   if (typeof ctx?.path !== 'string' || ctx.path === '') return;
+  if (LOCKOUT_RECORD_SKIPPED_PATHS.has(ctx.path)) return;
   if (await readLockoutRequestState()) return;
   let holder: string | undefined;
   try {

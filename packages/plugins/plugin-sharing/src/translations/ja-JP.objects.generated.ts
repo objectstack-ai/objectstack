@@ -64,7 +64,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "ソース ID",
+        label: "付与元",
         help: "source != manual の場合のルール名 / チーム ID"
       },
       granted_by: {
@@ -313,7 +313,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_queues: {
-        label: "All"
+        label: "All",
+        emptyState: {
+          title: "キューはまだありません",
+          message: "キューは、入ってくる仕事を分担する人のグループです。レコードは、メンバーの誰かが引き受けるまでキューで待機します。キューを作成してから、メンバーを追加してください。"
+        }
       }
     },
     _validations: {
@@ -353,7 +357,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_queue: {
-        label: "By Queue"
+        label: "By Queue",
+        emptyState: {
+          title: "キューメンバーはまだいません",
+          message: "各行は、ユーザー・チーム・役職・ビジネスユニットのいずれかをキューに加えます。そこに含まれる人は、キューで待機しているレコードを表示・編集・引き受けできます。先にキューを作成してください。"
+        }
       }
     }
   },
@@ -415,12 +423,35 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_object: {
-        label: "オブジェクト別"
+        label: "オブジェクト別",
+        emptyState: {
+          title: "割り当てルールはまだありません",
+          message: "割り当てルールは、条件に合う新しいレコードをキューまたは担当者に送ります。同じオブジェクトのルールは順番に試され、最初に一致したルールが適用されます。"
+        }
       }
     },
     _validations: {
       assignment_rule_name_shape: {
         message: "名前は英小文字で始め、英小文字・数字・アンダースコアのみを使用してください（例: route_web_leads）。名前はルールを識別するもので、インストール済みアプリが提供するルールと同じ名前にはできません。"
+      }
+    }
+  },
+  sys_sharing_rule_backfill: {
+    label: "Sharing Rule Backfill",
+    pluralLabel: "Sharing Rule Backfills",
+    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    fields: {
+      rule: {
+        label: "Sharing Rule",
+        help: "The name of the declared sharing rule."
+      },
+      version: {
+        label: "Version",
+        help: "The hash of the declaration the backfill completed for."
+      },
+      completed_at: {
+        label: "Completed At",
+        help: "When the backfill for this version completed."
       }
     }
   }

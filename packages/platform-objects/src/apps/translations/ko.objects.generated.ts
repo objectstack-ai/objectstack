@@ -113,7 +113,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "상사",
-        help: "이 사용자의 직속 상사입니다. `own_and_reports` 계층 범위가 따라가는 보고 체계를 이룹니다."
+        help: "이 사용자의 직속 상사입니다. 승인 라우팅과 상사의 부하 직원 레코드 열람은 이 보고 체계를 따릅니다."
       },
       primary_business_unit_id: {
         label: "주 사업부",
@@ -158,7 +158,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         description: "이메일 주소로 사용자를 초대합니다. 초대를 수락하면 선택한 역할로 이 조직에 참여합니다.",
         successMessage: "{{ result.email }}에게 초대를 보냄",
         outcomeMessages: {
-          sent: "{{ result.email }}에게 초대를 보냄",
+          sent: "{{ result.email }}에 대한 초대를 만들었습니다. 이메일을 보내는 중이며, 발송 결과는 초대 레코드에서 확인할 수 있습니다.",
           link_only: "{{ result.email }}에 대한 초대를 만들었습니다. 이 서버에는 메일이 구성되어 있지 않아 이메일은 발송되지 않았습니다. 초대를 수락하려면 인증된 이메일 주소가 필요합니다. 메일이 없으면 소셜 또는 SSO 로그인으로 주소가 인증되는 초대 대상자만 수락할 수 있습니다. 그 밖의 사람은 플랫폼 관리자가 계정을 만들어야 합니다."
         },
         notices: {
@@ -177,6 +177,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
               member: "구성원",
               external: "외부"
             }
+          },
+          businessUnitId: {
+            label: "사업부",
+            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 하나 이상의 직위와 함께 선택하세요. 사람을 배치할 수 있는 사업부만 표시됩니다."
+          },
+          positions: {
+            label: "직위",
+            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 사업부와 함께 선택하세요. 할당할 수 있는 직위만 표시됩니다."
           }
         }
       },
@@ -215,6 +223,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "권한 세트",
             helpText: "선택 사항입니다. 새 사용자에게 이 권한 세트를 부여해 첫 로그인 때 앱을 열 수 있게 합니다."
+          },
+          position: {
+            label: "직위",
+            helpText: "선택 사항. 이 사용자가 생성 시점부터 맡는 직위입니다. 직위를 지정한 승인 단계와 공유 규칙은 해당 직위 보유자에게만 적용됩니다."
           }
         },
         resultDialog: {
@@ -223,7 +235,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "이메일",
             "user.phoneNumber": "전화번호",
-            permissionSet: "권한 세트",
+            permissionSetLabel: "권한 세트",
+            positionLabel: "직위",
             temporaryPassword: "임시 비밀번호: 지금 복사하세요. 한 번만 표시되며 저장되지 않습니다"
           }
         }
@@ -318,14 +331,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "사용자 가장",
-        confirmText: "이 사용자로 가장 세션을 시작하시겠습니까? 정당한 지원 사례에만 사용하세요. 작업이 기록됩니다.",
-        successMessage: "지금 사용자로 가장 중"
-      },
       set_user_manager: {
         label: "상사 설정",
-        description: "이 사용자의 상사를 설정합니다. 보고 체계는 승인 라우팅과 own_and_reports 레코드 범위를 결정합니다.",
+        description: "이 사용자의 상사를 설정합니다. 보고 체계에 따라 이 사용자의 요청을 누가 승인할지 정해지고, 상사는 부하 직원의 레코드를 볼 수 있습니다.",
         successMessage: "상사 업데이트됨",
         params: {
           managerId: {
@@ -334,9 +342,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      impersonate_user: {
+        label: "사용자 가장",
+        confirmText: "이 사용자로 가장 세션을 시작하시겠습니까? 정당한 지원 사례에만 사용하세요. 작업이 기록됩니다.",
+        successMessage: "지금 사용자로 가장 중"
+      },
       remove_user_manager: {
         label: "상사 제거",
-        confirmText: "이 사용자의 상사를 제거하시겠습니까? 상사를 다시 지정할 때까지 이 사용자는 아무에게도 보고하지 않으며, 승인 라우팅과 own_and_reports 레코드 범위도 이 변경을 따릅니다.",
+        confirmText: "이 사용자의 상사를 제거하시겠습니까? 상사를 다시 지정할 때까지 이 사용자는 아무에게도 보고하지 않으며, 승인 라우팅과 상사가 볼 수 있는 레코드도 이 변경을 따릅니다.",
         successMessage: "상사가 제거되었습니다"
       },
       list_platform_admins: {
@@ -501,7 +514,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "취소 사유",
-        help: "세션이 취소된 이유입니다(idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, password_reset, …)."
+        help: "세션이 취소된 이유입니다(idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, …)."
       },
       sso_provider_id: {
         label: "SSO 공급자",
@@ -732,7 +745,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         description: "이메일 주소로 사용자를 초대합니다. 초대를 수락하면 선택한 역할로 이 조직에 참여합니다.",
         successMessage: "{{ result.email }}에게 초대를 보냄",
         outcomeMessages: {
-          sent: "{{ result.email }}에게 초대를 보냄",
+          sent: "{{ result.email }}에 대한 초대를 만들었습니다. 이메일을 보내는 중이며, 발송 결과는 초대 레코드에서 확인할 수 있습니다.",
           link_only: "{{ result.email }}에 대한 초대를 만들었습니다. 이 서버에는 메일이 구성되어 있지 않아 이메일은 발송되지 않았습니다. 초대를 수락하려면 인증된 이메일 주소가 필요합니다. 메일이 없으면 소셜 또는 SSO 로그인으로 주소가 인증되는 초대 대상자만 수락할 수 있습니다. 그 밖의 사람은 플랫폼 관리자가 계정을 만들어야 합니다."
         },
         notices: {
@@ -751,6 +764,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
               member: "구성원",
               external: "외부"
             }
+          },
+          businessUnitId: {
+            label: "사업부",
+            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 하나 이상의 직위와 함께 선택하세요. 사람을 배치할 수 있는 사업부만 표시됩니다."
+          },
+          positions: {
+            label: "직위",
+            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 사업부와 함께 선택하세요. 할당할 수 있는 직위만 표시됩니다."
           }
         }
       },
@@ -844,7 +865,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         description: "이메일 주소로 사용자를 초대합니다. 초대를 수락하면 선택한 역할로 이 조직에 참여합니다.",
         successMessage: "{{ result.email }}에게 초대를 보냄",
         outcomeMessages: {
-          sent: "{{ result.email }}에게 초대를 보냄",
+          sent: "{{ result.email }}에 대한 초대를 만들었습니다. 이메일을 보내는 중이며, 발송 결과는 초대 레코드에서 확인할 수 있습니다.",
           link_only: "{{ result.email }}에 대한 초대를 만들었습니다. 이 서버에는 메일이 구성되어 있지 않아 이메일은 발송되지 않았습니다. 초대를 수락하려면 인증된 이메일 주소가 필요합니다. 메일이 없으면 소셜 또는 SSO 로그인으로 주소가 인증되는 초대 대상자만 수락할 수 있습니다. 그 밖의 사람은 플랫폼 관리자가 계정을 만들어야 합니다."
         },
         notices: {
@@ -863,6 +884,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
               member: "구성원",
               external: "외부"
             }
+          },
+          businessUnitId: {
+            label: "사업부",
+            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 하나 이상의 직위와 함께 선택하세요. 사람을 배치할 수 있는 사업부만 표시됩니다."
+          },
+          positions: {
+            label: "직위",
+            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 사업부와 함께 선택하세요. 할당할 수 있는 직위만 표시됩니다."
           }
         }
       },
@@ -957,6 +986,20 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "팀",
         help: "수락 시 배정할 팀(선택 사항)"
       },
+      delivery_status: {
+        label: "이메일 발송 상태",
+        help: "초대 이메일의 발송 상태입니다. 메일 서버가 응답할 때까지는 '발송 중', 이후 '발송됨' 또는 '발송 실패'로 표시됩니다. 발송에 실패하면 초대를 다시 보내거나 초대 링크를 복사해 다른 방법으로 공유하세요.",
+        options: {
+          sending: "발송 중",
+          sent: "발송됨",
+          failed: "발송 실패",
+          not_sent: "발송 안 됨(메일 미구성)"
+        }
+      },
+      delivery_error: {
+        label: "발송 실패 사유",
+        help: "메일 서버가 알려 준 초대 이메일 발송 실패 사유입니다. '이메일 발송 상태'가 '발송 실패'일 때만 값이 있습니다."
+      },
       business_unit_id: {
         label: "배치 사업부",
         help: "수락 시 초대받은 사람이 배치되는 사업부입니다. 발급자에게 위임된 하위 트리 안에 있어야 합니다."
@@ -1002,7 +1045,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         description: "이메일 주소로 사용자를 초대합니다. 초대를 수락하면 선택한 역할로 이 조직에 참여합니다.",
         successMessage: "{{ result.email }}에게 초대를 보냄",
         outcomeMessages: {
-          sent: "{{ result.email }}에게 초대를 보냄",
+          sent: "{{ result.email }}에 대한 초대를 만들었습니다. 이메일을 보내는 중이며, 발송 결과는 초대 레코드에서 확인할 수 있습니다.",
           link_only: "{{ result.email }}에 대한 초대를 만들었습니다. 이 서버에는 메일이 구성되어 있지 않아 이메일은 발송되지 않았습니다. 초대를 수락하려면 인증된 이메일 주소가 필요합니다. 메일이 없으면 소셜 또는 SSO 로그인으로 주소가 인증되는 초대 대상자만 수락할 수 있습니다. 그 밖의 사람은 플랫폼 관리자가 계정을 만들어야 합니다."
         },
         notices: {
@@ -1021,6 +1064,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
               member: "구성원",
               external: "외부"
             }
+          },
+          businessUnitId: {
+            label: "사업부",
+            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 하나 이상의 직위와 함께 선택하세요. 사람을 배치할 수 있는 사업부만 표시됩니다."
+          },
+          positions: {
+            label: "직위",
+            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 사업부와 함께 선택하세요. 할당할 수 있는 직위만 표시됩니다."
           }
         }
       },
@@ -1035,7 +1086,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         description: "{{ record.email }}에게 초대를 다시 보내시겠습니까? 만료일이 처음부터 다시 시작되며, 이미 만료된 초대는 새 초대로 대체됩니다.",
         successMessage: "초대를 다시 보냄",
         outcomeMessages: {
-          sent: "{{ result.email }}에게 초대를 다시 보냄",
+          sent: "{{ result.email }}에 대한 초대를 갱신했습니다. 이메일을 보내는 중이며, 발송 결과는 초대 레코드에서 확인할 수 있습니다.",
           link_only: "{{ result.email }}에 대한 초대를 갱신했습니다. 이 서버에는 메일이 구성되어 있지 않아 이메일은 발송되지 않았습니다. 초대를 수락하려면 인증된 이메일 주소가 필요합니다. 메일이 없으면 소셜 또는 SSO 로그인으로 주소가 인증되는 초대 대상자만 수락할 수 있습니다. 그 밖의 사람은 플랫폼 관리자가 계정을 만들어야 합니다."
         },
         notices: {
@@ -1055,6 +1106,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
             acceptUrl: "초대 링크"
           }
         }
+      },
+      admit_invitation: {
+        label: "조직에 바로 추가",
+        confirmText: "이 주소({{ record.email }})로 이미 가입한 사람에게 사용합니다. 먼저 이 계정을 가입한 사람이 초대한 사람인지 확인하세요. 확인하면 상대방은 초대의 역할로 이 조직에 참여하고, 초대는 수락됨으로 표시됩니다. 참여해도 상대방 주소의 확인 상태는 바뀌지 않으며, 다시 로그인하면 조직에 들어올 수 있습니다. 이 주소로 가입한 계정이 아직 없다면 '사용자 만들기'를 사용하세요.",
+        successMessage: "{{ result.email }}을(를) 조직에 추가했습니다. 다시 로그인하면 조직에 들어올 수 있습니다."
       },
       accept_invitation: {
         label: "초대 수락",
@@ -1094,11 +1150,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "조직별"
-      },
       all_teams: {
         label: "전체"
+      },
+      by_org: {
+        label: "조직별"
       }
     },
     _actions: {
@@ -1230,7 +1286,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "조직도"
+        label: "조직도",
+        emptyState: {
+          title: "아직 사업부가 없습니다",
+          message: "사업부는 회사의 사업 부문, 부서, 사무소입니다. 최상위 사업부를 먼저 추가한 뒤 그 아래 사업부를 추가하세요. 그러면 공유 규칙으로 레코드를 한 사업부와 그 하위 사업부에 공유할 수 있습니다."
+        }
       },
       active: {
         label: "활성"
@@ -1309,7 +1369,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         help: "이 API 키를 소유한 사용자"
       },
       active_organization_id: {
-        label: "활성 조직",
+        label: "소속 조직",
         help: "이 키가 인증하는 조직입니다. 생성 시 발급자에게서 상속되며, 요청의 활성 조직으로 설정됩니다"
       },
       scopes: {
@@ -1328,9 +1388,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "취소 사유",
-        help: "키가 취소된 이유로, 누가 키를 복원할 수 있는지를 결정합니다. 관리자 비밀번호 재설정: 플랫폼 관리자만 키를 복원할 수 있습니다. 조직 멤버십 종료: 소유자가 조직을 떠났으며 아무도 키를 복원할 수 없고, 구성원이 새 키를 만듭니다. 관리자에 의해 정지됨: 플랫폼 관리자가 본인 소유가 아닌 키를 취소했으며, 플랫폼 관리자만 키를 복원할 수 있습니다. 디렉터리에 의해 비활성화됨: 조직의 디렉터리(SCIM)가 소유자를 비활성화하거나 삭제했으며, 소유자가 다시 활성화된 후에도 아무도 키를 복원할 수 없고, 소유자가 새 키를 만듭니다. 키가 복원되면 지워집니다. 소유자가 API 키 목록에서 취소한 키는 비어 있습니다.",
+        help: "키가 취소된 이유로, 누가 키를 복원할 수 있는지를 결정합니다. 관리자 비밀번호 재설정: 플랫폼 관리자만 키를 복원할 수 있습니다. 개발 시드 폐기: 개발 모드가 아닌 서버가 소유자가 아직 개발 시드 비밀번호를 사용하고 있어 키를 폐기했으며, 플랫폼 관리자만 키를 복원할 수 있습니다. 조직 멤버십 종료: 소유자가 조직을 떠났으며 아무도 키를 복원할 수 없고, 구성원이 새 키를 만듭니다. 관리자에 의해 정지됨: 플랫폼 관리자가 본인 소유가 아닌 키를 취소했으며, 플랫폼 관리자만 키를 복원할 수 있습니다. 디렉터리에 의해 비활성화됨: 조직의 디렉터리(SCIM)가 소유자를 비활성화하거나 삭제했으며, 소유자가 다시 활성화된 후에도 아무도 키를 복원할 수 없고, 소유자가 새 키를 만듭니다. 키가 복원되면 지워집니다. 소유자가 API 키 목록에서 취소한 키는 비어 있습니다.",
         options: {
           admin_password_reset: "관리자 비밀번호 재설정",
+          dev_seed_retired: "개발 시드 폐기",
           organization_membership_ended: "조직 멤버십 종료",
           administrator_suspended: "관리자에 의해 정지됨",
           scim_deactivated: "디렉터리에 의해 비활성화됨"
@@ -4585,9 +4646,6 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "근무 캘린더",
     description: "근무 캘린더: 주간 근무 시간, 그 시간의 기준 시간대, 공휴일이 어디까지 관리되었는지를 담습니다. 근무 시간으로 계산하는 기한이 이를 참조합니다.",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "코드",
         help: "수식, 승인 에스컬레이션, 패키지가 이 캘린더를 가리킬 때 쓰는 기계 코드(예: cn_standard)로, 영문 소문자, 숫자, 밑줄만 사용합니다."
@@ -4638,6 +4696,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "일요일",
         help: "캘린더 시간대 기준 그날의 근무 시간대로, HH:mm-HH:mm 형식을 쉼표로 구분합니다(예: 09:00-12:00, 13:00-18:00). 시간대는 같은 날 안에서 시작보다 늦게 끝나야 하며, 가장 늦은 종료는 24:00입니다. 쉬는 날은 비워 두세요."
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {

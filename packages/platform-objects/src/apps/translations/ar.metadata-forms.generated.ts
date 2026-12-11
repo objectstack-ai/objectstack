@@ -3387,6 +3387,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       schemas: {
         label: "المخططات",
         description: "المدخلات التي تقبلها الأداة وشكل مخرجاتها."
+      },
+      binding: {
+        label: "الربط",
+        description: "الإجراء أو التدفق الذي تشغّله الأداة (مطلوب): واحد تعلنه هذه الحزمة، أو لأداة في حزمة تخصيص تطبيق، واحد يعلنه ذلك التطبيق."
       }
     },
     fields: {
@@ -3408,11 +3412,19 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       parameters: {
         label: "المعلمات",
-        helpText: "معلمات الإدخال — عرّف خصائص مثل: {name: {type: \"string\", description: \"...\"}}"
+        helpText: "ما يقدّمه النموذج عند استدعاء الأداة: صف لكل معلمة، مع نوعها ووصفها وما إذا كانت مطلوبة"
       },
       outputSchema: {
         label: "مخطط المخرجات",
         helpText: "مخطط المخرجات للتحقق (اختياري)"
+      },
+      binding: {
+        label: "الربط",
+        helpText: "اختر إجراءً (تابعًا لكائن أو على المستوى الأعلى) أو تدفقًا من هذه الحزمة (أو من التطبيق الذي تخصّصه حزمة تخصيص)، ثم اربط كل مدخل من مدخلاته بقيمة ثابتة أو بإحدى المعلمات أعلاه أو بالمستخدم الحالي."
+      },
+      effect: {
+        label: "الأثر",
+        helpText: "مطلوب عند الربط بتدفق، ومرفوض عند الربط بإجراء. read: لا يغيّر الاستدعاء أي شيء، لذا يعمل تدفق هذه الحزمة دون سؤال. write: ينتظر كل استدعاء تأكيد الشخص."
       }
     }
   },
@@ -3464,11 +3476,21 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       tools: {
         label: "الأدوات",
-        helpText: "أسماء الأدوات (تدعم حرف البدل: action_*)"
+        helpText: "أسماء الأدوات، اسم واحد لكل إدخال (إجراء على كائن يُكتب action_<object>__<action>)"
       },
       context: {
         label: "حزمة السياق",
         helpText: "حزمة السياق التي تعمل منها هذه المهارة (اسمها). تتطلب get_record_context في الأدوات. عبر MCP تأخذ المطالبة عندئذٍ معرّف سجل اختياريًا"
+      },
+      answersFrom: {
+        label: "مصدر الإجابات",
+        helpText: "الكائنات والحقول التي تحتوي على النص الذي يجب أن تستند إليه الإجابات. لا يجيب المساعد داخل المنتج قبل البحث في هذا النص أو قراءته. يتطلب search_knowledge ضمن الأدوات"
+      },
+      "answersFrom.object": {
+        label: "الكائن"
+      },
+      "answersFrom.fields": {
+        label: "حقول النص"
       },
       triggerConditions: {
         label: "شروط التشغيل",

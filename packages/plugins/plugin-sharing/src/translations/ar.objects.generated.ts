@@ -64,7 +64,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "معرّف المصدر",
+        label: "مُنح عبر",
         help: "اسم القاعدة أو معرّف الفريق عندما يكون source != manual"
       },
       granted_by: {
@@ -313,7 +313,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_queues: {
-        label: "الكل"
+        label: "الكل",
+        emptyState: {
+          title: "لا توجد قوائم انتظار بعد",
+          message: "قائمة الانتظار مجموعة من الأشخاص يتقاسمون العمل الوارد: ينتظر السجل في القائمة حتى يتولاه أحدهم. أنشئ قائمة انتظار ثم أضف أعضاءها."
+        }
       }
     },
     _validations: {
@@ -353,7 +357,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_queue: {
-        label: "حسب قائمة الانتظار"
+        label: "حسب قائمة الانتظار",
+        emptyState: {
+          title: "لا يوجد أعضاء في قوائم الانتظار بعد",
+          message: "يضيف كل صف مستخدمًا أو فريقًا أو منصبًا أو وحدة أعمال إلى قائمة انتظار؛ فيستطيع أفرادها عرض السجلات المنتظرة فيها وتعديلها وتوليها. أنشئ قائمة انتظار أولًا."
+        }
       }
     }
   },
@@ -415,12 +423,35 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_object: {
-        label: "حسب الكائن"
+        label: "حسب الكائن",
+        emptyState: {
+          title: "لا توجد قواعد إسناد بعد",
+          message: "ترسل قاعدة الإسناد كل سجل جديد يطابق شرطها إلى قائمة انتظار أو إلى شخص. تُجرَّب قواعد الكائن الواحد بالترتيب، وتُطبَّق أول قاعدة مطابقة."
+        }
       }
     },
     _validations: {
       assignment_rule_name_shape: {
         message: "يجب أن يبدأ الاسم بحرف لاتيني صغير وألا يحتوي إلا على أحرف لاتينية صغيرة وأرقام وشرطات سفلية، مثل route_web_leads. يعرّف الاسم القاعدة، ولا يجوز أن يكون اسم قاعدة يوفّرها تطبيق مثبّت."
+      }
+    }
+  },
+  sys_sharing_rule_backfill: {
+    label: "Sharing Rule Backfill",
+    pluralLabel: "Sharing Rule Backfills",
+    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    fields: {
+      rule: {
+        label: "Sharing Rule",
+        help: "The name of the declared sharing rule."
+      },
+      version: {
+        label: "Version",
+        help: "The hash of the declaration the backfill completed for."
+      },
+      completed_at: {
+        label: "Completed At",
+        help: "When the backfill for this version completed."
       }
     }
   }

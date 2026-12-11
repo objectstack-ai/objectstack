@@ -120,8 +120,8 @@ export const fr: PlatformTranslationData = {
           help: 'Le nom du produit dans la console, sur la page de connexion et dans le titre du navigateur, ainsi que dans les e-mails de connexion, l’application d’authentification et la connexion MCP. Laissez vide pour utiliser le nom avec lequel ce déploiement a été configuré. Ce n’est pas le nom de l’organisation elle-même, qui est le Nom de la fiche Organisation.',
         },
         accent_color: {
-          label: 'Couleur d’accent',
-          help: 'La couleur de thème du navigateur et de l’application installée. Chaque application garde ses propres couleurs.',
+          label: 'Couleur du navigateur et de la connexion',
+          help: 'La couleur de la barre d’onglets du navigateur et de l’application installée, et la couleur principale des pages de connexion, d’inscription et de mot de passe. Chaque application garde ses propres couleurs.',
         },
         logo_url: {
           label: 'URL du logo',

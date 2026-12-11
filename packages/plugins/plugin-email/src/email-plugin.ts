@@ -182,7 +182,10 @@ interface MailSettingsSurface {
       locale?: string;
     }) => Promise<unknown>,
   ): void;
-  /** State the live transport at the top of Setup → Email (service-settings' `registerLiveStatus`). */
+  /**
+   * State the live transport at the top of Setup → Notifications → Email Channel
+   * (service-settings' `registerLiveStatus`).
+   */
   registerLiveStatus?(
     namespace: string,
     provider: (input?: {
@@ -317,7 +320,8 @@ export function resolveDurableQueue(getService: (name: string) => unknown): IQue
 /** How the settings page and the deployment channel name the same address. */
 const DEFAULT_FROM_FIX =
   'Fix: set a sender with a dotted domain — OS_EMAIL_FROM="Name <no-reply@example.com>" or '
-  + 'config.email.defaultFrom (Settings → Mail → From address on the settings channel). '
+  + 'config.email.defaultFrom (Setup → Notifications → Email Channel → From email on the settings '
+  + 'channel). '
   + 'Bare hostnames such as "noreply@localhost" are not deliverable addresses.';
 
 /**
@@ -457,8 +461,8 @@ export class EmailServicePlugin implements Plugin {
    */
   private queueDeliveryFromSettings?: boolean;
   /**
-   * The Setup → Branding product name an administrator SET
-   * (`branding.workspace_name`), bound on `kernel:ready` where the settings
+   * The product name an administrator SET in
+   * Setup → Company Settings → Branding (`branding.workspace_name`), bound on `kernel:ready` where the settings
    * service offers that namespace. `undefined` ⇒ none is set, and the
    * deployment's own name applies ({@link senderBrandName}).
    */
@@ -486,7 +490,8 @@ export class EmailServicePlugin implements Plugin {
 
   /**
    * The product name a sender with no display name of its own goes out under:
-   * the Setup → Branding product name when an administrator set one, else the
+   * the product name an administrator set (in Setup → Company Settings → Branding),
+   * when there is one, else the
    * deployment's name (`defaultTemplateContext.appName`, which `os serve`
    * resolves from `OS_APP_NAME` > `config.email.appName` > … > top-level
    * `config.appName`), else `'ObjectStack'`. It is the chain the auth mails'
@@ -830,7 +835,7 @@ export class EmailServicePlugin implements Plugin {
           }
 
           // A sender with no display name of its own goes out under the
-          // product name (`senderBrandName`), and the Setup → Branding
+          // product name (`senderBrandName`), and the Setup → Company Settings → Branding
           // product name is its first rung: read here, and again on every
           // Branding save, so a rename reaches the next mail with no restart.
           // Only an explicitly SET value counts — a manifest default is no
@@ -846,7 +851,7 @@ export class EmailServicePlugin implements Plugin {
           } catch (err: any) {
             ctx.logger.warn(
               'EmailServicePlugin: could not list settings namespaces, so the sender name does not follow '
-              + 'Setup → Branding: ' + (err?.message ?? err),
+              + 'Setup → Company Settings → Branding: ' + (err?.message ?? err),
             );
           }
           if (brandingOffered) {
@@ -875,7 +880,8 @@ export class EmailServicePlugin implements Plugin {
             }
           }
 
-          // Setup → Email states which transport is LIVE. The form shows what
+          // The Email Channel page (Setup → Notifications → Email Channel)
+          // states which transport is LIVE. The form shows what
           // is stored, and the stored default (provider `smtp`, no host) reads
           // as SMTP while every message goes to the development log. Asked on
           // each page read, after any re-apply still running, so it follows a
@@ -939,7 +945,16 @@ export class EmailServicePlugin implements Plugin {
               if (provider === 'smtp') {
                 const smtp = smtpOptionsFromMailSettings(merged);
                 if (!smtp.host) {
-                  return { ok: false, severity: 'error', message: refusals.smtpHostRequired };
+                  // `smtp` may be nobody's choice: the manifest's default
+                  // answers for a provider no one picked, and the page then
+                  // shows an empty Provider select. Asking for a host there
+                  // skips the step the admin actually owes (#40302).
+                  const chosen = await mailProviderChosen(overrides, settings, actionCtx);
+                  return {
+                    ok: false,
+                    severity: 'error',
+                    message: chosen ? refusals.smtpHostRequired : refusals.providerRequired,
+                  };
                 }
                 try {
                   tempSmtp = this.buildSmtpTransport(smtp, ctx.logger);
@@ -1022,14 +1037,18 @@ export class EmailServicePlugin implements Plugin {
                 // ALWAYS inline, never the queue (#5160). The operator pressed
                 // a button and is waiting for the SMTP server's own answer;
                 // "queued" would be the same non-answer #5087 removed here.
+                // The mail itself is in the caller's language too, and named
+                // with the name it goes out under (#40302): an English,
+                // vendor-named message reads as a misconfiguration.
+                const brand = this.testSenderName(merged);
                 const result = await target.sendInline({
                   to,
                   from: merged.from_email ? {
                     address: String(merged.from_email),
-                    name: this.testSenderName(merged),
+                    name: brand,
                   } : undefined,
-                  subject: 'ObjectStack mail test',
-                  text: 'This is a test email from the ObjectStack settings page.',
+                  subject: refusals.testMailSubject(brand),
+                  text: refusals.testMailText(brand),
                 });
                 if (result.status === 'failed') {
                   // Carry the transport's own words (SMTP reply codes,
@@ -1163,8 +1182,9 @@ export class EmailServicePlugin implements Plugin {
                       `EmailServicePlugin: outbox drain FAILED for ${object} row '${rowId}' — that message was `
                       + 'NOT sent and the row stays at `queued`; nothing retries it in this process. Fix: it is '
                       + 'picked up by the boot outbox sweep on the next restart; to have failures retried and '
-                      + 'dead-lettered instead of waiting for one, turn on Settings → Mail → "Durable queue '
-                      + 'delivery" (@objectstack/service-queue over an ObjectQL engine). '
+                      + 'dead-lettered instead of waiting for one, turn on '
+                      + 'Setup → Notifications → Email Channel → "Durable queue delivery" '
+                      + '(@objectstack/service-queue over an ObjectQL engine). '
                       + `Cause: ${err?.message ?? err}`,
                     );
                   }
@@ -1652,8 +1672,8 @@ export class EmailServicePlugin implements Plugin {
         }
         const selected = (sources.provider ?? 'default') !== 'default';
         const line = "EmailServicePlugin: provider='smtp' but no SMTP host is configured — the previous "
-          + 'transport is kept and NO mail is delivered over SMTP. Fix: set Settings → Mail → Host '
-          + '(or OS_MAIL_SMTP_HOST), or select another provider.';
+          + 'transport is kept and NO mail is delivered over SMTP. Fix: set '
+          + 'Setup → Notifications → Email Channel → Host (or OS_MAIL_SMTP_HOST), or select another provider.';
         this.keepPreviousTransport();
         if (selected) ctx.logger.error(line);
         else ctx.logger.info(`${line} (Mail has never been configured — this is the out-of-the-box state.)`);
@@ -1726,7 +1746,7 @@ export class EmailServicePlugin implements Plugin {
       this.keepPreviousTransport();
       ctx.logger.error(
         `EmailServicePlugin: provider='${provider}' selected but api_key is empty — the previous transport `
-        + 'is kept and NO mail is delivered through it. Fix: set Settings → Mail → API key.',
+        + 'is kept and NO mail is delivered through it. Fix: set Setup → Notifications → Email Channel → API key.',
       );
       return;
     }
@@ -1748,6 +1768,33 @@ export class EmailServicePlugin implements Plugin {
         + 'previous transport is kept and NO mail is delivered through it. Cause: ' + (err?.message ?? err),
       );
     }
+  }
+}
+
+/**
+ * Whether a mail provider was CHOSEN for a `mail/test` run: named on the form
+ * the page posted, or resolved from anywhere but the manifest default (saved
+ * for the organization or deployment, or set by the environment). A namespace
+ * that cannot be read, or a resolution with no source, counts as chosen, so the answer is then the host refusal
+ * it always was (#40302).
+ */
+async function mailProviderChosen(
+  overrides: Record<string, unknown>,
+  settings: Pick<MailSettingsSurface, 'getNamespace'>,
+  actionCtx: unknown,
+): Promise<boolean> {
+  const typed = overrides.provider;
+  if (typeof typed === 'string' && typed.trim()) return true;
+  try {
+    const payload = await settings.getNamespace(
+      'mail',
+      actionCtx && typeof actionCtx === 'object' ? (actionCtx as Record<string, unknown>) : undefined,
+    );
+    const source = payload.values.provider?.source;
+    // Only a resolution that SAYS it is the default is nobody's choice.
+    return source !== 'default';
+  } catch {
+    return true;
   }
 }
 

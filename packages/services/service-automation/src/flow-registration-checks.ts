@@ -46,7 +46,12 @@ import type { ExprValidationCode } from '@objectstack/formula';
 // refuses to register is refused at publish, in the same words.
 import { findUndeclaredFlowCycle } from '@objectstack/metadata-core';
 import type { AutomationEngine } from './engine.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
+import type { ExtensionsModule } from './engine-extensions.js';
+import type { FlowEvaluation } from './engine-evaluation.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
 import { RESERVED_VARIABLE_KEY_REFUSAL, hasReservedVariableKeySegment } from './scope-key-segments.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 /**
  * The slice of a descriptor's JSON-Schema `configSchema` that the undeclared-key
@@ -72,8 +77,8 @@ export interface ConfigSchemaNode {
  *
  * ⚠️ [#21982] UNREAD today: every type keyed below (`create_record`,
  * `update_record`, `delete_record`, `screen`) is one the spec judges
- * ({@link builtinNodeConfigKeysJudged}), so {@link
- * AutomationEngine.validateNodeConfigKeys} stands aside for it and never
+ * ({@link builtinNodeConfigKeysJudged}), so
+ * `ExtensionsModule#validateNodeConfigKeys` stands aside for it and never
  * reaches this table. Each entry's prescription is carried by that type's
  * executor contract (`builtin-node-config.zod.ts`, its strictObject
  * `guidance`), which is what an author now meets, at every door. Kept only
@@ -194,29 +199,34 @@ function storedGraphMemberPath(graph: FlowGraph, list: 'nodes' | 'edges', index:
 }
 
 /**
- * The `AutomationEngine` members the moved bodies read, each typed as the class
- * member itself, so a renamed or respelled member is a compile error. Each
- * function takes the `Pick` of the members its own body reads, and the class
- * passes exactly those: fields by value (each is read inside one synchronous
- * call), methods as late-bound closures, so a spy or test double set on the
- * instance is still the one called.
+ * The members the moved bodies read, each typed as the member itself, so a
+ * renamed or respelled member is a compile error. A member of the engine is
+ * typed off `AutomationEngine`; `validateNodeConfigKeys` and the descriptor
+ * map it reads are the node-type registry's (#38905 item 3) and are typed off
+ * `ExtensionsModule`, which calls that body with its own state, and so is
+ * `deriveTriggerBinding`, which that module owns with the trigger bindings
+ * (#38905 item 3b). Each function
+ * takes the `Pick` of the members its own body reads, and its caller passes
+ * exactly those: fields by value (each is read inside one synchronous call),
+ * methods as late-bound closures, so a spy or test double set on the instance
+ * is still the one called.
  */
 export interface RegistrationCheckHost {
-    readonly validateNodeConfigKeys: AutomationEngine['validateNodeConfigKeys'];
-    readonly validateDecisionModes: AutomationEngine['validateDecisionModes'];
-    readonly validateFlowExpressions: AutomationEngine['validateFlowExpressions'];
-    readonly validateApiTriggerSecret: AutomationEngine['validateApiTriggerSecret'];
-    readonly refuseUnpackagedDefaultActive: AutomationEngine['refuseUnpackagedDefaultActive'];
-    readonly registrationChecks: AutomationEngine['registrationChecks'];
-    readonly actionDescriptors: AutomationEngine['actionDescriptors'];
-    readonly collectUndeclaredConfigKeys: AutomationEngine['collectUndeclaredConfigKeys'];
-    readonly deriveTriggerBinding: AutomationEngine['deriveTriggerBinding'];
-    readonly logger: AutomationEngine['logger'];
-    readonly objectSchemaResolver: AutomationEngine['objectSchemaResolver'];
-    readonly valueEnvelopeRefusals: AutomationEngine['valueEnvelopeRefusals'];
+    readonly validateNodeConfigKeys: ExtensionsModule['validateNodeConfigKeys'];
+    readonly validateDecisionModes: FlowCatalogModule['validateDecisionModes'];
+    readonly validateFlowExpressions: FlowCatalogModule['validateFlowExpressions'];
+    readonly validateApiTriggerSecret: FlowCatalogModule['validateApiTriggerSecret'];
+    readonly refuseUnpackagedDefaultActive: FlowSlotsModule['refuseUnpackagedDefaultActive'];
+    readonly registrationChecks: FlowCatalogModule['registrationChecks'];
+    readonly actionDescriptors: ExtensionsModule['actionDescriptors'];
+    readonly collectUndeclaredConfigKeys: FlowCatalogModule['collectUndeclaredConfigKeys'];
+    readonly deriveTriggerBinding: ExtensionsModule['deriveTriggerBinding'];
+    readonly logger: EngineCollaborators['logger'];
+    readonly objectSchemaResolver: EngineCollaborators['objectSchemaResolver'];
+    readonly valueEnvelopeRefusals: FlowEvaluation['valueEnvelopeRefusals'];
 }
 
-/** The body of {@link AutomationEngine.registrationChecks}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowCatalogModule.registrationChecks}, moved unedited; that method's docblock is its contract. */
 export function registrationChecks(
     this: Pick<RegistrationCheckHost, 'validateNodeConfigKeys' | 'validateDecisionModes' | 'validateFlowExpressions' | 'validateApiTriggerSecret' | 'refuseUnpackagedDefaultActive'>,
     { advisory }: { advisory: boolean },
@@ -269,7 +279,7 @@ export function registrationChecks(
     ];
 }
 
-/** The body of {@link AutomationEngine.registrationCheckRefusals}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowCatalogModule.registrationCheckRefusals}, moved unedited; that method's docblock is its contract. */
 export function registrationCheckRefusals(this: Pick<RegistrationCheckHost, 'registrationChecks'>, flowName: string, flow: FlowParsed): RegistrationCheckRefusal[] {
     const refusals: RegistrationCheckRefusal[] = [];
     for (const check of this.registrationChecks({ advisory: false })) {
@@ -572,7 +582,7 @@ export function validateAfterSaveInlineRetry(flowName: string, flow: FlowParsed)
     };
 }
 
-/** The body of {@link AutomationEngine.validateNodeConfigKeys}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link ExtensionsModule.validateNodeConfigKeys}, moved unedited; that method's docblock is its contract. */
 export function validateNodeConfigKeys(this: Pick<RegistrationCheckHost, 'actionDescriptors' | 'collectUndeclaredConfigKeys'>, flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
     const violations: string[] = [];
     const sites: RegistrationCheckSite[] = [];
@@ -855,7 +865,7 @@ function isBraceRuleCode(code: ExprValidationCode | undefined): boolean {
     return code !== undefined && BRACE_RULE_REFUSAL_CODES.has(code);
 }
 
-/** The body of {@link AutomationEngine.validateFlowExpressions}, moved unedited; that method's docblock is its contract. */
+/** The body of {@link FlowCatalogModule.validateFlowExpressions}, moved unedited; that method's docblock is its contract. */
 export function validateFlowExpressions(
     this: Pick<RegistrationCheckHost, 'logger' | 'objectSchemaResolver' | 'valueEnvelopeRefusals' | 'deriveTriggerBinding'>,
     flowName: string,
@@ -1289,7 +1299,7 @@ function envelopeNamesNonCelDialect(value: unknown): boolean {
 }
 
 /**
- * The body of {@link AutomationEngine.detectCycles}; that method's docblock is
+ * The body of {@link FlowCatalogModule.detectCycles}; that method's docblock is
  * its contract. [#29025] The walk itself moved to `findUndeclaredFlowCycle`
  * (`@objectstack/metadata-core`), the judge the publish gate asks too: this
  * throws its sentence, unchanged.

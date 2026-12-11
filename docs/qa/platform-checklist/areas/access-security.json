@@ -158,7 +158,7 @@
       "title": "Write-path guards: readonly strip, owner_id forge/transfer denied, bulk validation",
       "since": "v16",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P0",
       "surface": "api",
       "personas": [
@@ -170,7 +170,7 @@
         "requires": [
           "showcase_contact.lead_score is the seeded readonly:true field (no defaultValue — stripped writes read back null)",
           "showcase_private_note carries the owner_id anchor",
-          "showcase_invoice.tax_rate + line quantity/unit_price/product lock via readonlyWhen record/parent.status == 'paid'"
+          "showcase_invoice.tax_rate + line quantity/unit_price/product lock via readonlyWhen record/parent.status == 'paid' (the client's lock) and closedStates { status: ['paid'] } on showcase_invoice (the server's, ADR-0162: a caller's write to a paid invoice or any of its lines is refused whole 409 RECORD_LOCKED)"
         ]
       },
       "steps": [
@@ -179,7 +179,7 @@
         "PATCH the same contact with {\"lead_score\": 99}; GET again",
         "as Alice: POST /api/v1/data/showcase_private_note {\"title\": \"planted\", \"owner_id\": \"<Bob's id>\"} (insert forge); then POST a note with {\"owner_id\": \"<Alice's own id>\"} (explicit self-owner); then PATCH her own note with {\"owner_id\": \"<Bob's id>\"} (transfer) and with {\"owner_id\": null} (disown)",
         "as Alice: POST /api/v1/data/showcase_private_note/createMany with a BARE JSON ARRAY of 3 records carrying no owner_id (e.g. [{\"title\": \"bulk 1\"}, …]) — the body is the array itself; a {\"records\": […]} wrapper answers 400 VALIDATION_FAILED ('the body must be a JSON array of record objects'); GET them back and read owner_id on each",
-        "as admin: set an invoice to status 'paid', then PATCH its tax_rate and a line's quantity — the readonlyWhen lock (#3042 bulk half: updateMany over a set including the paid invoice's line). updateMany is id-based: the body is {\"records\": [{\"id\": \"<line id>\", \"data\": {…}}, …]} — a {where, data} body answers 400 VALIDATION_FAILED naming `records`",
+        "as admin: set an invoice to status 'paid', then PATCH its tax_rate and a line's quantity — the closed-state lock (ADR-0162; updateMany over a set including the paid invoice's line, the #3042 bulk shape). updateMany is id-based: the body is {\"records\": [{\"id\": \"<line id>\", \"data\": {…}}, …]} — a {where, data} body answers 400 VALIDATION_FAILED naming `records`",
         "bulk-update a set where some rows violate a validation rule (e.g. showcase_invoice_line quantity below min 0 on some rows only) via POST /api/v1/data/showcase_invoice_line/updateMany {\"records\": [{\"id\", \"data\"}, …], \"options\": {\"continueOnError\": true}}; read the per-row outcome. ⚠️ Without options.continueOnError the bulk run stops at the FIRST failure (the BatchOptionsSchema default): rows before it are applied, the failing row carries its own error and every later row reports errors[0].code NOT_ATTEMPTED — so put a compliant row AFTER the violating one and send continueOnError true for the mixed-outcome leg; the default run is the stop-at-first-failure shape, also worth one capture"
       ],
       "acceptance": [
@@ -214,9 +214,9 @@
           "evidence": "the reads"
         },
         {
-          "clause": "readonlyWhen locks hold at the API on the locked state: paid invoice's tax_rate and its lines' quantity/unit_price/product are not writable, and a bulk update is judged PER ROW — the locked field is dropped only from the rows whose own (or parent's) state locks it, reported on that row as results[i].droppedFields (reason readonly_when), while the same field on an unlocked row in the same batch is applied (#3042)",
+          "clause": "locks hold at the API on the locked state: the paid invoice's tax_rate and its lines' quantity/unit_price/product are not writable, and a bulk update is judged PER ROW. On the showcase a paid invoice is a declared closed state (closedStates { status: ['paid'] }, ADR-0162), judged before the field-level readonlyWhen strip: a caller's write to the paid invoice or one of its lines is refused whole with 409 RECORD_LOCKED, and in a mixed updateMany the locked row fails alone with errors[0].code RECORD_LOCKED while the open row in the same batch is applied. The per-row readonlyWhen strip (results[i].droppedFields, reason readonly_when, #3042) is not reached on the showcase; it is pinned at the engine (packages/objectql/src/engine-readonly-when-parent.test.ts)",
           "oracle": "api",
-          "verify": "post-write reads show the locked fields unchanged on the paid invoice and its lines; in a mixed updateMany, the locked row's results[i].droppedFields names the field with reason readonly_when, the unlocked row carries none and re-reads changed",
+          "verify": "single PATCHes of the paid invoice's tax_rate and of its line's quantity / unit_price / product answer 409 RECORD_LOCKED and post-write reads show them unchanged; in a mixed updateMany with continueOnError, the locked row's result is success false with errors[0].code RECORD_LOCKED and it re-reads unchanged, while the unlocked row succeeds, carries no droppedFields and re-reads changed",
           "evidence": "write payloads + per-row results + re-reads"
         },
         {
@@ -232,7 +232,7 @@
       ],
       "automated": {
         "kind": "dogfood",
-        "ref": "packages/qa/dogfood/test/owner-anchor-and-bulk-writes.dogfood.test.ts + showcase-static-readonly.dogfood.test.ts + showcase-readonly-when-parent.dogfood.test.ts, all through the in-process HTTP stack; negative[1] (the isSystem exemption, which no REST door reaches by design) by packages/objectql/src/engine-insert-static-readonly-strip.test.ts ('isSystem seeds the readonly column — the exemption the ruling names', the INSERT path) + packages/objectql/src/engine-readonly-strip-caller-values.test.ts ('an isSystem caller is untouched by any of this', the UPDATE path on a static readonly column), both on a real engine over a recording / fake driver and their own test objects, not showcase_contact's lead_score — they score the one engine function negative[1] names, and the showcase field is not observed. Per clause: acceptance[0] and [1] — showcase-static-readonly: a member's forged lead_score is stripped on INSERT and on UPDATE, and the INSERT strip is advertised ('the INSERT strip is ADVERTISED': body droppedFields and the X-ObjectStack-Dropped-Fields header name lead_score with reason readonly); acceptance[2], [3] and negative[0] — owner-anchor-and-bulk-writes: the member's forge, transfer and disown refused with the owner unchanged, the self-owner insert passing, and the platform admin's forge-insert, transfer and disown passing ('a privileged caller CAN …'); acceptance[4] — owner-anchor-and-bulk-writes: a member's REST createMany of three rows with no owner_id reads back owner_id == the caller on every row (its older bulk cases are engine-direct ql.update / ql.delete owner scoping, #2982); acceptance[5] — showcase-readonly-when-parent, as the admin: the paid invoice's tax_rate and its line's quantity, unit_price and product survive a PATCH, and a mixed updateMany is judged per row — the locked row's results[i].droppedFields names quantity with reason readonly_when while the open row in the same batch lands; acceptance[6] — showcase-readonly-when-parent: updateMany with options.continueOnError true over [compliant, quantity below min 0, compliant] lines answers total 3 / succeeded 2 / failed 1, the violating row VALIDATION_FAILED and unchanged, both neighbours applied; the default stop (rows before applied, the tail NOT_ATTEMPTED and unchanged) is pinned beside it as the contrast"
+        "ref": "packages/qa/dogfood/test/owner-anchor-and-bulk-writes.dogfood.test.ts + showcase-static-readonly.dogfood.test.ts + showcase-readonly-when-parent.dogfood.test.ts, all through the in-process HTTP stack; negative[1] (the isSystem exemption, which no REST door reaches by design) by packages/objectql/src/engine-insert-static-readonly-strip.test.ts ('isSystem seeds the readonly column — the exemption the ruling names', the INSERT path) + packages/objectql/src/engine-readonly-strip-caller-values.test.ts ('an isSystem caller is untouched by any of this', the UPDATE path on a static readonly column), both on a real engine over a recording / fake driver and their own test objects, not showcase_contact's lead_score — they score the one engine function negative[1] names, and the showcase field is not observed. Per clause: acceptance[0] and [1] — showcase-static-readonly: a member's forged lead_score is stripped on INSERT and on UPDATE, and the INSERT strip is advertised ('the INSERT strip is ADVERTISED': body droppedFields and the X-ObjectStack-Dropped-Fields header name lead_score with reason readonly); acceptance[2], [3] and negative[0] — owner-anchor-and-bulk-writes: the member's forge, transfer and disown refused with the owner unchanged, the self-owner insert passing, and the platform admin's forge-insert, transfer and disown passing ('a privileged caller CAN …'); acceptance[4] — owner-anchor-and-bulk-writes: a member's REST createMany of three rows with no owner_id reads back owner_id == the caller on every row (its older bulk cases are engine-direct ql.update / ql.delete owner scoping, #2982); acceptance[5] — showcase-readonly-when-parent, as the admin: a PATCH of the paid invoice's tax_rate or of its line's quantity, unit_price or product answers 409 RECORD_LOCKED and the value survives, and a mixed updateMany is judged per row — the locked row fails with RECORD_LOCKED while the open row in the same batch lands, dropping nothing (the readonlyWhen per-row strip itself is pinned at the engine by packages/objectql/src/engine-readonly-when-parent.test.ts, not on the showcase); acceptance[6] — showcase-readonly-when-parent: updateMany with options.continueOnError true over [compliant, quantity below min 0, compliant] lines answers total 3 / succeeded 2 / failed 1, the violating row VALIDATION_FAILED and unchanged, both neighbours applied; the default stop (rows before applied, the tail NOT_ATTEMPTED and unchanged) is pinned beside it as the contrast"
       },
       "traps": [
         "wrong-persona"
@@ -294,7 +294,8 @@
           "change": "Access-security pin upgrade, slice 1 (#26571; Tier 1 record #26468 scored the item PARTIAL). Pinned at the api oracle's layer (in-process HTTP): acceptance[0]'s droppedFields advertisement on the INSERT strip (showcase-static-readonly); acceptance[4]'s createMany owner stamping and negative[0]'s admin forge-insert and disown (owner-anchor-and-bulk-writes); acceptance[5]'s mixed updateMany per-row droppedFields and the line's product field, and acceptance[6]'s per-row validation under continueOnError with the default-stop contrast (showcase-readonly-when-parent). automated.ref now maps every clause to its case. No clause or status changed",
           "ref": "#26571"
         },
-        { "revision": 9, "date": "2026-11-08", "change": "The invite step presents the invitation: under invite_only a self-serve sign-up is admitted only by the invitation it presents, so the sign-up sends the id invite-member answered as invitationId beside the email, and the address alone answers 403 SELF_REGISTRATION_CLOSED. Prose only; no clause changed" }
+        { "revision": 9, "date": "2026-11-08", "change": "The invite step presents the invitation: under invite_only a self-serve sign-up is admitted only by the invitation it presents, so the sign-up sends the id invite-member answered as invitationId beside the email, and the address alone answers 403 SELF_REGISTRATION_CLOSED. Prose only; no clause changed" },
+        { "revision": 10, "date": "2026-12-08", "change": "acceptance[5] (clause and verify), the invoice fixture line, steps[5] and automated.ref re-worded to the closed-state answer. PR #38917 made a paid showcase invoice a declared closed state (closedStates { status: ['paid'] }, ADR-0162), so a caller's write to it or its lines answers 409 RECORD_LOCKED before the readonlyWhen strip, and that PR re-pointed showcase-readonly-when-parent.dogfood.test.ts to RECORD_LOCKED and a failed row. The showcase no longer shows the per-row readonlyWhen strip; the clause now scores the closed-state lock, and the strip is cited at its engine pin. Read at base 2e3666d3", "ref": "#38987" }
       ]
     },
     {
@@ -2645,7 +2646,7 @@
       "title": "A session with no active organization is a LEGAL state with fail-closed semantics: tenant-scoped reads resolve to nothing, tenant-scoped writes are refused loudly naming the missing org, and nothing is ever NULL-stamped",
       "since": "v17",
       "status": "active",
-      "revision": 12,
+      "revision": 13,
       "priority": "P0",
       "surface": "api",
       "personas": [
@@ -2709,7 +2710,7 @@
         {
           "clause": "the audit ledger is read through object permission, not through the wall (ADR-0131 D7): the login/logout rows the session produced exist in sys_audit_log, a deployment-level ledger (systemFields: { tenant: false }) whose tenant_id is a plain attribution field that keeps its NULL arm by design (D7's 2026-10-22 note) and that ADR-0131 D9's no-NULL rule does not reach ('column ⇒ in scope'). The platform operator, who holds object permission on the ledger, reads every such row, a NULL-attributed one included; the session's own user, who holds none, is refused 403 by object permission. Whether a row from this state must carry an organization attribution is open (fixtures.knownGaps[3]) and is not scored here",
           "oracle": "api",
-          "verify": "as the platform operator, read sys_audit_log filtered by the user's user_id (GET /api/v1/data/sys_audit_log): 200, returning every login/logout row the session produced, each row's tenant_id quoted (NULL or an organization id). The raw table is in the telemetry datasource, not the main file DB: os dev provisions a dedicated telemetry datasource (a sibling TELEMETRY_DB file beside the main DB) and the audit writers route sys_audit_log there (packages/plugins/plugin-audit/src/audit-writers.ts), so read the raw rows from that file. A row present in the raw table that the operator's read does not return is a FAIL even though nothing errored. As the session's own user, the same read answers 403 by object permission: a 5xx, or rows of another user, is a FAIL. A NULL tenant_id on such a row is not by itself a FAIL: record it beside the verdict with the producer it came from and knownGaps[3]'s question",
+          "verify": "as the platform operator, read sys_audit_log filtered by the user's user_id (GET /api/v1/data/sys_audit_log): 200, returning every login/logout row the session produced, each row's tenant_id quoted (NULL or an organization id). The raw table is in the primary file DB on a dev or start boot, unless the boot ran with OS_TELEMETRY_DB=PATH, which registers a telemetry datasource at PATH and the audit writers route sys_audit_log there (packages/plugins/plugin-audit/src/audit-writers.ts); read the raw rows from the file the boot composed (a TELEMETRY_DB sibling an earlier release's os dev left is merged back by the next serving boot and no longer read). A row present in the raw table that the operator's read does not return is a FAIL even though nothing errored. As the session's own user, the same read answers 403 by object permission: a 5xx, or rows of another user, is a FAIL. A NULL tenant_id on such a row is not by itself a FAIL: record it beside the verdict with the producer it came from and knownGaps[3]'s question",
           "evidence": "raw rows with tenant_id + the operator's read of the same rows + the user's 403 envelope"
         },
         {
@@ -2816,7 +2817,8 @@
           "change": "steps[8] and acceptance[4].verify re-pointed (card #33332; QA runs #32953 comment 6840054712, #33025 comment 6844741021, #33087 comment 6850382730, #33092 comment 6850793622). steps[8] had the member create a showcase_account and a showcase_project, but showcase_member_default grants neither create (examples/app-showcase/src/security/permission-sets.ts), so the member met the generic 403 PERMISSION_DENIED first, mistakable for the org refusal; the operator now creates the parent project, and the member's create is the showcase_task (project required, task.object.ts) or a showcase_private_note. The step adds that a fresh sign-in restores an active organization, so the clear is per session. acceptance[4]'s raw-row read now names the telemetry datasource sys_audit_log lives in (audit-writers.ts). No clause sentence changed. Read from source at base fca5f89c",
           "ref": "#33332"
         },
-        { "revision": 12, "date": "2026-11-14", "change": "producer (1) has a door again (ledger row 208 of #32908): personas[0], fixtures.requires[1] and knownGaps[0] mint the member-less user by removing a create-user member's membership and signing it in afresh (ADR-0093 D7), replayed by the new `walled-boot --member-less` flag of scripts/qa/qa-fixture.mjs and measured live on isolated and group invite-only boots. Those legs no longer record blocked(fixture)", "ref": "#33351" }
+        { "revision": 12, "date": "2026-11-14", "change": "producer (1) has a door again (ledger row 208 of #32908): personas[0], fixtures.requires[1] and knownGaps[0] mint the member-less user by removing a create-user member's membership and signing it in afresh (ADR-0093 D7), replayed by the new `walled-boot --member-less` flag of scripts/qa/qa-fixture.mjs and measured live on isolated and group invite-only boots. Those legs no longer record blocked(fixture)", "ref": "#33351" },
+        { "revision": 13, "date": "2026-12-09", "change": "acceptance[4].verify re-pointed to ruling 7535247132 on #40440 (PR #40527, ADR-0057 §3.6 amended): no boot provisions a telemetry sibling by default any more, so the raw sys_audit_log rows are in the primary file DB, or in the OS_TELEMETRY_DB file when the boot sets one. No clause changed. Read from source (packages/cli/src/utils/telemetry-datasource.ts), not driven live", "ref": "#40529" }
       ]
     },
     {
@@ -3530,7 +3532,7 @@
       "title": "Opt-in record-view auditing writes `read` rows for exactly the opted-in objects' detail reads, batched off the request path — stock boot audits nothing, excluded names refuse loudly, values never copied",
       "since": "v17",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -3541,7 +3543,7 @@
         "app": "showcase",
         "requires": [
           "stock showcase boot for the honest-default half (grepped: nothing under examples/app-showcase constructs an AuditPlugin or names readAudit — the CLI's auto-registered instance passes NO options and audits no views); boot it at OS_LOG_LEVEL=info so the install-line grep can discriminate",
-          "read the rows through GET /api/v1/data/sys_audit_log — NEVER by opening a SQLite file directly: sys_audit_log's ADR-0057 lifecycle class routes it to the dedicated telemetry datasource whenever one is registered (os dev provisions one by default as a sibling file), and the data API resolves the right one; the write-failure text at read-audit.ts documents exactly this trap"
+          "read the rows through GET /api/v1/data/sys_audit_log — NEVER by opening a SQLite file directly: sys_audit_log's ADR-0057 lifecycle class routes it to the dedicated telemetry datasource whenever one is registered (only when the boot sets OS_TELEMETRY_DB=PATH; earlier releases' os dev provisioned one by default as a sibling file), and the data API resolves the right one; the write-failure text at read-audit.ts documents exactly this trap"
         ],
         "knownGaps": [
           "the CONFIGURED half has no stock fixture and the provisioning is a BOOT-CONFIG change, not an API sequence — so no area recipe fits. Compose the docs' own snippet (content/docs/permissions/record-view-auditing.mdx, 'Under os serve'): a scratch app whose objectstack.config.ts plugins array carries new AuditPlugin({ readAudit: { objects: ['<object>', 'sys_job'] } }) — sys_job included deliberately as the excluded-name probe. The 'Plugin superseded: com.objectstack.audit' boot line is the opt-in WORKING (last-one-wins over the CLI's option-less instance), not a misconfiguration. Scripted scratch-copy recipe (measured on main c91af8ed6, #24036): copy examples/app-showcase without node_modules, dist, e2e and test into a scratch directory; give the copy a REAL node_modules directory holding one symlink per entry of examples/app-showcase/node_modules (each @objectstack/* entry pointed at its workspace package), plus @objectstack/plugin-audit → packages/plugins/plugin-audit and @objectstack/platform-objects → packages/platform-objects, which the showcase does not depend on; add `import { AuditPlugin } from '@objectstack/plugin-audit'` and put `new AuditPlugin({ readAudit: { objects: ['showcase_account', 'sys_job'] } })` first in the plugins array; boot with the copy's node_modules/.bin/objectstack dev --seed-admin -p PORT -d file:SCRATCH_DB, OS_PORT exported and OS_LOG_LEVEL=info. It is a boot-config copy, not an API sequence, so it lives here and not as an area recipe. Without such a boot, clauses 2-5 score blocked(fixture); clause 1 (the stock negative) runs regardless",
@@ -3675,7 +3677,8 @@
           "date": "2026-11-15",
           "change": "steps[0] names the JSON filter form for the sys_audit_log read: the OData text $filter=action eq 'read' answers 400 INVALID_FILTER (QA run #33829, comment 6893937847; ledger 6896511848 of #33761 row 25). No clause changed. Read at base bc6b7ffd",
           "ref": "#34016"
-        }
+        },
+          { "revision": 10, "date": "2026-12-09", "change": "steps: the parenthesis on where sys_audit_log routes re-pointed to ruling 7535247132 on #40440 (PR #40527): a telemetry datasource is registered only under OS_TELEMETRY_DB=PATH; the read through GET /api/v1/data/sys_audit_log is unchanged. No clause changed. Read from source, not driven live", "ref": "#40529" }
       ]
     },
     {

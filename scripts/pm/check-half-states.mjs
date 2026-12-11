@@ -391,6 +391,28 @@
  *       to name. Report-only and NOT loud, like H16: the remedy is the
  *       triage Routine's next fire, never a label written here.
  *
+ * ## H83 — an `eval-run` record left open past its round
+ *
+ *   H83 an open `eval-run` record (`scenario-eval` §5) whose `created_at` is
+ *       more than `EVAL_RUN_RECORD_OPEN_DAYS` old. A record is closed by the
+ *       seat that filed it, `completed`, once every finding it lists has a
+ *       destination — never held open for a fix (the fix's retest is the next
+ *       round). The record kinds are exempt from H13, H74 and H78 and from the
+ *       first-touch sweep, because a record takes no area, type or grade; that
+ *       exemption left an `eval-run` record nobody closed with no reader at
+ *       all, and an eval reading nobody closes is a reading nobody finished.
+ *       `qa-run` records keep their own reader (`scripts/qa/qa-rollup.mjs`, the
+ *       QA lane's matrix over its strict title grammar); an `eval-run` title is
+ *       another grammar that rollup was never fed, and the question here is
+ *       not a verdict matrix but the record's own close — a half-state, so a
+ *       row here. The bound is the eval lane's slowest cadence, its weekly
+ *       scenario round (`lanes/eval.md`): a record older than that has
+ *       outlived the round it measured. Aged from `created_at`, ⛔ never
+ *       `updated_at` — a comment bumps the latter and closes nothing. An
+ *       unreadable stamp FIRES UNJUDGED (#4690). Free: the unscoped listing
+ *       already holds every open issue, so the row buys no request. Band
+ *       `state`, H18's: the repair is one close by the filing seat.
+ *
  * ## H19 — the question that ENDS a block
  *
  *   H19 an open `pm:blocked` card whose `Blocked-by:` target has CLOSED — for a
@@ -5379,6 +5401,46 @@ export function h18RetriageAged(issue, nowMs = Date.now()) {
     `question each fire (SKILL.md); a card still here past the threshold is an answer pass that did not ` +
     `run, not inventory: answer what the comment asks and drop the label in the same write (an answer that ` +
     `needs the maintainer goes to the inbox with the label still removed), oldest first.`
+  );
+}
+
+// ---------------------------------------------------------------------------
+// H83 — an `eval-run` record left open past its round. See the header doc;
+// the record label is `RUN_RECORD_LABELS`' second spelling, read from there.
+// ---------------------------------------------------------------------------
+
+/** The eval record's label — one of `RUN_RECORD_LABELS`, never a second literal. */
+export const EVAL_RUN_RECORD_LABEL = RUN_RECORD_LABELS.find((l) => l === 'eval-run');
+
+/**
+ * H83 bound, in DAYS from `created_at`: the eval lane's slowest round is its
+ * weekly scenario round (`lanes/eval.md`), and the filing seat closes a record
+ * once its findings have destinations, inside that round (`scenario-eval` §5).
+ */
+export const EVAL_RUN_RECORD_OPEN_DAYS = 7;
+
+/**
+ * H83 — null when clean or out of scope, else the finding sentence. A PR row,
+ * a closed issue and a card without the label are out of scope; an unreadable
+ * `created_at` fires UNJUDGED rather than reading as fresh.
+ */
+export function h83EvalRunRecordOpen(issue, nowMs = Date.now()) {
+  if (!issue || issue.pull_request || (issue.state && issue.state !== 'open')) return null;
+  if (!labelNames(issue).includes(EVAL_RUN_RECORD_LABEL)) return null;
+  const created = Date.parse(issue.created_at ?? '');
+  const ageDays = Number.isFinite(created) ? (nowMs - created) / 86_400_000 : null;
+  if (ageDays !== null && ageDays <= EVAL_RUN_RECORD_OPEN_DAYS) return null;
+  const close =
+    `The seat that filed it closes it \`completed\` once every finding it lists has a destination ` +
+    `(a card number or the private channel) — ⛔ never held open for a fix, whose retest is the next ` +
+    `round (\`scenario-eval\` §5). Close it, or file the finding it is still holding and then close it.`;
+  if (ageDays === null) {
+    return `${UNJUDGED_MARKER} an open \`${EVAL_RUN_RECORD_LABEL}\` record with an unreadable \`created_at\`, so its age past one eval round (${EVAL_RUN_RECORD_OPEN_DAYS}d) could not be read — never read as fresh. ${close}`;
+  }
+  return (
+    `\`${EVAL_RUN_RECORD_LABEL}\` record still open ~${Math.floor(ageDays)}d after it was filed ` +
+    `(bound ${EVAL_RUN_RECORD_OPEN_DAYS}d, the eval lane's weekly round, aged from \`created_at\`): ` +
+    `the round it measured is over and nothing else reads an open record. ${close}`
   );
 }
 
@@ -16377,7 +16439,7 @@ export function h62DecisionCardWithoutFacetBlock(issue) {
 // label loop pages, so the carriers are first visible on the unscoped open
 // listing (H62's reason), whose rows already hold the body. The THREAD is one
 // purchase per decision card (the box holds a handful): a ruling recorded as a
-// comment — a `Ruling` first line (`classifyRulingComment`) or a first-line
+// comment — a ruling first line (`classifyRulingComment`) or a first-line
 // `Ruling-ref:` — and never mirrored into a `Ruled:` body line is the measured
 // miss this purchase ends. Comments are read only from the authors the queue
 // guard's record binding admits (`h43RecordAuthors`), as the hourly list reads
@@ -16488,15 +16550,29 @@ export function priorRulingNamesId(body, id) {
 // ---------------------------------------------------------------------------
 
 /**
- * The three measured first-line shapes of a ruling comment (the census lives in
- * `check-prior-rulings.mjs`'s header). Case-sensitive on purpose: all 54
- * measured instances and the charter spell the word capitalised, and a
+ * The measured first-line shapes of a ruling comment (the census lives in
+ * `check-prior-rulings.mjs`'s header). Case-sensitive on purpose: every
+ * measured instance and the charter spell the word capitalised, and a
  * lowercase `ruling:` heading a paragraph of prose is not the seat's record.
+ *
+ * The first three are the director-era shapes (54 instances, 2026-09); the
+ * last four are the shapes the seats write since (census 2026-11-24 →
+ * 2026-12-08). They are tried in order and the director-era three come first,
+ * so a line that read before still reads under the same shape name. Each
+ * later shape is anchored on a DELIMITER or a whole word, never on the bare
+ * word, so prose that merely opens with it stays out: `Ruled out by …`,
+ * `Ruled → pm:queue`, `Maintainer rulings read: none`, `Ruling records …`,
+ * `Ruling C landing step`, `Ruling A's patch is falsified` (the two measured
+ * near-misses) all read as not a ruling.
  */
 export const RULING_COMMENT_SHAPES = Object.freeze([
   Object.freeze({ shape: 'ruling-line', re: /^Ruling\s*[:：]/, where: 'the charter shape — `Ruling: batch #n item k · letter X · maintainer 「…」 UTC` (director.md)' }),
   Object.freeze({ shape: 'ruling-addendum', re: /^Ruling addendum\b/, where: 'a director addendum on an already-ruled card' }),
   Object.freeze({ shape: 'ruling-recorded', re: /^Ruling recorded\b/, where: 'the pre-charter director shape — `## Ruling recorded — X: …` (decision batches up to #131)' }),
+  Object.freeze({ shape: 'ruled-record', re: /^Ruled\s*[:：·]/, where: 'a seat\'s record — `## Ruled: X · recorded UTC`, `Ruled · UTC · …`, `**Ruled: option A** · UTC`' }),
+  Object.freeze({ shape: 'maintainer-ruling', re: /^Maintainer ruling\b/, where: 'a seat\'s record — `Maintainer ruling: UTC (recorded) · …`, `**Maintainer ruling** · recorded UTC`, `## Maintainer ruling A`' }),
+  Object.freeze({ shape: 'ruling-record', re: /^Ruling record\b/, where: 'a seat\'s record — `Ruling record · posted UTC · …`, `## Ruling record of witness · recorded UTC`, `Ruling record — X`' }),
+  Object.freeze({ shape: 'ruling-dot', re: /^Ruling\s*(?:\([^)]*\)\s*)?[·—]/, where: 'a seat\'s record — `Ruling · UTC · the maintainer answered …`, `Ruling (part 1 of 2) · UTC`, `Ruling — X · UTC`' }),
 ]);
 
 /**
@@ -16635,7 +16711,7 @@ export function h73RuledCardStillInBox(issue, nowMs = Date.now(), comments = nul
   const where =
     governing.source === 'body'
       ? `BODY carries a ruling record: \`${RULED_LINE_KEY}:\` ruling comment ${governing.id}`
-      : `THREAD carries a ruling record: ruling comment ${governing.id} (${governing.shape === 'ruling-ref' ? 'a first-line `Ruling-ref:`' : 'a `Ruling` first line'})`;
+      : `THREAD carries a ruling record: ruling comment ${governing.id} (${governing.shape === 'ruling-ref' ? 'a first-line `Ruling-ref:`' : `a ruling first line, shape \`${governing.shape}\``})`;
   // The epic parent is said, never numbered: the sentence carries no tracker number.
   const intake = cardIntakeKeys(issue);
   const areas = intake.filter((k) => k.startsWith('area:')).map((d) => `\`${d}\``);
@@ -20265,7 +20341,7 @@ export function summaryLine(counts, findingCount) {
   const refBeyond = counts.refBeyond ?? 0;
   return (
     `check-half-states: swept ${counts.issues} open pm-/p0-labeled issue(s), ${counts.unscoped} open ` +
-    `issue(s) in the unscoped pass (H13, H18, H78–H81), ${counts.prs} open PR(s) ` +
+    `issue(s) in the unscoped pass (H13, H18, H78–H81, H83), ${counts.prs} open PR(s) ` +
     `(merge state read on ${probed} of ${candidates} H16 candidate(s)) ` +
     `and ${counts.merged} recently-merged PR(s) in ${counts.repo} — ${findingCount} half-state(s) found. ` +
     // H8's window disclosure (#13499). The TRUNCATED half is the load-bearing
@@ -20619,7 +20695,7 @@ export function summaryLine(counts, findingCount) {
     // and why the rest were judged on the body alone (a LOWER bound, never clean).
     `Decision-box threads (H73 + H81): ${counts.rulingBoxThreadRead ?? 0} of ${counts.rulingBoxCandidates ?? 0} ` +
     'open decision card(s) had a complete thread read through the record binding for ruling comments ' +
-    '(a `Ruling` first line or a first-line `Ruling-ref:`); ' +
+    '(a ruling first line in one of the `RULING_COMMENT_SHAPES` or a first-line `Ruling-ref:`); ' +
     (counts.rulingBoxUnreadReason
       ? `the rest were judged on the body alone — NOT MEASURED on the thread: ${counts.rulingBoxUnreadReason}. `
       : 'none was judged on the body alone. ') +
@@ -21686,6 +21762,10 @@ export const HALF_STATE_FAMILY_BAND = Object.freeze({
   H79: 'state',
   H80: 'stall',
   H81: 'stall',
+
+  // H83 is a `state`, H18's band for H18's reason: a record left half-closed,
+  // and the repair is one close by the seat that filed it.
+  H83: 'state',
 });
 
 const FAMILY_BAND_RANK = new Map(HALF_STATE_FAMILY_BANDS.map((b) => [b.name, b.rank]));
@@ -25963,6 +26043,10 @@ async function sweepInto(findings, seen, seenPrs, seenMerged, seenUnscoped, seen
     // all, so only the unscoped listing is guaranteed to see every carrier.
     const retriageAged = h18RetriageAged(issue);
     if (retriageAged) findings.push([issue, 'H18', retriageAged]);
+    // H83 — same population, for the exemption's reason: an `eval-run` record
+    // carries no `pm:*` label, so only this listing sees it.
+    const evalRecordOpen = h83EvalRunRecordOpen(issue);
+    if (evalRecordOpen) findings.push([issue, 'H83', evalRecordOpen]);
     // H62 (#17009) — the decision card's FACE. This listing for H18's reason
     // one line up: `needs-user-decision` is not one of the labels the label
     // loop pages (`SEEN_LABEL_PAGES`), so a decision card carrying no `pm:*`
@@ -27313,6 +27397,10 @@ export const SELF_TEST_BATTERIES = Object.freeze({
   // silences it, H16's blind spot read both ways, the unread suite that must stay silent, the gate, the band,
   // the summary pair and the wiring.
   'H82 claimed card PR CI cannot see': 24,
+  // Registered with the open eval-run record row, pin AT the count: the firing case beside the fresh and the
+  // boundary controls, `created_at` over `updated_at` both ways, the unreadable stamp, the out-of-scope rows, the
+  // label read from the run-record list, the exemptions it answers, the band and the wiring.
+  'H83 open eval-run record past its round': 10,
   // Registered with the ruled-card-in-the-box row (#29386), pin just under the
   // count: the firing case, the label / fence / anchoring / id controls each
   // beside its positive twin, the threshold boundary, the governing stamp, the
@@ -30628,6 +30716,23 @@ async function selfTest() {
   b(BATTERY82, 'H82 wiring: after H16\'s rethrow, the PR row reused from H16, the suites read filtered to the Actions app, a failed suite read left UNJUDGED and not rethrown', (() => { const src = readFileSync(fileURLToPath(import.meta.url), 'utf8'); const at = src.indexOf('const blind = h82ClaimedPrBlind(detail, claimed, { actionsSuites });'); return at > src.indexOf('throw lastDetailError;') && src.includes('let detail = prDetails.get(pr.number);') && src.includes('/check-suites?app_id=${GITHUB_ACTIONS_APP_ID}&per_page=1') && /\} catch \{\n\s+actionsSuites = null;\n/u.test(src) && src.includes('throw lastClaimedError;'); })(), true);
   b(BATTERY82, 'floor: this battery is DECLARED on the frozen roster with a positive pin', Object.hasOwn(SELF_TEST_BATTERIES, BATTERY82) && SELF_TEST_BATTERIES[BATTERY82] > 0, true);
 
+  // -- H83: an `eval-run` record left open past its round.
+  const BATTERY83 = 'H83 open eval-run record past its round';
+  const NOW83 = Date.parse('2026-12-08T12:00:00Z');
+  const daysAgo83 = (d) => new Date(NOW83 - d * 86_400_000).toISOString();
+  const rec83 = (extra = {}) => ({ number: 34200, state: 'open', labels: [{ name: 'eval-run' }], created_at: daysAgo83(9), updated_at: daysAgo83(0.1), ...extra });
+  const row83 = (extra, now = NOW83) => String(h83EvalRunRecordOpen(rec83(extra), now) ?? '');
+  b(BATTERY83, '⭐ H83 fires: an `eval-run` record open 9 days, naming its age, the bound, the close rule and the remedy', ['`eval-run` record still open ~9d', 'bound 7d', 'aged from `created_at`', 'closes it `completed` once every finding it lists has a destination', 'never held open for a fix'].every((x) => row83({}).includes(x)), true);
+  b(BATTERY83, '⛔ H83 control: the same record filed 2 days ago is silent', row83({ created_at: daysAgo83(2) }), '');
+  b(BATTERY83, 'H83: exactly at the bound is silent, an hour past it fires', `${row83({ created_at: daysAgo83(EVAL_RUN_RECORD_OPEN_DAYS) }) === ''}/${row83({ created_at: daysAgo83(EVAL_RUN_RECORD_OPEN_DAYS + 1 / 24) }).length > 0}`, 'true/true');
+  b(BATTERY83, '⭐ H83 ages from `created_at`, never `updated_at`: a fresh comment on an old record still fires, an old update on a new record does not', `${row83({ updated_at: daysAgo83(0) }).length > 0}/${row83({ created_at: daysAgo83(1), updated_at: daysAgo83(30) }) === ''}`, 'true/true');
+  b(BATTERY83, 'H83: an unreadable or absent `created_at` FIRES UNJUDGED, never reads as fresh', [row83({ created_at: 'not-a-date' }).startsWith(UNJUDGED_MARKER), row83({ created_at: undefined }).startsWith(UNJUDGED_MARKER)].join(), 'true,true');
+  b(BATTERY83, '⛔ H83 out of scope: no `eval-run` label, a `qa-run` record (its own reader is qa-rollup), a closed record, a PR row', [row83({ labels: [{ name: 'pm:queue' }] }), row83({ labels: [{ name: 'qa-run' }] }), row83({ state: 'closed' }), row83({ pull_request: {} })].join('|'), '|||');
+  b(BATTERY83, 'H83 label: read from `RUN_RECORD_LABELS`, the one spelling the exemptions use', `${EVAL_RUN_RECORD_LABEL}/${RUN_RECORD_LABELS.includes(EVAL_RUN_RECORD_LABEL)}`, 'eval-run/true');
+  b(BATTERY83, 'H83 answers the exemptions it exists for: H13 and H74 exempt the label, so this row is its only reader here', `${H13_EXEMPT_LABELS.includes(EVAL_RUN_RECORD_LABEL)}/${H74_EXEMPT_LABELS.includes(EVAL_RUN_RECORD_LABEL)}/${h13AreaWithoutPmState({ ...rec83(), labels: [{ name: 'eval-run' }, { name: 'area:ai' }] }, NOW83)}`, 'true/true/null');
+  b(BATTERY83, 'H83 band: a `state`, registered, the sweep pushes it, not loud', `${familyBand('H83')}/${familyRegistryCoverage().emitted.includes('H83')}/${isLoudFinding(row83({}))}`, 'state/true/false');
+  b(BATTERY83, 'H83 wiring: in the unscoped loop beside H18, and the summary clause names it', (() => { const src = readFileSync(fileURLToPath(import.meta.url), 'utf8'); const at = src.indexOf('const evalRecordOpen = h83EvalRunRecordOpen(issue);'); return at > src.indexOf('for (const issue of unscoped) {') && at > src.indexOf("findings.push([issue, 'H18', retriageAged]);") && saidBy('head', summaryLine({ repo: 'o/r', issues: 1, unscoped: 1, prs: 0, merged: 0 }, 0)).includes('unscoped pass (H13, H18, H78–H81, H83)'); })(), true);
+
   // -- H73 (#29386): a RULED decision card still sitting in the decision box.
   //    Positive controls beside every negative one: the label, the fence, the
   //    anchoring, the id, the threshold, the governing stamp, the re-entry line.
@@ -30677,8 +30782,12 @@ async function selfTest() {
   const NOBODY73 = 'director#1 · os-support-ai · session_x\n## 维护者速读\n\n- 问题:…';
   const thread73 = (first, at = '2026-11-02T01:15:00Z', id = 6566731599) => [{ id, created_at: at, user: { login: 'objectstack-fleet[bot]' }, body: `triage@hotlong · hotlong · session_01RulingFixture73Qx9\n${first}` }];
   const h73t = (rows, extra = {}, nowMs = NOW73) => h73RuledCardStillInBox(card73({ body: NOBODY73, ...extra }), nowMs, rows);
-  b(BATTERY29386, '⭐ H73 fires on a COMMENT-recorded ruling (a `Ruling` first line) older than the threshold, naming the comment and the thread', ['THREAD carries a ruling record: ruling comment 6566731599', 'a `Ruling` first line', `threshold ${RULED_IN_BOX_STALE_HOURS}h`].every((x) => String(h73t(thread73('Ruling: batch #9 item 2 · letter A · maintainer 「远程事务目前没有计划」'))).includes(x)), true);
+  b(BATTERY29386, '⭐ H73 fires on a COMMENT-recorded ruling (a `Ruling` first line) older than the threshold, naming the comment and the thread', ['THREAD carries a ruling record: ruling comment 6566731599', 'a ruling first line, shape `ruling-line`', `threshold ${RULED_IN_BOX_STALE_HOURS}h`].every((x) => String(h73t(thread73('Ruling: batch #9 item 2 · letter A · maintainer 「远程事务目前没有计划」'))).includes(x)), true);
   b(BATTERY29386, 'H73 control: …the same card with no thread handed in (the body alone) is silent — the ruling lived only in the comment', h73t(null), null);
+  // The seats' record shapes (census 2026-11-24 → 2026-12-08, `RULING_COMMENT_SHAPES`): each reads as the ruling the card
+  // is under, and the row names the shape, so a card ruled in a seat's spelling is never read as unruled.
+  b(BATTERY29386, '⭐ H73 fires on each seat record shape — `## Ruled:`, `Maintainer ruling:`, `Ruling record`, `Ruling ·` — and names that shape', [['## Ruled: build only the rescue row action (Asked 2); Asked 3 is not built · recorded 2026-11-02T01:15Z', 'ruled-record'], ['Maintainer ruling: 2026-11-02T01:15Z (recorded) · item 1 of ruling 6566700000 · on at-tier analysis 6566700001', 'maintainer-ruling'], ['## Ruling record of witness · recorded 2026-11-02T01:15Z', 'ruling-record'], ['Ruling · 2026-11-02T01:15Z · the maintainer answered on a decision card in this account\'s fleet project', 'ruling-dot']].every(([first, shape]) => String(h73t(thread73(first))).includes(`ruling comment 6566731599 (a ruling first line, shape \`${shape}\`)`)), true);
+  b(BATTERY29386, '⛔ H73 control: a first line that only opens with the word family is no record — `Ruled out …`, `Ruled → pm:queue`, `Maintainer rulings read: none` leave the card unruled', ['Ruled out by the measurement — the reader stays as it is.', '**Ruled → `pm:queue`** · 2026-11-02T01:15Z', 'Maintainer rulings read: none on this surface.'].every((first) => h73t(thread73(first)) === null), true);
   const authors73 = { available: true, admits: (row) => row?.user?.login === 'objectstack-fleet[bot]' };
   const stranger73 = thread73('Ruling: batch #9 item 2 · letter A').map((row) => ({ ...row, user: { login: 'drive-by-commenter' } }));
   b(BATTERY29386, '⛔ H73: a `Ruling` first line from an author the record binding refuses is dropped (`admittedBoxThread`), so a body with no `Ruled:` is not ruled; the same row from a trusted author is', `${h73t(admittedBoxThread(stranger73, authors73))}/${typeof h73t(admittedBoxThread(thread73('Ruling: batch #9 item 2 · letter A'), authors73))}`, 'null/string');
@@ -31745,7 +31854,7 @@ async function selfTest() {
   t('markdown: …and is NOT sorted above the loud band', renderMarkdown([h19Row, loudRow], counts).indexOf('#900') < renderMarkdown([h19Row, loudRow], counts).indexOf('#10112'), true);
   t('plain: …and the markdown renderer on the same input DOES sort loud first', renderMarkdown([quietRow, loudRow], counts).indexOf('#900') < renderMarkdown([quietRow, loudRow], counts).indexOf('#200'), true);
   t('summaryLine: names what was READ, not only what was found', saidBy('head', summaryLine(counts, 0)).includes('swept 3 open pm-/p0-labeled issue(s)'), true);
-  t('summaryLine: the unscoped-pass clause names every row that reads it', saidBy('head', summaryLine(counts, 0)).includes('unscoped pass (H13, H18, H78–H81)'), true);
+  t('summaryLine: the unscoped-pass clause names every row that reads it', saidBy('head', summaryLine(counts, 0)).includes('unscoped pass (H13, H18, H78–H81, H83)'), true);
   // H16's pair is the row-granular half of the same #4690 property: a detail
   // pass that read NOTHING must not be indistinguishable from a board with no
   // conflicts, so the sentence carries `read X of Y` rather than only findings.

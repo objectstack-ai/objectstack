@@ -3387,6 +3387,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       schemas: {
         label: "Schemas",
         description: "Eingaben, die das Werkzeug akzeptiert, und die Form seiner Ausgabe."
+      },
+      binding: {
+        label: "Bindung",
+        description: "Die Aktion oder der Flow, den das Werkzeug ausführt (erforderlich): einer, den dieses Paket deklariert, oder bei einem Werkzeug im Anpassungspaket einer App einer, den diese App deklariert."
       }
     },
     fields: {
@@ -3408,11 +3412,19 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       parameters: {
         label: "Parameter",
-        helpText: "Eingabeparameter – definieren Sie Eigenschaften wie: {name: {type: \"string\", description: \"...\"}}"
+        helpText: "Was das Modell beim Aufruf des Tools übergibt: eine Zeile pro Parameter, mit Typ, Beschreibung und ob er erforderlich ist"
       },
       outputSchema: {
         label: "Ausgabeschema",
         helpText: "Ausgabeschema zur Validierung (optional)"
+      },
+      binding: {
+        label: "Bindung",
+        helpText: "Wählen Sie eine Aktion (objektgebunden oder auf oberster Ebene) oder einen Flow dieses Pakets (oder der App, die ein Anpassungspaket anpasst) und ordnen Sie dann jede seiner Eingaben einer Konstante, einem der obigen Parameter oder dem aktuellen Benutzer zu."
+      },
+      effect: {
+        label: "Wirkung",
+        helpText: "Bei einer Flow-Bindung erforderlich, bei einer Aktions-Bindung nicht zulässig. read: Ein Aufruf ändert nichts, daher läuft ein Flow dieses Pakets ohne Rückfrage. write: Jeder Aufruf wartet auf die Bestätigung der Person."
       }
     }
   },
@@ -3464,11 +3476,21 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       tools: {
         label: "Werkzeuge",
-        helpText: "Werkzeugnamen (unterstützt Platzhalter: action_*)"
+        helpText: "Werkzeugnamen, einer pro Eintrag (eine Aktion an einem Objekt als action_<object>__<action>)"
       },
       context: {
         label: "Kontextpaket",
         helpText: "Kontextpaket, mit dem dieser Skill arbeitet (sein Name). Erfordert get_record_context unter Tools. Über MCP nimmt der Prompt dann eine optionale Datensatz-ID an"
+      },
+      answersFrom: {
+        label: "Antwortgrundlage",
+        helpText: "Objekte und Felder mit dem Text, auf dem die Antworten beruhen müssen. Der Assistent im Produkt antwortet dann erst, wenn er diesen Text durchsucht oder gelesen hat. Erfordert search_knowledge unter Tools"
+      },
+      "answersFrom.object": {
+        label: "Objekt"
+      },
+      "answersFrom.fields": {
+        label: "Textfelder"
       },
       triggerConditions: {
         label: "Auslösebedingungen",

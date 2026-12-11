@@ -212,21 +212,32 @@ export type SkillTriggerCondition = z.input<typeof SkillTriggerConditionSchema>;
  * [ADR-0160 D8] Whether a skill's `tools` binding binds `get_record_context`:
  * an entry that is the name itself, or a trailing wildcard whose stem the name
  * starts with (`get_record*`, `get_*`) — the matching rule `SkillSchema.tools`
- * documents. The one predicate the parse refusal below and the authoring
- * advisory (`@objectstack/lint`, `ai-skill-context-omitted`) both ask.
+ * documents. The wildcard is a platform-skill pattern: this predicate answers
+ * true for one whoever wrote it, and in an app (package) skill `os validate`
+ * then refuses the entry itself (`ai-skill-tool-wildcard`), so an app skill
+ * binds the tool by name. The one predicate the parse refusal below and the
+ * authoring advisory (`@objectstack/lint`, `ai-skill-context-omitted`) both
+ * ask.
  */
 export function skillBindsRecordContextTool(tools: unknown): boolean {
-  if (!Array.isArray(tools)) return false;
-  return tools.some((entry) => typeof entry === 'string' && (
-    entry === GET_RECORD_CONTEXT_TOOL_NAME
-    || (entry.endsWith('*') && GET_RECORD_CONTEXT_TOOL_NAME.startsWith(entry.slice(0, -1)))
+  return skillBindsTool(tools, GET_RECORD_CONTEXT_TOOL_NAME);
+}
+
+/** Whether `tools` binds `name`, by the name itself or a trailing wildcard. */
+function skillBindsTool(tools: unknown, name: string): boolean {
+  return Array.isArray(tools) && tools.some((entry) => typeof entry === 'string' && (
+    entry === name || (entry.endsWith('*') && name.startsWith(entry.slice(0, -1)))
   ));
 }
 
 /**
  * [ADR-0160 D8] A skill that declares `context` binds `get_record_context` in
- * `tools`, by name or by a wildcard that matches it; one that does not is
- * refused here, at parse.
+ * `tools`; one that does not is refused here, at parse. The refusal tells the
+ * author to add the tool by name, which is the one spelling every skill may
+ * write. A trailing wildcard that matches the name passes this parse too,
+ * because the platform's own skills are written against the same schema; in
+ * an app (package) skill `os validate` refuses it (`ai-skill-tool-wildcard`),
+ * so the refusal does not offer it.
  *
  * The binding is what every reader of `context` relies on. A runtime that
  * filters tools per skill needs it for the first read and for an `anchor`
@@ -249,7 +260,53 @@ function refuseUnboundRecordContext(
     message:
       `A skill with \`context\` names a context pack, and the model reads that pack only through the `
       + `\`${GET_RECORD_CONTEXT_TOOL_NAME}\` tool, which this skill does not bind. Add `
-      + `"${GET_RECORD_CONTEXT_TOOL_NAME}" to \`tools\` (or a wildcard that matches it), or remove \`context\`.`,
+      + `"${GET_RECORD_CONTEXT_TOOL_NAME}" to \`tools\` by name, or remove \`context\`.`,
+  });
+}
+
+/** The tool a skill that declares `answersFrom` binds (the knowledge service's `search_knowledge`). */
+const SEARCH_KNOWLEDGE_TOOL = 'search_knowledge';
+
+/**
+ * One place the text a skill's answers rest on is stored: an object, and the
+ * fields of it that hold that text (see `Skill.answersFrom`).
+ */
+export const SkillAnswerSourceSchema = lazySchema(() => strictObject(
+  {
+    surface: 'this answer source',
+    history: 'This shape is new in 19 and has always been closed.',
+    aliases: { objectName: 'object', field: 'fields' },
+  },
+  {
+    /** The object whose records hold the text. */
+    object: z.string().regex(/^[a-z_][a-z0-9_]*$/).describe('Object whose records hold the text the answers rest on').meta({ title: 'Object' }),
+    /**
+     * Its fields that hold that text. A read that returns the records without
+     * one of these fields (names, numbers, dates) is not a read of the text.
+     */
+    fields: z.array(z.string().regex(/^[a-z_][a-z0-9_]*$/)).min(1).describe('Fields of that object that hold the text; a read without one of them does not count').meta({ title: 'Text Fields' }),
+  },
+));
+export type SkillAnswerSource = z.input<typeof SkillAnswerSourceSchema>;
+export type SkillAnswerSourceParsed = z.infer<typeof SkillAnswerSourceSchema>;
+
+/**
+ * A skill that declares `answersFrom` binds `search_knowledge`, by name or by
+ * a wildcard that matches it: a held answer is sent back to that tool, so
+ * without it the key could only refuse. Refused here, at parse.
+ */
+function refuseUnboundAnswerSources(
+  skill: { answersFrom?: unknown; tools?: unknown },
+  ctx: z.RefinementCtx,
+): void {
+  if (skill.answersFrom === undefined || skillBindsTool(skill.tools, SEARCH_KNOWLEDGE_TOOL)) return;
+  ctx.addIssue({
+    code: 'custom',
+    path: ['tools'],
+    message:
+      `A skill with \`answersFrom\` sends an answer given without its text back to the \`${SEARCH_KNOWLEDGE_TOOL}\` `
+      + `tool, which this skill does not bind. Add "${SEARCH_KNOWLEDGE_TOOL}" to \`tools\` (or a wildcard that `
+      + 'matches it), or remove `answersFrom`.',
   });
 }
 
@@ -404,9 +461,17 @@ export const SkillSchema = lazySchema(() => strictObject({
    *
    * - Plain names (`create_case`) match a tool with that exact name.
    * - Trailing-wildcard patterns (`action_*`) match every tool whose
-   *   name starts with the prefix. Useful for subscribing to a family
-   *   of dynamically registered tools (e.g. the `action_<name>` tools
-   *   materialised from each object's declarative Action list).
+   *   name starts with the prefix. **Platform skills only**: the
+   *   platform's own skills, registered in code by the cloud AI runtime
+   *   (the built-in `actions_executor` subscribes with `action_*`), keep
+   *   it. An app (package) skill names each tool it grants one by one, so
+   *   an admin can read from it what the skill lets the assistant do: an
+   *   action's qualified `action_<object>__<action>` name (`action_<name>`
+   *   for a top-level action), a platform tool's registered name
+   *   (`get_record`, `query_records`) or a tool record's name. `os validate`, `os lint` and `os build` refuse a
+   *   wildcard in an app skill (`ai-skill-tool-wildcard`), and list the
+   *   names it matches. The pattern still parses here because the
+   *   platform's skills are written against the same schema.
    *
    * A `tool` record is NEVER required, and the default third-party path
    * declares none (ADR-0109). A name here resolves against, in order: the
@@ -457,7 +522,7 @@ export const SkillSchema = lazySchema(() => strictObject({
    * registers that tool. The references are still checked at authoring time in
    * both distributions (`ai-skill-tool-unresolved`).
    */
-  tools: z.array(z.string().regex(/^[a-z_][a-z0-9_]*\*?$/)).describe('Tool names belonging to this skill (supports trailing wildcard, e.g. `action_*`) — bound by the cloud agent runtime; an MCP server whose prompts `registerSkillPrompts` installs offers the skill only when it serves every tool named here (an `action_` entry also through `run_action`); `mcpPrompt: false` withholds it from MCP whatever this binding'),
+  tools: z.array(z.string().regex(/^[a-z_][a-z0-9_]*\*?$/)).describe('Tool names belonging to this skill, each named one by one in an app (package) skill: an action\'s qualified `action_<object>__<action>` name (`action_<name>` for a top-level action), a platform tool\'s registered name (`get_record`, `query_records`) or a tool record\'s name (a trailing wildcard such as `action_*` is for platform skills; os validate refuses it in an app skill) — bound by the cloud agent runtime; an MCP server whose prompts `registerSkillPrompts` installs offers the skill only when it serves every tool named here (an `action_` entry also through `run_action`); `mcpPrompt: false` withholds it from MCP whatever this binding'),
 
   /**
    * Programmatic conditions for skill activation.
@@ -508,8 +573,11 @@ export const SkillSchema = lazySchema(() => strictObject({
    * [ADR-0160 D8] The context pack (`ai_context`) this skill works from: the
    * pack's machine name, a bare name.
    *
-   * A skill that declares it binds `get_record_context` in `tools`, by name or
-   * by a wildcard that matches it; one that does not is refused at parse.
+   * A skill that declares it binds `get_record_context` in `tools`, by name in
+   * an app (package) skill; one that does not is refused at parse. A trailing
+   * wildcard that matches the name passes the parse too, as the platform-skill
+   * pattern `tools` documents, and `os validate` refuses it in an app skill
+   * (`ai-skill-tool-wildcard`).
    *
    * It is a reference between items (ADR-0150's addendum of 2026-11-25,
    * reader 2): resolved by ADR-0150 D3 from the skill's own package — its own
@@ -537,6 +605,29 @@ export const SkillSchema = lazySchema(() => strictObject({
     'The context pack (ai_context, by its bare name) this skill works from. Requires get_record_context in tools. Over MCP the skill\'s prompt then takes an optional record id and asks the model to read that record through the pack',
   ),
   /**
+   * Where the text this skill's answers rest on is stored, when an answer must
+   * rest on it: a policy, manual or contract assistant, whose subject is the
+   * documents and not the app's records.
+   *
+   * On a turn that carries the skill, the in-product `ask` agent does not give
+   * an answer until the turn has read that text: a `search_knowledge` call, or
+   * a read of a listed object that returns one of its listed fields. A turn
+   * that starts with the schema, or with records of objects outside the app,
+   * is sent to the search instead. Small talk, questions about the assistant,
+   * and a request for nothing but a list or a count are let through.
+   *
+   * It is a rule about evidence, never access: every read still runs as the
+   * caller, under their permissions. Absent: nothing is held, as before.
+   *
+   * **CLOUD-RUNTIME-ONLY.** Over MCP the model is the client's, so there is no
+   * answer to hold and the key is inert. A listed object or field the stack
+   * does not define is reported where skills are validated
+   * (`ai-skill-answers-from-unknown`, `os validate`).
+   */
+  answersFrom: z.array(SkillAnswerSourceSchema).min(1).optional().describe(
+    'Objects and fields that hold the text this skill\'s answers must rest on. The in-product ask agent then gives no answer until the turn has searched the knowledge base or read one of those fields. Requires search_knowledge in tools; read by the cloud agent runtime only',
+  ),
+  /**
    * ADR-0010 §3.7 — Package-level protection envelope. Package
    * authors declare lock policy here, in a code package's source;
    * the loader translates it into the private `_lock` envelope at
@@ -552,7 +643,7 @@ export const SkillSchema = lazySchema(() => strictObject({
   // ADR-0010 — runtime protection envelope (internal — set by loader).
   ...MetadataProtectionFields,
 
-}).superRefine(refuseUnboundRecordContext));
+}).superRefine(refuseUnboundRecordContext).superRefine(refuseUnboundAnswerSources));
 
 export type Skill = z.input<typeof SkillSchema>;
 /** Post-parse shape of {@link Skill} — defaults applied, transforms run (ADR-0122). */

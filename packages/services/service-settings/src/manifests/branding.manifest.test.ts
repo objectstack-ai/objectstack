@@ -36,7 +36,7 @@ describe('brandingSettingsManifest', () => {
 
   it('offers exactly the three keys the runtime config serves, in identity/appearance', () => {
     expect(specs.filter((s) => s.key).map((s) => s.key)).toEqual([
-      'workspace_name', 'accent_color', 'logo_url',
+      'workspace_name', 'logo_url', 'accent_color', // #40330: colour after the logo
     ]);
     expect(specs.filter((s) => s.type === 'group').map((s) => s.id)).toEqual(['identity', 'appearance']);
   });

@@ -94,6 +94,17 @@ function storedSource(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+/**
+ * A term's stored key: NFKC, trimmed, lower case, character by character. The
+ * rule `term_key` is written by (`keyOf`, `@objectstack/service-segmenter`,
+ * which this package does not depend on at run time) and the segmenter
+ * contract's comparison of an entry (`SegmenterEntry.term`, NFKC and
+ * case-insensitive); the two are pinned equal by this package's tests.
+ */
+export function termKeyOf(term: string): string {
+  return [...term.normalize('NFKC').trim()].map((c) => c.toLowerCase()).join('');
+}
+
 export class KnowledgeSearchTerms {
   private cache: { at: number; entries: Promise<StoredEntry[]> } | undefined;
   private pubsub: IPubSub | undefined;
@@ -141,6 +152,19 @@ export class KnowledgeSearchTerms {
       );
       return undefined;
     }
+  }
+
+  /**
+   * The stored keys ({@link termKeyOf}) of the entries scoped to the source
+   * whose face is `face`, of either kind, enabled or not: the terms Add as
+   * Stop Word answers `exists` for (`knowledge-stop-word-add.ts`), so the
+   * term preview does not offer them. Read from the one cached read the cut
+   * applies; `face` `''` answers none, and a failed read answers none.
+   */
+  async scopedTermKeys(face: string): Promise<ReadonlySet<string>> {
+    if (face === '') return new Set();
+    const stored = await this.entries();
+    return new Set(stored.filter((e) => e.source === face).map((e) => termKeyOf(e.entry.term)));
   }
 
   /** A record was written on this replica: drop the cache, and tell the peers. */
@@ -236,7 +260,7 @@ export class KnowledgeSearchTerms {
         this.unknownSourcesReported.add(source);
         this.deps.logger?.warn?.(
           `[knowledge] search words name the knowledge source '${source}', which is not registered, so they apply to ` +
-            'no search. Correct their Knowledge Source in Setup → Search Terms, or clear it to apply them to every source.',
+            'no search. Correct their Knowledge Source in Setup → Apps & AI → Search Terms, or clear it to apply them to every source.',
         );
       }
       out.push({

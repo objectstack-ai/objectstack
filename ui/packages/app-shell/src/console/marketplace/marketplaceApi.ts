@@ -603,8 +603,10 @@ export async function installPackage(input: {
  * Read through the same-origin `GET /api/v1/cloud-connection/install-namespace
  * ?package_id=` route (objectstack#32083), with the same auth as
  * {@link installPackage}. The route relays the control plane's answer as it
- * came; the namespace is `data.namespace`, the shape the route's preservation
- * pin relays (`cloud-connection-plugin.test.ts`).
+ * came; the namespace is `data.target_namespace`, the field the control plane
+ * answers (beside `app_code`, `customer_code` and the ids) and the shape the
+ * route's preservation pin relays (`cloud-connection-plugin.test.ts`). It is
+ * the same name the hosted install request sends the chosen namespace back as.
  *
  * `null` is "no default": `503 CLOUD_UNCONFIGURED`, `502
  * EXTERNAL_SERVICE_ERROR`, any other refusal, an unreachable route, or an
@@ -619,9 +621,9 @@ export async function getInstallNamespace(packageId: string): Promise<string | n
       { credentials: 'include', headers: withEnvAuth({ 'Accept': 'application/json' }) },
     );
     if (!res.ok) return null;
-    const payload = (await res.json().catch(() => null)) as { success?: unknown; data?: { namespace?: unknown } } | null;
+    const payload = (await res.json().catch(() => null)) as { success?: unknown; data?: { target_namespace?: unknown } } | null;
     if (payload?.success === false) return null;
-    const namespace = payload?.data?.namespace;
+    const namespace = payload?.data?.target_namespace;
     return typeof namespace === 'string' && namespace.trim() !== '' ? namespace.trim() : null;
   } catch {
     return null;
@@ -1067,6 +1069,14 @@ export interface LocalInstallEntry {
    *  (objectui#11645). The entry is still installed: Uninstall and a
    *  compatible re-install act on it. */
   notLoaded?: LocalInstallNotLoaded;
+  /**
+   * objectstack#39798 — present when the package is installed and its sample
+   * data was deliberately not loaded, while this scope holds none of its rows:
+   * `restored` after a restart restored the app into an empty database,
+   * `earlier-sample-data` after an install held its load over an earlier
+   * install's rows. The page says so and offers the load.
+   */
+  sampleDataNotLoaded?: LocalSampleDataNotLoaded;
   /** Present only on a control-plane row ({@link listInstalledPackages}) that
    *  was uninstalled: the control plane's uninstall is a soft disable that
    *  keeps the installation row (its consent record and sample-data state)
@@ -1074,6 +1084,20 @@ export interface LocalInstallEntry {
    *  NOT installed: nothing of it is served, and the install door re-enables
    *  the same row. The install-local listing never carries it. */
   disabled?: true;
+}
+
+/** objectstack#39798 — the sample rows an earlier install left, as the install door counted them. */
+export interface EarlierSampleData {
+  count: number;
+  /** The languages (dataset `locale` tags) they were found in; empty when none is known. */
+  locales: string[];
+}
+
+/** objectstack#39798 — why an installed package's sample data is not loaded. */
+export interface LocalSampleDataNotLoaded {
+  reason: 'restored' | 'earlier-sample-data';
+  count?: number;
+  locales?: string[];
 }
 
 /** A `managed` install-local answer: the package registered as code. */
@@ -1125,6 +1149,11 @@ export interface LocalManagedInstallResult {
  */
 export interface LocalInstallSeeded {
   mode: 'inline' | 'replayer' | 'skipped' | 'refused';
+  /**
+   * objectstack#39798 — on `skipped` with `reason: 'earlier-sample-data'`: an
+   * install that asked found rows an earlier install left and loaded nothing.
+   */
+  earlierSampleData?: EarlierSampleData;
   inserted?: number;
   updated?: number;
   skipped?: number;
@@ -1306,6 +1335,12 @@ export async function listOrgPackages(): Promise<OrgPackagesResult> {
  * `confirmGlobalUniques` (the unique-scope refusal's finding ids) answer the
  * door's two other confirmations the same way, each sent only when set
  * (`installConfirmations.ts`, objectstack#39183).
+ *
+ * `earlierSampleData: 'ask'` (objectstack#39798, sent only when set) asks the
+ * door to hold a first install's sample load when rows an earlier install of
+ * the package left are still here: the answer's `seeded.earlierSampleData`
+ * then carries their count and languages, and the page asks the installer what
+ * to do with them. Absent, the door keeps them and loads beside them.
  */
 export function installLocal(input: {
   packageId: string;
@@ -1314,6 +1349,7 @@ export function installLocal(input: {
   confirmSchemaUpgrade?: string;
   confirmAccessUpgrade?: string;
   confirmGlobalUniques?: string[];
+  earlierSampleData?: 'ask' | 'keep';
 }): Promise<LocalManagedInstallResult>;
 export function installLocal(input: {
   packageId: string;
@@ -1322,6 +1358,7 @@ export function installLocal(input: {
   confirmSchemaUpgrade?: string;
   confirmAccessUpgrade?: string;
   confirmGlobalUniques?: string[];
+  earlierSampleData?: 'ask' | 'keep';
 }): Promise<LocalInstallResult>;
 export async function installLocal(input: {
   packageId: string;
@@ -1330,6 +1367,7 @@ export async function installLocal(input: {
   confirmSchemaUpgrade?: string;
   confirmAccessUpgrade?: string;
   confirmGlobalUniques?: string[];
+  earlierSampleData?: 'ask' | 'keep';
 }): Promise<LocalInstallResult> {
   // objectstack#29119 — an install changes this environment's package list.
   const res = await serverFetch(`${API_BASE}/install-local`, {
@@ -1343,6 +1381,7 @@ export async function installLocal(input: {
       ...(input.confirmSchemaUpgrade ? { confirmSchemaUpgrade: input.confirmSchemaUpgrade } : {}),
       ...(input.confirmAccessUpgrade ? { confirmAccessUpgrade: input.confirmAccessUpgrade } : {}),
       ...(input.confirmGlobalUniques && input.confirmGlobalUniques.length > 0 ? { confirmGlobalUniques: input.confirmGlobalUniques } : {}),
+      ...(input.earlierSampleData ? { earlierSampleData: input.earlierSampleData } : {}),
     }),
   }).finally(forgetPackageListReads);
   let payload: any = null;

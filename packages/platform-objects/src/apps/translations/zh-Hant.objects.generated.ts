@@ -113,7 +113,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "經理",
-        help: "該使用者的直屬上級。構成 `own_and_reports` 層級範圍所遍歷的彙報鏈。"
+        help: "該使用者的直屬上級。核准路由和經理查看下屬記錄都沿這條彙報鏈進行。"
       },
       primary_business_unit_id: {
         label: "主屬業務單位",
@@ -158,7 +158,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         description: "依電子郵件地址邀請他人。對方接受邀請後，即以所選角色加入此組織。",
         successMessage: "已向 {{ result.email }} 傳送邀請",
         outcomeMessages: {
-          sent: "已向 {{ result.email }} 傳送邀請",
+          sent: "已為 {{ result.email }} 建立邀請，郵件傳送中；傳送結果可在邀請記錄中查看。",
           link_only: "已為 {{ result.email }} 建立邀請。此伺服器未設定郵件，因此沒有發出任何郵件。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
         },
         notices: {
@@ -177,6 +177,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
               member: "成員",
               external: "外部成員"
             }
+          },
+          businessUnitId: {
+            label: "業務單位",
+            helpText: "選填。對方接受邀請後加入的業務單位。需和至少一個職位一起選。只列出你可以安置人員的單位。"
+          },
+          positions: {
+            label: "職位",
+            helpText: "選填。對方接受邀請後擔任的職位。需和業務單位一起選。只列出你可以分配的職位。"
           }
         }
       },
@@ -215,6 +223,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "權限集",
             helpText: "可選。將該權限集授予新使用者，使其首次登入即可開啟自己的應用程式。"
+          },
+          position: {
+            label: "職位",
+            helpText: "可選。該使用者從建立起就擔任的職位。指定職位的審核步驟和共用規則只會找到該職位的任職者。"
           }
         },
         resultDialog: {
@@ -223,7 +235,8 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "電子郵件",
             "user.phoneNumber": "手機號",
-            permissionSet: "權限集",
+            permissionSetLabel: "權限集",
+            positionLabel: "職位",
             temporaryPassword: "臨時密碼：請立即複製，它只顯示一次，不會被儲存"
           }
         }
@@ -318,14 +331,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "模擬使用者",
-        confirmText: "要為該使用者啟動模擬工作階段嗎？僅限合法支援場景使用——所有操作都會被記錄。",
-        successMessage: "已開始模擬該使用者"
-      },
       set_user_manager: {
         label: "設定經理",
-        description: "設定該使用者的經理。彙報鏈決定核准路由與 own_and_reports 記錄範圍。",
+        description: "設定該使用者的經理。彙報鏈決定由誰核准該使用者的申請，並讓經理能查看下屬的記錄。",
         successMessage: "已更新經理",
         params: {
           managerId: {
@@ -334,9 +342,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      impersonate_user: {
+        label: "模擬使用者",
+        confirmText: "要為該使用者啟動模擬工作階段嗎？僅限合法支援場景使用——所有操作都會被記錄。",
+        successMessage: "已開始模擬該使用者"
+      },
       remove_user_manager: {
         label: "移除經理",
-        confirmText: "要移除此使用者的經理嗎?在重新設定經理之前,此使用者不向任何人匯報;審批路由與 own_and_reports 記錄範圍會隨之變更。",
+        confirmText: "要移除此使用者的經理嗎？在重新設定經理之前，此使用者不向任何人彙報；核准路由和經理能查看的記錄會隨之變更。",
         successMessage: "已移除經理"
       },
       list_platform_admins: {
@@ -501,7 +514,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "撤銷原因",
-        help: "工作階段被撤銷的原因（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、password_reset 等）。"
+        help: "工作階段被撤銷的原因（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、dev_seed_retired、password_reset 等）。"
       },
       sso_provider_id: {
         label: "SSO 提供方",
@@ -682,7 +695,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       name: {
         label: "名稱",
-        help: "組織自身的名稱。可在此記錄頂部用「重新命名組織」修改。控制台顯示的產品名稱是另一項設定，在 系統設定 → 公司設定 → 品牌 中設定。"
+        help: "組織自身的名稱。可在此記錄頂部用「重新命名組織」修改。控制台顯示的產品名稱是另一項設定，在 系統設定 → 公司設定 → 品牌外觀 中設定。"
       },
       slug: {
         label: "識別碼",
@@ -732,7 +745,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         description: "依電子郵件地址邀請他人。對方接受邀請後，即以所選角色加入此組織。",
         successMessage: "已向 {{ result.email }} 傳送邀請",
         outcomeMessages: {
-          sent: "已向 {{ result.email }} 傳送邀請",
+          sent: "已為 {{ result.email }} 建立邀請，郵件傳送中；傳送結果可在邀請記錄中查看。",
           link_only: "已為 {{ result.email }} 建立邀請。此伺服器未設定郵件，因此沒有發出任何郵件。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
         },
         notices: {
@@ -751,6 +764,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
               member: "成員",
               external: "外部成員"
             }
+          },
+          businessUnitId: {
+            label: "業務單位",
+            helpText: "選填。對方接受邀請後加入的業務單位。需和至少一個職位一起選。只列出你可以安置人員的單位。"
+          },
+          positions: {
+            label: "職位",
+            helpText: "選填。對方接受邀請後擔任的職位。需和業務單位一起選。只列出你可以分配的職位。"
           }
         }
       },
@@ -844,7 +865,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         description: "依電子郵件地址邀請他人。對方接受邀請後，即以所選角色加入此組織。",
         successMessage: "已向 {{ result.email }} 傳送邀請",
         outcomeMessages: {
-          sent: "已向 {{ result.email }} 傳送邀請",
+          sent: "已為 {{ result.email }} 建立邀請，郵件傳送中；傳送結果可在邀請記錄中查看。",
           link_only: "已為 {{ result.email }} 建立邀請。此伺服器未設定郵件，因此沒有發出任何郵件。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
         },
         notices: {
@@ -863,6 +884,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
               member: "成員",
               external: "外部成員"
             }
+          },
+          businessUnitId: {
+            label: "業務單位",
+            helpText: "選填。對方接受邀請後加入的業務單位。需和至少一個職位一起選。只列出你可以安置人員的單位。"
+          },
+          positions: {
+            label: "職位",
+            helpText: "選填。對方接受邀請後擔任的職位。需和業務單位一起選。只列出你可以分配的職位。"
           }
         }
       },
@@ -957,6 +986,20 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "團隊",
         help: "接受邀請後可選指派的團隊"
       },
+      delivery_status: {
+        label: "郵件傳送狀態",
+        help: "邀請郵件的傳送情況：在郵件伺服器回覆前為「傳送中」，之後為「已傳送」或「傳送失敗」。傳送失敗時，請重新傳送邀請，或複製邀請連結並透過其他方式分享。",
+        options: {
+          sending: "傳送中",
+          sent: "已傳送",
+          failed: "傳送失敗",
+          not_sent: "未傳送（未設定郵件）"
+        }
+      },
+      delivery_error: {
+        label: "傳送失敗原因",
+        help: "郵件伺服器提供的邀請郵件傳送失敗原因。僅當「郵件傳送狀態」為「傳送失敗」時才有內容。"
+      },
       business_unit_id: {
         label: "指派業務單位",
         help: "受邀者接受邀請後被指派到的業務單位。必須位於邀請發起人的委派子樹內。"
@@ -1002,7 +1045,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         description: "依電子郵件地址邀請他人。對方接受邀請後，即以所選角色加入此組織。",
         successMessage: "已向 {{ result.email }} 傳送邀請",
         outcomeMessages: {
-          sent: "已向 {{ result.email }} 傳送邀請",
+          sent: "已為 {{ result.email }} 建立邀請，郵件傳送中；傳送結果可在邀請記錄中查看。",
           link_only: "已為 {{ result.email }} 建立邀請。此伺服器未設定郵件，因此沒有發出任何郵件。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
         },
         notices: {
@@ -1021,6 +1064,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
               member: "成員",
               external: "外部成員"
             }
+          },
+          businessUnitId: {
+            label: "業務單位",
+            helpText: "選填。對方接受邀請後加入的業務單位。需和至少一個職位一起選。只列出你可以安置人員的單位。"
+          },
+          positions: {
+            label: "職位",
+            helpText: "選填。對方接受邀請後擔任的職位。需和業務單位一起選。只列出你可以分配的職位。"
           }
         }
       },
@@ -1035,7 +1086,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         description: "要重新發送邀請給 {{ record.email }} 嗎？有效期將重新計算；已過期的邀請會被一份新邀請取代。",
         successMessage: "邀請已重新發送",
         outcomeMessages: {
-          sent: "已向 {{ result.email }} 重新發送邀請",
+          sent: "已為 {{ result.email }} 續期邀請，郵件傳送中；傳送結果可在邀請記錄中查看。",
           link_only: "已為 {{ result.email }} 續期邀請。此伺服器未設定郵件，因此沒有發出任何郵件。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
         },
         notices: {
@@ -1055,6 +1106,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
             acceptUrl: "邀請連結"
           }
         }
+      },
+      admit_invitation: {
+        label: "直接加入組織",
+        confirmText: "適用於已用該電子郵件（{{ record.email }}）註冊了帳號的人。請先確認註冊這個帳號的就是您邀請的人。確認後，對方依邀請中的角色直接加入本組織，這份邀請標記為已接受。加入後，對方電子郵件的驗證狀態不會改變；重新登入後即可進入組織。如果這個電子郵件還沒有註冊帳號，請改用「建立使用者」。",
+        successMessage: "已將 {{ result.email }} 加入組織。對方重新登入後即可進入。"
       },
       accept_invitation: {
         label: "接受邀請",
@@ -1094,11 +1150,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "依組織"
-      },
       all_teams: {
         label: "全部"
+      },
+      by_org: {
+        label: "依組織"
       }
     },
     _actions: {
@@ -1230,7 +1286,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "組織架構"
+        label: "組織架構",
+        emptyState: {
+          title: "還沒有業務單位",
+          message: "業務單位就是你的事業部、部門和辦公據點。先新增最上層的單位，再新增它下面的單位；之後共用規則可以把記錄共用給某個單位及其下級單位。"
+        }
       },
       active: {
         label: "啟用"
@@ -1309,7 +1369,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         help: "擁有該 API 金鑰的使用者"
       },
       active_organization_id: {
-        label: "目前組織",
+        label: "所屬組織",
         help: "該金鑰驗證進入的組織——建立時繼承自簽發者，並被設為請求的目前組織"
       },
       scopes: {
@@ -1328,9 +1388,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "撤銷原因",
-        help: "金鑰被撤銷的原因，僅在它決定誰能恢復金鑰時記錄。管理員強制重設密碼：只有平台管理員能恢復該金鑰。組織成員資格已結束：擁有者已離開組織，任何人都不能恢復該金鑰，由組織成員建立新的金鑰。已被管理員暫停：平台管理員撤銷了不屬於自己的金鑰，只有平台管理員能恢復該金鑰。已被目錄停用：組織的目錄（SCIM）停用或刪除了擁有者，任何人都不能恢復該金鑰，即使擁有者被重新啟用後也不能，由擁有者建立新的金鑰。金鑰恢復後清除。擁有者從 API 金鑰清單撤銷的金鑰此項為空。",
+        help: "金鑰被撤銷的原因，僅在它決定誰能恢復金鑰時記錄。管理員強制重設密碼：只有平台管理員能恢復該金鑰。開發種子已退役：伺服器在非開發模式下啟動時，因擁有者仍在使用開發種子密碼而退役了該金鑰，只有平台管理員能恢復該金鑰。組織成員資格已結束：擁有者已離開組織，任何人都不能恢復該金鑰，由組織成員建立新的金鑰。已被管理員暫停：平台管理員撤銷了不屬於自己的金鑰，只有平台管理員能恢復該金鑰。已被目錄停用：組織的目錄（SCIM）停用或刪除了擁有者，任何人都不能恢復該金鑰，即使擁有者被重新啟用後也不能，由擁有者建立新的金鑰。金鑰恢復後清除。擁有者從 API 金鑰清單撤銷的金鑰此項為空。",
         options: {
           admin_password_reset: "管理員強制重設密碼",
+          dev_seed_retired: "開發種子已退役",
           organization_membership_ended: "組織成員資格已結束",
           administrator_suspended: "已被管理員暫停",
           scim_deactivated: "已被目錄停用"
@@ -4585,9 +4646,6 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "工作日曆",
     description: "工作日曆：每週的工作時段、時段所在的時區，以及假日維護到哪一天。依工作時間計算的到期日會讀取它們。",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "代碼",
         help: "公式、審批升級與套件用來指稱此日曆的機器代碼，如 cn_standard：僅限小寫字母、數字和底線。"
@@ -4638,6 +4696,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "星期日",
         help: "當天的工作時段，依日曆的時區計，格式為 HH:mm-HH:mm，多個時段以逗號分隔，如 09:00-12:00, 13:00-18:00。時段須在同一天內且結束晚於開始；最晚結束為 24:00。留空表示當天休息。"
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {

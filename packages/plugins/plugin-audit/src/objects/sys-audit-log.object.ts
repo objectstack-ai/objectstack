@@ -13,6 +13,9 @@ import {
 } from '@objectstack/platform-objects/system';
 import { SIGN_IN_STAMP_EVENT } from '../sign-in-stamp.js';
 
+/** The metadata version-history store (metadata-protocol's `METADATA_HISTORY_OBJECT`). */
+const METADATA_HISTORY_OBJECT = 'sys_metadata_history';
+
 /**
  * The platform objects whose rows the default `recent` view leaves out: the
  * rows one act writes beside the row that records it. Measured on a fresh
@@ -25,7 +28,12 @@ import { SIGN_IN_STAMP_EVENT } from '../sign-in-stamp.js';
  *  - the first sign-in through the console mints the token-signing key
  *    (`sys_jwks`) under the signing-in person's id, beside its `login` row;
  *  - a boot writes the data-migration ledger (`sys_migration`,
- *    `sys_migration_journal`).
+ *    `sys_migration_journal`);
+ *  - a metadata save writes its storage rows (`sys_metadata`, the draft row
+ *    and the live row) and their version history (`sys_metadata_history`)
+ *    beside the metadata service's own trail row, `sys_metadata_audit`, which
+ *    stays: it is the row that records the save (#40300 measured one public
+ *    form switch at seven rows, two of them that trail).
  *
  * The two settings stores are listed apart, in
  * {@link AUDIT_LOG_SETTINGS_STORE_OBJECTS}: the `config_change` row itself
@@ -49,6 +57,8 @@ export const AUDIT_LOG_DEFAULT_VIEW_EXCLUDED_OBJECTS: readonly string[] = Object
   SystemObjectName.JWKS,
   SysMigration.name,
   SysMigrationJournal.name,
+  SystemObjectName.METADATA,
+  METADATA_HISTORY_OBJECT,
 ]);
 
 /**
@@ -179,10 +189,11 @@ export const SysAuditLog = ObjectSchema.create({
       label: 'Writes',
       data: { provider: 'object', object: 'sys_audit_log' },
       columns: ['created_at', 'action', 'record_id', 'user_id'],
-      // `restore` removed (#8315): the value is retired from the enum, so the
-      // filter would have matched nothing for the rest of time. The three that
-      // remain are exactly what `actionFor()` in `audit-writers.ts` can emit.
-      filter: [{ field: 'action', operator: 'in', value: ['create', 'update', 'delete'] }],
+      // `restore` was removed (#8315) while no writer emitted it, and came back
+      // WITH its writer (#40300): `restore-audit.ts` records a recycle-bin
+      // restore. The other three are what `actionFor()` in `audit-writers.ts`
+      // emits.
+      filter: [{ field: 'action', operator: 'in', value: ['create', 'update', 'delete', 'restore'] }],
       sort: [{ field: 'created_at', order: 'desc' }],
       showRecordCount: false,
     },
@@ -336,16 +347,13 @@ export const SysAuditLog = ObjectSchema.create({
     // lists it too, except an export of an object that view leaves out
     // (`AUDIT_LOG_DEFAULT_VIEW_EXCLUDED_OBJECTS`, the settings stores).
     //
-    // ADR-0087 retirement (#8315, the same ruling carried by triage): `restore`
-    // left this enum for the same reason and by the same measurement. It was
-    // never a near-miss — `actionFor()` in `audit-writers.ts` returns
-    // `'create' | 'update' | 'delete' | null`, so the record-level writer
-    // STRUCTURALLY cannot produce it, and no other writer in the repo emits it
-    // either. ⚠ This is not a product stance against undelete: soft
-    // delete/restore is an unbuilt capability parked on #1883 (`pm:on-hold`)
-    // and #3146 (`status:parked`). If it lands, this value returns WITH its
-    // writer — the emission point, its tests, and the view that surfaces it —
-    // never as a bare enum row again.
+    // `restore` (#8315, then #40300): retired under ADR-0087 while no writer
+    // could produce it, and back WRITER-FIRST once the recycle bin shipped
+    // (ADR-0148 D2: "audit records a restore as a restore"). Its writer is
+    // `restore-audit.ts`, an engine middleware on the `restore` operation (a
+    // restore runs no hook, so the CRUD mirror never hears it): one row per
+    // restored record, naming the recycle-bin entry, carrying no values. Its
+    // list view is `writes_only`, beside `recent` and `all_events`.
     //
     // ⚠ `import` was named in the same ruling but is NOT retired: it has a live,
     // deliberate writer (`plugin-auth/src/admin-import-users.ts`, run-level row
@@ -528,6 +536,8 @@ export const SysAuditLog = ObjectSchema.create({
           { label: 'Audit Signing Key Change', value: 'audit_signing_key_change' },
           { label: 'Dataset Query', value: 'dataset_query' },
           { label: 'SCIM Manager Unresolved', value: 'scim_manager_unresolved' },
+          // #40300: back writer-first (`restore-audit.ts`), appended; no existing value moved.
+          { label: 'Restore', value: 'restore' },
         ],
         label: 'Action',
         required: true,

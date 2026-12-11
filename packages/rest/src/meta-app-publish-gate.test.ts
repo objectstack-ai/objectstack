@@ -21,6 +21,9 @@
 // `GET /meta/:type/:name` (single item).
 
 import { describe, it, expect, vi } from 'vitest';
+// Pays `@objectstack/objectql`'s first load at collection, never inside a clocked case
+// (the source under test imports it lazily; `check:test-source-alias`).
+import '@objectstack/objectql';
 import { RestServer } from './rest-server';
 
 /**
@@ -418,9 +421,11 @@ describe('#7566 — `GET /meta/app?id=` narrows the list instead of being droppe
         expect(namesFrom((await getList(rest, 'view')).body).sort()).toEqual(['acct_view', 'all_leads']);
     });
 
-    // [#29236] …and so is a bracketed `object` on a type that reads no `object`.
+    // [#29236] …and so is a bracketed `object` on a type that reads no `object`
+    // ([#40386] `agent`: the app list itself now reads `object`, by its object
+    // navigation items, and judges `object[` with its own located sentence).
     it('a bracketed `object` key on another list type is refused as a name the list does not read', async () => {
-        const res = await getList(setup(['manage_users']).rest, 'app', { 'object[]': 'lead' });
+        const res = await getList(setup(['manage_users']).rest, 'agent', { 'object[]': 'lead' });
 
         expect(res.statusCode).toBe(400);
         expect(res.body?.error?.code).toBe('VALIDATION_ERROR');
@@ -511,18 +516,19 @@ describe('#7566 — `GET /meta/app?id=` narrows the list instead of being droppe
         expect(namesFrom((await getList(rest, 'app')).body).length).toBeGreaterThan(1);
     });
 
-    it('is scoped to `app` — another type\'s list is not narrowed by `?id=`', async () => {
-        // Deliberately not generalised: #7566 is filed on the app list, and
-        // teaching every meta type an `id` filter in the same change would be
-        // surface expansion with nothing measured behind it. `?id=` on another
-        // type keeps being ignored exactly as before.
+    it('is scoped to `app` — another type\'s list refuses `?id=` before any read', async () => {
+        // [#39708] `?id=` on another type was dropped and answered the whole
+        // list with 200, which a caller cannot tell from a filter that
+        // matched. No other type reads it, so it is refused, naming the
+        // parameter, and the store is never read.
         const { rest, protocol } = setup(['manage_users']);
         protocol.getMetaItems = vi.fn(async ({ type }: any) =>
             String(type ?? '') === 'view' ? [{ name: 'all_leads' }, { name: 'my_leads' }] : []);
 
         const res = await getList(rest, 'view', { id: 'all_leads' });
-        expect(res.statusCode).toBe(200);
-        expect(namesFrom(res.body)).toEqual(['all_leads', 'my_leads']);
+        expect(res.statusCode).toBe(400);
+        expect(res.body?.error?.code).toBe('VALIDATION_ERROR');
+        expect(protocol.getMetaItems).not.toHaveBeenCalled();
     });
 });
 

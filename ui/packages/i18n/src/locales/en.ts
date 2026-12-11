@@ -60,6 +60,8 @@ const en = {
     remove: 'Remove {{label}}',
     selectFirst: 'Select {{fields}} first',
     selectRecord: 'Select record',
+    // objectstack#39801 — the picker title's screen-reader suffix when several records may be chosen.
+    multipleSelection: '(multiple selection)',
     recordCount: '{{count}} records',
     recordCount_one: '{{count}} record',
     recordCount_other: '{{count}} records',
@@ -571,6 +573,21 @@ const en = {
         linkRemove: 'Remove',
         clearFormatting: 'Clear formatting',
         sourceNotice: 'This text has formatting the editor cannot show, so it opens as HTML. Nothing is removed when you save.',
+        // The `markdown` field's visual / source editor (objectstack#40474).
+        mode: 'Editing mode',
+        modeVisual: 'Visual',
+        modeSource: 'Source',
+        markdownSourceNotice: 'This content has formatting the visual editor cannot keep, so it opened in source mode.',
+        imageDropped: 'Images are not supported here yet, so the pasted image was left out.',
+        forceVisualTitle: 'Open in the visual editor?',
+        forceVisualBody: 'The visual editor cannot keep some of this formatting. Your first edit there rewrites it, and what it cannot keep is removed.',
+        forceVisualCancel: 'Keep source',
+        forceVisualConfirm: 'Open visually',
+        sectionHeading: 'Section heading',
+        subsectionHeading: 'Subsection heading',
+        codeBlock: 'Code block',
+        table: 'Insert table',
+        horizontalRule: 'Divider',
       },
     },
     // objectui#3231 — the "this option list cannot be filled" copy shared by
@@ -613,6 +630,7 @@ const en = {
       genericBody: "The notification's own text",
       genericTopic: 'The topic it was sent under',
       genericPayload: 'Any other value its topic sends, by its key',
+      senderAvatar: 'In an HTML email, the picture of the person who acted. Empty anywhere else, when no one acted or their picture does not fit, and for a recipient who may not see it.',
     },
     quietHours: {
       timeZone: 'Time zone',
@@ -1183,6 +1201,13 @@ const en = {
       invalidOption: '"{{value}}" is not one of the allowed options',
       requiredValue: 'This field is required',
       matchAmbiguous: 'Matches more than one existing record — use a unique value or the record id',
+      invalidEmail: 'Not a valid email address',
+      invalidPhone: 'Not a valid phone number — use the international format starting with +',
+      identityMissing: 'The row needs an email or a phone number',
+      phoneNotEnabled: 'Phone sign-in is not enabled here, so phone numbers cannot be imported',
+      inviteNeedsEmail: 'An invitation needs an email on this row — add one, or choose another sign-in setup',
+      inviteNeedsMailService: 'Invitations need a mail service that delivers — set one up, or choose another sign-in setup',
+      userExists: 'A user with this email or phone number already exists',
       history: 'History',
       historyBack: 'Back to import',
       historyDescription: 'Recent imports for this object.',
@@ -1221,6 +1246,8 @@ const en = {
       importNRows_other: 'Import {{count}} Rows',
       importingProgress: 'Importing…',
       required: 'Required',
+      // objectstack#40303: the wizard reads `invalidEmail` instead; this key stays
+      // published, unread, until a separate change retires it.
       invalidType: 'Invalid {{type}}',
       legacyReferenceBlocked: 'Import blocked: {{fields}} are relation fields that need the server import route to resolve names into record IDs, and this connection doesn’t support it. Importing them as plain text would corrupt the data. Upgrade the backend/client, or unmap these columns and import them separately.',
       missingRequiredHint: 'Can’t continue — required field(s) not mapped: {{fields}}. Add a matching column to your file, or go back and upload one that includes it.',
@@ -1951,6 +1978,9 @@ const en = {
     viewAll: 'View All',
     new: 'New',
     add: 'Add',
+    // A related tab's Add refused because the object's API does not serve the
+    // link's write (OBJECT_API_METHOD_NOT_ALLOWED), said in the reader's language.
+    addRefusedApiMethod: 'Existing {{object}} records cannot be linked here: the app does not allow this kind of change to {{object}}. Ask your administrator if you need it.',
     activity: 'Activity',
     // objectstack#27524 — 动态 (was 时间线), the record page's stream: its
     // panel, its tab and the strip's label; the right column's ⊟, and the
@@ -2252,6 +2282,7 @@ const en = {
     showEmptyFields_other: 'Show {{count}} empty fields',
     hideEmptyFields: 'Hide empty fields',
     noValue: 'No value',
+    longTextTabAdd: 'Add {{field}}',
     unresolvedReference: 'Unresolved reference: {{value}} was not resolved to a user',
     unresolvedLookupReference: 'Unresolved reference: {{value}} was not resolved to a record on this screen',
     restrictedLookupReference: 'Restricted record',
@@ -2799,7 +2830,7 @@ const en = {
       title: 'App Studio',
       // What a principal without `studio.access` reads at the Studio URL they
       // opened (objectui#12035), in place of the silent redirect home.
-      accessRequired: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Access & Sharing → Permission Set Assignment.',
+      accessRequired: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Access & Sharing → Permission Set Grants.',
     },
     saveAdvisoryTitle: 'Saved — the authoring check raised {{count}} advisory finding(s)',
     saveAdvisoryTitle_one: 'Saved — the authoring check raised {{count}} advisory finding',
@@ -3003,6 +3034,19 @@ const en = {
       invalidFormat: '{{setting}} is not in a valid format.',
       invalidFormatHelp: '{{setting}} is not in a valid format. {{help}}',
       invalidFormatPick: 'Choose a value for {{setting}} from the list.',
+      // The Branding logo row's Upload image control (objectstack#39547). The
+      // three `logoRefused*` refuse a pick before upload: not a PNG, JPG, WebP or
+      // SVG by name, over 1 MB, or content that is not the type the name says.
+      // `{{error}}` in `logoUploadFailed` is the upload transport's own message.
+      logoUpload: 'Upload image',
+      logoUploading: 'Uploading…',
+      logoUploadHint: 'PNG, JPG, WebP or SVG, up to 1 MB.',
+      logoUploaded: 'Uploaded. Save to use it as the logo.',
+      logoRefusedType: 'Choose a PNG, JPG, WebP or SVG image.',
+      logoRefusedSize: 'The logo must be at most 1 MB.',
+      logoRefusedContent: 'This file\'s content is not the image type its name says. Choose a PNG, JPG, WebP or SVG image.',
+      logoUploadFailed: 'The image could not be uploaded: {{error}}',
+      logoUploadIncomplete: 'The upload did not finish, so the logo was not changed. Try again.',
     },
     // The first-run checklist at the top of Home (objectstack#30206): what an
     // administrator sets up first, each row's line read from the real setting.
@@ -3488,6 +3532,12 @@ const en = {
       positionsHint: 'Positions: map a column of position machine names, several separated by ";". Each is assigned as in Setup; a name that does not exist, or that you may not assign, is reported on its row, and the user is still created.',
       managerHint: 'Manager: map a column holding each user\'s manager, by email address (or phone number where phone sign-in is on). Managers are linked once every row is in, so a manager further down the file counts; a manager that is not found, or cannot be linked, is reported on its row, and the user is still created.',
       passwordsDownload: 'Download CSV',
+      deliveryTitle: 'How each created user signs in',
+      delivery: {
+        email: 'Email invitation',
+        sms: 'SMS invitation',
+        temporary: 'One-time password',
+      },
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {
@@ -3754,6 +3804,8 @@ const en = {
         presets: 'Presets',
         presetOtherSource: 'This view reads another data source.',
         presetFilterUnsupported: "This view's filter cannot be applied here: {{message}}",
+        showInternalTrail: 'Show internal trail',
+        showInternalTrailHint: 'Also list the rows the platform writes beside each action: stored setting values, settings history, metadata storage and versions.',
         action: 'Action',
         allActions: 'All actions',
         object: 'Object',
@@ -3900,7 +3952,7 @@ const en = {
         invalidCredentialsNoMail: 'Invalid email or password. After several failed attempts, sign-in is paused for a while. Forgot your password? Ask your administrator to reset it.',
         emailNotVerified: 'Please verify your email address before signing in.',
         // objectstack#32432 — `BANNED_USER` with `details.cause: 'scim_deactivated'`:
-        // the identity provider deactivated the account. An administrator's ban keeps the server's wording.
+        // the identity provider deactivated the account. An administrator's ban (no cause) reads `accountDisabled` below.
         accountDeactivated: "Your account has been deactivated by your organization. Contact your administrator.",
         oauthCallbackFailed: 'Single sign-on could not be completed — the sign-in link expired or was already used. Please try again.',
         // objectstack#32087 — a refused single sign-on, by the code it lands
@@ -3944,7 +3996,24 @@ const en = {
         // password doors (`signInRefusalMessages`, `passwordDoorRefusalMessages`).
         managedPasswordSignIn: "This deployment signs you in through its identity provider, so a password can't be used here. Use the identity provider's button above to sign in.",
         managedPasswordReset: "This deployment signs you in through its identity provider, so no password is set or reset here. Sign in with the identity provider's button on the sign-in page.",
+        // objectstack#40296 — the origin check's `INVALID_ORIGIN` (`{{url}}` is the served
+        // `features.publicBaseUrl`), an administrator's bare `BANNED_USER`, and the server's
+        // password-length bounds when the server serves none (a served bound reads
+        // `auth.passwordRule.*`, which names it — objectstack#40443), so no number is named.
+        invalidOrigin: "This system does not accept sign-in from the address this page was opened at. Open this page at {{url}} and try again.",
+        invalidOriginNoUrl: "This system does not accept sign-in from the address this page was opened at. Open it at the address your administrator gave you and try again.",
+        accountDisabled: "Your account has been disabled, so you cannot sign in. Ask your administrator to enable it again.",
+        passwordTooShort: "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
+        passwordTooLong: "This password is longer than this system allows. Choose a shorter password.",
       },
+    },
+    // objectstack#40443 — the password length rule the server serves
+    // (`emailPassword.minPasswordLength` / `maxPasswordLength`): the line
+    // under a new-password field, and the refusals before submit.
+    passwordRule: {
+      atLeast: 'Use at least {{min}} characters.',
+      tooShort: 'This password is too short. Use at least {{min}} characters.',
+      tooLong: 'This password is too long. Use at most {{max}} characters.',
     },
     register: {
       title: 'Create an account',
@@ -3957,11 +4026,12 @@ const en = {
       emailLabel: 'Email',
       emailPlaceholder: 'name@example.com',
       passwordLabel: 'Password',
-      passwordPlaceholder: 'Create a password (min. 8 characters)',
+      // `{min}` is filled by RegisterForm with the served minimum (objectstack#40443).
+      passwordPlaceholder: 'Create a password (min. {min} characters)',
       confirmPasswordLabel: 'Confirm Password',
       confirmPasswordPlaceholder: 'Confirm your password',
       passwordMismatchError: 'Passwords do not match',
-      passwordTooShortError: 'Password must be at least 8 characters',
+      passwordTooShortError: 'Password must be at least {min} characters',
       // #32021 — each field's own line under it; the form is `noValidate`.
       nameRequiredError: 'Enter your name',
       emailRequiredError: 'Enter your email address',
@@ -3996,6 +4066,9 @@ const en = {
         // link; `{{email}}` is the MASKED address the preview returns.
         invitationSentTo: 'This invitation was sent to {{email}}. Register with that address to accept it.',
         invitationAddressOnly: 'This invitation can only be accepted with the address it was sent to. Register with that address.',
+        // objectstack#40296 — the origin check's `INVALID_ORIGIN` on sign-up; `{{url}}` is the served `features.publicBaseUrl`.
+        invalidOrigin: "This system does not accept registration from the address this page was opened at. Open this page at {{url}} and try again.",
+        invalidOriginNoUrl: "This system does not accept registration from the address this page was opened at. Open it at the address your administrator gave you and try again.",
       },
       verifyInbox: {
         title: 'Check your inbox',
@@ -4023,6 +4096,7 @@ const en = {
       // ForgotPasswordForm's own hole (packages/auth/src/ForgotPasswordForm.tsx:367).
       phoneLabel: 'Phone number',
       phonePlaceholder: '+1 555 000 0000',
+      phoneDescription: "Enter your phone number and we'll text you a verification code.",
       otpCodeLabel: 'Verification code',
       otpCodePlaceholder: '6-digit code',
       sendOtpButton: 'Get code',
@@ -4036,6 +4110,8 @@ const en = {
       phoneSuccessDescription: 'Your password has been reset. You can now sign in with your new password.',
       noDeliveryTitle: "A reset link can't be emailed here",
       noDeliveryDescription: "This deployment doesn't send email, so no password reset link can reach you. Ask an administrator: they can set a new password for you from Setup → Users & Organization → Users.",
+      noDeliveryAdminHint: "Are you the administrator? On the computer that runs the system, run:",
+      noDeliveryAdminCommand: "objectstack user set-password <your email>",
     },
     resetPassword: {
       title: 'Set a new password',
@@ -4081,6 +4157,8 @@ const en = {
       resendFailed: 'Cannot resend verification email',
       resendUnavailable:
         'Email delivery may not be configured for this system. Contact support if this persists.',
+      noDeliveryTitle: "A verification email can't be sent here",
+      noDeliveryDescription: "This deployment doesn't send email, so no verification link can reach you. Ask an administrator: they have to create your account or admit it for you.",
       signInLink: 'Go to sign in',
       backToSignIn: 'Back to sign in',
       backToLogin: 'Back to login',
@@ -4321,6 +4399,13 @@ const en = {
     unauthorized: 'You are not authorized to perform this action.',
     forbidden: 'Access denied.',
     unknown: 'An unexpected error occurred.',
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: 'New {{object}} records cannot be created here: the app does not allow creating {{object}} records. Ask your administrator if you need it.',
+      update: '{{object}} records cannot be changed here: the app does not allow editing {{object}} records. Ask your administrator if you need it.',
+      delete: '{{object}} records cannot be deleted here: the app does not allow deleting {{object}} records. Ask your administrator if you need it.',
+    },
   },
   // A refused write's message (objectui#13332): its first sentence is shown,
   // and the whole server text sits behind the More / Less toggle with a copy
@@ -4400,6 +4485,8 @@ const en = {
     inbox: 'Inbox',
     inboxAriaLabel: 'Open inbox',
     area: 'Area',
+    // objectstack#40310 retired Studio's Package management item; this key stays
+    // published, unread, until a separate change retires it.
     packageManagement: 'Package management',
     searchNavigation: 'Search navigation…',
     recent: 'Recent',
@@ -4818,8 +4905,6 @@ const en = {
   layout: {
     appSwitcher: {
       switchApplication: 'Switch Application',
-      currentApp: 'Current app',
-      otherApps: 'Other apps',
       yourApps: 'Your apps',
       searchApps: 'Search apps…',
       noAppsMatch: 'No apps match',
@@ -4863,6 +4948,9 @@ const en = {
       relativeMinutesAgo: '{{count}}m ago',
       relativeHoursAgo: '{{count}}h ago',
       relativeDaysAgo: '{{count}}d ago',
+      // Between the changes of one row on the activity feeds. Per-locale because
+      // list punctuation is a locale property, as `bulkFailureJoiner` says.
+      changeJoiner: '; ',
     },
     metadata: {
       label: 'Metadata',
@@ -5198,6 +5286,7 @@ const en = {
     description: 'Please provide the required information to continue.',
     selectPlaceholder: 'Select {{label}}',
     requiredError: '{{label}} is required',
+    placementIncomplete: 'Pick {{label}} too: a placement needs a business unit and at least one position, or neither.',
     lookupPlaceholder: 'Record id for {{label}}',
     lookupHelpText: 'No reference object is configured for this parameter, so the record picker is unavailable. Enter a record id, or ask an administrator to fix the action parameter.',
     unresolvedParam: 'This parameter cannot be shown: the field it is backed by is missing from the object metadata, so the control it needs cannot be built. Ask an administrator to fix the action definition.',
@@ -5700,6 +5789,12 @@ const en = {
     cannotOpen: 'Cannot open {{object}}',
     remedy: 'This user cannot open any {{object}} record: none of their permission sets grants read on {{object}}, so sharing records with them has no effect. Assign them a permission set that grants read on {{object}}.',
   },
+  // The sharing-rule face's words for a grant whose rule no list holds any more
+  // (objectstack#39706). `{{value}}` is the grant's stored rule id or name.
+  sharingRuleRef: {
+    deleted: 'Deleted rule',
+    deletedHint: 'No sharing rule holds this value any more: the rule was deleted. Stored value: {{value}}',
+  },
   // `cloud:workspace-timezone-notice` — the Cloud welcome page's line naming the
   // timezone a workspace was seeded with at creation (objectui#11930). `{{zone}}`
   // is the seed, an IANA id printed verbatim.
@@ -6037,6 +6132,7 @@ const en = {
       create_seed: 'Generate sample data',
       delete_field: 'Delete a field',
       delete_package: 'Delete a package',
+      describe_flow: 'Read flow definition',
       describe_metadata: 'Look at the metadata',
       describe_object: 'Look at the object structure',
       get_active_package: 'Check the active package',
@@ -6046,6 +6142,7 @@ const en = {
       get_record_history: 'Read the record history',
       list_flow_runs: 'Check automation runs',
       list_metadata: 'List the existing metadata',
+      list_my_approvals: 'Check my approvals',
       list_objects: 'List the existing objects',
       list_packages: 'List the existing packages',
       load_tools: 'Load more tools',
@@ -6984,10 +7081,10 @@ const en = {
     clientKeep: 'Keep the stored client',
     clientReplace: 'Replace the stored client',
   },
-  // Setup → People & organization: Position holders and Permission set
-  // assignment (ADR-0146 D7).
+  // Setup → People & organization: Position Members and Permission Set
+  // Grants (ADR-0146 D7; renamed with their Setup entries, #39204 / #40782).
   setupAssignments: {
-    positionsTitle: 'Position holders',
+    positionsTitle: 'Position Members',
     positionsSubtitle: 'Pick a position to see who holds it, and add or remove holders. What a position grants is defined on the position itself.',
     positionsList: 'Positions',
     positionsFilter: 'Filter positions',
@@ -6995,7 +7092,7 @@ const en = {
     positionsEmptyBody: 'No position is defined in this environment yet.',
     positionsPick: 'Pick a position to see its holders.',
     positionsLoadFailed: 'Could not read the positions.',
-    setsTitle: 'Permission set assignment',
+    setsTitle: 'Permission Set Grants',
     setsSubtitle: 'Pick a permission set to see who holds it, directly or through a position, and assign or unassign users. What a set grants is defined on the set itself.',
     setsList: 'Permission sets',
     setsFilter: 'Filter permission sets',
@@ -7010,6 +7107,25 @@ const en = {
     notFound: '"{{name}}" is not in this list.',
     retry: 'Try again',
     refresh: 'Refresh',
+    // objectstack#39833 — PositionHoldersSection on a position's Setup page:
+    // who holds the position, and adding or removing them.
+    holders: {
+      title: 'Position holders',
+      add: 'Add holder',
+      remove: 'Remove',
+      empty: 'Nobody holds this position yet.',
+      pickTitle: 'Select organization members to assign this position to (people who already hold it are not listed)',
+      nameColumn: 'Name',
+      emailColumn: 'Email',
+      noMembers: 'This organization has no members to assign yet.',
+      allMembersHold: 'Every member of this organization already holds this position.',
+      membersFailed: 'Could not read the members of this organization.',
+      removeTitle: 'Remove {{name}} from this position?',
+      removeBody: '{{name}} will no longer hold this position or the permission sets it distributes. You can add them again later.',
+      addFailed: 'Failed to assign. Please try again.',
+      removeFailed: 'Failed to remove. Please try again.',
+      loadFailed: 'Could not read the holders of this position.',
+    },
   },
   element: {
     // objectui#10951 — `element:number` authored with an aggregate and no
@@ -7257,6 +7373,13 @@ const en = {
     noSwitchPermission: "Switching forms on or off needs permission to change app configuration, which you don't have.",
     shippedOff: "Off (switched off by its app)",
     statusUnknown: "Unknown (couldn't read its app's version of this form)",
+    afterSubmit: "After submit: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "no assignment rule",
+    afterSubmitRules: "assigned by {{names}}",
+    afterSubmitNoFlow: "no notification flow",
+    afterSubmitFlows: "notified by {{names}}",
+    afterSubmitUnreadable: "After submit: couldn't be read",
+    afterSubmitHowTo: "How to set up",
   },
   slackSetup: {
     title: "Slack direct messages",

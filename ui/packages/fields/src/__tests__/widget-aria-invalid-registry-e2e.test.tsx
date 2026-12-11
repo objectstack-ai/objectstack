@@ -113,6 +113,7 @@ import { PasswordField } from '../widgets/PasswordField';
 import { RichTextField } from '../widgets/RichTextField';
 // Module scope: `richtext`'s formatted editor sits behind `import()` (objectstack#40012).
 import '../widgets/rich-text-editor/RichTextEditor.js';
+import '../widgets/rich-text-editor/MarkdownEditor.js';
 import { LookupField } from '../widgets/LookupField';
 import { FileField } from '../widgets/FileField';
 import { ImageField } from '../widgets/ImageField';
@@ -145,6 +146,7 @@ import {
   NotificationChannelField,
 } from '../widgets/RegistryRefField';
 import { QuietHoursField } from '../widgets/QuietHoursField';
+import { LocaleTagField } from '../widgets/LocaleTagField';
 
 /** Same widget map as the #3291 sweep, so the parity check covers the registry. */
 const WIDGETS: Record<string, ComponentType<any>> = {
@@ -203,6 +205,7 @@ const WIDGETS: Record<string, ComponentType<any>> = {
   'notification-topic': NotificationTopicField,
   'notification-channel': NotificationChannelField,
   'quiet-hours': QuietHoursField,
+  'locale-tag': LocaleTagField,
 };
 
 /**

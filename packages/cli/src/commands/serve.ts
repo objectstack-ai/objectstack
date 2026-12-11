@@ -8,7 +8,8 @@ import chalk, { chalkStderr } from 'chalk';
 import { stampDatasourceEnvCredentialsDefault } from '../utils/datasource-env-credentials-default.js';
 import { loadConfig, bundleConfigModule, stopConfigBundler } from '../utils/config.js';
 import { mergeBootConfig } from '../utils/merge-boot-config.js';
-import { provisionTelemetryDatasource, standaloneTelemetryPrimary } from '../utils/telemetry-datasource.js';
+import { legacyTelemetrySiblingPath, provisionTelemetryDatasource, standaloneTelemetryPrimary } from '../utils/telemetry-datasource.js';
+import { describeLegacyTelemetryMerge, LegacyTelemetryMergeError, mergeLegacyTelemetrySibling } from '../utils/telemetry-merge-back.js';
 import { isHostConfig, shouldBootWithLibrary } from '../utils/plugin-detection.js';
 import { handHostCryptoToAppAuditPlugin } from '../utils/app-audit-plugin-host-crypto.js';
 import { mountsAiServicePlugin, resolveAiServiceLoad, resolveOptionalPluginLoad } from '../utils/ai-service-auto-inject.js';
@@ -3494,10 +3495,60 @@ export default class Serve extends Command {
       // ADR-0057 §3.6 — the `telemetry` sibling datasource, provisioned next to
       // a file-backed SQLite primary by EVERY serving boot through ONE helper
       // (`provisionTelemetryDatasource`, #21733): the config-load fallback in
-      // step 2 below and the standalone stack right after it. Dev default-on;
-      // `OS_TELEMETRY_DB=0` opts out, `OS_TELEMETRY_DB=<path>` opts in anywhere
-      // (incl. serve) — `resolveTelemetryDbPath` is the rule, never restated here.
+      // step 2 below and the standalone stack right after it. Only
+      // `OS_TELEMETRY_DB=<path>` provisions one, in dev and serve alike —
+      // `resolveTelemetryDbPath` is the rule, never restated here.
       const provisionTelemetry = async (primaryPath: string | undefined): Promise<void> => {
+        // The file a development boot used to keep these objects in by default
+        // is merged back into the primary once, HERE: before the kernel boots,
+        // so the schema sync, the rotation read view and the audit sealer all
+        // start on a primary that already holds the rows
+        // (`utils/telemetry-merge-back.ts`). A merge that cannot complete
+        // throws, and the boot stops on its sentence.
+        //
+        // [ADR-0159 D7] A boot the protocol-19 guard refuses writes nothing to
+        // the database, and this merge writes it before the kernel (and so the
+        // guard) runs. So the primary's own ledger is read first, raw and
+        // read-only, against the rule the guard reads at the engine's first
+        // moment (`FormTypeSwitchBootGuardPlugin.refusalBeforeWrites`): when it proves the
+        // refusal, the merge waits for the first boot after the switch. A read
+        // that fails decides nothing and the merge runs as before.
+        const legacyFile = primaryPath && !process.env.OS_TELEMETRY_DB?.trim()
+          ? legacyTelemetrySiblingPath(primaryPath)
+          : undefined;
+        let switchOwed = false;
+        if (primaryPath && legacyFile && fs.existsSync(legacyFile) && fs.existsSync(primaryPath)) {
+          const { FormTypeSwitchBootGuardPlugin: SwitchGuard } = await import('@objectstack/runtime');
+          let ledger: { prepare(sql: string): { get(...params: unknown[]): unknown }; close(): void } | undefined;
+          try {
+            const Sqlite = (await import('better-sqlite3')).default as unknown as new (file: string, opts: object) => NonNullable<typeof ledger>;
+            ledger = new Sqlite(primaryPath, { readonly: true, fileMustExist: true });
+            if (ledger.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sys_migration'").get()) {
+              const row = ledger.prepare('SELECT * FROM sys_migration WHERE id = ?');
+              const read = (id: string) => (row.get(id) as Record<string, unknown> | undefined) ?? null;
+              switchOwed = (await SwitchGuard.refusalBeforeWrites(read)) !== undefined;
+            }
+          } catch {
+            switchOwed = false;
+          } finally {
+            ledger?.close();
+          }
+        }
+        if (switchOwed) {
+          process.stderr.write(chalk.yellow(
+            `  telemetry: ${legacyFile} is not merged by this boot: this database has not been switched to protocol 19, ` +
+              'and a boot that refuses writes nothing to it. Its rows are merged at the first boot after the switch.',
+          ) + '\n');
+        }
+        const merge = switchOwed ? { kind: 'none' as const } : await mergeLegacyTelemetrySibling({ primaryPath, env: process.env });
+        const mergeLine = describeLegacyTelemetryMerge(merge);
+        if (mergeLine) {
+          // Straight to stderr on the boot that changes what is read:
+          // `printDiagnostic` is muted for the whole boot-quiet window, which is
+          // open here. Later boots repeat it only to an operator watching the boot.
+          if (merge.kind === 'current') printDiagnostic(chalk.dim(mergeLine));
+          else process.stderr.write(chalk.yellow(mergeLine) + '\n');
+        }
         const telemetryPath = await provisionTelemetryDatasource({
           primaryPath,
           env: process.env,
@@ -3507,7 +3558,7 @@ export default class Serve extends Command {
         });
         if (telemetryPath) {
           trackPlugin('TelemetryDatasource');
-          printDiagnostic(chalk.dim(`  telemetry datasource: ${telemetryPath} (lifecycle-classed system data; OS_TELEMETRY_DB=0 to disable)`));
+          printDiagnostic(chalk.dim(`  telemetry datasource: ${telemetryPath} (lifecycle-classed system data, set by OS_TELEMETRY_DB)`));
         }
       };
 
@@ -3647,6 +3698,9 @@ export default class Serve extends Command {
            //     install command, and there is deliberately no SQLite fallback.
            if (e instanceof UnsupportedDriverError) throw e;
            if (e instanceof MissingDriverPackageError) throw e;
+           // The legacy telemetry file could not be merged back (ADR-0057 §3.6
+           // amendment): booting on would stop reading its rows without a word.
+           if (e instanceof LegacyTelemetryMergeError) throw e;
            // Same class of fatal (#3724): a driver that refuses to run in this
            // deployment's tenancy mode — driver-mongodb has no row-level tenant
            // isolation and rejects a non-`single` posture. Swallowing it would
@@ -6592,11 +6646,15 @@ export default class Serve extends Command {
       // what this boot prints.
       //
       // [ADR-0159 D7] The protocol-19 guard refuses the same way, and its own
-      // text is printed the same way. It has no development exception: a
-      // development database an earlier release created runs the command once.
+      // text is printed the same way, after its machine code
+      // (`FORM_TYPE_SWITCH_REQUIRED`), the name the upgrade guide gives it. It
+      // has no development exception: a development database an earlier
+      // release created runs the command once. It refuses from the engine's
+      // `start()` (before the first schema sync) when it can, else from its
+      // own `start()`; the refusal is found down the chain either way.
       const { isOrganizationOwnershipBootRefusal, isFormTypeSwitchBootRefusal } = await import('@objectstack/runtime');
       let ownershipRefusal: { tables: readonly string[]; message: string } | undefined;
-      let switchRefusal: { message: string } | undefined;
+      let switchRefusal: { code: string; message: string } | undefined;
       for (let cause: unknown = error, depth = 0; !ownershipRefusal && !switchRefusal && cause && typeof cause === 'object' && depth < 8; depth++) {
         if (isOrganizationOwnershipBootRefusal(cause)) ownershipRefusal = cause;
         else if (isFormTypeSwitchBootRefusal(cause)) switchRefusal = cause;
@@ -6606,7 +6664,12 @@ export default class Serve extends Command {
         const sent = await announceOrganizationOwnershipRequired([...ownershipRefusal.tables]);
         if (sent) this.exit(1);
       }
-      printError(ownershipRefusal?.message || switchRefusal?.message || error.message || String(error));
+      printError(
+        ownershipRefusal?.message
+          || (switchRefusal ? `${switchRefusal.code}: ${switchRefusal.message}` : undefined)
+          || error.message
+          || String(error),
+      );
       // A boot that died is when its warnings matter most, and the banner that
       // would normally carry them never printed (#4012).
       const diagnostics = collectBootDiagnostics();

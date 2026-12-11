@@ -6,6 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import type { PasswordLengthRule } from '@object-ui/auth';
 import type { TranslateFn } from '@object-ui/i18n';
 
 /**
@@ -26,9 +27,49 @@ import type { TranslateFn } from '@object-ui/i18n';
  *
  * A key spelled `CODE:cause` answers a refusal whose body names that cause in
  * `details.cause`; `LoginForm` tries it before the bare code (objectstack#32432).
+ *
+ * `publicBaseUrl` is the public auth config's `features.publicBaseUrl`: the
+ * `INVALID_ORIGIN` copy names it as the address to open instead. Absent, the
+ * copy sends the person to the address their administrator gave them.
  */
 export interface SignInRefusalContext {
   emailDelivery?: boolean;
+  publicBaseUrl?: string;
+}
+
+/**
+ * The `INVALID_ORIGIN` sentence: better-auth's origin check refused the request
+ * because the page was opened at an address this deployment does not trust (a
+ * second host name or port for the same server). `door` picks the sign-in or
+ * the sign-up wording; both name the served public base URL when there is one.
+ */
+export function invalidOriginMessage(
+  t: TranslateFn,
+  door: 'login' | 'register',
+  publicBaseUrl: string | undefined,
+): string {
+  if (door === 'register') {
+    return publicBaseUrl
+      ? t('auth.register.errors.invalidOrigin', {
+          defaultValue:
+            'This system does not accept registration from the address this page was opened at. Open this page at {{url}} and try again.',
+          url: publicBaseUrl,
+        })
+      : t('auth.register.errors.invalidOriginNoUrl', {
+          defaultValue:
+            'This system does not accept registration from the address this page was opened at. Open it at the address your administrator gave you and try again.',
+        });
+  }
+  return publicBaseUrl
+    ? t('auth.login.errors.invalidOrigin', {
+        defaultValue:
+          'This system does not accept sign-in from the address this page was opened at. Open this page at {{url}} and try again.',
+        url: publicBaseUrl,
+      })
+    : t('auth.login.errors.invalidOriginNoUrl', {
+        defaultValue:
+          'This system does not accept sign-in from the address this page was opened at. Open it at the address your administrator gave you and try again.',
+      });
 }
 
 export function signInRefusalMessages(
@@ -53,11 +94,16 @@ export function signInRefusalMessages(
     }),
     // objectstack#32432 — the account's identity provider deactivated it
     // through SCIM: plugin-auth answers better-auth's `BANNED_USER` with
-    // `details.cause: 'scim_deactivated'`. An administrator's ban has no
-    // cause and keeps the server's own wording.
+    // `details.cause: 'scim_deactivated'`.
     'BANNED_USER:scim_deactivated': t('auth.login.errors.accountDeactivated', {
       defaultValue: 'Your account has been deactivated by your organization. Contact your administrator.',
     }),
+    // An administrator's ban carries no cause: the account is disabled, and
+    // only an administrator can turn it back on (objectstack#40296).
+    BANNED_USER: t('auth.login.errors.accountDisabled', {
+      defaultValue: 'Your account has been disabled, so you cannot sign in. Ask your administrator to enable it again.',
+    }),
+    INVALID_ORIGIN: invalidOriginMessage(t, 'login', context.publicBaseUrl),
     // objectstack#29105 — refusals of the two-factor step (better-auth's
     // `twoFactor()` codes). A wrong code is shown on the step itself; a spent
     // or expired challenge (the third and fourth) on the password step it
@@ -109,13 +155,63 @@ export function signInRefusalMessages(
  * The sentence sends the person to the identity provider's button on the
  * sign-in page. It is kept apart from `signInRefusalMessages` on purpose:
  * that map's two-factor sentences (`INVALID_CODE`, …) describe the sign-in step
- * and would be wrong on a reset door. Any other code keeps the server's text.
+ * and would be wrong on a reset door.
+ *
+ * `PASSWORD_TOO_SHORT` / `PASSWORD_TOO_LONG` are the server's length bounds
+ * (`auth.password_min_length` / `password_max_length`), which the profile
+ * page's password change meets too (objectstack#40296); see
+ * `passwordLengthRefusalMessages` for when they name a number. Any other code
+ * keeps the server's text.
  */
-export function passwordDoorRefusalMessages(t: TranslateFn): Record<string, string> {
+export function passwordDoorRefusalMessages(
+  t: TranslateFn,
+  rule?: PasswordLengthRule,
+): Record<string, string> {
   return {
     RESOURCE_CONFLICT: t('auth.login.errors.managedPasswordReset', {
       defaultValue:
         "This deployment signs you in through its identity provider, so no password is set or reset here. Sign in with the identity provider's button on the sign-in page.",
     }),
+    ...passwordLengthRefusalMessages(t, rule),
   };
 }
+
+/**
+ * The two password-length refusals, shared by the password doors and the
+ * sign-up form (`signUpRefusalMessages`), so one code reads one sentence.
+ *
+ * `rule` is the password length rule the server serves on its public auth
+ * config (`usePasswordLengthRule` from `@object-ui/auth`, objectstack#40443).
+ * A bound it serves is named, for the form's own check before submit. A bound
+ * it does not serve keeps the sentence that names no number, since a fallback
+ * number could contradict a configured one. Read the server's own refusal with
+ * no rule: a form that checks the served rule refuses anything outside it, so
+ * the server refuses only when its rule moved since the config was read (the
+ * client caches it for the signed-in stretch), and the cached number is then
+ * the wrong one.
+ */
+export function passwordLengthRefusalMessages(
+  t: TranslateFn,
+  rule?: PasswordLengthRule,
+): Record<string, string> {
+  return {
+    PASSWORD_TOO_SHORT: rule?.served
+      ? t('auth.passwordRule.tooShort', {
+          defaultValue: 'This password is too short. Use at least {{min}} characters.',
+          min: rule.min,
+        })
+      : t('auth.login.errors.passwordTooShort', {
+          defaultValue:
+            "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
+        }),
+    PASSWORD_TOO_LONG: rule?.max !== undefined
+      ? t('auth.passwordRule.tooLong', {
+          defaultValue: 'This password is too long. Use at most {{max}} characters.',
+          max: rule.max,
+        })
+      : t('auth.login.errors.passwordTooLong', {
+          defaultValue: 'This password is longer than this system allows. Choose a shorter password.',
+        }),
+  };
+}
+

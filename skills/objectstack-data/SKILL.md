@@ -11,7 +11,7 @@ license: Apache-2.0
 compatibility: Requires @objectstack/spec 19.x (Zod v4 schemas)
 metadata:
   author: objectstack-ai
-  version: "19.0.0-next.5"
+  version: "19.0.0"
   domain: data
   tags: object, field, validation, index, relationship, hook, schema, permission, rls, security, seed, fixture
 ---
@@ -109,7 +109,7 @@ As JSON (in TypeScript the same literal goes inside `ObjectSchema.create({...})`
   request. `public_read_write`: a business object a team shares
   (`private` would hide every colleague's records). `private`: personal or
   sensitive data only its owner should see (HR reviews, pay), widened by
-  sharing rules, RLS or `readScope`/`writeScope`. `public_read`: reference
+  sharing rules or `readScope`/`writeScope`. `public_read`: reference
   data everyone reads and the owner maintains (price lists, policies).
   `controlled_by_parent`: a `master_detail` child, inherited from its master.
 - Author `pluralLabel` and `icon` beside `label`. The record title is

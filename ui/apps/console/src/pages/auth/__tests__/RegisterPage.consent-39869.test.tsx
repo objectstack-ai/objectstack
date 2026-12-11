@@ -18,15 +18,18 @@
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, within } from '@testing-library/react';
+import { render, screen, cleanup, within, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from '@object-ui/auth';
 import type { AuthClient } from '@object-ui/auth';
+import { I18nProvider } from '@object-ui/i18n';
+import { builtInLocales, registerBuiltInLocales } from '@object-ui/i18n/locales';
 import { RegisterPage } from '../RegisterPage';
 import { serveDeploymentWithOwner } from '../../../__tests__/helpers/ownerProbeDouble';
 
 // objectstack#32021 — the page asks whether this deployment has an owner; this one has.
 serveDeploymentWithOwner();
+registerBuiltInLocales();
 
 afterEach(cleanup);
 
@@ -89,5 +92,61 @@ describe('RegisterPage — the consent line under the submit button (objectstack
 
     await screen.findByLabelText('Confirm Password');
     expect(screen.queryByTestId('register-consent')).toBeNull();
+  });
+});
+
+// objectstack#40443 — the routed sign-up page states the password length rule
+// the server serves, in the session's language: the pack's placeholder and
+// too-short sentence carry a `{min}` hole that RegisterForm fills with the
+// served minimum. A deployment that raises it to 12 shows 12 and refuses 11
+// before any request; a server that serves no rule keeps 8.
+describe('RegisterPage — the served password length rule, in zh (objectstack#40443)', () => {
+  const zhRegister = builtInLocales['zh-Hans'].auth.register;
+
+  function renderZh(config: Record<string, unknown>) {
+    window.history.replaceState({}, '', '/register');
+    const signUp = vi.fn().mockResolvedValue({ user: { id: 'u1' } });
+    const client = {
+      getSession: vi.fn().mockResolvedValue(null),
+      getConfig: vi.fn().mockResolvedValue(config),
+      signUp,
+    } as unknown as AuthClient;
+    render(
+      <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false }} persistLanguage={false}>
+        <AuthProvider authUrl="/api/v1/auth" client={client}>
+          <MemoryRouter initialEntries={['/register']}>
+            <RegisterPage />
+          </MemoryRouter>
+        </AuthProvider>
+      </I18nProvider>,
+    );
+    return signUp;
+  }
+
+  it('states a served minimum of 12 and refuses 11 characters before any request', async () => {
+    const signUp = renderZh({ emailPassword: { enabled: true, minPasswordLength: 12, maxPasswordLength: 128 } });
+    const password = await screen.findByLabelText(zhRegister.passwordLabel);
+    await waitFor(() =>
+      expect(password.getAttribute('placeholder')).toBe(zhRegister.passwordPlaceholder.replace('{min}', '12')),
+    );
+    expect(password.getAttribute('placeholder')).toContain('12');
+
+    fireEvent.change(screen.getByLabelText(zhRegister.nameLabel), { target: { value: 'Ada' } });
+    fireEvent.change(screen.getByLabelText(zhRegister.emailLabel), { target: { value: 'ada@example.com' } });
+    fireEvent.change(password, { target: { value: 'a'.repeat(11) } });
+    fireEvent.change(screen.getByLabelText(zhRegister.confirmPasswordLabel), { target: { value: 'a'.repeat(11) } });
+    fireEvent.click(screen.getByRole('button', { name: zhRegister.submitButton }));
+
+    await waitFor(() => expect(password.getAttribute('aria-invalid')).toBe('true'));
+    expect(document.getElementById(password.getAttribute('aria-describedby')!)?.textContent).toBe(
+      zhRegister.passwordTooShortError.replace('{min}', '12'),
+    );
+    expect(signUp).not.toHaveBeenCalled();
+  });
+
+  it('a server that serves no rule keeps the minimum of 8', async () => {
+    renderZh({ emailPassword: { enabled: true } });
+    const password = await screen.findByLabelText(zhRegister.passwordLabel);
+    expect(password.getAttribute('placeholder')).toBe(zhRegister.passwordPlaceholder.replace('{min}', '8'));
   });
 });

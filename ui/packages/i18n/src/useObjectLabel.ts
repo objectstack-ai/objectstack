@@ -14,6 +14,9 @@
  * | Object plural      | {ns}.objects.{objectName}.pluralLabel            | objectDef.pluralLabel, then the object label |
  * | Object description | {ns}.objects.{objectName}.description             | objectDef.description |
  * | Field label        | {ns}.fields.{objectName}.{fieldName}              | field.label           |
+ * | Picklist label     | {ns}.picklists.{picklistName}.label              | the caller's fallback |
+ * | Picklist description | {ns}.picklists.{picklistName}.description      | the caller's fallback |
+ * | Picklist option    | {ns}.picklists.{picklistName}.options.{value}    | the caller's fallback |
  *
  * @module useObjectLabel
  */
@@ -122,6 +125,8 @@ export function useObjectLabel() {
    * an `objects`, `fields`, or `apps` sub-key — e.g. "crm" when resources
    * include crm.objects.* or crm.apps.*.
    *
+   * `picklists` likewise: a bundle that translates only shared option lists.
+   *
    * `globalActions` is included so an app bundle whose only translated scope
    * is global actions (no object/field entries) is still discovered — the
    * `globalActions.<action>.*` copy of its object-less actions would otherwise
@@ -137,7 +142,7 @@ export function useObjectLabel() {
       (key) => !BUILTIN_KEYS.has(key) && bundle[key] && typeof bundle[key] === 'object'
         && (bundle[key].objects || bundle[key].fields || bundle[key].apps
           || bundle[key].dashboards || bundle[key].pages || bundle[key].reports
-          || bundle[key].globalActions || bundle[key].packages),
+          || bundle[key].globalActions || bundle[key].packages || bundle[key].picklists),
     );
   };
 
@@ -177,16 +182,16 @@ export function useObjectLabel() {
   };
 
   /**
-   * Read `{ns}.packages.{packageId}.{attr}` by direct property access, across
-   * the active language chain (`i18n.languages`, the order `t` falls back in)
-   * and every discovered app namespace.
+   * Read one string out of every discovered app namespace by direct property
+   * access, across the active language chain (`i18n.languages`, the order `t`
+   * falls back in). `pick` indexes the namespace node; the first non-empty
+   * string wins, `undefined` on a miss.
    *
-   * ⛔ Not through `t`: a package is keyed by its `manifest.id`, which is
-   * reverse-domain (`com.acme.crm`), so a dot-separated key path would split
-   * the id into segments and never match. Returns `undefined` on a miss.
+   * ⛔ Not through `t`, for keys that may contain dots: a dot-separated key
+   * path would split them into segments and never match.
    */
-  const packageAttr = (packageId: string, attr: 'name' | 'description'): string | undefined => {
-    if (!hasUsableI18nInstance(i18n) || typeof packageId !== 'string' || !packageId) return undefined;
+  const readDirect = (pick: (nsNode: any) => unknown): string | undefined => {
+    if (!hasUsableI18nInstance(i18n)) return undefined;
     try {
       const chain = Array.isArray(i18n.languages) && i18n.languages.length > 0
         ? i18n.languages
@@ -196,7 +201,7 @@ export function useObjectLabel() {
         const bundle = i18n.getResourceBundle(lang, 'translation') as Record<string, any> | undefined;
         if (!bundle) continue;
         for (const ns of namespaces) {
-          const value = bundle[ns]?.packages?.[packageId]?.[attr];
+          const value = pick(bundle[ns]);
           if (typeof value === 'string' && value.length > 0) return value;
         }
       }
@@ -205,6 +210,33 @@ export function useObjectLabel() {
     }
     return undefined;
   };
+
+  /**
+   * `{ns}.packages.{packageId}.{attr}`, read directly: a package is keyed by
+   * its `manifest.id`, which is reverse-domain (`com.acme.crm`).
+   */
+  const packageAttr = (packageId: string, attr: 'name' | 'description'): string | undefined =>
+    typeof packageId === 'string' && packageId
+      ? readDirect((node) => node?.packages?.[packageId]?.[attr])
+      : undefined;
+
+  /**
+   * `{ns}.picklists.{picklistName}`, read directly by the list's name and, for
+   * an option, by its LITERAL value: an option value may contain dots
+   * (`Field` option values match `/^[a-z][a-z0-9_.]*$/`). The same lookup as
+   * `@objectstack/spec`'s `translatePicklist` (`system/i18n-resolver`), which
+   * indexes both and strips no namespace prefix.
+   */
+  const picklistAttr = (
+    picklistName: string,
+    leaf: { attr: 'label' | 'description' } | { optionValue: string },
+  ): string | undefined =>
+    typeof picklistName === 'string' && picklistName
+      ? readDirect((node) => {
+          const entry = node?.picklists?.[picklistName];
+          return 'optionValue' in leaf ? entry?.options?.[leaf.optionValue] : entry?.[leaf.attr];
+        })
+      : undefined;
 
   /** Build suffix candidates: prefer the given name, fall back to the base (unprefixed) name. */
   const objectSuffixes = (objectName: string, tail: string): string[] => {
@@ -547,6 +579,33 @@ export function useObjectLabel() {
      */
     packageDescription: (pkg: { id: string; description?: string }) =>
       packageAttr(pkg.id, 'description') || pkg.description || undefined,
+
+    /**
+     * A shared picklist's label for the active language:
+     * `{ns}.picklists.{picklistName}.label`, else `fallback` (objectstack#39472).
+     * Pass `''` to learn whether a translation exists.
+     */
+    picklistLabel: (picklistName: string, fallback: string) =>
+      picklistAttr(picklistName, { attr: 'label' }) || fallback,
+
+    /**
+     * A shared picklist's description — what the list enumerates — for the
+     * active language: `{ns}.picklists.{picklistName}.description`, else
+     * `fallback`. The key `translatePicklist` applies to the served list.
+     * Pass `''` to learn whether a translation exists.
+     */
+    picklistDescription: (picklistName: string, fallback: string) =>
+      picklistAttr(picklistName, { attr: 'description' }) || fallback,
+
+    /**
+     * The label of a shared picklist's option for the active language:
+     * `{ns}.picklists.{picklistName}.options.{optionValue}`, the value indexed
+     * as one key, else `fallback` (objectstack#39472). An option another
+     * package adds with `picklistExtensions` is keyed under the list it
+     * extends, so it reads the same way.
+     */
+    picklistOptionLabel: (picklistName: string, optionValue: string, fallback: string) =>
+      (typeof optionValue === 'string' ? picklistAttr(picklistName, { optionValue }) : undefined) || fallback,
 
     /**
      * Resolve translated dashboard label, falling back to dashboardDef.label.

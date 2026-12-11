@@ -34,7 +34,7 @@ import {
   RecordHeaderBarContext,
   toast,
 } from '@object-ui/components';
-import { SchemaRenderer, ActionCtxReact, useCapabilityGate, useCondition, toPredicateInput, useSettledSchema, useFilterScope, useResolvedFilter, usePredicateScope, classifyLoadError, answeredLoadFailure, declaredUserMessage, extractWriteErrorMessage, isExternalWriteRefusal, type LoadErrorKind, type RelatedRowActionDef } from '@object-ui/react';
+import { SchemaRenderer, ActionCtxReact, useCapabilityGate, useCondition, toPredicateInput, useSettledSchema, useFilterScope, useResolvedFilter, usePredicateScope, classifyLoadError, answeredLoadFailure, apiMethodRefusalMessage, declaredUserMessage, extractWriteErrorMessage, isExternalWriteRefusal, type LoadErrorKind, type RelatedRowActionDef } from '@object-ui/react';
 import {
   Plus,
   ExternalLink,
@@ -2711,7 +2711,20 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // (objectstack#37816): each distinct reason on its own line, led by the
   // names of the rows it refused, by the list page's rule (`bulkDeleteRefusalLines`).
   const [bulkDeleteTargets, setBulkDeleteTargets] = React.useState<any[] | null>(null);
-  const [bulkDeleteOutcome, setBulkDeleteOutcome] = React.useState<{ succeeded: number; failed: number; reasons: string[] } | null>(null);
+  const [bulkDeleteOutcome, setBulkDeleteOutcome] = React.useState<{ listKey: string; succeeded: number; failed: number; reasons: string[] } | null>(null);
+  // The selection and the outcome belong to the list they were taken on: its
+  // child object, relationship and parent record. The record page reuses one
+  // instance across its related tabs, so a change of any of those drops both
+  // (during render, so no frame shows the old list's outcome), and an outcome
+  // that settles after the change is never drawn on the new list.
+  const bulkDeleteListKey = JSON.stringify([api ?? null, objectName ?? null, referenceField ?? null, parentId == null ? null : String(parentId)]);
+  const [bulkDeleteListKeySeen, setBulkDeleteListKeySeen] = React.useState(bulkDeleteListKey);
+  if (bulkDeleteListKeySeen !== bulkDeleteListKey) {
+    setBulkDeleteListKeySeen(bulkDeleteListKey);
+    setBulkDeleteTargets(null);
+    setBulkDeleteOutcome(null);
+  }
+  const bulkDeleteOutcomeHere = bulkDeleteOutcome?.listKey === bulkDeleteListKey ? bulkDeleteOutcome : null;
   const handleBulkDeleteRows = React.useCallback((rows: any[]) => {
     if (rows.length > 0) setBulkDeleteTargets(rows);
   }, []);
@@ -2749,12 +2762,13 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     }
     const failed = ids.length - succeeded;
     setBulkDeleteOutcome({
+      listKey: bulkDeleteListKey,
       succeeded,
       failed,
       reasons: failed > 0 ? bulkDeleteRefusalLines({ t, objectDef: objectSchema }, refused) : [],
     });
     setRefreshNonce((n) => n + 1);
-  }, [bulkDeleteTargets, onRowDelete, dataSource, api, t, objectSchema]);
+  }, [bulkDeleteTargets, onRowDelete, dataSource, api, t, objectSchema, bulkDeleteListKey]);
 
   /**
    * May the caller Add existing here? The write's row of the affordance-to-grant
@@ -2781,6 +2795,34 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           objectName: add.picker?.object,
           perms,
         }).allowed;
+  /**
+   * Can the write the pick ends in land at all, beyond the caller's grant?
+   *
+   *  - The pick is sent as ONE cross-object `POST /batch` (`handleAddRecords`
+   *    below), which the server gates as `bulk ∧ <the op>` on every object it
+   *    writes. The grant row above already asks the op's half (create or
+   *    update) of the effective API operation set; the `bulk` half is asked
+   *    here, of the same object, from the same set (`/me/permissions`
+   *    `apiOperations`, never the raw `apiMethods`). No set handed down
+   *    (unrestricted object, no provider) keeps the default-allow answer.
+   *  - A re-parent writes the relationship field of the picked record. When
+   *    that field is read-only by hand on every record (`readonly` or
+   *    `uiReadonly`), the console offers no write of it, as a create form
+   *    offers none. Judged where the picked object is this list's own, whose
+   *    definition is held; a junction link writes a new row and is not judged
+   *    here.
+   *
+   * Either one closed withholds the button and its picker, so a person is
+   * never offered a link the server or the form would refuse.
+   */
+  const addWriteObject = !add ? undefined : add.linkField ? api : add.picker?.object;
+  const addWriteOps = addWriteObject ? perms?.getObjectApiOperations?.(addWriteObject) : undefined;
+  const addBatchServed = !Array.isArray(addWriteOps) || addWriteOps.includes('bulk');
+  const addRelationshipWritable = !add || !!add.linkField || add.picker?.object !== api
+    || !fieldStaticallyReadOnlyByHand(
+      parentRelationshipFieldDef(objectSchema?.fields, referenceField) as Parameters<typeof fieldStaticallyReadOnlyByHand>[0],
+    );
+  const addWritable = addBatchServed && addRelationshipWritable;
 
   // Add existing records via picker → create link rows (junction) or re-parent
   // (1:m), all of them in ONE transactional batch (objectstack#35601, ADR-0119
@@ -2815,7 +2857,18 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       setRefreshNonce((n) => n + 1);
     } catch (err: any) {
       const raw = err?.body?.error ?? err?.error ?? err?.message ?? String(err);
-      const reason = typeof raw === 'string' ? raw : typeof raw?.message === 'string' ? raw.message : 'Failed to add';
+      const serverReason = typeof raw === 'string' ? raw : typeof raw?.message === 'string' ? raw.message : 'Failed to add';
+      // An object whose API does not serve the write the link uses answers
+      // `405 OBJECT_API_METHOD_NOT_ALLOWED` with an English sentence for
+      // developers. A person reads the shared reader's sentence instead: in
+      // their language, what could not be done here and why, then any hint
+      // the app marked for them. The object is the one the refusal names,
+      // else the one written.
+      const reason = apiMethodRefusalMessage(err, t, {
+        change: 'link',
+        object: add.linkField ? api : add.picker.object,
+        label: (name) => objectLabel({ name, label: name === api ? (objectSchema?.label ?? name) : name }),
+      }) ?? serverReason;
       // objectstack#35726 — the batch refusal names the op it is for
       // (`failedOperation.index`, which the client SDK carries on
       // `err.details`, the flat refusal body). Name the picked record at that
@@ -2831,7 +2884,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     } finally {
       setAddBusy(false);
     }
-  }, [add, dataSource, api, referenceField, parentId, pickerDisplayField]);
+  }, [add, dataSource, api, referenceField, parentId, pickerDisplayField, objectLabel, objectSchema, t]);
 
   /**
    * The related tab's one 「+ 添加」 (objectstack#35601): with a picker it
@@ -2844,7 +2897,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
    * only create (a `master_detail` child with no catalog, since
    * objectstack#36704) it reads 「新建」 / New, the create form's own name.
    */
-  const pickerOffered = !!add && !!add.picker?.object && !!dataSource && addGranted && addBatchable;
+  const pickerOffered = !!add && !!add.picker?.object && !!dataSource && addGranted && addBatchable && addWritable;
   const addEntry: { label: string; disabled: boolean; onClick: () => void } | null = pickerOffered
     ? {
         label: add!.label || t('detail.add', { defaultValue: 'Add' }),
@@ -3789,7 +3842,19 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // The bulk bar's delete is one batch call to the data source, so it reads
   // the child object's `relatedRowDelete` row itself, beside the row delete
   // the host hands in (objectstack#35892).
+  //
+  // objectstack#40447 — that batch call is gated by the server on the
+  // child's `bulk` operation, so the bar's delete also asks for `bulk` in the
+  // same effective operation set Add's `addBatchServed` reads
+  // (`/me/permissions` `apiOperations`, never the raw `apiMethods`). Without
+  // `bulk` no bulk delete is offered: the confirm would only end in a 405,
+  // and a loop of single deletes is the non-transactional fallback Add was
+  // kept from too. Each row's own delete stays. No set handed down
+  // (unrestricted object, no provider) keeps the default-allow answer.
+  const tabDeleteOps = api ? perms?.getObjectApiOperations?.(api) : undefined;
+  const tabBulkDeleteServed = !Array.isArray(tabDeleteOps) || tabDeleteOps.includes('bulk');
   const tabBulkDelete = !!onRowDelete
+    && tabBulkDeleteServed
     && resolveAffordance('relatedRowDelete', { objectSchema, objectName: api, perms }).allowed;
   const viewSchema = React.useMemo(() => {
     if (schema) return schema;
@@ -4339,7 +4404,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
             render-path bare read of `add.picker` rather than optional-chaining
             it: off-spec `add` still does nothing at all, so no second dialect
             appears (AGENTS.md #0.1). #3838. */}
-        {add && pickerObject && dataSource && addGranted && addBatchable && (
+        {add && pickerObject && dataSource && addGranted && addBatchable && addWritable && (
           <RecordPickerDialog
             open={pickerOpen}
             onOpenChange={(o) => setPickerOpen(o)}
@@ -4487,7 +4552,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                 <Plus className="h-3.5 w-3.5" />
               </Button>
             )}
-            {add && pickerObject && dataSource && addGranted && addBatchable && (
+            {add && pickerObject && dataSource && addGranted && addBatchable && addWritable && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -4620,20 +4685,20 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           </div>
         </div>
         {conditionRow && <div className="min-w-0" data-related-enlarged-conditions="">{conditionRow}</div>}
-        {bulkDeleteOutcome && (
+        {bulkDeleteOutcomeHere && (
           <div
             role="status"
             data-related-bulk-delete-outcome=""
-            className={cn('min-w-0 text-xs', bulkDeleteOutcome.failed > 0 ? 'text-destructive' : 'text-muted-foreground')}
+            className={cn('min-w-0 text-xs', bulkDeleteOutcomeHere.failed > 0 ? 'text-destructive' : 'text-muted-foreground')}
           >
             <p>
-              {bulkDeleteOutcome.failed > 0
-                ? t('objectActions.bulkDeletePartial', { succeeded: bulkDeleteOutcome.succeeded, failed: bulkDeleteOutcome.failed })
-                : t('objectActions.bulkDeleteSuccess', { count: bulkDeleteOutcome.succeeded, label: objectLabel({ name: api ?? '', label: objectSchema?.label ?? api ?? '' }) })}
+              {bulkDeleteOutcomeHere.failed > 0
+                ? t('objectActions.bulkDeletePartial', { succeeded: bulkDeleteOutcomeHere.succeeded, failed: bulkDeleteOutcomeHere.failed })
+                : t('objectActions.bulkDeleteSuccess', { count: bulkDeleteOutcomeHere.succeeded, label: objectLabel({ name: api ?? '', label: objectSchema?.label ?? api ?? '' }) })}
             </p>
-            {bulkDeleteOutcome.reasons.length > 0 && (
+            {bulkDeleteOutcomeHere.reasons.length > 0 && (
               <ul data-related-bulk-delete-reasons="" className="mt-0.5 [overflow-wrap:anywhere]">
-                {bulkDeleteOutcome.reasons.map((line) => <li key={line}>{line}</li>)}
+                {bulkDeleteOutcomeHere.reasons.map((line) => <li key={line}>{line}</li>)}
               </ul>
             )}
           </div>
@@ -4791,7 +4856,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
                 capability behind it exists (objectui#3895) — and, since
                 objectui#12082, only where the caller's grant allows the write
                 it ends in (`addGranted`, above). */}
-            {add && pickerObject && dataSource && addGranted && addBatchable && (
+            {add && pickerObject && dataSource && addGranted && addBatchable && addWritable && (
               <Button
                 variant={isEmpty ? 'ghost' : 'outline'}
                 size="sm"

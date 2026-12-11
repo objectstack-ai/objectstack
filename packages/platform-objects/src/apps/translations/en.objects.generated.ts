@@ -113,7 +113,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "Manager",
-        help: "This user's direct manager. Forms the reporting chain the `own_and_reports` hierarchy scope walks."
+        help: "This user's direct manager. Forms the reporting chain that approval routing and managers' record access follow."
       },
       primary_business_unit_id: {
         label: "Primary Business Unit",
@@ -158,7 +158,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         description: "Invite someone by email address. They join this organization with the chosen role when they accept the invitation.",
         successMessage: "Invitation sent to {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitation sent to {{ result.email }}",
+          sent: "Invitation created for {{ result.email }}. The email is being sent; its delivery status shows on the invitation.",
           link_only: "Invitation created for {{ result.email }}. Mail is not configured on this server, so no email went out. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
         },
         notices: {
@@ -177,6 +177,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
               member: "Member",
               external: "External"
             }
+          },
+          businessUnitId: {
+            label: "Business Unit",
+            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+          },
+          positions: {
+            label: "Positions",
+            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
           }
         }
       },
@@ -215,6 +223,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "Permission Set",
             helpText: "Optional. Grants this permission set to the new user, so they can open their apps on first sign-in."
+          },
+          position: {
+            label: "Position",
+            helpText: "Optional. The position this user holds from the start. Approval steps and sharing rules that name a position reach only its holders."
           }
         },
         resultDialog: {
@@ -223,7 +235,8 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "Email",
             "user.phoneNumber": "Phone Number",
-            permissionSet: "Permission Set",
+            permissionSetLabel: "Permission Set",
+            positionLabel: "Position",
             temporaryPassword: "Temporary password: copy it now, it is shown only once and never stored"
           }
         }
@@ -318,14 +331,9 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "Impersonate User",
-        confirmText: "Start an impersonation session for this user? Use only for legitimate support cases — actions will be logged.",
-        successMessage: "Now impersonating user"
-      },
       set_user_manager: {
         label: "Set Manager",
-        description: "Set this user's manager. The reporting chain drives approval routing and the own_and_reports record scope.",
+        description: "Set this user's manager. The reporting chain decides who approves this user's requests and lets managers see the records of the people who report to them.",
         successMessage: "Manager updated",
         params: {
           managerId: {
@@ -334,9 +342,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      impersonate_user: {
+        label: "Impersonate User",
+        confirmText: "Start an impersonation session for this user? Use only for legitimate support cases — actions will be logged.",
+        successMessage: "Now impersonating user"
+      },
       remove_user_manager: {
         label: "Remove Manager",
-        confirmText: "Remove this user's manager? They will report to no one until a manager is set again; approval routing and the own_and_reports record scope follow the change.",
+        confirmText: "Remove this user's manager? They will report to no one until a manager is set again; approval routing and the records their managers can see follow the change.",
         successMessage: "Manager removed"
       },
       list_platform_admins: {
@@ -501,7 +514,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Revoke Reason",
-        help: "Why the session was revoked (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, password_reset, sso_provider_deleted, …)."
+        help: "Why the session was revoked (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, sso_provider_deleted, …)."
       },
       sso_provider_id: {
         label: "SSO Provider",
@@ -732,7 +745,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         description: "Invite someone by email address. They join this organization with the chosen role when they accept the invitation.",
         successMessage: "Invitation sent to {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitation sent to {{ result.email }}",
+          sent: "Invitation created for {{ result.email }}. The email is being sent; its delivery status shows on the invitation.",
           link_only: "Invitation created for {{ result.email }}. Mail is not configured on this server, so no email went out. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
         },
         notices: {
@@ -751,6 +764,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
               member: "Member",
               external: "External"
             }
+          },
+          businessUnitId: {
+            label: "Business Unit",
+            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+          },
+          positions: {
+            label: "Positions",
+            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
           }
         }
       },
@@ -844,7 +865,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         description: "Invite someone by email address. They join this organization with the chosen role when they accept the invitation.",
         successMessage: "Invitation sent to {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitation sent to {{ result.email }}",
+          sent: "Invitation created for {{ result.email }}. The email is being sent; its delivery status shows on the invitation.",
           link_only: "Invitation created for {{ result.email }}. Mail is not configured on this server, so no email went out. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
         },
         notices: {
@@ -863,6 +884,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
               member: "Member",
               external: "External"
             }
+          },
+          businessUnitId: {
+            label: "Business Unit",
+            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+          },
+          positions: {
+            label: "Positions",
+            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
           }
         }
       },
@@ -957,9 +986,23 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Team",
         help: "Optional team to assign upon acceptance"
       },
+      delivery_status: {
+        label: "Email Delivery",
+        help: "What became of the invitation email: Sending until the mail server answers, then Sent, or Failed. When it failed, resend the invitation, or copy its invite link and share it another way.",
+        options: {
+          sending: "Sending",
+          sent: "Sent",
+          failed: "Failed",
+          not_sent: "Not sent (mail is not configured)"
+        }
+      },
+      delivery_error: {
+        label: "Why the Email Failed",
+        help: "The mail server's reason the invitation email could not be sent. Empty unless Email Delivery reads Failed."
+      },
       business_unit_id: {
         label: "Placement Business Unit",
-        help: "Business unit the invitee is placed under on acceptance. Must lie inside the issuer's delegated subtree."
+        help: "Business unit the invitee is placed under on acceptance. Must lie inside the issuer's delegated subtree. A business unit that a pending invitation places into cannot be deleted until the invitation is canceled or moved to another unit; accepted, declined, canceled and expired invitations do not block it."
       },
       positions: {
         label: "Placement Positions",
@@ -1002,7 +1045,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         description: "Invite someone by email address. They join this organization with the chosen role when they accept the invitation.",
         successMessage: "Invitation sent to {{ result.email }}",
         outcomeMessages: {
-          sent: "Invitation sent to {{ result.email }}",
+          sent: "Invitation created for {{ result.email }}. The email is being sent; its delivery status shows on the invitation.",
           link_only: "Invitation created for {{ result.email }}. Mail is not configured on this server, so no email went out. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
         },
         notices: {
@@ -1021,6 +1064,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
               member: "Member",
               external: "External"
             }
+          },
+          businessUnitId: {
+            label: "Business Unit",
+            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+          },
+          positions: {
+            label: "Positions",
+            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
           }
         }
       },
@@ -1035,7 +1086,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         description: "Resend the invitation to {{ record.email }}? The expiry date starts over, and an invitation that has already expired is replaced by a new one.",
         successMessage: "Invitation resent",
         outcomeMessages: {
-          sent: "Invitation resent to {{ result.email }}",
+          sent: "Invitation renewed for {{ result.email }}. The email is being sent; its delivery status shows on the invitation.",
           link_only: "Invitation renewed for {{ result.email }}. Mail is not configured on this server, so no email went out. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
         },
         notices: {
@@ -1055,6 +1106,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
             acceptUrl: "Invite link"
           }
         }
+      },
+      admit_invitation: {
+        label: "Add to Organization Directly",
+        confirmText: "For someone who already signed up with this address ({{ record.email }}). First make sure the person who signed up for this account is the person you invited. They join this organization with the invitation's role, and the invitation is marked accepted. Joining does not change their address's verification state; they get in after signing in again. If no account uses this address yet, use Create User instead.",
+        successMessage: "{{ result.email }} was added to the organization. They get in after signing in again."
       },
       accept_invitation: {
         label: "Accept Invitation",
@@ -1094,11 +1150,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "By Organization"
-      },
       all_teams: {
         label: "All"
+      },
+      by_org: {
+        label: "By Organization"
       }
     },
     _actions: {
@@ -1188,7 +1244,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       parent_business_unit_id: {
         label: "Parent Business Unit",
-        help: "The unit this one sits under. Leave empty for a top-level unit. A unit that still has units under it cannot be deleted until they are moved under another unit or deleted."
+        help: "The unit this one sits under. Leave empty for a top-level unit. It cannot be the unit itself or a unit below it. A unit that still has units under it cannot be deleted until they are moved under another unit or deleted."
       },
       timezone: {
         label: "Timezone",
@@ -1230,7 +1286,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "Org Chart"
+        label: "Org Chart",
+        emptyState: {
+          title: "No business units yet",
+          message: "Business units are your divisions, departments and offices. Add the top unit first, then the units under it; sharing rules can then share records with a unit and the units below it."
+        }
       },
       active: {
         label: "Active"
@@ -1309,7 +1369,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         help: "User who owns this API key"
       },
       active_organization_id: {
-        label: "Active Organization",
+        label: "Organization",
         help: "Organization this key authenticates into — inherited from the minter at creation and established as the request’s active organization"
       },
       scopes: {
@@ -1328,9 +1388,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "Revoke Reason",
-        help: "Why the key was revoked, where that decides who can restore it. Administrator password reset: only a platform administrator can restore the key. Organization membership ended: the owner left the organization, and no one can restore the key; a member creates a new one. Suspended by an administrator: a platform administrator revoked a key that is not theirs, and only a platform administrator can restore it. Deactivated by the directory: the organization's directory (SCIM) deactivated or deleted the owner, and no one can restore the key, even after the owner is re-activated; the owner creates a new one. Cleared when the key is restored. Empty for a key its owner revoked from the API Keys list.",
+        help: "Why the key was revoked, where that decides who can restore it. Administrator password reset: only a platform administrator can restore the key. Development seed retired: a server outside development mode retired the key because its owner still had the development seed password, and only a platform administrator can restore it. Organization membership ended: the owner left the organization, and no one can restore the key; a member creates a new one. Suspended by an administrator: a platform administrator revoked a key that is not theirs, and only a platform administrator can restore it. Deactivated by the directory: the organization's directory (SCIM) deactivated or deleted the owner, and no one can restore the key, even after the owner is re-activated; the owner creates a new one. Cleared when the key is restored. Empty for a key its owner revoked from the API Keys list.",
         options: {
           admin_password_reset: "Administrator password reset",
+          dev_seed_retired: "Development seed retired",
           organization_membership_ended: "Organization membership ended",
           administrator_suspended: "Suspended by an administrator",
           scim_deactivated: "Deactivated by the directory"
@@ -4585,9 +4646,6 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Working Calendars",
     description: "Working calendars: the weekly working hours, the time zone they are local to, and how far the holidays are maintained. Due dates counted in working time read them.",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "Code",
         help: "Machine code formulas, approval escalations and packages name this calendar by, such as cn_standard: lowercase letters, digits and underscores."
@@ -4638,6 +4696,9 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "Sunday",
         help: "Working periods that day in the calendar's time zone, HH:mm-HH:mm separated by commas, such as 09:00-12:00, 13:00-18:00. A period ends later than it starts on the same day; 24:00 is the latest end. Leave blank for a day off."
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {

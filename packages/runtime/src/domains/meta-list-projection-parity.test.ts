@@ -56,9 +56,11 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { META_LIST_QUERY_PARAMS, RestServer } from '@objectstack/rest';
+import {
+    META_LIST_OBJECT_BINDINGS, META_LIST_OBJECT_FILTER_UNRULED, META_LIST_OBJECT_STATEMENTS, META_LIST_QUERY_PARAMS, RestServer,
+} from '@objectstack/rest';
 import { TRANSLATABLE_METADATA_TYPES } from '@objectstack/spec/system';
-import { pluralToSingular } from '@objectstack/spec/shared';
+import { META_URL_TO_SINGULAR, canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { HttpDispatcher } from '../http-dispatcher.js';
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -183,6 +185,33 @@ const STORE: Record<string, any[]> = {
     report: [{ name: 'opps_by_stage', label: 'Opportunities by Stage', type: 'summary', dataset: 'pipeline', values: ['amount'] }],
     // [#37086] Translated by the `forms` family (ADR-0159) — a cell of the translatable-type axis.
     form: [{ name: 'lead.web_intake', label: 'Web intake', object: 'lead', type: 'simple', sections: [{ fields: [{ field: 'company' }] }] }],
+    // [#39708] A type whose items bind one object narrows `?object=` by its
+    // binding key; one whose items reach no object refuses it; a fork (its
+    // items reach objects only through other items, or carry the object on
+    // the stored row) answers as before.
+    ai_context: [{ name: 'lead_brief', label: 'Lead brief', object: 'lead' }, { name: 'case_brief', label: 'Case brief', object: 'case' }],
+    assignment_rule: [{ name: 'route_leads', label: 'Route leads', object: 'lead' }],
+    data: [{ name: 'lead_rows', object: 'lead', records: [] }, { name: 'case_rows', object: 'case', records: [] }],
+    knowledge_source: [{ name: 'lead_notes', label: 'Lead notes', source: { kind: 'object', object: 'lead', content: ['notes'] } }],
+    object_extension: [{ name: 'lead_ext', extend: 'lead', fields: {} }, { name: 'case_ext', extend: 'case', fields: {} }],
+    seed: [{ name: 'lead_seed', object: 'lead' }, { name: 'case_seed', object: 'case' }],
+    sharing_rule: [{ name: 'share_leads', label: 'Share leads', object: 'lead' }, { name: 'share_cases', label: 'Share cases', object: 'case' }],
+    tool: [{ name: 'lead_lookup', label: 'Lead lookup', objectName: 'lead' }, { name: 'calculator', label: 'Calculator' }],
+    webhook: [{ name: 'lead_changed', label: 'Lead changed', object: 'lead' }, { name: 'case_changed', label: 'Case changed', object: 'case' }],
+    hook: [{ name: 'on_lead', object: 'lead' }, { name: 'on_all', object: '*' }, { name: 'on_case', object: 'case' }],
+    // [#40386] Read by each item's own statement: a cube by its bare-name base
+    // in `sql` (a statement base states none); a translation bundle by the
+    // keys of its `objects`.
+    analytics_cube: [{ name: 'lead_cube', sql: 'lead' }, { name: 'won_cube', sql: 'select * from opportunity' }],
+    // Unruled: a field row's object is on its stored name; a pull job, a
+    // skill, an agent and a queue reach theirs through a mapping, a context
+    // pack, skills and positions.
+    agent: [{ name: 'helper', label: 'Helper', skills: ['lead_skill'] }],
+    queue: [{ name: 'intake', label: 'Intake', members: [{ type: 'position', value: 'sales_rep' }] }],
+    field: [{ name: 'lead.score', label: 'Score', type: 'number' }, { name: 'rating', label: 'Rating', type: 'text' }],
+    job: [{ name: 'lead_pull', label: 'Lead pull', pull: { mapping: 'lead_feed' } }, { name: 'sweep', label: 'Sweep' }],
+    skill: [{ name: 'lead_skill', label: 'Lead skill', context: 'lead_brief', tools: ['get_record_context'] }],
+    translation: [{ name: 'crm_zh', locale: 'zh-CN', objects: { lead: { label: '线索' } } }],
 };
 
 /**
@@ -242,7 +271,10 @@ const BUNDLE: Record<string, any> = {
 };
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
-const singular = (type: unknown): string => pluralToSingular(String(type ?? ''));
+// [#39708] The protocol reads a list under the full `/meta` URL-spelling fold
+// (`canonicalizeMetaRequestType`), the snake_case plurals included, which the
+// manifest-collection fold (`pluralToSingular`) leaves unfolded.
+const singular = (type: unknown): string => canonicalMetaUrlType(String(type ?? ''));
 
 // ── Callers ───────────────────────────────────────────────────────────────────
 
@@ -276,6 +308,12 @@ const CALLERS = {
         readableFields: ['amount'],
     },
     anonymous: { ctx: { isSystem: false, systemPermissions: [] }, holdings: [], readableFields: [] },
+    /** [#39708] Reaches every list, the platform-settings-gated datasource and external catalog lists included. */
+    'platform-admin': {
+        ctx: { userId: 'u_platform_admin', isSystem: false, systemPermissions: ['manage_metadata', 'studio.access', 'manage_platform_settings'] },
+        holdings: [],
+        readableFields: ['amount'],
+    },
     /** [#20408] A member whose field visibility could not be determined (ADR-0106 D6 tier 2). */
     undetermined: {
         ctx: { userId: 'u_undetermined', isSystem: false, systemPermissions: [] },
@@ -579,6 +617,12 @@ const TYPE_CELLS: readonly string[] = [
     'object', 'objects', 'dashboard', 'dashboards', 'page', 'action', 'dataset', 'picklist', 'flow',
     'position', 'positions', 'permission', 'permissions', 'report', 'reports', 'mapping', 'mappings',
     'form', 'forms',
+    // [#39708] Every type the `?object=` filter is ruled for: bound to one
+    // object (`META_LIST_OBJECT_BINDINGS`), [#40386] read by its items' own
+    // statements (`META_LIST_OBJECT_STATEMENTS`), or unruled
+    // (`META_LIST_OBJECT_FILTER_UNRULED`); `doc` is a refused one.
+    'ai_context', 'assignment_rule', 'data', 'knowledge_source', 'object_extension', 'seed', 'sharing_rule',
+    'tool', 'webhook', 'hook', 'agent', 'analytics_cube', 'package', 'queue', 'translation', 'field', 'job', 'skill',
     // [#20408] A segment that names no metadata type: `RestServer` refuses it
     // (`refuseUnknownMetaListType`) rather than listing an empty collection.
     'totally_invented_type',
@@ -682,7 +726,12 @@ describe('[#20320] the census axes cover every read of RestServer\'s list handle
     });
 
     it('every type a projection keys on, and every translatable type, is a census cell', () => {
-        const wanted = new Set([...derived.types, ...TRANSLATABLE_METADATA_TYPES]);
+        // [#39708] …and every type whose `?object=` filter is ruled by table, not by a literal.
+        const wanted = new Set([
+            ...derived.types, ...TRANSLATABLE_METADATA_TYPES,
+            ...Object.keys(META_LIST_OBJECT_BINDINGS), ...Object.keys(META_LIST_OBJECT_STATEMENTS),
+            ...META_LIST_OBJECT_FILTER_UNRULED,
+        ]);
         const missing = [...wanted].filter((t) => !TYPE_AXIS.has(t)).sort();
         expect(missing, 'a type the list chain treats specially that this census never lists: add a type cell (and fixtures)').toEqual([]);
     });
@@ -715,6 +764,51 @@ describe('[#20320] row A: the dispatcher lists what RestServer lists — every t
             });
         }
     }
+});
+
+/**
+ * [#39708] Every `/meta/:type` spelling the list is read under
+ * (`META_URL_TO_SINGULAR`) answers `?object=` and `?id=` as its canonical type,
+ * on both transports. Each transport folds the segment with the
+ * manifest-collection map alone, so the snake_case plurals (`sharing_rules`,
+ * `fields`, `translations`, …) reach the shared decisions unfolded; the
+ * decisions fold them through the URL-spelling contract themselves.
+ */
+describe('[#39708] every list spelling answers ?object= and ?id= as its canonical type, on both transports', () => {
+    const PROBES: ReadonlyArray<Record<string, string>> = [
+        { object: 'lead' }, { object: 'nope' }, { object: '' }, { 'object[]': 'lead' }, { id: 'x' },
+    ];
+    const across = (a: Answer) => JSON.stringify({ status: a.status, code: a.code, items: a.items });
+    const within = (a: Answer) => JSON.stringify({ status: a.status, code: a.code, items: a.items, message: a.body?.error?.message ?? a.body?.message });
+    for (const [spelling, type] of Object.entries(META_URL_TO_SINGULAR)) {
+        it(`GET /meta/${spelling} answers as GET /meta/${type}`, async () => {
+            const { dispatcher, rest } = censusPair('platform-admin');
+            const mismatches: unknown[] = [];
+            for (const query of PROBES) {
+                const d = { spelled: await dispatcher.read(`/meta/${spelling}`, query), canonical: await dispatcher.read(`/meta/${type}`, query) };
+                const r = { spelled: await rest.read(`/meta/${spelling}`, query), canonical: await rest.read(`/meta/${type}`, query) };
+                if (within(d.spelled) !== within(d.canonical) || within(r.spelled) !== within(r.canonical) || across(d.spelled) !== across(r.spelled)) {
+                    mismatches.push({ query, dispatcher: { spelled: brief(d.spelled), canonical: brief(d.canonical) }, rest: { spelled: brief(r.spelled), canonical: brief(r.canonical) } });
+                }
+            }
+            expect(mismatches).toEqual([]);
+        });
+    }
+
+    it('the reference moves: a snake_case plural narrows, refuses or stays unchanged as its type does', async () => {
+        for (const transport of ['dispatcher', 'rest'] as const) {
+            const { read } = censusPair('platform-admin')[transport];
+            expect(names((await read('/meta/sharing_rules', { object: 'lead' })).items), transport).toEqual(['share_leads']);
+            expect(names((await read('/meta/object_extensions', { object: 'case' })).items), transport).toEqual(['case_ext']);
+            expect(names((await read('/meta/ai_contexts', { object: 'lead' })).items), transport).toEqual(['lead_brief']);
+            expect(names((await read('/meta/fields', { object: 'lead' })).items), transport).toEqual(['lead.score', 'rating']);
+            expect(names((await read('/meta/translations', { object: 'lead' })).items), transport).toEqual(['crm_zh']);
+            for (const [path, query] of [['/meta/email_templates', { object: 'lead' }], ['/meta/sharing_rules', { id: 'share_leads' }], ['/meta/seeds', { object: '' }]] as const) {
+                const refused = await read(path, query);
+                expect({ status: refused.status, code: refused.code, items: refused.items }, `${transport} ${path}`).toEqual({ status: 400, code: 'VALIDATION_ERROR', items: undefined });
+            }
+        }
+    });
 });
 
 describe('[#20320] row A: the reference moves — each probe changes RestServer\'s answer for the type it targets', () => {
@@ -782,6 +876,30 @@ describe('[#20320] row A: the reference moves — each probe changes RestServer\
         // [#37086] So is a form (ADR-0159).
         const zhForms = await read('/meta/forms', {}, { 'accept-language': 'zh-CN' });
         expect(zhForms.items?.find((f: any) => f.name === 'lead.web_intake')?.label).toBe('网页登记');
+        // [#39708] `?object=` narrows every type whose items bind one object,
+        // by its own key; it is refused where the items reach no object (and
+        // on the object list), and `?id=` on every shipped type but `app`; an
+        // unruled type, and a type the platform does not ship, answer as before.
+        // [#40386] The hook, flow, api, app, permission, translation and
+        // analytics_cube lists narrow by the objects each item states in its
+        // own keys (a `'*'` hook is every object's; a statement-base cube is none's).
+        expect(names((await read('/meta/sharing_rule', { object: 'lead' })).items)).toEqual(['share_leads']);
+        expect(names((await read('/meta/tool', { object: 'lead' })).items)).toEqual(['lead_lookup']);
+        expect(names((await read('/meta/object_extension', { object: 'case' })).items)).toEqual(['case_ext']);
+        expect(names((await read('/meta/mappings', { object: 'lead' })).items)).toEqual(['lead_feed']);
+        expect((await read('/meta/action', { object: 'lead' })).items).toEqual([]);
+        for (const [path, query] of [['/meta/docs', { object: 'lead' }], ['/meta/objects', { object: 'invoice' }], ['/meta/view', { id: 'lead_all' }]] as const) {
+            const refused = await read(path, query);
+            expect({ status: refused.status, code: refused.code, items: refused.items }, path).toEqual({ status: 400, code: 'VALIDATION_ERROR', items: undefined });
+        }
+        expect(names((await read('/meta/hook', { object: 'lead' })).items)).toEqual(['on_lead', 'on_all']);
+        expect(names((await read('/meta/jobs', { object: 'lead' })).items)).toEqual(['lead_pull', 'sweep']);
+        expect(names((await read('/meta/field', { object: 'lead' })).items)).toEqual(['lead.score', 'rating']);
+        expect(names((await read('/meta/skill', { object: 'lead' })).items)).toEqual(['lead_skill']);
+        expect(names((await read('/meta/agent', { object: 'lead' })).items)).toEqual(['helper']);
+        expect(names((await read('/meta/analytics_cube', { object: 'lead' })).items)).toEqual(['lead_cube']);
+        expect(names((await read('/meta/queues', { object: 'lead' })).items)).toEqual(['intake']);
+        expect(names((await read('/meta/apps', { object: 'lead' })).items)).toEqual(['crm']);
     });
 });
 

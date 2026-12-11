@@ -54,9 +54,7 @@ export const en: TranslationData = {
         nav_account_menu_setup: { label: 'Setup' },
         nav_account_profile: { label: 'Profile' },
         nav_account_preferences: { label: 'Preferences' },
-        nav_account_notifications: { label: 'Notifications' },
         nav_account_notification_settings: { label: 'Notification Settings' },
-        nav_account_approvals: { label: 'Approvals' },
         nav_account_memberships: { label: 'My Organizations' },
         nav_account_linked: { label: 'Linked Accounts' },
         nav_account_sessions: { label: 'Active Sessions' },
@@ -114,13 +112,13 @@ export const en: TranslationData = {
         // Contributed by @objectstack/plugin-security (ADR-0146 D7): the two
         // assignment pages, `security:position-holders` and
         // `security:permission-set-assignment`.
-        nav_position_holders: { label: 'Position Holders' },
-        nav_permission_set_assignment: { label: 'Permission Set Assignment' },
+        nav_position_holders: { label: 'Position Members' },
+        nav_permission_set_assignment: { label: 'Permission Set Grants' },
 
         // Access Control
         nav_sharing_rules: { label: 'Sharing Rules' },
-        nav_record_shares: { label: 'Record Shares' },
-        nav_queues: { label: 'Queues' },
+        nav_record_shares: { label: 'Sharing Details' },
+        nav_queues: { label: 'Work Queues' },
         nav_queue_members: { label: 'Queue Members' },
         nav_assignment_rules: { label: 'Assignment Rules' },
         // `nav_sso_providers` is contributed by `@objectstack/plugin-auth` only
@@ -146,9 +144,9 @@ export const en: TranslationData = {
         nav_api_keys: { label: 'API Keys' },
         nav_access_directory: { label: 'Positions and Permissions' },
 
-        // Approvals. `nav_approvals_inbox` is the working surface (#7234); the
-        // three below it are the engine's raw tables, kept as the admin view.
-        nav_approvals_inbox: { label: 'Approvals Inbox' },
+        // Approvals: the engine's tables, kept as the admin view. The inbox left
+        // Setup for the approvals app; its key is tombstoned in
+        // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'Requests' },
         nav_approval_actions: { label: 'Action History' },
         nav_approval_delegations: { label: 'Delegations (OOO)' },
@@ -222,7 +220,6 @@ export const en: TranslationData = {
         group_overview: { label: 'Overview' },
         nav_app_builder: { label: 'App Builder' },
         nav_metadata_directory: { label: 'All Metadata Types' },
-        nav_packages: { label: 'Packages' },
         group_data_model: { label: 'Data Model' },
         nav_objects: { label: 'Objects' },
         group_ux: { label: 'User Experience' },
@@ -371,13 +368,13 @@ export const en: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: 'Cloud Connection',
-      subtitle:
+      description:
         'Connect this runtime to an ObjectStack control plane to browse your '
         + "organization's private packages and install them here.",
     },
     connect_agent: {
       label: 'Connect an AI Assistant',
-      subtitle: 'Look up data and get things done in this system from Claude, Doubao and other AI assistants.',
+      description: 'Look up data and get things done in this system from Claude, Doubao and other AI assistants.',
     },
     authorized_assistants: {
       label: 'Authorized AI Assistants',
@@ -385,11 +382,13 @@ export const en: TranslationData = {
     },
 
     // The platform's own record pages (`@objectstack/platform-objects/pages`,
-    // contributed by plugin-auth and plugin-security). Their page-level `label`
+    // contributed by plugin-auth and plugin-security; the workbench home by
+    // `@objectstack/workbench`). Their page-level `label`
     // is the only key the extractor reaches -- everything else on them is
     // authored as an inline locale map under `slots.*` (commit 5529a374e). English
     // mirrors the literal in the page metadata, as above.
     sys_user_detail: { label: 'User' },
     sys_organization_detail: { label: 'Organization' },
+    workbench_home: { label: 'Home' },
   },
 };

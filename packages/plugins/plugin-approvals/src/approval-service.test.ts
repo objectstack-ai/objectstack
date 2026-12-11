@@ -13,12 +13,24 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { APPROVAL_REVISE_NODE_TYPE, templateSlotSource } from '@objectstack/spec/automation';
 import {
   ApprovalService, ApproverDirectoryUnreadableError, REMIND_COOLDOWN_MS, ESCALATION_ENABLED_FLIP_CUTOFF_MS, SLA_ACTOR_ID,
+  slotLabelSourceOf,
 } from './approval-service.js';
+import { ApprovalActors } from './approval-service/approval-actors.js';
+import { ApproverHolders } from './approval-service/approver-holders.js';
+import { ApproverResolver } from './approval-service/approver-resolver.js';
+import { ApprovalRuns } from './approval-service/approval-runs.js';
+import { ApprovalDisplay } from './approval-service/approval-display.js';
+import { ApprovalNotifier } from './approval-service/approval-notifier.js';
+import { approvalNotice } from './approval-service/notice.js';
+import { approvalNotificationText } from './approval-notification-text.js';
+import { PLATFORM_ADMIN_ADDRESS } from './approver-address.js';
 import { bindApprovalLockHook, bindDelegationWriteGuard, unbindAllHooks } from './lifecycle-hooks.js';
 import { filterApproversWhoCanRead } from './approver-org-scope.js';
 import { celEngine } from '@objectstack/formula';
 import { SchemaRegistry, resolvePackageScopedName, type PackageScopedRefusal, type PackageScopedRegistry } from '@objectstack/objectql';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
+import { createMemoryI18n } from '@objectstack/core';
+import { ApprovalsTranslations } from './translations/index.js';
 
 // [#29604] A pass-through spy on the ADR-0105 D9 read filter, so one describe
 // below can make it reject. Every other case runs the real filter through it.
@@ -2186,6 +2198,52 @@ describe('ApprovalService (node era)', () => {
     await expect(localSvc.remind(req.id, { actorId: 'u1' }, CTX)).rejects.toThrow(/THROTTLED/);
   });
 
+  // The throttle refusal names the wait in the submitter's language: the
+  // thrown error's `userMessage` (the REST door carries it to the wire), the
+  // `message` keeping its English. The wait is counted from the newest
+  // reminder and the cool-down the throttle tests, rounded up to a minute.
+  it('remind: the throttle refusal carries the wait in the reader\'s language as its userMessage', async () => {
+    const i18n = createMemoryI18n();
+    for (const [locale, data] of Object.entries(ApprovalsTranslations)) {
+      i18n.loadTranslations(locale, data as Record<string, unknown>);
+    }
+    let nowMs = baseTime;
+    const localSvc = new ApprovalService({
+      engine: engine as any,
+      clock: { now: () => new Date(nowMs) },
+      i18nServiceSource: () => i18n,
+    });
+    const refusalOf = (requestId: string, context: any): Promise<any> =>
+      localSvc.remind(requestId, { actorId: 'u1' }, context).then(
+        () => { throw new Error('expected a refusal'); }, (err) => err);
+    const req = (await localSvc.openNodeRequest(openInput(['u9']), CTX)) as { id: string };
+    await localSvc.remind(req.id, { actorId: 'u1' }, CTX);
+
+    // 55 min 30 s after the reminder: 3 h 4 min 30 s left, read as 3 h 5 min.
+    nowMs += 55 * 60_000 + 30_000;
+    const zh = await refusalOf(req.id, { ...CTX, locale: 'zh-CN' });
+    expect(zh.message).toBe('THROTTLED: a reminder was already sent recently');
+    expect(zh.userMessage).toBe('此请求刚刚已发送过催办。3 小时 5 分钟后可再次催办。');
+    // The console sends its language tag, which the bundle answers too.
+    expect((await refusalOf(req.id, { ...CTX, locale: 'zh-Hans' })).userMessage)
+      .toBe('此请求刚刚已发送过催办。3 小时 5 分钟后可再次催办。');
+    // CONTROL: an English reader, and a caller who asked in no language.
+    const english = 'A reminder for this request was already sent recently. You can send the next one in 3 h 5 min.';
+    expect((await refusalOf(req.id, { ...CTX, locale: 'en' })).userMessage).toBe(english);
+    expect((await refusalOf(req.id, CTX)).userMessage).toBe(english);
+
+    // On the hour, and under one: whole hours, then minutes alone.
+    nowMs = baseTime + REMIND_COOLDOWN_MS - 2 * 60 * 60_000;
+    expect((await refusalOf(req.id, CTX)).userMessage)
+      .toBe('A reminder for this request was already sent recently. You can send the next one in 2 h.');
+    nowMs = baseTime + REMIND_COOLDOWN_MS - 1;
+    expect((await refusalOf(req.id, { ...CTX, locale: 'zh-CN' })).userMessage)
+      .toBe('此请求刚刚已发送过催办。1 分钟后可再次催办。');
+    // The cool-down over, the reminder goes out.
+    nowMs = baseTime + REMIND_COOLDOWN_MS;
+    await expect(localSvc.remind(req.id, { actorId: 'u1' }, CTX)).resolves.toMatchObject({ request: { id: req.id } });
+  });
+
   it('remind: only the submitter may nudge', async () => {
     const req = await svc.openNodeRequest(openInput(['u9']), CTX);
     await expect(svc.remind(req.id, { actorId: 'u9' }, { positions: [], permissions: [] } as any))
@@ -2245,6 +2303,20 @@ describe('ApprovalService (node era)', () => {
     expect(acts.at(-1)).toMatchObject({ action: 'approve', actor_id: 'u9', comment: 'Via action link' });
     // replay
     expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: false, reason: 'consumed' });
+  });
+
+  it('[ruling 6271152775] redeem: the decision names the person in the request\'s organization, with no permission arrays beside them', async () => {
+    // A `runAs:'user'` consumer keeps carried arrays verbatim, so empty ones
+    // would leave it on the member baseline instead of the person's own grants.
+    svc.attachAutomation({ async resume() { /* noop */ } });
+    const { id: reqId } = (await svc.openNodeRequest(openInput(['u9']), CTX)) as { id: string };
+    const { approve } = await svc.issueActionTokens(reqId, 'u9');
+    const decide = vi.spyOn(svc, 'decide');
+    expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true, action: 'approve' });
+    expect(decide).toHaveBeenCalledTimes(1);
+    // And the request's organization, so that consumer resolves the person in it.
+    expect(engine._tables['sys_approval_request'].find((r: any) => r.id === reqId)?.organization_id).toBe('t1');
+    expect(decide.mock.calls[0][2]).toEqual({ isSystem: true, userId: 'u9', tenantId: 't1' });
   });
 
   it('redeem: a reject records the reason typed on the confirm page as its comment', async () => {
@@ -5663,8 +5735,12 @@ describe('ApprovalService — authorizeSchemaRead delegate (ADR-0106, decision 6
     expect(probes).toHaveBeenCalledTimes(2);
     expect(probes.mock.calls[1][1]).toBe('t1');
     // The override holder's unrestricted view (the door's `null`) needs no probe.
-    const override = vi.spyOn(svc as any, 'isOverrideActor').mockReturnValueOnce(true);
+    // The gate lives on the service's one `ApprovalActors`; u5 is party to
+    // nothing, so the `true` below is the spy's answer and proves the door asks
+    // that instance (the positive control for this seam).
+    const override = vi.spyOn((svc as any).actors, 'isOverrideActor').mockReturnValueOnce(true);
     expect(await svc.authorizeSchemaRead('sys_approval_request', as('u5'))).toBe(true);
+    expect(override).toHaveBeenCalledTimes(1);
     expect(override).toHaveBeenCalledWith(expect.anything(), 't1');
     expect(probes).toHaveBeenCalledTimes(2);
   });
@@ -6033,7 +6109,7 @@ describe('ApprovalService — "My Pending" position addresses (#21350)', () => {
     let admittedCount = 0;
     for (const positions of POSITION_SETS) {
       for (const named of NAMED.concat(['position:7', 'role:7'])) {
-        const admitted = await (svc as any).resolveActor(named, holding('u_caller', positions)).then(
+        const admitted = await (svc as any).actors.resolveActor(named, holding('u_caller', positions)).then(
           (actor: string) => { expect(actor).toBe(named); return true; },
           (err: Error) => { expect(err.message).toMatch(/^FORBIDDEN: cannot act as /); return false; },
         );
@@ -6103,7 +6179,7 @@ describe('ApprovalService — every slot reader takes the acting addresses (#213
   /** `can_act` as `attachViewers` serves it to `ctx` — for a caller the participant gate hides it from too. */
   const servedCanAct = async (svc: ApprovalService, row: any, ctx: any) => {
     const copy = { ...row };
-    (svc as any).attachViewers([copy], ctx, await (svc as any).actingCaller(ctx));
+    (svc as any).attachViewers([copy], ctx, await (svc as any).actors.actingCaller(ctx));
     return copy.viewer.can_act as boolean;
   };
 
@@ -6355,7 +6431,7 @@ describe('ApprovalService — the `role:` arm retired; the override decides what
   /** `can_act` as `attachViewers` serves it — for a caller the participant gate hides the request from too. */
   const servedCanAct = async (svc: ApprovalService, row: any, ctx: any) => {
     const copy = { ...row };
-    (svc as any).attachViewers([copy], ctx, await (svc as any).actingCaller(ctx));
+    (svc as any).attachViewers([copy], ctx, await (svc as any).actors.actingCaller(ctx));
     return copy.viewer.can_act as boolean;
   };
 
@@ -7568,5 +7644,991 @@ describe('ApprovalService — pending_approver_origins names the queue or positi
       expect(row.pending_approver_origins).toEqual({ u_d: ['queue:support'] });
       expect(row.pending_approver_origin_labels).toBeUndefined();
     });
+  });
+});
+
+// ── ApprovalActors: who the caller is, and when a request's SLA falls due ──
+//
+// `approval-service/approval-actors.ts`. The service builds one and asks it from
+// every door, so these pins drive the module through the service: the service
+// holds exactly one instance and its doors route through THAT instance —
+// breaking a method on it changes what the door answers (the positive controls
+// for every test that overrides or spies on the module); the
+// platform-administrator standing is asked once per request context and user;
+// the late-bound tenancy posture is read when the module asks, so a provider
+// attached after construction (`attachTenancyPosture`) is the one in force; and
+// the read of a caller's own account stays on the service (it reads as the
+// system), reached through the `accountEmail` callback.
+describe('ApprovalActors — the service\'s one actors module', () => {
+  const ALICE = { userId: 'alice', tenantId: 't1', positions: [], permissions: [] } as any;
+  const BOB = { userId: 'bob', tenantId: 't1', positions: [], permissions: [] } as any;
+  /** Authenticated, party to nothing. */
+  const STRANGER = { userId: 'u5', tenantId: 't1', positions: [], permissions: [] } as any;
+  /** A tenant administrator by posture (ADR-0095 D3). */
+  const TENANT_ADMIN = { userId: 'tadmin', tenantId: 't1', positions: [], permissions: [], posture: 'TENANT_ADMIN' } as any;
+
+  const build = (extra: Record<string, unknown> = {}) => {
+    const engine = makeFakeEngine();
+    for (const row of engine._tables['sys_user']) row.email = `${row.id}@example.com`;
+    let n = 0;
+    const svc = new ApprovalService({
+      engine: engine as any,
+      clock: { now: () => new Date(Date.parse('2026-01-15T10:00:00Z') + (n++) * 1000) },
+      ...extra,
+    });
+    const reads = vi.spyOn(engine, 'find');
+    return { engine, svc, reads, actors: (svc as any).actors as ApprovalActors };
+  };
+  /** A request submitted by alice, pending on bob. */
+  const open = async (svc: ApprovalService, recordId = 'opp1') =>
+    (await svc.openNodeRequest(openInput(['bob'], { recordId, runId: `run_${recordId}`, record: { id: recordId } }), ALICE)) as { id: string };
+
+  it('the service holds exactly one instance for its lifetime', () => {
+    const { svc, actors } = build();
+    expect(actors).toBeInstanceOf(ApprovalActors);
+    expect((svc as any).actors).toBe(actors);
+  });
+
+  describe('platformAdminStanding — one read per request context and user', () => {
+    it('answers a repeated ask on the same context from the memo, with no second read', async () => {
+      const { reads, actors } = build();
+      const ctx = { ...BOB };
+      const before = reads.mock.calls.length;
+      expect(await actors.platformAdminStanding(ctx, 'bob')).toBe(false);
+      const cost = reads.mock.calls.length - before;
+      expect(cost, 'the standing is read from the stored rows').toBeGreaterThan(0);
+      expect(await actors.platformAdminStanding(ctx, 'bob')).toBe(false);
+      expect(reads.mock.calls.length - before).toBe(cost);
+    });
+
+    it('reads again for a new context, and for another user on the same context', async () => {
+      const { reads, actors } = build();
+      const ctx = { ...BOB };
+      await actors.platformAdminStanding(ctx, 'bob');
+      const afterFirst = reads.mock.calls.length;
+      await actors.platformAdminStanding({ ...BOB }, 'bob');
+      const afterNewContext = reads.mock.calls.length;
+      expect(afterNewContext).toBeGreaterThan(afterFirst);
+      await actors.platformAdminStanding(ctx, 'alice');
+      expect(reads.mock.calls.length).toBeGreaterThan(afterNewContext);
+    });
+
+    it('is shared by the module\'s readers: actingCaller, then resolveActor naming the platform slot, read it once', async () => {
+      const { reads, actors } = build();
+      const ctx = { ...BOB };
+      await actors.actingCaller(ctx);
+      const afterCaller = reads.mock.calls.length;
+      // `platform_admin:*` is admitted only through the standing, which the memo
+      // answers; a name without `@` reads no account either.
+      await expect(actors.resolveActor('platform_admin:*', ctx)).rejects.toThrow(/^FORBIDDEN: cannot act as /);
+      expect(reads.mock.calls.length).toBe(afterCaller);
+    });
+
+    it('answers false with no read for no user', async () => {
+      const { reads, actors } = build();
+      const before = reads.mock.calls.length;
+      expect(await actors.platformAdminStanding({ ...BOB }, '')).toBe(false);
+      expect(reads.mock.calls.length).toBe(before);
+    });
+  });
+
+  describe('the tenancy posture is read when the module asks', () => {
+    it('a posture attached after construction takes effect: a tenant admin loses an organization-less request behind a wall', () => {
+      const { svc, actors } = build();
+      // No posture: no wall, so the tenant admin administers it.
+      expect(actors.isOverrideActor(TENANT_ADMIN, null)).toBe(true);
+      svc.attachTenancyPosture(() => 'isolated');
+      expect(actors.organizationWallStands()).toBe(true);
+      expect(actors.isOverrideActor(TENANT_ADMIN, null)).toBe(false);
+      svc.attachTenancyPosture(() => 'single');
+      expect(actors.organizationWallStands()).toBe(false);
+      expect(actors.isOverrideActor(TENANT_ADMIN, null)).toBe(true);
+    });
+
+    it('replaces a provider given at construction', () => {
+      const { svc, actors } = build({ tenancyPosture: () => 'group' });
+      expect(actors.isOverrideActor(TENANT_ADMIN, null)).toBe(false);
+      svc.attachTenancyPosture(() => undefined);
+      expect(actors.isOverrideActor(TENANT_ADMIN, null)).toBe(true);
+    });
+  });
+
+  describe('the caller\'s account is read on the service, through the accountEmail callback', () => {
+    it('admits an actor named by the caller\'s own account email, and refuses another person\'s', async () => {
+      const { actors } = build();
+      expect(await actors.resolveActor('bob@example.com', BOB)).toBe('bob@example.com');
+      await expect(actors.resolveActor('bob@example.com', STRANGER)).rejects.toThrow(/^FORBIDDEN: cannot act as /);
+    });
+
+    it('serves the submitter\'s slots from the account read, and none when the step does not exclude them', async () => {
+      const { actors } = build();
+      expect(await actors.submitterSlots('bob')).toEqual(['bob', 'bob@example.com']);
+      expect(await actors.excludedSubmitterSlots({ excludeSubmitter: true }, 'bob')).toEqual(['bob', 'bob@example.com']);
+      expect(await actors.excludedSubmitterSlots({}, 'bob')).toEqual([]);
+      expect(await actors.submitterSlots(null)).toEqual([]);
+    });
+
+    it('asks the service on every call (positive control: replacing the service\'s read changes the module\'s answer)', async () => {
+      const { svc, actors } = build();
+      (svc as any).callerAccountEmail = async () => 'planted@example.com';
+      expect(await actors.submitterSlots('bob')).toEqual(['bob', 'planted@example.com']);
+      expect((await actors.actingCaller(BOB))?.email).toBe('planted@example.com');
+    });
+  });
+
+  describe('the doors route through the one instance (positive controls)', () => {
+    it('isOverrideActor: overriding it on the module admits a stranger at decideNode; the real gate refuses them', async () => {
+      const { svc, actors } = build();
+      const refused = await open(svc, 'opp_refused');
+      // A party to nothing is not even shown the request.
+      await expect(svc.decideNode(refused.id, { decision: 'approve', actorId: 'u5' }, STRANGER)).rejects.toThrow(/^REQUEST_NOT_FOUND: /);
+      const admitted = await open(svc, 'opp_admitted');
+      (actors as any).isOverrideActor = () => true;
+      const out = await svc.decideNode(admitted.id, { decision: 'approve', actorId: 'u5' }, STRANGER);
+      expect(out.request.status).toBe('approved');
+    });
+
+    it('resolveActor: a refusal planted on the module is the door\'s answer', async () => {
+      const { svc, actors } = build();
+      const req = await open(svc);
+      (actors as any).resolveActor = async () => { throw new Error('FORBIDDEN: planted on the module'); };
+      await expect(svc.decideNode(req.id, { decision: 'approve', actorId: 'bob' }, BOB)).rejects.toThrow('FORBIDDEN: planted on the module');
+    });
+
+    it('takenSlot: a module that finds no slot refuses the pending approver at decideNode', async () => {
+      const { svc, actors } = build();
+      const req = await open(svc);
+      (actors as any).takenSlot = async () => undefined;
+      await expect(svc.decideNode(req.id, { decision: 'approve', actorId: 'bob' }, BOB)).rejects.toThrow(/^FORBIDDEN/);
+      expect((await svc.getRequest(req.id, ALICE))?.status).toBe('pending');
+    });
+
+    it('projectWorkingTimeDue and actingCaller: a request read asks the module', async () => {
+      const { svc, actors } = build();
+      const req = await open(svc);
+      const due = vi.spyOn(actors, 'projectWorkingTimeDue');
+      const callers = vi.spyOn(actors, 'actingCaller');
+      expect((await svc.getRequest(req.id, ALICE))?.id).toBe(req.id);
+      expect(due).toHaveBeenCalledTimes(1);
+      expect(callers).toHaveBeenCalled();
+    });
+  });
+});
+
+// ── ApproverHolders: who holds a group an approver names ──
+//
+// `approval-service/approver-holders.ts`. The service builds one, hands it its
+// own system context, and asks it wherever a slot expands, so these pins drive
+// the module through the service: the service holds exactly one instance and
+// its expansions route through THAT instance (breaking a method on it changes
+// what the door answers, the positive control for every test that calls the
+// module through the service); every holder read carries the service's own
+// system context, passed in rather than declared again; and the late-bound
+// queue service is read when the module asks, so a slot filled after
+// construction is the one in force.
+describe('ApproverHolders — the service\'s one holders module', () => {
+  const build = (extra: Record<string, unknown> = {}) => {
+    const engine = makeFakeEngine();
+    let n = 0;
+    const svc = new ApprovalService({
+      engine: engine as any,
+      clock: { now: () => new Date(Date.parse('2026-01-15T10:00:00Z') + (n++) * 1000) },
+      ...extra,
+    });
+    return { engine, svc, holders: (svc as any).holders as ApproverHolders };
+  };
+  const open = (approvers: any[], recordId = 'opp1') => ({
+    ...openInput([], { recordId, runId: `run_${recordId}`, record: { id: recordId } }),
+    config: { approvers, behavior: 'first_response' as const, lockRecord: false },
+  });
+
+  it('the service holds exactly one instance for its lifetime, and another service holds its own', () => {
+    const { svc, holders } = build();
+    expect(holders).toBeInstanceOf(ApproverHolders);
+    expect((svc as any).holders).toBe(holders);
+    expect(build().holders).not.toBe(holders);
+  });
+
+  it('every holder read carries the service\'s own system context, the same object its other reads pass', async () => {
+    const { engine, svc, holders } = build();
+    engine._tables['sys_team'] = [{ id: 'tm1', organization_id: 't1' }];
+    engine._tables['sys_team_member'] = [{ id: 'm1', team_id: 'tm1', user_id: 'alice' }];
+    engine._tables['sys_member'] = [{ id: 's1', user_id: 'alice', organization_id: 't1' }];
+    engine._tables['sys_business_unit'] = [{ id: 'bu1', organization_id: 't1', active: true }];
+    engine._tables['sys_business_unit_member'] = [{ id: 'bm1', business_unit_id: 'bu1', user_id: 'bob', organization_id: 't1' }];
+    expect(await holders.expandTeamUsers('tm1', 't1')).toEqual(['alice']);
+    expect(await holders.expandBusinessUnitUsers('bu1', 't1')).toEqual(['bob']);
+    const holderReads = engine._finds.filter((f) => /^sys_(team|team_member|member|business_unit|business_unit_member)$/.test(f.object));
+    expect(holderReads.map((f) => f.object)).toEqual(
+      expect.arrayContaining(['sys_team', 'sys_team_member', 'sys_member', 'sys_business_unit', 'sys_business_unit_member']),
+    );
+    // A read the service still makes itself with its system context: the caller's account email.
+    const before = engine._finds.length;
+    await (svc as any).callerAccountEmail('alice');
+    const own = engine._finds.slice(before).find((f) => f.object === 'sys_user')!.options.context;
+    expect(own).toBeDefined();
+    for (const read of holderReads) expect(read.options.context).toBe(own);
+  });
+
+  it('the position, tier, manager, administrator and reassign-target reads carry that same context', async () => {
+    const { engine, svc, holders } = build();
+    putAccounts(engine, { id: 'carol', manager_id: 'alice' });
+    engine._tables['sys_member'] = [
+      { id: 's1', user_id: 'alice', organization_id: 't1', role: 'admin' },
+      { id: 's2', user_id: 'bob', organization_id: 't1', role: 'member' },
+    ];
+    engine._tables['sys_user_position'] = [{ id: 'up1', position: 'cfo', user_id: 'bob', organization_id: 't1' }];
+    const readsOf = async (call: () => Promise<unknown>, expected: unknown) => {
+      const at = engine._finds.length;
+      expect(await call()).toEqual(expected);
+      return engine._finds.slice(at);
+    };
+    const moved = [
+      ...await readsOf(() => holders.lookupManager('carol', 't1'), 'alice'),
+      ...await readsOf(() => holders.expandPositionUsers('cfo', 't1'), ['bob']),
+      ...await readsOf(() => holders.expandMembershipTierUsers('admin', 't1'), ['alice']),
+      ...await readsOf(() => holders.reassignTargetRefusal('bob', 't1'), undefined),
+      // The membership read the administrator probe makes itself; the grant
+      // resolution it then asks per member reads through its own door.
+      ...(await readsOf(() => holders.organizationAdministrators('t1'), { ids: [] })).slice(0, 1),
+    ];
+    expect(moved.map((f) => f.object)).toEqual([
+      'sys_user', 'sys_member',
+      'sys_user_position', 'sys_member',
+      'sys_member',
+      'sys_user', 'sys_member',
+      'sys_member',
+    ]);
+    const before = engine._finds.length;
+    await (svc as any).callerAccountEmail('alice');
+    const own = engine._finds.slice(before).find((f) => f.object === 'sys_user')!.options.context;
+    expect(own).toBeDefined();
+    for (const read of moved) expect(read.options.context).toBe(own);
+  });
+
+  describe('the queue service is read when the module asks', () => {
+    it('a queue service put in the service\'s slot after construction is the one the module expands through', async () => {
+      const { svc, holders } = build();
+      expect(holders.queueSource()).toBeUndefined();
+      expect(await holders.expandQueueUsers('billing', 't1')).toEqual([]);
+      (svc as any).ownershipQueues = () => ({ expandMembers: async (name: string) => (name === 'billing' ? ['carol'] : []) });
+      expect(await holders.expandQueueUsers('billing', 't1')).toEqual(['carol']);
+      const req = await svc.openNodeRequest(open([{ type: 'queue', value: 'billing' }]), CTX) as any;
+      expect(req.pending_approvers).toEqual(['carol']);
+    });
+
+    it('replaces a queue service given at construction, and a slot whose service throws expands to nobody', async () => {
+      const { svc, holders } = build({ ownershipQueues: () => ({ expandMembers: async () => ['dave'] }) });
+      expect(await holders.expandQueueUsers('billing', 't1')).toEqual(['dave']);
+      (svc as any).ownershipQueues = () => ({ expandMembers: async () => ['u9'] });
+      expect(await holders.expandQueueUsers('billing', 't1')).toEqual(['u9']);
+      (svc as any).ownershipQueues = () => { throw new Error('not registered yet'); };
+      expect(holders.queueSource()).toBeUndefined();
+    });
+  });
+
+  describe('the expansions route through the one instance (positive controls)', () => {
+    it('expandTeamUsers: a slate planted on the module is the team approver\'s slate at openNodeRequest', async () => {
+      const { engine, svc, holders } = build();
+      engine._tables['sys_team_member'] = [{ id: 'm1', team_id: 'tm1', user_id: 'alice' }];
+      const real = await svc.openNodeRequest(open([{ type: 'team', value: 'tm1' }], 'opp_real'), CTX) as any;
+      expect(real.pending_approvers).toEqual(['alice']);
+      (holders as any).expandTeamUsers = async () => ['bob'];
+      const planted = await svc.openNodeRequest(open([{ type: 'team', value: 'tm1' }], 'opp_planted'), CTX) as any;
+      expect(planted.pending_approvers).toEqual(['bob']);
+    });
+
+    it('expandBusinessUnitUsers: a slate planted on the module is the department approver\'s slate', async () => {
+      const { svc, holders } = build();
+      const unstaffed = await svc.openNodeRequest(open([{ type: 'department', value: 'bu1' }], 'opp_real'), CTX) as any;
+      expect(unstaffed.pending_approvers).toEqual(['department:bu1']);
+      (holders as any).expandBusinessUnitUsers = async () => ['carol'];
+      const planted = await svc.openNodeRequest(open([{ type: 'department', value: 'bu1' }], 'opp_planted'), CTX) as any;
+      expect(planted.pending_approvers).toEqual(['carol']);
+    });
+
+    it('readHoldersToCompletion: a position approver\'s slate is read through the module\'s one walk, assignments then tier', async () => {
+      const { engine, svc, holders } = build();
+      engine._tables['sys_user_position'] = [{ id: 'up1', position: 'sales_manager', user_id: 'alice', organization_id: 't1' }];
+      const real = await svc.openNodeRequest(open([{ type: 'position', value: 'sales_manager' }], 'opp_real'), CTX) as any;
+      expect(real.pending_approvers).toEqual(['alice']);
+      const asked: string[] = [];
+      (holders as any).readHoldersToCompletion = async (object: string) => { asked.push(object); return ['dave']; };
+      const planted = await svc.openNodeRequest(open([{ type: 'position', value: 'sales_manager' }], 'opp_planted'), CTX) as any;
+      expect(planted.pending_approvers).toEqual(['dave']);
+      expect(asked).toEqual(['sys_user_position', 'sys_member']);
+    });
+
+    it('expandPositionUsers and expandMembershipTierUsers: slates planted on the module are the position and tier approvers\' slates', async () => {
+      const { svc, holders } = build();
+      const tier = await svc.openNodeRequest(open([{ type: 'org_membership_level', value: 'admin' }], 'opp_tier_real'), CTX) as any;
+      expect(tier.pending_approvers).toEqual(['org_membership_level:admin']);
+      // The position expansion's tier limb is the module's own method: one
+      // planted there reaches a position approver too.
+      (holders as any).expandMembershipTierUsers = async () => ['carol'];
+      const viaTier = await svc.openNodeRequest(open([{ type: 'position', value: 'cfo' }], 'opp_tier_limb'), CTX) as any;
+      expect(viaTier.pending_approvers).toEqual(['carol']);
+      const tierPlanted = await svc.openNodeRequest(open([{ type: 'org_membership_level', value: 'admin' }], 'opp_tier_planted'), CTX) as any;
+      expect(tierPlanted.pending_approvers).toEqual(['carol']);
+      (holders as any).expandPositionUsers = async () => ['bob'];
+      const position = await svc.openNodeRequest(open([{ type: 'position', value: 'cfo' }], 'opp_position_planted'), CTX) as any;
+      expect(position.pending_approvers).toEqual(['bob']);
+      expect(await (svc as any).decisionOutputValueRefusal('position', 'cfo', 't1')).toBeUndefined();
+    });
+
+    it('lookupManager and managerIsProvablyOutsideOrg: a manager approver\'s slate is decided by the module', async () => {
+      const { engine, svc, holders } = build();
+      putAccounts(engine, { id: 'carol', manager_id: 'alice' });
+      const manager = (recordId: string) => ({
+        ...open([{ type: 'manager', value: 'owner_id' }], recordId),
+        record: { id: recordId, owner_id: 'carol' },
+      });
+      const real = await svc.openNodeRequest(manager('opp_real'), CTX) as any;
+      expect(real.pending_approvers).toEqual(['alice']);
+      // The screen the lookup asks is the module's own method.
+      (holders as any).managerIsProvablyOutsideOrg = async () => true;
+      const screened = await svc.openNodeRequest(manager('opp_screened'), CTX) as any;
+      expect(screened.pending_approvers).not.toContain('alice');
+      (holders as any).lookupManager = async () => 'bob';
+      const planted = await svc.openNodeRequest(manager('opp_planted'), CTX) as any;
+      expect(planted.pending_approvers).toEqual(['bob']);
+    });
+
+    it('organizationAdministrators: an empty slate under admin_rescue opens on the administrators the module names', async () => {
+      const { svc, holders } = build();
+      const empty = (recordId: string) => ({ ...open([{ type: 'position', value: 'nobody_holds' }], recordId), organizationId: 't1' });
+      const real = await svc.openNodeRequest(empty('opp_real'), CTX) as any;
+      expect(real.pending_approvers).not.toContain('u2');
+      const asked: unknown[] = [];
+      (holders as any).organizationAdministrators = async (org: unknown) => { asked.push(org); return { ids: ['u2'] }; };
+      const planted = await svc.openNodeRequest(empty('opp_planted'), CTX) as any;
+      expect(planted.pending_approvers).toEqual(['u2']);
+      expect(asked).toEqual(['t1']);
+    });
+
+    it('reassignTargetRefusal: a user decision output and a reassign target are judged by the module', async () => {
+      const { svc, holders } = build();
+      const refusal = (value: string) => (svc as any).decisionOutputValueRefusal('user', value, 't1');
+      expect(await refusal('ghost')).toBe('names no user');
+      await expect((svc as any).assertReassignTargetResolves('ghost', 't1')).rejects.toThrow(/^VALIDATION_FAILED:/);
+      (holders as any).reassignTargetRefusal = async () => undefined;
+      expect(await refusal('ghost')).toBeUndefined();
+      await expect((svc as any).assertReassignTargetResolves('ghost', 't1')).resolves.toBeUndefined();
+    });
+
+    it('readTeamRow and businessUnitIsLive: a decision output\'s team and department are checked through the module', async () => {
+      const { svc, holders } = build();
+      const refusal = (kind: string, value: string) => (svc as any).decisionOutputValueRefusal(kind, value, 't1');
+      expect(await refusal('team', 'tm1')).toBe('names no team');
+      expect(await refusal('department', 'bu1')).toBe('names no active department in this request\'s organization');
+      (holders as any).readTeamRow = async () => ({ id: 'tm1', organization_id: 't1' });
+      (holders as any).businessUnitIsLive = async () => true;
+      expect(await refusal('team', 'tm1')).toBeUndefined();
+      expect(await refusal('department', 'bu1')).toBeUndefined();
+      (holders as any).readTeamRow = async () => ({ id: 'tm1', organization_id: 't2' });
+      expect(await refusal('team', 'tm1')).toBe('is a team of another organization');
+    });
+  });
+});
+
+// ── ApproverResolver: who an approver slot resolves to, around the group reads ──
+//
+// `approval-service/approver-resolver.ts`. The service builds one over its one
+// `ApproverHolders`, hands it its own system context and its tenancy-posture
+// slot, and asks it wherever a slate is resolved, so these pins drive the
+// module through the service: the service holds exactly one instance; the
+// resolver asks the service's one holders instance, never one of its own; the
+// late-bound posture is read when the module asks; the delegation read carries
+// the service's own system context; and the slate routes through THAT instance
+// (breaking a method on it changes what the door answers, the positive control
+// for every test that calls the module through the service).
+describe('ApproverResolver — the service\'s one resolver module', () => {
+  const NOW = Date.parse('2026-01-15T10:00:00Z');
+  const build = (extra: Record<string, unknown> = {}) => {
+    const engine = makeFakeEngine();
+    let n = 0;
+    const svc = new ApprovalService({
+      engine: engine as any,
+      clock: { now: () => new Date(NOW + (n++) * 1000) },
+      ...extra,
+    });
+    return {
+      engine, svc,
+      resolver: (svc as any).resolver as ApproverResolver,
+      holders: (svc as any).holders as ApproverHolders,
+    };
+  };
+  const open = (approvers: any[], recordId = 'opp1') => ({
+    ...openInput([], { recordId, runId: `run_${recordId}`, record: { id: recordId } }),
+    config: { approvers, behavior: 'first_response' as const, lockRecord: false },
+  });
+
+  it('the service holds exactly one instance for its lifetime, and another service holds its own', () => {
+    const { svc, resolver } = build();
+    expect(resolver).toBeInstanceOf(ApproverResolver);
+    expect((svc as any).resolver).toBe(resolver);
+    expect(build().resolver).not.toBe(resolver);
+  });
+
+  it('asks the service\'s one holders instance: a slate planted there is an expression approver\'s resolveAs slate', async () => {
+    const { svc, resolver, holders } = build();
+    expect((resolver as any).holders).toBe(holders);
+    const dept = (recordId: string) => open([{ type: 'expression', value: "'bu1'", resolveAs: 'department' }], recordId);
+    const unstaffed = await svc.openNodeRequest(dept('opp_real'), CTX) as any;
+    expect(unstaffed.pending_approvers).toEqual(['department:bu1']);
+    (holders as any).expandBusinessUnitUsers = async () => ['carol'];
+    const planted = await svc.openNodeRequest(dept('opp_planted'), CTX) as any;
+    expect(planted.pending_approvers).toEqual(['carol']);
+  });
+
+  it('reads the tenancy posture when the module asks, so a provider attached after construction is the one in force', async () => {
+    const { svc, resolver } = build();
+    expect(resolver.orgScopeDeps.posture?.()).toBeUndefined();
+    svc.attachTenancyPosture(() => 'isolated');
+    expect(resolver.orgScopeDeps.posture?.()).toBe('isolated');
+    await expect(resolver.directoryOrgFor({ type: 'position', organization: '$parent' }, 't1')).rejects.toThrow(/'isolated'/);
+    svc.attachTenancyPosture(() => 'single');
+    await expect(resolver.directoryOrgFor({ type: 'position', organization: '$parent' }, 't1')).rejects.toThrow(/'single'/);
+    // Absent a declaration, the request's own organization, with no read.
+    expect(await resolver.directoryOrgFor({ type: 'position' }, 't1')).toBe('t1');
+  });
+
+  it('the delegation read carries the service\'s own system context, the object its own reads and the holders\' reads pass', async () => {
+    const { engine, svc, resolver, holders } = build();
+    const at = engine._finds.length;
+    await (svc as any).callerAccountEmail('alice');
+    const own = engine._finds.slice(at).find((f) => f.object === 'sys_user')!.options.context;
+    expect(own).toBeDefined();
+    const before = engine._finds.length;
+    expect(await resolver.lookupActiveDelegation('alice', NOW, 't1')).toBeNull();
+    const reads = engine._finds.slice(before);
+    expect(reads.map((f) => f.object)).toEqual(['sys_approval_delegation']);
+    expect(reads[0].options.context).toBe(own);
+    expect((holders as any).systemContext).toBe(own);
+  });
+
+  describe('the slate routes through the one instance (positive controls)', () => {
+    it('applyOooDelegation and lookupActiveDelegation: a route planted on the module is the user approver\'s slate', async () => {
+      const { svc, resolver } = build();
+      const real = await svc.openNodeRequest(open([{ type: 'user', value: 'u1' }], 'opp_real'), CTX) as any;
+      expect(real.pending_approvers).toEqual(['u1']);
+      // The delegation the walk asks is the module's own method.
+      (resolver as any).lookupActiveDelegation = async (id: string) => (id === 'u1' ? { delegate_id: 'bob', reason: null } : null);
+      const delegated = await svc.openNodeRequest(open([{ type: 'user', value: 'u1' }], 'opp_delegated'), CTX) as any;
+      expect(delegated.pending_approvers).toEqual(['bob']);
+      (resolver as any).applyOooDelegation = async () => ['carol'];
+      const planted = await svc.openNodeRequest(open([{ type: 'user', value: 'u1' }], 'opp_planted'), CTX) as any;
+      expect(planted.pending_approvers).toEqual(['carol']);
+    });
+
+    it('namesNoAccount: a user the module says no account carries adds no slot', async () => {
+      const { svc, resolver } = build();
+      const pair = (recordId: string) => open([{ type: 'user', value: 'u1' }, { type: 'user', value: 'u2' }], recordId);
+      const real = await svc.openNodeRequest(pair('opp_real'), CTX) as any;
+      expect(real.pending_approvers).toEqual(['u1', 'u2']);
+      (resolver as any).namesNoAccount = async (value: string) => value === 'u1';
+      const planted = await svc.openNodeRequest(pair('opp_planted'), CTX) as any;
+      expect(planted.pending_approvers).toEqual(['u2']);
+    });
+
+    it('resolveExpressionApprovers: slots planted on the module are the expression approver\'s slate', async () => {
+      const { svc, resolver } = build();
+      const expr = (recordId: string) => open([{ type: 'expression', value: "'u1'" }], recordId);
+      const real = await svc.openNodeRequest(expr('opp_real'), CTX) as any;
+      expect(real.pending_approvers).toEqual(['u1']);
+      (resolver as any).resolveExpressionApprovers = async () => ({ slots: [{ id: 'dave' }], raw: ['dave'] });
+      const planted = await svc.openNodeRequest(expr('opp_planted'), CTX) as any;
+      expect(planted.pending_approvers).toEqual(['dave']);
+    });
+
+    it('directoryOrgFor: the organization the module names is the one a position approver is expanded in', async () => {
+      const { svc, resolver, holders } = build();
+      const asked: unknown[] = [];
+      (holders as any).expandPositionUsers = async (_name: string, org: unknown) => { asked.push(org); return []; };
+      await svc.openNodeRequest({ ...open([{ type: 'position', value: 'cfo' }], 'opp_real'), organizationId: 't1' }, CTX);
+      (resolver as any).directoryOrgFor = async () => 't1';
+      await svc.openNodeRequest({ ...open([{ type: 'position', value: 'cfo' }], 'opp_same'), organizationId: 't1' }, CTX);
+      (resolver as any).directoryOrgFor = async () => 'org_planted';
+      await svc.openNodeRequest({ ...open([{ type: 'position', value: 'cfo' }], 'opp_planted'), organizationId: 't1' }, CTX);
+      expect(asked).toEqual(['t1', 't1', 'org_planted']);
+    });
+
+    it('the two slot warnings are the module\'s: a platform-slot route and a failed department read', async () => {
+      const { svc, resolver, holders } = build();
+      const platform: unknown[][] = [];
+      const failed: unknown[][] = [];
+      (resolver as any).warnPlatformSlotNotOpened = (...args: unknown[]) => { platform.push(args); };
+      (resolver as any).warnExpansionFailed = (...args: unknown[]) => { failed.push(args); };
+      (resolver as any).applyOooDelegation = async () => [PLATFORM_ADMIN_ADDRESS];
+      await svc.openNodeRequest(open([{ type: 'user', value: 'u1' }], 'opp_platform'), CTX);
+      expect(platform).toEqual([['user', 0]]);
+      (holders as any).expandBusinessUnitUsers = async () => { throw new Error('directory down'); };
+      await svc.openNodeRequest(open([{ type: 'department', value: 'bu1' }], 'opp_failed'), CTX);
+      expect(failed.map((args) => args.slice(0, 2))).toEqual([['department', 'bu1']]);
+    });
+
+    it('expandApprovers and resolveApproverSpec are the module\'s: the service carries neither, and the slate the module expands is the one a request opens on', async () => {
+      const { svc, resolver } = build();
+      expect((svc as any).expandApprovers).toBeUndefined();
+      expect((svc as any).resolveApproverSpec).toBeUndefined();
+      const real = await svc.openNodeRequest(open([{ type: 'user', value: 'u1' }], 'opp_real'), CTX) as any;
+      expect(real.pending_approvers).toEqual(['u1']);
+      (resolver as any).expandApprovers = async () => ['zed'];
+      const planted = await svc.openNodeRequest(open([{ type: 'user', value: 'u1' }], 'opp_planted'), CTX) as any;
+      expect(planted.pending_approvers).toEqual(['zed']);
+    });
+
+    it('resolveApproverSpec: a spec the module resolves is the slate, asked from the module\'s own expandApprovers', async () => {
+      const { svc, resolver } = build();
+      const pos = (recordId: string) => open([{ type: 'position', value: 'cfo' }, { type: 'user', value: 'u1' }], recordId);
+      const real = await svc.openNodeRequest(pos('opp_real'), CTX) as any;
+      expect(real.pending_approvers).toEqual(['position:cfo', 'u1']);
+      const asked: string[] = [];
+      (resolver as any).resolveApproverSpec = async (a: any) => { asked.push(String(a.type)); return a.type === 'position' ? ['erin'] : []; };
+      const planted = await svc.openNodeRequest(pos('opp_planted'), CTX) as any;
+      expect(asked).toEqual(['position', 'user']);
+      expect(planted.pending_approvers).toEqual(['erin']);
+    });
+
+    it('every slate a request opens on is expanded by the one module: the declared approvers, the fallback, the administrators', async () => {
+      const { svc, resolver, holders } = build();
+      const real = (resolver as any).expandApprovers.bind(resolver);
+      const asked: string[][] = [];
+      (resolver as any).expandApprovers = (step: any, ...rest: unknown[]) => {
+        asked.push(step.approvers.map((a: any) => `${a.type}:${a.value}`));
+        return real(step, ...rest);
+      };
+      const nobody = [{ type: 'position', value: 'nobody_holds_this' }];
+      const fallback = await svc.openNodeRequest({
+        ...open(nobody, 'opp_fallback'),
+        config: { ...open(nobody).config, onEmptyApprovers: 'fallback', fallbackApprovers: [{ type: 'user', value: 'u_backstop' }] },
+      } as any, CTX) as any;
+      expect(fallback.pending_approvers).toEqual(['u_backstop']);
+      expect(asked).toEqual([['position:nobody_holds_this'], ['user:u_backstop']]);
+      asked.length = 0;
+      (holders as any).organizationAdministrators = async () => ({ ids: ['u2'] });
+      const rescued = await svc.openNodeRequest({ ...open(nobody, 'opp_rescued'), organizationId: 't1' }, CTX) as any;
+      expect(rescued.pending_approvers).toEqual(['u2']);
+      expect(asked).toEqual([['position:nobody_holds_this'], ['user:u2']]);
+    });
+  });
+
+  it('a slate resolved without an instant is judged at the service\'s clock, asked when the module resolves', async () => {
+    const { svc, resolver } = build({ clock: { now: () => new Date(NOW) } });
+    expect((resolver as any).clock()).toBe((svc as any).clock);
+    const seen: number[] = [];
+    (resolver as any).lookupActiveDelegation = async (_id: string, now: number) => { seen.push(now); return null; };
+    expect(await resolver.expandApprovers({ approvers: [{ type: 'user', value: 'u1' }] })).toEqual(['u1']);
+    (svc as any).clock = { now: () => new Date(NOW + 60_000) };
+    await resolver.expandApprovers({ approvers: [{ type: 'user', value: 'u1' }] });
+    // An instant the caller hands in is the one judged, as before.
+    await resolver.expandApprovers({ approvers: [{ type: 'user', value: 'u1' }] }, undefined, null, { now: 7 });
+    expect(seen).toEqual([NOW, NOW + 60_000, 7]);
+  });
+});
+
+describe('ApprovalRuns — the service\'s one runs module', () => {
+  const NOW = Date.parse('2026-01-15T10:00:00Z');
+  /** A flow whose approval node declares the `revise` out-edge send-back needs (#3823). */
+  const REVISE_FLOW = {
+    name: 'deal_approval',
+    nodes: [
+      { id: 'approve_step', type: 'approval' },
+      { id: 'wait_revision', type: APPROVAL_REVISE_NODE_TYPE },
+    ],
+    edges: [{ id: 'e_rev', source: 'approve_step', target: 'wait_revision', label: 'revise' }],
+  };
+  const MOVED = [
+    'flowPackageOf', 'requestFlowSlot', 'requestFlow', 'requestFlowKey', 'stepRunsInArmedBody',
+    'assertReviseEdge', 'expectedPauseNode', 'runHasEnded', 'ranArmedBody',
+  ];
+  const MOVED_STATIC = ['resumeCodeOf', 'resumeStatusOf', 'resumeRefusalOf', 'recognisedRefusal', 'parentStrandReport'];
+  const build = (extra: Record<string, unknown> = {}) => {
+    const engine = makeFakeEngine();
+    let n = 0;
+    const svc = new ApprovalService({
+      engine: engine as any,
+      clock: { now: () => new Date(NOW + (n++) * 1000) },
+      ...extra,
+    });
+    engine._tables['opportunity'] = [{ id: 'opp1', amount: 100 }];
+    return { engine, svc, runs: (svc as any).runs as ApprovalRuns };
+  };
+  const reviseEngine = (flow: unknown = REVISE_FLOW) => ({
+    async resume() { /* resumed */ },
+    async cancelRun() { /* handed back */ },
+    async getFlow() { return flow; },
+  }) as any;
+
+  it('the service holds exactly one instance for its lifetime, and another service holds its own', () => {
+    const { svc, runs } = build();
+    expect(runs).toBeInstanceOf(ApprovalRuns);
+    expect((svc as any).runs).toBe(runs);
+    expect(build().runs).not.toBe(runs);
+  });
+
+  it('the service carries none of the moved members, and the static readers are the module\'s', () => {
+    const { svc, runs } = build();
+    for (const name of MOVED) {
+      expect((svc as any)[name], name).toBeUndefined();
+      expect(typeof (runs as any)[name], name).toBe('function');
+    }
+    for (const name of MOVED_STATIC) {
+      expect((ApprovalService as any)[name], name).toBeUndefined();
+      expect(typeof (ApprovalRuns as any)[name], name).toBe('function');
+    }
+  });
+
+  it('reads the automation slot when the module asks: an engine attached after construction is the one read, and a later attach replaces it', async () => {
+    const { svc, runs } = build();
+    expect((runs as any).automation).toBeUndefined();
+    expect(runs.flowPackageOf('deal_approval')).toBeNull();
+    const first = { armedFlowPackage: () => 'pkg_a' } as any;
+    svc.attachAutomation(first);
+    expect((runs as any).automation).toBe(first);
+    expect(runs.flowPackageOf('deal_approval')).toBe('pkg_a');
+    svc.attachAutomation({ armedFlowPackage: () => 'pkg_b' } as any);
+    expect(runs.flowPackageOf('deal_approval')).toBe('pkg_b');
+    // An engine given at construction is read the same way, and replaced the same way.
+    const given = build({ automation: { armedFlowPackage: () => 'pkg_given' } });
+    expect(given.runs.flowPackageOf('deal_approval')).toBe('pkg_given');
+    given.svc.attachAutomation({ armedFlowPackage: () => 'pkg_c' } as any);
+    expect(given.runs.flowPackageOf('deal_approval')).toBe('pkg_c');
+  });
+
+  it('a door reads the late-attached engine through the module: send-back refuses with no engine, and passes once one is attached', async () => {
+    const { svc } = build();
+    const first = await svc.openNodeRequest(openInput(['u9'], { recordId: 'opp1' }), CTX) as any;
+    await expect(svc.sendBack(first.id, { actorId: 'u9', comment: 'rework' }, asUser('u9')))
+      .rejects.toThrow(/automation engine unavailable/);
+    svc.attachAutomation(reviseEngine());
+    const out = await svc.sendBack(first.id, { actorId: 'u9', comment: 'rework' }, asUser('u9'));
+    expect(out.request.status).toBe('returned');
+  });
+
+  describe('the moved paths route through the one instance (positive controls)', () => {
+    it('assertReviseEdge: send-back asks the module, and a refusal planted there is the door\'s answer', async () => {
+      const { engine, svc, runs } = build({ automation: reviseEngine() });
+      engine._tables['opportunity'].push({ id: 'opp2', amount: 1 });
+      const real = await svc.openNodeRequest(openInput(['u9'], { recordId: 'opp1', runId: 'run_real' }), CTX) as any;
+      expect((await svc.sendBack(real.id, { actorId: 'u9', comment: 'rework' }, asUser('u9'))).request.status).toBe('returned');
+      (runs as any).assertReviseEdge = async () => { throw new Error('VALIDATION_FAILED: planted on the module'); };
+      const planted = await svc.openNodeRequest(openInput(['u9'], { recordId: 'opp2', runId: 'run_planted', record: { id: 'opp2' } }), CTX) as any;
+      await expect(svc.sendBack(planted.id, { actorId: 'u9', comment: 'rework' }, asUser('u9')))
+        .rejects.toThrow(/planted on the module/);
+      expect((await engine.find('sys_approval_request', { where: { id: planted.id } }))[0].status).toBe('pending');
+    });
+
+    it('requestFlow: the module\'s own assertReviseEdge reads the flow through the instance, so a flow planted there is the one judged', async () => {
+      const { engine, svc, runs } = build({ automation: reviseEngine() });
+      const req = await svc.openNodeRequest(openInput(['u9']), CTX) as any;
+      (runs as any).requestFlow = async () => ({ name: 'deal_approval', nodes: [{ id: 'approve_step', type: 'approval' }], edges: [] });
+      await expect(svc.sendBack(req.id, { actorId: 'u9', comment: 'rework' }, asUser('u9')))
+        .rejects.toThrow(/has no 'revise' out-edge/);
+      expect((await engine.find('sys_approval_request', { where: { id: req.id } }))[0].status).toBe('pending');
+    });
+
+    it('the static readers: a resume the engine reports refused is read by the module\'s statics', async () => {
+      const { svc } = build();
+      svc.attachAutomation({
+        async resume() { return { success: false, code: 'RUN_NOT_FOUND', error: 'gone', status: 'failed' }; },
+      } as any);
+      const req = await svc.openNodeRequest(openInput(['u9']), CTX) as any;
+      const recognised = vi.spyOn(ApprovalRuns, 'recognisedRefusal');
+      const status = vi.spyOn(ApprovalRuns, 'resumeStatusOf');
+      try {
+        await expect(svc.decide(req.id, { decision: 'approve', actorId: 'u9' }, SYS)).rejects.toThrow(/RESUME_FAILED/);
+        expect(recognised).toHaveBeenCalledWith(expect.objectContaining({ success: false, code: 'RUN_NOT_FOUND' }));
+        expect(status).toHaveBeenCalled();
+      } finally {
+        recognised.mockRestore();
+        status.mockRestore();
+      }
+    });
+  });
+
+  describe('the resume members: the module resumes, the host journals', () => {
+    const MOVED_RESUME = ['serviceResume', 'assertRunResumable', 'missingRunCapability', 'resumeRecordedOutcome'];
+    /** An engine whose resume reports the repairable exit: the run consumed its pause and stranded. */
+    const strandingEngine = () => ({
+      async resume() { return { success: false, status: 'stranded', error: 'a step after the pause failed' }; },
+    }) as any;
+
+    it('the service carries none of the resume members; journalStrandedContinuation stays the service\'s own', () => {
+      const { svc, runs } = build();
+      for (const name of MOVED_RESUME) {
+        expect((svc as any)[name], name).toBeUndefined();
+        expect(typeof (runs as any)[name], name).toBe('function');
+        expect(Object.prototype.hasOwnProperty.call(ApprovalRuns.prototype, name), name).toBe(true);
+      }
+      expect(Object.prototype.hasOwnProperty.call(ApprovalService.prototype, 'journalStrandedContinuation')).toBe(true);
+      expect(Object.prototype.hasOwnProperty.call(ApprovalRuns.prototype, 'journalStrandedContinuation')).toBe(false);
+    });
+
+    it('a decision resumes through the one instance: a resume planted on the module is the door\'s answer', async () => {
+      const { svc, runs } = build({ automation: reviseEngine() });
+      const req = await svc.openNodeRequest(openInput(['u9']), CTX) as any;
+      (runs as any).resumeRecordedOutcome = async () => { throw new Error('RESUME_FAILED: planted on the module'); };
+      await expect(svc.decide(req.id, { decision: 'approve', actorId: 'u9' }, SYS)).rejects.toThrow(/planted on the module/);
+    });
+
+    it('a stranded resume journals through the service\'s own method, reached from the module\'s resume', async () => {
+      const { engine, svc, runs } = build({ automation: strandingEngine() });
+      const req = await svc.openNodeRequest(openInput(['u9']), CTX) as any;
+      const resumed = vi.spyOn(runs, 'resumeRecordedOutcome');
+      const journal = vi.spyOn(svc as any, 'journalStrandedContinuation');
+      await expect(svc.decide(req.id, { decision: 'approve', actorId: 'u9' }, SYS)).rejects.toThrow(/RESUME_FAILED/);
+      expect(resumed).toHaveBeenCalledTimes(1);
+      expect(journal).toHaveBeenCalledTimes(1);
+      expect(journal).toHaveBeenCalledWith(req.id, expect.objectContaining({ decision: 'approve' }));
+      expect(journal.mock.invocationCallOrder[0]).toBeGreaterThan(resumed.mock.invocationCallOrder[0]);
+      // The host's write landed: the row carries the continuation the resume was carrying.
+      const row = (await engine.find('sys_approval_request', { where: { id: req.id } }))[0];
+      expect(JSON.parse(row.node_config_json).__strandedContinuation).toMatchObject({ decision: 'approve' });
+    });
+
+    it('the module asks the late-attached engine on every call: pre-flight, capability and resume', async () => {
+      const errors: unknown[][] = [];
+      const { svc, runs } = build({ logger: { info() {}, warn() {}, error: (...a: unknown[]) => { errors.push(a); }, debug() {} } });
+      // No engine yet: no pre-flight, and the missing capability is reported on the host's logger.
+      await expect(runs.assertRunResumable('run_1', 'req_1')).resolves.toBeUndefined();
+      expect(runs.missingRunCapability('run_1', 'req_1', 'the approve decision', 'resume')).toMatch(/\[RESUME_FAILED\]/);
+      expect(errors).toHaveLength(1);
+      svc.attachAutomation({ async resume() { /* resumed */ }, async hasSuspendedRun() { return false; } } as any);
+      await expect(runs.assertRunResumable('run_1', 'req_1')).rejects.toThrow(/RESUME_TARGET_LOST/);
+      expect(runs.missingRunCapability('run_1', 'req_1', 'the approve decision', 'resume')).toBeUndefined();
+      await expect(runs.resumeRecordedOutcome('run_1', 'req_1', 'the approve decision', {}, 'approve'))
+        .resolves.toEqual({ resumed: true });
+      svc.attachAutomation(strandingEngine());
+      await expect(runs.serviceResume('run_1', {})).rejects.toThrow(/resume of run 'run_1' failed/);
+      expect(errors).toHaveLength(1);
+    });
+  });
+
+  describe('the batch and voided-run members: the module cancels and wakes, through the one instance', () => {
+    const MOVED_VOID = ['batchAboveItem', 'resumeBatchOfRecalledItem', 'cancelRunsOfVoidedRequest', 'voidedRunChain'];
+
+    it('the service carries none of the batch and voided-run members; each is the module\'s', () => {
+      const { svc, runs } = build();
+      for (const name of MOVED_VOID) {
+        expect((svc as any)[name], name).toBeUndefined();
+        expect(typeof (runs as any)[name], name).toBe('function');
+        expect(Object.prototype.hasOwnProperty.call(ApprovalRuns.prototype, name), name).toBe(true);
+      }
+    });
+
+    it('a record delete cancels through the one instance: a cancel planted on the module is the door\'s answer', async () => {
+      const { svc, runs } = build({ automation: reviseEngine() });
+      const req = await svc.openNodeRequest(openInput(['u9']), CTX) as any;
+      const seen: unknown[][] = [];
+      (runs as any).cancelRunsOfVoidedRequest = async (...a: unknown[]) => { seen.push(a); return { cancelled: ['planted_run'], left: [] }; };
+      const out = await svc.cancelForDeletedRecord('opportunity', 'opp1');
+      expect(out.cancelled).toEqual([req.id]);
+      expect(out.cancelledRuns).toEqual(['planted_run']);
+      expect(seen).toHaveLength(1);
+      expect(seen[0].slice(0, 2)).toEqual([req.id, 'run_1']);
+    });
+
+    it('the module asks the late-attached engine on every call: chain, batch, cancel and wake', async () => {
+      const errors: unknown[][] = [];
+      const { svc, runs } = build({ logger: { info() {}, warn() {}, error: (...a: unknown[]) => { errors.push(a); }, debug() {} } });
+      // No engine yet: no batch is read, and the run a delete voided is left, told once on the host's logger.
+      await expect(runs.batchAboveItem('rec_run')).resolves.toEqual({});
+      await expect(runs.cancelRunsOfVoidedRequest('req_1', 'run_1', 'rec_run')).resolves.toEqual({ cancelled: [], left: ['run_1'] });
+      expect(errors).toHaveLength(1);
+      const cancels: string[] = [];
+      svc.attachAutomation({
+        async suspensionOf(id: string) { return id === 'rec_run' ? { correlation: 'subflow:run_1' } : undefined; },
+        async suspendedMapParentOf(id: string) { return id === 'rec_run' ? { runId: 'batch_1', flowName: 'batch_flow', nodeId: 'm' } : undefined; },
+        async cancelRun(id: string) { cancels.push(id); return true; },
+        async getFlow() { return { nodes: [{ id: 'm', type: 'map' }] }; },
+        async resume() { /* resumed */ },
+      } as any);
+      const woke = vi.spyOn(runs, 'serviceResume');
+      await expect(runs.voidedRunChain('req_1', 'run_1', 'rec_run')).resolves.toEqual(['rec_run', 'run_1']);
+      await expect(runs.batchAboveItem('rec_run')).resolves.toEqual({ parent: { runId: 'batch_1', flowName: 'batch_flow', nodeId: 'm' } });
+      await expect(runs.cancelRunsOfVoidedRequest('req_1', 'run_1', 'rec_run'))
+        .resolves.toEqual({ cancelled: ['run_1', 'rec_run'], left: [] });
+      expect(cancels).toEqual(['run_1', 'rec_run']);
+      // The batch above the top of the chain is woken by the module's own resume.
+      expect(woke).toHaveBeenCalledTimes(1);
+      expect(woke).toHaveBeenCalledWith('batch_1', {});
+      expect(errors).toHaveLength(1);
+    });
+  });
+});
+
+describe('ApprovalDisplay — the service\'s one display module', () => {
+  const MOVED_DISPLAY = [
+    'servedFields', 'servedSubjectFields', 'redactPayloads', 'resolveDisplayField', 'resolveUserNames', 'readUserNames',
+    'slotLabels', 'slateLabels', 'actionRow', 'objectLabelOf', 'resolveFieldLabels', 'readerLabels', 'notePositionLabels',
+    'recipientContext',
+  ];
+  const MOVED_DISPLAY_STATIC = ['titleCandidates', 'pickTitle', 'titleAsServed'];
+  const build = (extra: Record<string, unknown> = {}) => {
+    const engine = makeFakeEngine();
+    const svc = new ApprovalService({ engine: engine as any, ...extra });
+    return { engine, svc, display: (svc as any).display as ApprovalDisplay };
+  };
+
+  it('the service holds exactly one instance, carries none of the moved members, and the static title readers are the module\'s', () => {
+    const { svc, display } = build();
+    expect(display).toBeInstanceOf(ApprovalDisplay);
+    expect((svc as any).display).toBe(display);
+    expect(build().display).not.toBe(display);
+    for (const name of MOVED_DISPLAY) {
+      expect((svc as any)[name], name).toBeUndefined();
+      expect(Object.prototype.hasOwnProperty.call(ApprovalDisplay.prototype, name), name).toBe(true);
+    }
+    for (const name of MOVED_DISPLAY_STATIC) {
+      expect((ApprovalService as any)[name], name).toBeUndefined();
+      expect(typeof (ApprovalDisplay as any)[name], name).toBe('function');
+    }
+  });
+
+  it('the system reads use the host\'s one system context, the same object the other modules hold', () => {
+    const { svc, display } = build();
+    const shared = (display as any).systemContext;
+    expect(shared).toBeDefined();
+    expect(shared).toBe((svc as any).holders.systemContext);
+    expect(shared).toBe((svc as any).resolver.systemContext);
+  });
+
+  it('reads the field-visibility slot when it asks: a source attached after construction is the one read', async () => {
+    const { svc, display } = build();
+    expect((await display.servedFields(['opportunity'], CTX)).get('opportunity')).toBeUndefined();
+    svc.attachFieldVisibility({ async getReadableFields() { return ['name']; }, async getQueryableFields() { return ['name']; } } as any);
+    expect((await display.servedFields(['opportunity'], CTX)).get('opportunity')).toEqual(['name']);
+    svc.attachFieldVisibility({ async getReadableFields() { return ['amount']; }, async getQueryableFields() { return ['amount']; } } as any);
+    expect((await display.servedFields(['opportunity'], CTX)).get('opportunity')).toEqual(['amount']);
+  });
+
+  it('the slot-label source the backfill reads answers through the one instance', async () => {
+    const { svc, display } = build();
+    (display as any).slotLabels = async (slots: readonly string[]) => slots.map((x) => `planted:${x}`);
+    await expect(slotLabelSourceOf(svc).slotLabels(['u_alice'])).resolves.toEqual(['planted:u_alice']);
+  });
+
+  it('asks the tenancy-posture slot on every call', () => {
+    const { svc, display } = build();
+    expect((display as any).tenancyPosture()).toBeUndefined();
+    svc.attachTenancyPosture(() => 'strict');
+    expect((display as any).tenancyPosture()).toBe('strict');
+  });
+
+  describe('the display composites: titles, subjects, lookup targets and the free-text arm', () => {
+    const MOVED_COMPOSITES = [
+      'resolveLookupFields', 'admittedTargetObjects', 'titlesAsServed', 'resolveSubjectDisplays', 'subjectNamesFor',
+      'freeTextMayMatchSnapshot',
+    ];
+
+    it('the service carries none of the composites; each is the module\'s', () => {
+      const { svc } = build();
+      for (const name of MOVED_COMPOSITES) {
+        expect((svc as any)[name], name).toBeUndefined();
+        expect(Object.prototype.hasOwnProperty.call(ApprovalDisplay.prototype, name), name).toBe(true);
+      }
+    });
+
+    it('reads the object-read-admission slot when it asks: an admission attached after construction is the one read', async () => {
+      const { svc, display } = build();
+      await expect(display.admittedTargetObjects(['account', 'contact'], CTX)).resolves.toEqual(['account', 'contact']);
+      svc.attachObjectReadAdmission(() => ({ async canReadObject(object: string) { return object === 'account'; } }) as any);
+      await expect(display.admittedTargetObjects(['account', 'contact'], CTX)).resolves.toEqual(['account']);
+      svc.attachObjectReadAdmission(() => ({ async canReadObject(object: string) { return object === 'contact'; } }) as any);
+      await expect(display.admittedTargetObjects(['account', 'contact'], CTX)).resolves.toEqual(['contact']);
+    });
+
+    it('the list door names its subjects through the one instance', async () => {
+      const { engine, svc, display } = build();
+      engine._tables['opportunity'] = [{ id: 'opp1', amount: 100 }];
+      await svc.openNodeRequest(openInput(['u9']), CTX);
+      const subjects = vi.spyOn(display, 'resolveSubjectDisplays');
+      const listed = await svc.listRequests({}, SYS);
+      expect(listed.length).toBeGreaterThan(0);
+      expect(subjects).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('the inbox row display, its lookup-target exposure decision and the action-row render (#38665 step 5c)', () => {
+    it('the service carries neither enrichRows nor its exposure decision, and keeps localizeActionRows as its public face', () => {
+      const { svc } = build();
+      for (const name of ['enrichRows', 'servesPayloadDisplayTarget']) {
+        expect((svc as any)[name], name).toBeUndefined();
+        expect(Object.prototype.hasOwnProperty.call(ApprovalDisplay.prototype, name), name).toBe(true);
+      }
+      expect(Object.prototype.hasOwnProperty.call(ApprovalService.prototype, 'localizeActionRows')).toBe(true);
+      expect(Object.prototype.hasOwnProperty.call(ApprovalDisplay.prototype, 'localizeActionRows')).toBe(true);
+    });
+
+    it('the public localizeActionRows renders through the one instance, with the caller\'s rows and context', async () => {
+      const { svc, display } = build();
+      const rows = [{ request_id: 'r1', action: 'comment', id: 'a1', actor_id: null }];
+      const render = vi.spyOn(display, 'localizeActionRows').mockResolvedValue(undefined);
+      await svc.localizeActionRows(rows, CTX);
+      expect(render).toHaveBeenCalledTimes(1);
+      expect(render.mock.calls[0][0]).toBe(rows);
+      expect(render.mock.calls[0][1]).toBe(CTX);
+    });
+
+    it('the list door and the by-id read decorate their rows through the one instance', async () => {
+      const { engine, svc, display } = build();
+      engine._tables['opportunity'] = [{ id: 'opp1', amount: 100 }];
+      await svc.openNodeRequest(openInput(['u9']), CTX);
+      const enrich = vi.spyOn(display, 'enrichRows');
+      const listed = await svc.listRequests({}, SYS);
+      expect(listed.length).toBeGreaterThan(0);
+      expect(enrich).toHaveBeenCalledTimes(1);
+      expect(enrich.mock.calls[0][0]).toBe(listed);
+      await svc.getRequest(listed[0].id, SYS);
+      expect(enrich).toHaveBeenCalledTimes(2);
+    });
+  });
+});
+
+describe('ApprovalNotifier — the service\'s one notifier (#38665 step 5d)', () => {
+  const MOVED_NOTIFIER = ['notify', 'notifyDecisionOutcome', 'approvalsInboxLink'];
+  const build = (extra: Record<string, unknown> = {}) => {
+    const engine = makeFakeEngine();
+    const svc = new ApprovalService({ engine: engine as any, ...extra });
+    return { engine, svc, notifier: (svc as any).notifier as ApprovalNotifier };
+  };
+
+  it('the service holds exactly one instance over its one display module, and carries none of the moved members', () => {
+    const { svc, notifier } = build();
+    expect(notifier).toBeInstanceOf(ApprovalNotifier);
+    expect(build().notifier).not.toBe(notifier);
+    expect((notifier as any).display).toBe((svc as any).display);
+    expect((notifier as any).systemContext).toBe((svc as any).display.systemContext);
+    for (const name of MOVED_NOTIFIER) {
+      expect((svc as any)[name], name).toBeUndefined();
+      expect(Object.prototype.hasOwnProperty.call(ApprovalNotifier.prototype, name), name).toBe(true);
+    }
+    for (const name of ['attachMessaging', 'actionLinkUrl']) {
+      expect(Object.prototype.hasOwnProperty.call(ApprovalService.prototype, name), name).toBe(true);
+    }
+  });
+
+  it('reads the messaging slot when it sends: a surface attached after construction is the one sent through', async () => {
+    const { svc, notifier } = build();
+    const send = () => notifier.notify({
+      topic: 'approval.comment', audience: ['u_sub'], organizationId: null,
+      ...approvalNotice(approvalNotificationText({ title: 'approvalReturnedTitle', literalBody: 'x' })),
+    } as any);
+    await expect(send()).resolves.toBe(0);
+    const first: unknown[] = [];
+    svc.attachMessaging({ emit: async (e: unknown) => { first.push(e); } } as any);
+    await expect(send()).resolves.toBe(1);
+    const second: unknown[] = [];
+    svc.attachMessaging({ emit: async (e: unknown) => { second.push(e); } } as any);
+    await expect(send()).resolves.toBe(1);
+    expect([first.length, second.length]).toEqual([1, 1]);
+  });
+
+  it('opening a request tells its approvers through the one instance', async () => {
+    const { svc, notifier } = build({ messaging: { emit: async () => {} } });
+    const sent = vi.spyOn(notifier, 'notify');
+    await svc.openNodeRequest(openInput(['u9']), CTX);
+    expect(sent.mock.calls.some(([input]) => (input as any).topic === 'approval.requested')).toBe(true);
   });
 });

@@ -305,7 +305,7 @@ export function waitOfPausedRun(run: Pick<SuspendedRun, 'activeMs'>, elapsedMs: 
 /**
  * [#15223] The terminal states a run can be RECORDED in — the durable
  * run-history vocabulary, declared ONCE because three sites have to agree on
- * it: the writer ({@link AutomationEngine.recordLog}'s terminal predicate),
+ * it: the writer (`RunModule#recordLog`'s terminal predicate),
  * the reader (`ObjectStoreSuspendedRunStore`'s row gate) and the stored
  * column (`sys_automation_run.status`, whose `Field.select` options and
  * retention `onlyWhen` scope enumerate the same members). A second copy of
@@ -319,7 +319,7 @@ export function waitOfPausedRun(run: Pick<SuspendedRun, 'activeMs'>, elapsedMs: 
  * is here now: this list may only enumerate values something can write, and
  * until lane 2 of the #14945 ruling landed, nothing could — the spec declared
  * the member and `executeNode` returned on every `end` node without reading its
- * config. {@link AutomationEngine.executeNode} now produces it, so all three
+ * config. `ExtensionsModule#executeNode` now produces it, so all three
  * sites widen together, in this change. ⛔ A refusal is NOT a failure: nothing
  * threw, the flow evaluated successfully and said no, and the authored reason
  * rides beside the status as `refusalMessage` rather than in `error`.
@@ -350,7 +350,7 @@ export interface RunRecord {
      * The terminal state this run reached, as the engine observed it.
      *
      * [#15223] This declared `'completed' | 'failed'` — TWO members — while
-     * {@link AutomationEngine.recordLog}'s own terminal predicate admitted
+     * `RunModule#recordLog`'s own terminal predicate admitted
      * FOUR and `ExecutionStatus` (`@objectstack/spec`) declared them all.
      * Both ends folded: the write mapped everything that was not `completed`
      * to `failed`, and the read mapped everything that was not `failed` to
@@ -409,7 +409,7 @@ export interface RunRecord {
     nodeId?: string;
     /**
      * [#10101] The ACTING context's tenant (`AutomationContext.tenantId`),
-     * copied onto the record by {@link AutomationEngine.recordLog} — the ruled
+     * copied onto the record by `RunModule#recordLog` — the ruled
      * FALLBACK for the persisted `organization_id`, never the primary. The
      * primary is the SUBJECT record's own organization, which the DB-backed
      * store resolves from {@link RunRecord.triggerRecord} through the shared
@@ -453,7 +453,7 @@ export interface RunRecord {
      */
     triggerRecord?: Record<string, unknown>;
     /**
-     * Bounded per-node step log (see {@link AutomationEngine.compactStepsForHistory}),
+     * Bounded per-node step log (see `RunModule#compactStepsForHistory`),
      * so "which node blew up?" survives a restart. Optional — history rows
      * written before this field existed have none.
      */
@@ -577,7 +577,7 @@ export interface ConsumedSuspension {
 }
 
 /**
- * [#15556] What {@link AutomationEngine.bubbleToParent} records — under the
+ * [#15556] What `SuspensionModule#bubbleToParent` records — under the
  * CHILD's own run id — when resuming that child's completion up-bubbles into
  * a PARENT that consumed its suspension and then failed downstream. Read once
  * via {@link AutomationEngine.takeSubflowParentStrand}: exported only so the
@@ -815,7 +815,7 @@ export type SuspensionClaimOutcome =
     | 'unsupported';
 
 /**
- * [#14333] What {@link AutomationEngine.claimAdvance} concluded — the engine's
+ * [#14333] What `SuspensionModule#claimAdvance` concluded — the engine's
  * reading of a {@link SuspensionClaimOutcome} once the cases a store never
  * sees are folded in (no store attached, a run the store never accepted, a
  * store that cannot express the condition, a store that could not be reached).

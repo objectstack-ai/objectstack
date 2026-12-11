@@ -174,7 +174,7 @@ beforeEach(() => {
         },
     };
     engine = newEngine();
-    engineLogger = (engine as unknown as { logger: ReturnType<typeof silentLogger> }).logger;
+    engineLogger = (engine as unknown as { collaborators: { logger: ReturnType<typeof silentLogger> } }).collaborators.logger;
     install(P1);
     install(P2);
 });
@@ -358,11 +358,11 @@ describe('#31696 two packages\' flows of one name — both armed, each its own',
         expect(engine.getActiveTriggerBindings()).toEqual([]);
         expect(engine.getFlowRegistration('f')).toMatchObject({ state: 'refused' });
         // [S2] The guards never read P1's call as P2's flow; a stored run naming no package is not P2's.
-        expect((engine as unknown as { flowCallKey(c: string, n: string): string }).flowCallKey('c', 'f')).not.toBe('f');
+        expect((engine as unknown as { enablement: { flowCallKey(c: string, n: string): string } }).enablement.flowCallKey('c', 'f')).not.toBe('f');
         const legacy = new InMemorySuspendedRunStore();
         await legacy.save({ runId: 'legacy', flowName: 'f', nodeId: 'hold', steps: [] } as unknown as SuspendedRun);
         engine.setSuspendedRunStore(legacy);
-        expect((await (engine as unknown as { store: InMemorySuspendedRunStore }).store.load('legacy'))?.flowName).not.toBe('f');
+        expect((await (engine as unknown as { suspension: { store: InMemorySuspendedRunStore } }).suspension.store.load('legacy'))?.flowName).not.toBe('f');
         await engine.cancelRun('legacy');
         // [N8] Written back under its name and no package: the lone slot's package is not stamped on it.
         expect((await legacy.listHistory('f', 10)).map((r) => [r.flowName, r.flowPackage])).toEqual([['f', undefined]]);
@@ -930,6 +930,18 @@ describe('#31696 [R3] every record of a run follows its key when the name become
         expect((await resume(runId)).success).toBe(true);
         expect(ran).toEqual(['p1']);
     });
+
+    it('a finished run the ring holds keeps the body checksum it ran when the move rekeys its entry (#38905 item 4)', async () => {
+        ship(P1, pausing('f', 'p1'));
+        const finished = runIdOf(await engine.executeSlot(P1, 'f'));
+        expect((await resume(finished)).success).toBe(true);
+        const before = await engine.getRunFlowChecksum(finished);
+        expect(before, 'stamped before the move').toEqual(expect.any(String));
+
+        ship(P2, pausing('f', 'p2'));
+        expect((await engine.getRun(finished))?.flowName, 'the ring entry moved to the qualified key').toBe(`${P1}/f`);
+        expect(await engine.getRunFlowChecksum(finished), 'the moved entry still answers its checksum').toBe(before);
+    });
 });
 
 /**
@@ -1209,6 +1221,31 @@ describe('[#33748] a trigger binding does not dispatch a slot whose package is d
         registry.disablePackage(P1);
         expect(await fireAll()).toEqual([]);
         expect(skipSaid()).toHaveLength(2);
+    });
+
+    it('[#38905 item 3b] the skipped dispatch is said once per ENGINE: a second engine over the same registry says it for its own binding', async () => {
+        const other = newEngine();
+        const otherLogger = (other as unknown as { collaborators: { logger: ReturnType<typeof silentLogger> } }).collaborators.logger;
+        const otherArmed = new Map<string, (c: unknown) => Promise<void>>();
+        other.registerTrigger({
+            type: 'record_change',
+            start: (b: { flowName: string }, callback: (c: unknown) => Promise<void>) => { otherArmed.set(b.flowName, callback); },
+            stop: (key: string) => { otherArmed.delete(key); },
+        } as unknown as FlowTrigger);
+        ship(P1, triggered('solo', 'alpha'));
+        other.registerFlow('solo', triggered('solo', 'alpha'), { source: 'package', packageId: P1, holder: P1 });
+        const otherSaid = () => otherLogger.info.mock.calls.filter(([message]: [string]) => /which is disabled — the flow was not run/.test(message));
+
+        registry.disablePackage(P1);
+        expect(await fireAll()).toEqual([]);
+        expect(skipSaid()).toHaveLength(1);
+        expect(otherSaid(), 'the first engine having said it does not silence the second').toEqual([]);
+        for (const callback of otherArmed.values()) await callback({ params: { flowName: 'solo' } });
+        for (const callback of otherArmed.values()) await callback({ params: { flowName: 'solo' } });
+        expect(ran).toEqual([]);
+        expect(otherSaid()).toHaveLength(1);
+        expect(otherSaid()[0][1]).toMatchObject({ flow: 'solo', package: P1, slot: 'solo' });
+        expect(skipSaid()).toHaveLength(1);
     });
 });
 

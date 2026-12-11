@@ -3452,6 +3452,7 @@ const WIDGET_CELL_RENDERER_TYPES: ReadonlySet<string> = new Set([
   'shareable-object-ref',
   'recipient-picker',
   'queue-ref',
+  'sharing-rule-ref',
   'filter-condition',
   'position-ref',
   'permission-ref',
@@ -4213,6 +4214,9 @@ registerFieldRenderer('shareable-object-ref', TextCellRenderer);
 registerFieldRenderer('recipient-picker', TextCellRenderer);
 // A queue's machine name: the host's face names it by the queue's label.
 registerFieldRenderer('queue-ref', TextCellRenderer);
+// A sharing grant's rule (organization rule row id, or declared rule name): the
+// host's face names it by the rule's label (objectstack#39706).
+registerFieldRenderer('sharing-rule-ref', TextCellRenderer);
 // The registry-name keys draw their label in this package: the reader is the
 // edit widget's own `listMetadataItems` catalog, one shared read per data
 // source and type, which `check:eager-closure` weighs with the rest of it.
@@ -4711,6 +4715,10 @@ const fieldWidgetMap = {
   // `{ tz?, start: 'HH:MM', end: 'HH:MM' }`, drawn as a time-zone picker and
   // two times.
   'quiet-hours': () => import('./widgets/QuietHoursField.js').then(m => ({ default: m.QuietHoursField })),
+  // A language tag (BCP-47) on a `text` field (objectstack#39660): the
+  // deployment's languages from `GET /api/settings/localization`, the
+  // organization's first, and any tag the field accepts typed.
+  'locale-tag': () => import('./widgets/LocaleTagField.js').then(m => ({ default: m.LocaleTagField })),
 } satisfies Record<string, FieldWidgetLoader>;
 
 /** The registered field widget keys, as a literal union (objectui#4857). */
@@ -4895,11 +4903,13 @@ const FIELD_TYPES_SKIP_FALLBACK = new Set([
   'filter-condition',
   'recipient-picker',
   'queue-ref',
+  'sharing-rule-ref',
   'position-ref',
   'permission-ref',
   'notification-topic',
   'notification-channel',
   'quiet-hours',
+  'locale-tag',
   // ── Retired bare node keys (objectui#10859 batch 8) ───────────────────────
   // Each was registered bare only as this loop's fallback: no other package
   // owns the name, no form path reads it, and no document authors it as a
@@ -5053,6 +5063,7 @@ export const FIELD_WIDGET_LABELLING: Record<
   'notification-topic': 'control',
   'notification-channel': 'control',
   'quiet-hours': 'group',
+  'locale-tag': 'control',
 };
 
 export function registerField(fieldType: string): void {

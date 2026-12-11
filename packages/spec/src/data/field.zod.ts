@@ -748,7 +748,11 @@ function refuseSummaryWithoutField(
  * `dynamic` amount is in the organization's home currency (ADR-0144 D8 rule 5,
  * `localization.currency`), so its total is too, and the Console draws it in
  * that currency without metadata naming it (#33659; widened to every `dynamic`
- * child amount by seat ruling record 7000258793).
+ * child amount by seat ruling record 7000258793). So does a roll-up of a child
+ * `sum` / `min` / `max` / `avg` summary that itself declares `dynamic` (#39070,
+ * seat word 7606566574): that summary's own roll-up is judged the same way, so
+ * an acyclic chain of them totals amounts in the home currency, and a chain that
+ * returns to itself is refused.
  * Outside those two roll-ups a `summary` may declare only `fixed` (read by the
  * analytics layer); a `count` roll-up, every other `dynamic` config and every
  * other `record` roll-up are refused at the object door
@@ -1628,8 +1632,10 @@ export const LookupFilterRecordReferenceSchema = lazySchema(() => strictObject({
 })).describe(
   'A lookupFilters comparand read from the record being edited: { $record: "field" } or { $record: "lookup_field.field" } (at most one lookup hop). '
   + 'The picker replaces it with that value before querying; unlike { $field }, which names a column of the candidate row. '
-  + 'A path through or to a multi-valued field (one flagged `multiple: true`, or a multiselect, checkboxes or tags field) '
-  + 'has no single value: it is not resolved, and lint refuses it (`object-field-ref-unknown`).',
+  + 'A path whose first field, or whose leaf behind the hop, holds a list or an object rather than one value has no '
+  + 'single value: a multi-valued field (one flagged `multiple: true`, or a multiselect, checkboxes or tags field) '
+  + 'or a structured one (json, address, location, repeater and the like). It is not resolved, and lint refuses it '
+  + '(`object-field-ref-unknown`).',
 );
 
 export type LookupFilterRecordReference = z.input<typeof LookupFilterRecordReferenceSchema>;
@@ -2664,9 +2670,11 @@ export const FieldSchema = lazySchema(() => {
       + '{ $now: true, addDays } comparand for a date relative to today, or a { $record: "path" } reference to the '
       + 'record being edited — a field of it, or one lookup hop ("account.cb_market"); a { $record } value pairs '
       + 'only with eq, ne, gt, lt, gte or lte. In a record form, whatever its layout, the picker sends the referenced '
-      + 'value in place of the reference; every other picker host leaves the entry out. A { $record } path through or '
-      + 'to a multi-valued field (one flagged `multiple: true`, or a multiselect, checkboxes or tags field) has no '
-      + 'single value: it is not resolved, and lint refuses it (`object-field-ref-unknown`). A { $record } that '
+      + 'value in place of the reference; every other picker host leaves the entry out. A { $record } path whose '
+      + 'first field, or whose leaf behind the hop, holds a list or an object rather than one value has no single '
+      + 'value: a multi-valued field (one flagged `multiple: true`, or a multiselect, checkboxes or tags field) or a '
+      + 'structured one (json, address, location, repeater and the like). It is not resolved, and lint refuses it '
+      + '(`object-field-ref-unknown`). A { $record } that '
       + 'reaches a server unresolved is refused (INVALID_FILTER), never read as null.',
     ),
     orEmpty: z.boolean().optional().describe(
@@ -2867,7 +2875,7 @@ export const FieldSchema = lazySchema(() => {
 
   // Currency config — read for a `currency` field and for a `formula` whose
   // `returnType` is `currency` (#22727): one shape for both, never a second one.
-  currencyConfig: CurrencyConfigSchema.optional().describe('Which currency an amount is in: for a currency field, for a formula field whose returnType is currency, and for a summary that rolls up, through a master_detail, child amounts that follow this record\'s currency (`currencyMode: \'record\'` naming this object\'s own code field). A summary that rolls up an amount in the home currency (a child `currency` field in `dynamic` mode, a stored home amount included) declares `currencyMode: \'dynamic\'`, with no `defaultCurrency`, and shows in the organization\'s home currency. A summary may otherwise declare only `currencyMode: \'fixed\'`, when every amount it reads is in that one currency; a `count` summary, any other `dynamic` summary and any other `record` roll-up are refused, by `defineStack` and by a single-object save or publish on a running server alike. Absent: dynamic mode, and no currency on a summary.'),
+  currencyConfig: CurrencyConfigSchema.optional().describe('Which currency an amount is in: for a currency field, for a formula field whose returnType is currency, and for a summary that rolls up, through a master_detail, child amounts that follow this record\'s currency (`currencyMode: \'record\'` naming this object\'s own code field). A summary that rolls up an amount in the home currency (a child `currency` field in `dynamic` mode, a stored home amount included, or a child `sum`/`min`/`max`/`avg` summary that itself declares `currencyMode: \'dynamic\'`) declares `currencyMode: \'dynamic\'`, with no `defaultCurrency`, and shows in the organization\'s home currency. A summary may otherwise declare only `currencyMode: \'fixed\'`, when every amount it reads is in that one currency; a `count` summary, any other `dynamic` summary and any other `record` roll-up are refused, by `defineStack` and by a single-object save or publish on a running server alike. Absent: dynamic mode, and no currency on a summary.'),
   // [ADR-0158 U4, L3; Open item 8 ruled A] The unit of a quantity (`number`:
   // `fixed` / `record`), or the declaration of a unit code field (`text`:
   // `code`). Which type carries which mode is the superRefine below; what a

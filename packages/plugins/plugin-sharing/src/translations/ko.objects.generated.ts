@@ -64,7 +64,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "출처 ID",
+        label: "부여 경로",
         help: "source != manual일 때의 규칙 이름/팀 ID"
       },
       granted_by: {
@@ -313,7 +313,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_queues: {
-        label: "전체"
+        label: "전체",
+        emptyState: {
+          title: "아직 대기열이 없습니다",
+          message: "대기열은 들어오는 업무를 함께 처리하는 사람들의 그룹입니다. 레코드는 그중 한 명이 가져갈 때까지 대기열에서 기다립니다. 대기열을 만든 뒤 구성원을 추가하세요."
+        }
       }
     },
     _validations: {
@@ -353,7 +357,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_queue: {
-        label: "대기열별"
+        label: "대기열별",
+        emptyState: {
+          title: "아직 대기열 구성원이 없습니다",
+          message: "각 행은 사용자, 팀, 직위 또는 사업부를 대기열에 넣습니다. 그 사람들은 대기열에서 기다리는 레코드를 보고, 편집하고, 가져갈 수 있습니다. 먼저 대기열을 만드세요."
+        }
       }
     }
   },
@@ -415,12 +423,35 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_object: {
-        label: "객체별"
+        label: "객체별",
+        emptyState: {
+          title: "아직 배정 규칙이 없습니다",
+          message: "배정 규칙은 조건에 맞는 새 레코드를 대기열이나 사람에게 보냅니다. 한 개체의 규칙은 순서대로 시도되며, 처음 일치하는 규칙이 적용됩니다."
+        }
       }
     },
     _validations: {
       assignment_rule_name_shape: {
         message: "이름은 영문 소문자로 시작하고 영문 소문자, 숫자, 밑줄만 쓸 수 있습니다(예: route_web_leads). 이름은 규칙을 식별하며, 설치된 앱이 제공하는 규칙의 이름과 같을 수 없습니다."
+      }
+    }
+  },
+  sys_sharing_rule_backfill: {
+    label: "Sharing Rule Backfill",
+    pluralLabel: "Sharing Rule Backfills",
+    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    fields: {
+      rule: {
+        label: "Sharing Rule",
+        help: "The name of the declared sharing rule."
+      },
+      version: {
+        label: "Version",
+        help: "The hash of the declaration the backfill completed for."
+      },
+      completed_at: {
+        label: "Completed At",
+        help: "When the backfill for this version completed."
       }
     }
   }

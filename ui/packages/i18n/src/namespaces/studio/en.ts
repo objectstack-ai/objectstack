@@ -231,6 +231,11 @@ const STUDIO_EN: Record<string, string> = {
   'perm.readOnly': 'Read-only (this metadata type has no runtime write channel)',
   'perm.readOnly.hint':
     'The metadata-type registry declares both allowEnvironmentOverlay and allowRuntimeCreate false for this type, so the platform accepts no runtime write for it. Edit the source artifact and redeploy, or ask an operator for the documented OS_METADATA_WRITABLE escape hatch, which opens only the sets no package ships, never a set a package ships.',
+  // objectstack#39472 — the matrix's lock reason on a read-only package Studio
+  // customizes: a base set takes no in-place edit, so the reason names the
+  // copy ("Save as new", `perm.clone.action`), never a customization save.
+  'perm.readOnly.customizableHint':
+    'Installed permission set — it stays as installed and is not edited in place. “Save as new” makes an editable copy in this environment’s customization.',
   // objectui#12183 — the WALL, a third reason: under `isolated` / `group` the
   // security catalog is the platform operator's, and the doors refuse a
   // tenant's write of a set whatever it holds. Its hint is the catalog's own
@@ -1830,6 +1835,54 @@ const STUDIO_EN: Record<string, string> = {
   'engine.form.retrievalMode.defaultIs': 'Store default ({mode})',
   'engine.form.retrievalMode.notRun': '(this store does not run it)',
   'engine.form.retrievalMode.undeclared': 'The store {store} declares no retrieval modes, so leave this blank.',
+  'engine.form.toolBinding.kind': 'Target kind',
+  'engine.form.toolBinding.kindAction': 'Action',
+  'engine.form.toolBinding.kindFlow': 'Flow',
+  'engine.form.toolBinding.pickAction': 'Choose an action of this package',
+  'engine.form.toolBinding.pickFlow': 'Choose a flow of this package',
+  'engine.form.toolBinding.topLevel': '· top-level',
+  'engine.form.toolBinding.fromBase': '· from {pkg}',
+  'engine.form.toolBinding.notInPackage': '(not declared in this package)',
+  'engine.form.toolBinding.noActions': 'This package declares no actions yet. Add one first, or bind a flow.',
+  'engine.form.toolBinding.noFlows': 'This package declares no flows yet. Add one first, or bind an action.',
+  'engine.form.toolBinding.inputTitle': 'Inputs',
+  'engine.form.toolBinding.inputEmpty': 'No inputs mapped. The target runs with its own defaults.',
+  'engine.form.toolBinding.inputKeyPlaceholder': 'Input name',
+  'engine.form.toolBinding.inputAdd': 'Map input',
+  'engine.form.toolBinding.sourceOf': 'Source of {input}',
+  'engine.form.toolBinding.valueOf': 'Value of {input}',
+  'engine.form.toolBinding.removeInput': 'Remove input {input}',
+  'engine.form.toolBinding.source.param': 'Parameter',
+  'engine.form.toolBinding.source.current_user': 'Current user',
+  'engine.form.toolBinding.source.text': 'Text',
+  'engine.form.toolBinding.source.number': 'Number',
+  'engine.form.toolBinding.source.boolean': 'Yes / no',
+  'engine.form.toolBinding.source.null': 'Empty (null)',
+  'engine.form.toolBinding.pickParam': 'Choose a parameter',
+  'engine.form.toolBinding.paramUndeclared': '(not a declared parameter)',
+  'engine.form.toolBinding.noParams': 'Declare a parameter above first.',
+  'engine.form.toolBinding.currentUserHint': 'The user the conversation runs as.',
+  'engine.form.toolBinding.nullHint': 'Passes an empty value.',
+  'engine.form.toolBinding.true': 'Yes (true)',
+  'engine.form.toolBinding.false': 'No (false)',
+  'engine.form.toolParameters.unset': 'No parameters defined yet.',
+  'engine.form.toolParameters.none': 'This tool takes no parameters.',
+  'engine.form.toolParameters.takeNone': 'The tool takes no parameters',
+  'engine.form.toolParameters.type': 'Type',
+  'engine.form.toolParameters.typeOf': 'Type of {name}',
+  'engine.form.toolParameters.description': 'Description for the model',
+  'engine.form.toolParameters.descriptionOf': 'Description of {name}',
+  'engine.form.toolParameters.required': 'Required',
+  'engine.form.toolParameters.requiredOf': '{name} is required',
+  'engine.form.toolParameters.remove': 'Remove parameter {name}',
+  'engine.form.toolParameters.newName': 'New parameter name',
+  'engine.form.toolParameters.add': 'Add parameter',
+  'engine.form.toolParameters.types.string': 'Text',
+  'engine.form.toolParameters.types.number': 'Number',
+  'engine.form.toolParameters.types.integer': 'Whole number',
+  'engine.form.toolParameters.types.boolean': 'Yes / no',
+  'engine.form.toolParameters.types.array': 'List',
+  'engine.form.toolParameters.types.object': 'Object',
   'engine.form.searchIcons': 'Search icons…',
   'engine.form.chooseIcon': 'Choose an icon',
   // objectstack#35985: the object colour palette in the icon picker.
@@ -2168,6 +2221,15 @@ const STUDIO_EN: Record<string, string> = {
   'engine.packages.detail.disableTitle': 'Disable "{name}"?',
   'engine.packages.detail.disableDescription': 'The package is taken out of service for every user until it is enabled again. No records are deleted, and you can enable it again at any time.',
   'engine.packages.detail.disableMayBeRefused': 'The disable is refused while an active validation rule reads a field this package adds; the refusal names each such rule.',
+  'engine.packages.detail.disableAccessHeadline': 'Disabling it also takes away the access it grants: the positions ({positions}) and permission sets ({permissionSets}) below go out of service until the package is enabled again.',
+  'engine.packages.detail.disableAccessHoldersCounting': 'Counting the people who hold them…',
+  'engine.packages.detail.disableAccessHoldersUnknown': 'Could not count the people who hold them; everyone who does loses that access.',
+  'engine.packages.detail.disableAccessHoldersOne': '{count} person loses the access they grant.',
+  'engine.packages.detail.disableAccessHoldersOther': '{count} people lose the access they grant.',
+  'engine.packages.detail.disableAccessHoldersAtLeast': 'At least {count} people lose the access they grant.',
+  'engine.packages.detail.disableAccessHoldersEveryone': 'A permission set here is granted to everyone: every signed-in member loses that access.',
+  'engine.packages.detail.disableAccessLoading': 'Reading the positions and permission sets this package holds…',
+  'engine.packages.detail.disableAccessFailed': 'Could not read whether this package holds positions or permission sets. Any it holds stop granting access while it is disabled.',
   'engine.packages.detail.disableRestricted': 'This package cannot be disabled while an active validation rule reads a field it adds. Switch off or change each rule named below first, or keep the package enabled.',
   'engine.packages.detail.export': 'Export',
   'engine.packages.detail.exporting': 'Exporting…',
@@ -3692,7 +3754,7 @@ const STUDIO_EN: Record<string, string> = {
   // open (objectstack#37565; objectstack#38150 retired the package-less
   // scope this opened, and its name with it).
   'engine.studio.notFound.allMetadata': 'Open loose flows',
-  'engine.studio.notFound.pillar': 'This page does not exist. App Studio has no "{pillar}" section; pick Data, Automations, Interfaces, Access or All metadata above.',
+  'engine.studio.notFound.pillar': 'This page does not exist. App Studio has no "{pillar}" section; pick one from the menu on the left.',
   // objectui#12725 — the Studio right slot (the properties panel).
   'engine.studio.slot.label': 'Right panel',
   'engine.studio.slot.collapse': 'Hide the right panel',
@@ -3822,6 +3884,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.pkg.readonlyHint': 'Read-only package — switch to or create a writable package to edit.',
   // objectstack#39472 — the reason on a read-only package Studio customizes: an edit is saved in its customization.
   'engine.studio.pkg.customizableHint': 'Read-only package — your changes are saved as this environment’s customization of it, and the package itself stays as installed.',
+  // objectstack#40208 — the reason on an installed package's shared picklist whose page offers Add option
+  // (ruling 7406020670, term 3): a customer value goes into the customization package, never another package.
+  'engine.studio.pkg.picklistAddOptionHint': 'Read-only package — the list’s own options stay as installed. To offer another value, use Add option under Extensions: it is saved in this environment’s customization package.',
   // objectstack#39472 — the translation readers see, beside the source text Studio edits.
   'engine.studio.shownTranslated': 'Shown in {language} as “{label}”.',
   // objectui#12453 — the item header's read-only link, every pillar.
@@ -3937,6 +4002,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.rules.fromPackage': 'From the package',
   'engine.studio.rules.packageRuleReadOnly': 'This rule comes with the installed package and is read-only. A rule you create here is saved to your customizations.',
   'engine.studio.rules.nameTakenByPackage': 'The package already has a rule named {name}. Choose another name.',
+  // objectstack#39738 — a customer rule the server holds: it does not run, and why.
+  'engine.studio.rules.heldDoesNotRun': 'Does not run: package {package} has a rule named {name}, and a package rule always runs in its place. Rename this rule to keep it.',
+  'engine.studio.rules.heldDoesNotRunUnnamed': 'Does not run: a package has a rule named {name}, and a package rule always runs in its place. Rename this rule to keep it.',
   'engine.studio.rules.notSaved': 'Not saved — needs a condition',
   'engine.studio.rules.notSavedField': 'Not saved — needs a field',
   'engine.studio.rules.notSavedMessage': 'Not saved — needs a message',

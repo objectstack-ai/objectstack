@@ -1678,6 +1678,15 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
       return def ?? null;
     },
 
+    // The same object in the locale this transport speaks
+    // ({@link servedLocaleObjectView}, the view `describe_object` reads): what
+    // `query_records` and `aggregate_records` label option values and their
+    // `source` line with, as the HTTP twin does.
+    async localizedObjectDefinitionOf(name: string): Promise<Record<string, unknown> | null> {
+      const def = (await localizedView.getObject(name)) as Record<string, unknown> | undefined;
+      return def ?? null;
+    },
+
     async query(object, opts) {
       const context = await resolvePrincipal();
       await enforceApiExposure(reads, object, GATED_ACTIONS.query, context);

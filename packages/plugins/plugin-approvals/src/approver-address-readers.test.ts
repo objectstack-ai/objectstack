@@ -84,14 +84,24 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const EQUIVALENCE_MODULE = 'approver-address.ts';
 const SERVICE = 'approval-service.ts';
+/** The module `ApprovalService` asks who the caller is (the acting path and the slot test live there). */
+const ACTORS = 'approval-service/approval-actors.ts';
+/** The module `ApprovalService` asks who an approver slot resolves to (the empty-lookup fallback writer lives there). */
+const RESOLVER = 'approval-service/approver-resolver.ts';
+/** The module `ApprovalService` asks how a request and its rows read to a reader (the action-row render lives there). */
+const DISPLAY = 'approval-service/approval-display.ts';
 
-/** Every reader of the equivalence, and what it reads (an `approver-address.ts` export, or `takenSlot` over one). */
-const READERS: ReadonlyArray<{ reader: string; method: string; reads: string }> = [
-  { reader: 'acting path — may the caller act under a named address', method: 'resolveActor', reads: 'positionAddresses' },
+/**
+ * Every reader of the equivalence, and what it reads (an `approver-address.ts`
+ * export, or `takenSlot` over one). `file` is the source the method lives in,
+ * `approval-service.ts` when absent.
+ */
+const READERS: ReadonlyArray<{ reader: string; method: string; reads: string; file?: string }> = [
+  { reader: 'acting path — may the caller act under a named address', method: 'resolveActor', reads: 'positionAddresses', file: ACTORS },
   { reader: '"My Pending" list filter and the current-approver probe', method: 'approverIndexWhere', reads: 'equivalentApproverAddresses' },
   { reader: 'participant gate — current approver and already acted', method: 'participantProbes', reads: 'actingAddresses' },
   { reader: 'can_act', method: 'attachViewers', reads: 'heldSlot' },
-  { reader: 'decision slot test', method: 'takenSlot', reads: 'heldSlot' },
+  { reader: 'decision slot test', method: 'takenSlot', reads: 'heldSlot', file: ACTORS },
   { reader: 'decision slot test — approve / reject', method: 'decideNode', reads: 'takenSlot' },
   { reader: 'decision slot test — send back', method: 'sendBack', reads: 'takenSlot' },
   { reader: 'decision slot test — reassign', method: 'reassign', reads: 'takenSlot' },
@@ -182,7 +192,7 @@ const PERSON_SITES: Readonly<Record<string, { count: number; role: PersonRole; w
     role: 'caller-user-id',
     why: 'already-acted probe, person half: did the CALLER act on it (`uid` is the resolved caller\'s user id)',
   },
-  'approval-service.ts · rowFromAction · row.actor_id': {
+  'approval-service/rows.ts · rowFromAction · row.actor_id': {
     count: 1,
     role: 'display',
     why: 'the action-log DTO carries the person as stored',
@@ -208,7 +218,7 @@ const PERSON_SITES: Readonly<Record<string, { count: number; role: PersonRole; w
     why: 'the person a held-back outcome is written in the name of, read off the decision row as stored '
       + '(ADR-0162 item 8): who decided, never compared with anything',
   },
-  'approval-service.ts · localizeActionRows · row.actor_id': {
+  [`${DISPLAY} · localizeActionRows · row.actor_id`]: {
     count: 2,
     role: 'display',
     why: 'a presence test, no identity: only a row no person wrote can be the administrators\' routing note '
@@ -251,17 +261,17 @@ type TemplateRole = 'slot-writer' | 'not-a-slot';
  * text>`. A slot writer's type must be one no flow can spell `role`.
  */
 const TYPE_VALUE_TEMPLATES: Readonly<Record<string, { role: TemplateRole; why: string }>> = {
-  'approval-service.ts · resolveApproverSpec · `${type}:${a.value}`': {
+  'approval-service/approver-resolver.ts · resolveApproverSpec · `${type}:${a.value}`': {
     role: 'slot-writer',
     why: 'the empty-lookup fallback; `type` is canonicalApproverType(a.type), so the deprecated `role` type writes '
       + '`org_membership_level:<v>` (ADR-0090 D3)',
   },
-  'approval-service.ts · resolveExpressionApprovers · `${resolveAs}:${key}`': {
+  'approval-service/approver-resolver.ts · resolveExpressionApprovers · `${resolveAs}:${key}`': {
     role: 'slot-writer',
     why: 'an expression approver\'s empty expansion; `resolveAs` is one of department / position / team here — any '
       + 'other value threw VALIDATION_FAILED above',
   },
-  'approval-service.ts · expandApprovers · `${groupKey}:${entry.subGroup}`': {
+  'approval-service/approver-resolver.ts · expandApprovers · `${groupKey}:${entry.subGroup}`': {
     role: 'not-a-slot',
     why: 'a per_group group key (#3266), never written to a slate',
   },
@@ -390,14 +400,14 @@ function slotSites(): { sites: string[]; files: number } {
   return { sites, files: files.length };
 }
 
-function method(sf: ts.SourceFile, name: string): ts.MethodDeclaration {
+function method(sf: ts.SourceFile, name: string, file: string = SERVICE): ts.MethodDeclaration {
   const found: ts.MethodDeclaration[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isMethodDeclaration(node) && node.name.getText(sf) === name) found.push(node);
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  expect(found.length, `exactly one method '${name}' in ${SERVICE}`).toBe(1);
+  expect(found.length, `exactly one method '${name}' in ${file}`).toBe(1);
   return found[0];
 }
 
@@ -415,8 +425,10 @@ function reads(node: ts.Node, name: string): boolean {
 describe('approver-address — the readers of the equivalence, and no comparison outside them', () => {
   it('every listed reader takes its addresses from approver-address.ts', () => {
     const sf = parse(join(HERE, SERVICE));
-    for (const { reader, method: name, reads: helper } of READERS) {
-      expect(reads(method(sf, name), helper), `${reader}: ${name}() reads ${helper}`).toBe(true);
+    const files = new Map<string, ts.SourceFile>([[SERVICE, sf]]);
+    for (const { reader, method: name, reads: helper, file = SERVICE } of READERS) {
+      if (!files.has(file)) files.set(file, parse(join(HERE, file)));
+      expect(reads(method(files.get(file)!, name, file), helper), `${reader}: ${name}() reads ${helper}`).toBe(true);
     }
     // Both participant-gate probes read the ONE set the method builds.
     const gate = method(sf, 'participantProbes').getText(sf);
@@ -529,8 +541,8 @@ describe('approver-address — the readers of the equivalence, and no comparison
       + 'interpolate the canonicalApproverType(...) result instead',
     ).toEqual([]);
     // The fallback writer's `type` IS the canonical type, by name.
-    const service = parse(join(HERE, SERVICE));
-    expect(method(service, 'resolveApproverSpec').getText(service))
+    const resolver = parse(join(HERE, RESOLVER));
+    expect(method(resolver, 'resolveApproverSpec', RESOLVER).getText(resolver))
       .toMatch(/const type = canonicalApproverType\(String\(a\.type\)\);[\s\S]*return \[`\$\{type\}:\$\{a\.value\}`\];/);
   });
 

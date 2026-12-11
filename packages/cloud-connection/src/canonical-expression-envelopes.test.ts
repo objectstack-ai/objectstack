@@ -257,15 +257,15 @@ describe('downgrade control — a shipped page, bare predicate injected', () => 
     // hazard for this page.
     const source = JSON.parse(JSON.stringify(CloudConnectionSettingsPage)) as AnyRec;
     const regions = source.regions as AnyRec[];
-    const panel = (regions[1]!.components as AnyRec[])[0]!;
+    const panel = (regions[0]!.components as AnyRec[])[0]!;
     expect(panel.type).toBe('cloud-connection:panel');
     panel.visibleWhen = BARE;
 
     const audit = auditPageExpressionEnvelopes(source, pageLabel('CloudConnectionSettingsPage', source as unknown as Page));
-    expect(audit.findings.map(f => f.path)).toEqual(['regions[1].components[0].visibleWhen']);
+    expect(audit.findings.map(f => f.path)).toEqual(['regions[0].components[0].visibleWhen']);
     const rendered = renderBareExpressionFindings(audit.findings);
     expect(rendered).toContain('cloud_connection_settings');
-    expect(rendered).toContain('regions[1].components[0].visibleWhen');
+    expect(rendered).toContain('regions[0].components[0].visibleWhen');
     expect(rendered).toContain('authored BARE');
 
     const pristine = auditPageExpressionEnvelopes(

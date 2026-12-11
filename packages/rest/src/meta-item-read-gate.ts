@@ -65,7 +65,7 @@
  * several permission sets.
  */
 
-import type { AudienceCaller, Book, ResolvedBook, ResolverDoc } from '@objectstack/spec/system';
+import type { AudienceCaller, Book, DocAudienceReader, ResolvedBook, ResolverDoc } from '@objectstack/spec/system';
 import { preferredLocaleFromHeader, renderOperationMessage, resolveBundleLocale } from '@objectstack/spec/system';
 import { apiExposureDenialReason } from '@objectstack/spec/data';
 import { resolveObjectSortability } from '@objectstack/spec/api';
@@ -96,6 +96,12 @@ import { metaRepresentationCaching } from './meta-representation-validator.js';
 // the by-name doors' query decision ({@link metaItemQueryRefusal}).
 import { unknownQueryParamRefusalMessage } from './query-allowlist.js';
 import { readSingleQueryValue, repeatedQueryParamMessage } from './query-multiplicity.js';
+import {
+    metaListFilterNotServedRefusal,
+    metaListItemBindsObject,
+    metaListObjectBindingType,
+    metaListServesObjectFilter,
+} from './meta-list-object-filter.js';
 
 // ── The ports each transport supplies ─────────────────────────────────────────
 
@@ -436,12 +442,18 @@ export interface DocsAudience {
     /** Whether the book's OWN audience admits this caller — the gate on the whole tree. */
     admitsBook(book: Book): boolean;
     /**
-     * The per-doc predicate over `corpus`: the doc's effective audience (the
-     * union over the books claiming it; unclaimed or absent from the corpus →
-     * `org`) admits this caller. Build it once per corpus and ask it per doc —
-     * building it resolves every book against the whole corpus.
+     * The per-doc verdicts over `corpus` — the spec's
+     * {@link DocAudienceReader}: a doc's effective audience (the union over
+     * the books claiming it; unclaimed → `org`) admits this caller. A served
+     * doc is asked by its identity ({@link docIdentityOf}: its owning package
+     * and its name), so a package book's claim never reaches the
+     * environment's own doc of the same name; a tree entry or a book's page
+     * by the doc the book resolved it to ({@link readablePlacedDoc}); a nav
+     * `doc` target as the bare address it opens. Build it once
+     * per corpus and ask it per doc — building it resolves every book against
+     * the whole corpus.
      */
-    docReader(corpus: ResolverDoc[]): (docName: unknown) => boolean;
+    docReader(corpus: ResolverDoc[]): DocAudienceReader;
     /**
      * `book` resolved over `docs`, narrowed to the entries this caller may read
      * — exactly the body `GET /meta/book/:name/tree` serves once the book's own
@@ -453,19 +465,20 @@ export interface DocsAudience {
     readableTree(
         book: Book & { _packageId?: string },
         docs: ResolverDoc[],
-        canRead?: (docName: unknown) => boolean,
+        canRead?: DocAudienceReader,
     ): ResolvedBook;
     /**
-     * The book's PAGES this caller may read: the docs `book` claims over
-     * `docs` (`resolveBookClaimedDocs` — the membership `resolveDocAudiences`
-     * itself uses) that pass the per-doc predicate. The tree's synthetic
+     * The book's PAGES this caller may read: the names `book` claims over
+     * `docs` (`resolveBookClaimedDocs`, read off the same placement) whose
+     * doc, as the book resolved it, passes the per-doc reader by its identity
+     * ({@link readablePlacedDoc}). The tree's synthetic
      * *Uncategorized* group is not among them: the spec defines those orphans
      * as a rendering convenience, "not an authored membership claim".
      */
     readablePages(
         book: Book & { _packageId?: string },
         docs: ResolverDoc[],
-        canRead?: (docName: unknown) => boolean,
+        canRead?: DocAudienceReader,
     ): string[];
 }
 
@@ -621,6 +634,31 @@ export function docCorpusOf(list: readonly any[]): ResolverDoc[] {
 }
 
 /**
+ * [ADR-0046 §6.7] A served doc's identity — the envelope it is served under:
+ * its stamped `_packageId` (absent: the environment's own doc, bound to no
+ * package) and its name. The audience a read gives a doc is that doc's, never
+ * a namesake's: a package book's claim reaches its own package's doc only.
+ */
+function docIdentityOf(doc: any): { name: string; packageId?: string } {
+    const packageId = typeof doc?._packageId === 'string' && doc._packageId.length > 0 ? doc._packageId : undefined;
+    return { name: doc?.name, ...(packageId ? { packageId } : {}) };
+}
+
+/**
+ * [ADR-0046 §6.7] Whether a caller may read what a book placed under `name`:
+ * the doc the book resolved it to, by that doc's identity — the verdict the
+ * doc's own read gives it, never a namesake's; a page the corpus does not
+ * hold (`doc` undefined), by its name.
+ */
+function readablePlacedDoc(read: DocAudienceReader, name: string, doc: ResolverDoc | undefined): boolean {
+    if (!doc) return read.name(name);
+    return read.doc({ name: doc.name, ...(doc.packageId ? { packageId: doc.packageId } : {}) });
+}
+
+/** The reader of the fast path: every doc's effective audience admits the caller. */
+const READS_EVERY_DOC: DocAudienceReader = { name: () => true, doc: () => true, address: () => true };
+
+/**
  * A `getMetaItems` list read that REPORTS a thrown read as `{ fault }`
  * rather than swallowing it. The two docs-audience reads below go through
  * here so each caller chooses HOW an unreadable gate input fails closed —
@@ -755,7 +793,7 @@ export async function resolveAudienceCaller(
  * list, `/meta/doc/:name`, `/meta/book/:name/tree` and the app-nav `doc`
  * arm, on both transports — so "may this caller read it" has one
  * implementation, spelled in the spec's own helpers (`audienceAllows`,
- * `resolveDocAudiences`, `docAudienceAllows`, `resolveBookTree`,
+ * `resolveDocAudienceReader`, `resolveBookPlacement`,
  * `deriveImplicitPackageBook`).
  *
  * Holdings are resolved only when a `{ permissionSet }` or
@@ -770,8 +808,7 @@ export async function resolveDocsAudience(
     books: readonly any[],
 ): Promise<DocsAudience> {
     const {
-        audienceAllows, docAudienceAllows, resolveDocAudiences, resolveBookTree, resolveBookClaimedDocs,
-        deriveImplicitPackageBook,
+        audienceAllows, resolveDocAudienceReader, resolveBookPlacement, deriveImplicitPackageBook,
     } = await import('@objectstack/spec/system');
     const setGated = anyPermissionSetAudience(books);
     const capabilityGated = anySystemPermissionAudience(books);
@@ -781,10 +818,18 @@ export async function resolveDocsAudience(
         needSystemPermissions: capabilityGated,
     });
     const allReadable = caller.authenticated && !gated;
-    const docReader = (corpus: ResolverDoc[]): ((docName: unknown) => boolean) => {
-        if (allReadable) return () => true;
-        const audiences = resolveDocAudiences(books as any, corpus);
-        return (docName: unknown) => docAudienceAllows(audiences.get(docName as string), caller);
+    const docReader = (corpus: ResolverDoc[]): DocAudienceReader => {
+        if (allReadable) return READS_EVERY_DOC;
+        const reader = resolveDocAudienceReader(books as any, corpus, caller);
+        // Untyped stored documents and nav entries reach here: a target that
+        // is not a name names no doc a caller could be served, so it is read
+        // as `org` — the resolver's own default for a doc it has no entry for.
+        const named = (n: unknown): n is string => typeof n === 'string';
+        return {
+            name: (n) => (named(n) ? reader.name(n) : reader.name('')),
+            doc: (d) => (named(d?.name) ? reader.doc(d) : reader.name('')),
+            address: (n) => (named(n) ? reader.address(n) : reader.name('')),
+        };
     };
     return {
         caller,
@@ -797,23 +842,35 @@ export async function resolveDocsAudience(
             // [#27091] Every book this audience was built over judges the
             // *Uncategorized* catch-all, so a doc a sibling book places is not
             // this book's orphan (ADR-0046 §6.4).
-            const tree = resolveBookTree(book, docs, book._packageId, books);
+            const placement = resolveBookPlacement(book, docs, book._packageId, books);
+            const tree = placement.tree;
             // The fast path serves the tree whole — no entry can fail an
             // audience every doc passes, and the empty-group drop below is
             // part of the narrowing, not of the tree.
             if (allReadable) return tree;
             const read = canRead ?? docReader(docs);
+            // An entry is asked as the doc THIS book resolved it to, by that
+            // doc's identity — the verdict its read gives it — whether the
+            // book claims it, places it without claiming (a group keyed
+            // `uncategorized`, the implicit per-package book) or catches it as
+            // an orphan; so an entry never refuses on fetch.
             tree.groups = tree.groups
                 .map((g) => ({
                     ...g,
-                    entries: g.entries.filter((e) => !e.doc || read(e.doc)),
+                    entries: g.entries.filter((e) => !e.doc || readablePlacedDoc(read, e.doc, placement.docOf(e))),
                 }))
                 .filter((g) => g.entries.some((e) => e.doc || e.href));
             return tree;
         },
         readablePages: (book, docs, canRead) => {
             const read = canRead ?? docReader(docs);
-            return [...resolveBookClaimedDocs(book, docs, book._packageId)].filter((name) => read(name));
+            const { pages } = resolveBookPlacement(book, docs, book._packageId);
+            return [...pages]
+                .filter(([name, placed]) =>
+                    placed.length === 0
+                        ? readablePlacedDoc(read, name, undefined)
+                        : placed.some((d) => readablePlacedDoc(read, name, d)))
+                .map(([name]) => name);
         },
     };
 }
@@ -1474,15 +1531,17 @@ export async function resolveNavServability(
  * same env-wide books the doc reads use and a doc corpus read the way
  * `/meta/doc/:name` reads it. Per entry shape:
  *
- *  - **`doc` alone** — served iff the doc's effective audience admits the
- *    caller: `docAudienceAllows` over `resolveDocAudiences`, the answer
- *    `/meta/doc/:name` gives.
+ *  - **`doc` alone** — served iff the effective audience of the doc the
+ *    entry opens admits the caller: the reader's `address` verdict on the
+ *    name (`resolveDocAudienceReader`), the doc the bare address
+ *    `/meta/doc/:name` serves, judged as that read judges it.
  *  - **`book` alone** — the book the name names (a declared book, else the
  *    implicit per-package book, §6.4 — the tree read's own lookup) must
  *    admit the caller by its own audience (the tree read's 401/403), and at
  *    least one of its PAGES must be readable: a doc the book claims
- *    (`resolveBookClaimedDocs`, the membership `resolveDocAudiences` uses)
- *    whose effective audience admits the caller. Not "any entry of the
+ *    (`resolveBookClaimedDocs`, the names the spec's one claim pass claims)
+ *    whose doc, as the book resolved it, admits the caller by its identity
+ *    ({@link readablePlacedDoc}). Not "any entry of the
  *    tree": `resolveBookTree` appends every doc the book does NOT claim as
  *    a synthetic *Uncategorized* group, so over an env-wide corpus nearly
  *    every book's tree holds some readable doc, and the rule would never
@@ -1535,13 +1594,12 @@ export async function resolveNavServability(
  *  - one `doc` list read, only when the fast path does not decide (a
  *    set-gated book exists) or some entry is `book` alone (its page count
  *    needs the corpus);
- *  - off the fast path, one `resolveDocAudiences` pass (a `resolveBookTree`
- *    per book over the whole corpus) shared by every entry.
+ *  - off the fast path, one `resolveDocAudienceReader` pass (a
+ *    `resolveBookTree` per book over the whole corpus) shared by every entry.
  *
- * Per entry: a `doc` is one map lookup; a `book` alone is one
- * `resolveBookClaimedDocs` of that book over the corpus (one
- * `resolveBookTree`: every doc visited once per group rule) plus one
- * lookup per claimed page. ⛔ No cache — nothing outlives the request.
+ * Per entry: a `doc` is a lookup per doc of its name; a `book` alone is one
+ * `resolveBookPlacement` of that book over the corpus (every doc visited
+ * once per group rule) plus one lookup per doc of each claimed page. ⛔ No cache — nothing outlives the request.
  */
 export async function resolveNavDocAudience(
     sources: MetaReadGateAudienceSources & MetaReadGateListSource,
@@ -1587,7 +1645,8 @@ export async function resolveNavDocAudience(
             if (!audience.admitsBook(book)) return false;
             if (docName === undefined) return audience.readablePages(book, corpus, canRead).length > 0;
         }
-        return canRead(docName);
+        // The entry opens the doc at the address its name alone names.
+        return docName !== undefined && canRead.address(docName);
     };
 }
 
@@ -1904,15 +1963,17 @@ export function createMetaItemReadGate(
     }
 
     if (metaType === 'doc') {
-        // A doc's effective audience reads its NAME against the books that
-        // claim it — never its body — so the verdict is the same for every
-        // version of it, and the inputs are resolved once.
-        let reader: Promise<{ caller: AudienceCaller; canRead: (docName: unknown) => boolean }> | undefined;
+        // A doc's effective audience reads its IDENTITY — the `_packageId`
+        // stamped on the body handed in, and its name ({@link docIdentityOf})
+        // — against the books that claim it, never its content. The inputs
+        // (books, corpus) are resolved once per gate; a door that hands in
+        // several bodies has each judged by its own identity.
+        let reader: Promise<{ caller: AudienceCaller; canRead: DocAudienceReader }> | undefined;
         const resolveReader = () => (reader ??= (async () => {
             const books = await fetchAudienceBooks(sources);
             const audience = await resolveDocsAudience(sources, books);
             // No gated book anywhere → org suffices.
-            if (audience.allReadable) return { caller: audience.caller, canRead: () => true };
+            if (audience.allReadable) return { caller: audience.caller, canRead: READS_EVERY_DOC };
             const read = await readDocCorpus(sources);
             if ('fault' in read) throw read.fault;
             return { caller: audience.caller, canRead: audience.docReader(read.items) };
@@ -1922,7 +1983,9 @@ export function createMetaItemReadGate(
             // [#5563] `audience` is read off the DOCUMENT, never an
             // envelope — an envelope's name-less shape would grant everyone.
             const { caller, canRead } = await resolveReader();
-            return canRead(document?.name) ? serve(document) : refuse(docsAudienceRefusal(caller));
+            // The doc is judged as it is SERVED: its own package and its name
+            // ({@link docIdentityOf}), so a namesake's book never opens it.
+            return canRead.doc(docIdentityOf(document)) ? serve(document) : refuse(docsAudienceRefusal(caller));
         };
     }
 
@@ -1978,9 +2041,12 @@ export function createMetaItemReadGate(
  *    listed books ({@link DocsAudience.admitsBook}).
  *  - `doc` — ADR-0046 §6.7, each doc's EFFECTIVE audience: the env's books
  *    ({@link fetchAudienceBooks} — a book-read fault THROWS, [#20129], so the
- *    list is not served rather than filtered against no books), with the
- *    listed docs as the corpus. The fast path (no set-gated book anywhere)
- *    serves an authenticated caller every doc.
+ *    list is not served rather than filtered against no books), over the
+ *    env's doc corpus ({@link readDocCorpus}, the `/meta/doc/:name` read's
+ *    own — a corpus-read fault THROWS likewise), each doc judged by its
+ *    identity, so a listed doc reads exactly as its by-name read does. The
+ *    fast path (no set-gated book anywhere) serves an authenticated caller
+ *    every doc.
  *
  * Every other type is returned as given. One audience resolution, the docs
  * reads' own ({@link resolveDocsAudience}) — ⛔ no second resolver.
@@ -2103,9 +2169,13 @@ export function createMetaListReadGate(
             // Fast path: with no gated book anywhere, every effective audience
             // admits an authenticated caller.
             if (audience.allReadable) return items;
-            // The corpus is the listed docs themselves.
-            const canRead = audience.docReader(docCorpusOf(items));
-            return items.filter((d: any) => !!d && typeof d === 'object' && canRead(d.name));
+            // [ADR-0046 §6.7] One verdict, one corpus: the environment's
+            // docs, read the way `/meta/doc/:name` reads them, never the
+            // listed docs — so a listed doc reads as its by-name read.
+            const read = await readDocCorpus(sources);
+            if ('fault' in read) throw read.fault;
+            const canRead = audience.docReader(read.items);
+            return items.filter((d: any) => !!d && typeof d === 'object' && canRead.doc(docIdentityOf(d)));
         };
     }
 
@@ -2607,7 +2677,7 @@ export interface MetaItemQueryRefusal {
     readonly code: 'VALIDATION_ERROR';
     readonly message: string;
     readonly rule: 'unknown-parameter' | 'repeated-parameter' | 'layered-member' | 'bracketed-parameter' | 'names-on-package'
-        | 'caller-package';
+        | 'caller-package' | 'filter-not-served';
 }
 
 /**
@@ -2900,7 +2970,8 @@ export const META_LIST_QUERY_PARAMS: readonly string[] = Object.freeze([
  * The bracketed spellings (`param[`…) the list judges with its own located
  * sentence, by the type whose step reads `param`: `package` on every type, at
  * the door's arity step ({@link metaBracketedFilterRefusal}); `id` on `app` and
- * `object` on `view` and [#39612] `form`, in the chain
+ * `object` on `view`, [#39612] `form` and [#39708, #40386] every type whose items
+ * state their object in their own keys (`metaListServesObjectFilter`, asked of the canonical type), in the chain
  * ({@link refuseBracketedListFilter}).
  * Recognition leaves exactly these to that sentence, which names the one
  * spelling the filter takes; every other bracketed key — `names[]`, `id[]` on a
@@ -2909,7 +2980,7 @@ export const META_LIST_QUERY_PARAMS: readonly string[] = Object.freeze([
 function bracketedKeyJudgedByList(metaType: string, key: string): boolean {
     if (key.startsWith('package[')) return true;
     if (metaType === 'app' && key.startsWith('id[')) return true;
-    return (metaType === 'view' || metaType === 'form') && key.startsWith('object[');
+    return metaListServesObjectFilter(metaType) && key.startsWith('object[');
 }
 
 /**
@@ -2950,7 +3021,17 @@ export function metaListUnknownParamRefusal(metaType: string, query: unknown): M
     if (metaType === 'package' && Object.prototype.hasOwnProperty.call(query, 'names')) {
         return { status: 400, code: 'VALIDATION_ERROR', message: NAMES_ON_PACKAGE_LIST_MESSAGE, rule: 'names-on-package' };
     }
-    return undefined;
+    // [#39708] `?object=` on a type whose items reach no object (no key of
+    // them names one, and no item they name reaches one, at any depth), or on
+    // the object list, whose items are objects (`META_LIST_OBJECT_FILTER_REFUSED`),
+    // and `?id=` on any ruled type but `app`: admitted by the closed set, read
+    // by no step, so they answered every item. Refused here, before any read,
+    // on both transports, asked of the segment's canonical type. A type whose
+    // items reach objects only through other items, or whose object is not on
+    // the listed item (`META_LIST_OBJECT_FILTER_UNRULED`), and a type in none
+    // of the tables (a plugin-registered type, a segment that is no type), are
+    // left as they were.
+    return metaListFilterNotServedRefusal(metaType, query);
 }
 
 /**
@@ -4638,7 +4719,7 @@ export type MetaListAnswer =
 
 /**
  * [#28548] The list chain's answer to a narrowing filter sent EMPTY — `?id=`
- * on the app list, `?object=` on the view list and [#39612] the form list. Each was read as absent, so a
+ * on the app list, `?object=` on the view list and [#39612] the form list (and [#39708] every list of step 4b). Each was read as absent, so a
  * caller whose name came out blank — who asked for ONE app, or for the views
  * of ONE object — was answered every item it may see: the #27484 class (a
  * blank `$searchFields` read as absent), refused the way that fix refuses it —
@@ -4651,7 +4732,7 @@ export type MetaListAnswer =
  * so each transport's own `catch` shapes it (`RestServer`'s `handleRouteError`,
  * the dispatcher's `errorFromThrown`), as {@link refuseUnknownMetaListType} does.
  */
-function refuseEmptyListFilter(param: 'id' | 'object', names: 'app' | 'object', lists: 'app' | 'view' | 'form'): never {
+function refuseEmptyListFilter(param: 'id' | 'object', names: 'app' | 'object', lists: string): never {
     throwListFilterRefusal(param, param, names, lists, 'got ""', `an empty ${names} name`);
 }
 
@@ -4677,7 +4758,7 @@ function refuseBracketedListFilter(
     query: Readonly<Record<string, unknown>> | undefined,
     param: 'id' | 'object',
     names: 'app' | 'object',
-    lists: 'app' | 'view' | 'form',
+    lists: string,
 ): void {
     const key = bracketedKeyOf(query, param);
     if (key === undefined) return;
@@ -4711,7 +4792,7 @@ function throwListFilterRefusal(
     param: 'id' | 'object',
     key: string,
     names: 'app' | 'object',
-    lists: 'app' | 'view' | 'form',
+    lists: string,
     got: string,
     notAFilter: string,
 ): never {
@@ -4859,10 +4940,10 @@ async function describeMetaPositionList(sources: MetaListAnswerSources, list: an
  *     answer for a store that does not filter. Narrowing the gate's INPUT that
  *     way moves no verdict: every list gate judges an item on its own facts and
  *     on per-request facts (the books, the registered services and objects),
- *     never on which sibling items are listed. The doc list's corpus IS the
- *     listed docs, but a book claims a doc by that doc's own placement keys
- *     (`resolveDocAudiences`), so a doc's audience is the same in any corpus
- *     that holds it.
+ *     never on which sibling items are listed. The doc list's verdicts are
+ *     taken over the environment's doc corpus, the one `/meta/doc/:name`
+ *     reads, never over the listed docs, so a listed doc's verdict is its
+ *     by-name read's however the list read was narrowed.
  *  3. `app` — `?id=<app>` narrows to the app of that `name` (#7566); absent
  *     means no filter, and [#28548] an EMPTY value is refused (`400
  *     VALIDATION_ERROR`), never read as absent, as is a bracketed key
@@ -4875,6 +4956,22 @@ async function describeMetaPositionList(sources: MetaListAnswerSources, list: an
  *  4a. `form` — `?object=<object>` keeps the forms bound to that object,
  *     sorted by `name` (ADR-0159 D2); [#39612] an EMPTY value or a bracketed
  *     key is refused as step 4 refuses it.
+ *  4b. [#39708, #40386] every other type whose items state their object in
+ *     their own keys — ONE object at one key (`META_LIST_OBJECT_BINDINGS` in
+ *     `./meta-list-object-filter.ts`), or none, several or the `'*'` wildcard
+ *     (`META_LIST_OBJECT_STATEMENTS`: hook, flow, api, app, permission,
+ *     translation, analytics_cube), asked of the segment's canonical type,
+ *     `metaListObjectBindingType` — `?object=<object>` keeps the items that
+ *     state that object (or the wildcard), in the list's order
+ *     (`metaListItemBindsObject`); an EMPTY value or a bracketed key is
+ *     refused as step 4 refuses it. On a type whose items reach no object, at
+ *     any key or through the items they name (and on the object list, whose
+ *     items are objects), `?object=` — and `?id=` on any ruled type but `app`
+ *     — was refused before the read, by the list's recognition step
+ *     (`metaListFilterNotServedRefusal`); a type whose items reach objects
+ *     only through other items, or whose object is not on the listed item
+ *     (`META_LIST_OBJECT_FILTER_UNRULED`), and a type in none of the tables,
+ *     read neither step.
  *  5. `doc` — the ADR-0046 locale collapse (the request's own preference; the
  *     `translations` map is dropped whatever the locale).
  *  6. `doc` — the ADR-0046 content slim, unless `?include=content`.
@@ -4998,6 +5095,33 @@ export function createMetaListAnswer(
                 visible = withItems(visible, list
                     .filter((f: any) => f && typeof f === 'object' && f.object === obj)
                     .sort((a: any, b: any) => String(a.name).localeCompare(String(b.name))));
+            }
+        }
+
+        // 4b. [#39708, #40386] `?object=<object>` on every other type whose
+        // items state their object in their own keys: ONE object at one key
+        // (`META_LIST_OBJECT_BINDINGS`), or none, several or the `'*'`
+        // wildcard (`META_LIST_OBJECT_STATEMENTS`), asked of the segment's
+        // canonical type, so every spelling the list is read under narrows
+        // alike: keeps the items that state that object (or the wildcard), in
+        // the list's order, read off the listed item alone; an item that
+        // states none, and an object no item names, answer the empty list. An
+        // EMPTY one, and a bracketed spelling of the key, are refused as step
+        // 4 refuses them. A type whose items reach no object refused the
+        // parameter at the list's recognition step, before any read; an
+        // unruled type (`META_LIST_OBJECT_FILTER_UNRULED`), and a type in none
+        // of the tables, reach neither.
+        const objectBoundType = metaListObjectBindingType(metaType);
+        if (objectBoundType !== undefined) {
+            refuseBracketedListFilter(query, 'object', 'object', objectBoundType);
+            if (query?.object === '') refuseEmptyListFilter('object', 'object', objectBoundType);
+            if (typeof query?.object === 'string') {
+                const obj = query.object;
+                const list = listItemsOf(visible);
+                if (list) {
+                    const bound = list.filter((it: unknown) => metaListItemBindsObject(objectBoundType, it, obj));
+                    if (bound.length !== list.length) visible = withItems(visible, bound);
+                }
             }
         }
 

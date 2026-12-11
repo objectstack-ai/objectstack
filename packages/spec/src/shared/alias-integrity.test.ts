@@ -1048,7 +1048,7 @@ describe('alias integrity — every table is a true claim about its schema', () 
     const tool = bySurface.get('the tool definition');
     expect(tool, 'ToolSchema no longer declares through strictObject').toBeDefined();
     expect(Object.keys(tool!.options.guidance ?? {}).sort()).toEqual([
-      'active', 'builtIn', 'category', 'permissions', 'requiresConfirmation',
+      'active', 'builtIn', 'category', 'permissions',
     ]);
 
     const capabilities = bySurface.get('`enable`');

@@ -70,7 +70,7 @@ export const UPGRADE_REPORT_NOTIFICATION_TOPICS: readonly UpgradeReportTopicDesc
     description: text('securityUpgradeImpactTopicDescription'),
     variables: [
       variable('title', 'securityUpgradeReportTitleVariable'),
-      variable('body', 'securityUpgradeReportBodyVariable'),
+      variable('body', 'securityUpgradeImpactBodyVariable'),
       variable('counts.reEnablements', 'securityUpgradeImpactReEnablementsVariable'),
       variable('counts.orphans', 'securityUpgradeImpactOrphansVariable'),
       variable('counts.sharedActionSwitches', 'securityUpgradeImpactSharedActionSwitchesVariable'),

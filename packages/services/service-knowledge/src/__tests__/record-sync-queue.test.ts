@@ -365,6 +365,24 @@ describe.each(TRIGGERS)('record sync through the queue — %s', (_label, realtim
     expect(errors.filter((l) => l.includes('is now a dead letter'))).toHaveLength(1);
   });
 
+  it("a knowledge sync dead letter keeps the error's class, code and status, never the provider's message", async () => {
+    const t = await boot({ realtime });
+    const marker = 'PROVIDER-TEXT-7f3a9c';
+    vi.mocked(t.adapter.upsert).mockImplementation(async () => {
+      throw Object.assign(new Error(`the provider said ${marker}`), { name: 'ProviderError', code: 'RATE_LIMITED', status: 429 });
+    });
+    const row = await t.insert({ title: 'Leave policy', body: 'Twenty days of paid leave', status: 'published' });
+    await t.drained();
+    const [stored] = await t.queueRows();
+    expect(stored!.status).toBe('dlq');
+    expect(JSON.stringify(stored)).not.toContain(marker);
+    expect(String(stored!.last_error)).toContain(`'${String(row.id)}'`);
+    expect(String(stored!.last_error)).toContain('ProviderError, code RATE_LIMITED, status 429');
+    // The provider's own text is in the server log: each retried attempt, and the dead letter.
+    const logged = [...t.logger.warn.mock.calls, ...t.logger.error.mock.calls].map((c) => String(c[0]));
+    expect(logged.filter((l) => l.includes(marker))).toHaveLength(FAST_RETRY.maxAttempts);
+  });
+
   it("nothing is published inside a caller's transaction, and the committed write is synced once it commits", async () => {
     const t = await boot({ realtime });
     let insideRows = -1;
@@ -695,6 +713,10 @@ describe('record sync through the queue — batches (#38413)', () => {
     const statuses = (await t.queueRows()).map((r) => r.status);
     expect(statuses.filter((s) => s === 'completed')).toHaveLength(7);
     expect(t.logger.error.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('is now a dead letter'))).toHaveLength(1);
+    // A knowledge sync dead letter keeps the error's class, never the provider's message.
+    const dead = (await t.queueRows()).find((r) => r.status === 'dlq')!;
+    expect(JSON.stringify(dead)).not.toContain('refused one input');
+    expect(String(dead.last_error)).toContain('failed its last attempt');
   }, 30_000);
 
   it('a held service syncs nothing on the batch path: every waiting message completes and no store is called', async () => {
@@ -758,5 +780,29 @@ describe('record sync through the queue — batches (#38413)', () => {
       Object.defineProperty(DbQueueAdapter.prototype, 'subscribeBatch', own);
     }
     expect(batched).toEqual(perMessage);
+  }, 30_000);
+
+  it("a knowledge sync dead letter keeps the error's class, code and status on the per-message path too", async () => {
+    const own = Object.getOwnPropertyDescriptor(DbQueueAdapter.prototype, 'subscribeBatch')!;
+    Object.defineProperty(DbQueueAdapter.prototype, 'subscribeBatch', { value: undefined, configurable: true, writable: true });
+    try {
+      const t = await boot();
+      expect(t.logger.info.mock.calls.map((c) => String(c[0])).some((l) => l.includes('one message at a time'))).toBe(true);
+      const marker = 'PROVIDER-TEXT-51be0d';
+      vi.mocked(t.adapter.upsert).mockImplementation(async () => {
+        throw Object.assign(new Error(`the provider said ${marker}`), { name: 'ProviderError', code: 'RATE_LIMITED', status: 429 });
+      });
+      await t.insert({ title: 'Leave policy', body: 'Twenty days of paid leave', status: 'published' });
+      await t.drained();
+      const [stored] = await t.queueRows();
+      expect(stored!.status).toBe('dlq');
+      expect(Number(stored!.attempts)).toBe(FAST_RETRY.maxAttempts);
+      expect(JSON.stringify(stored)).not.toContain(marker);
+      expect(String(stored!.last_error)).toContain('ProviderError, code RATE_LIMITED, status 429');
+      const logged = [...t.logger.warn.mock.calls, ...t.logger.error.mock.calls].map((c) => String(c[0]));
+      expect(logged.filter((l) => l.includes(marker))).toHaveLength(FAST_RETRY.maxAttempts);
+    } finally {
+      Object.defineProperty(DbQueueAdapter.prototype, 'subscribeBatch', own);
+    }
   }, 30_000);
 });

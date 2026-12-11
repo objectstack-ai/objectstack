@@ -100,7 +100,9 @@ import { sentencesFor, type Sentences } from './sentences.js';
  * defect, and the section is left out with nothing stated (a filter or an
  * order is never read with one of its fields removed); one the caller cannot
  * query on ({@link queryableAmong}) drops the section with the one
- * not-visible statement, and is never named. Neither is ever a refusal.
+ * not-visible statement, and is never named. Neither is ever a refusal. The
+ * entry's link field filters the same query and is judged the same way: a
+ * link the caller cannot query on drops the section with that statement.
  */
 
 /**
@@ -611,13 +613,16 @@ export async function executeGetRecordContext(input: unknown, door: RecordContex
     // `orderBy` field it does not offer as a sort, is an author defect (left
     // out, nothing stated, the same for every caller); one this caller cannot
     // query on drops the section with the statement, never named, never refused.
+    // The link field filters that same query, so it is judged the same way: a
+    // link this caller cannot query on drops the section with the statement.
     const queried = [...new Set([...aiContextWhereFields(entry.where), ...(entry.orderBy ?? []).map((n) => n.field)])];
     if (!queried.every((name) => childPublished.has(name))) continue;
     if (entry.orderBy?.length) {
       const sortability = resolveObjectSortability(childPublishedDefinition).fields;
       if (entry.orderBy.some((n) => sortability[n.field]?.sortable === false)) continue;
     }
-    if (!(await queryableAmong(door, entry.object, queried, servedFields, childPublished))) {
+    const filteredOn = [...new Set([link, ...queried])];
+    if (!(await queryableAmong(door, entry.object, filteredOn, servedFields, childPublished))) {
       hidden = true;
       continue;
     }

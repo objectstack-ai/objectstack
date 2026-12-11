@@ -521,7 +521,7 @@ export function numberComparandDoorVerdict(
 const FORM_SENTENCE: Readonly<Record<NonNumericComparandForm, string | ((boundByDriver: boolean) => string)>> = {
   'empty': 'a blank string names no number (to match a missing value, write {"$eq": null}).',
   'padded': 'it carries surrounding whitespace.',
-  'placeholder': 'a {placeholder} resolves to an id or a date, never to a number.',
+  'placeholder': 'a {placeholder} resolves to an id, a date or an ISO week key, never to a number.',
   'radix-prefix': 'a hex, octal or binary spelling is not read alike by every backend.',
   'non-finite': 'Infinity, NaN and out-of-range values name no finite number.',
   'digit-separator': 'digit grouping and decimal commas are a locale spelling, not a number.',

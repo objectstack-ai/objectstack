@@ -425,9 +425,13 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
     // (ADR-0085's Note of 2026-11-27).
     // [#37802] `object` 55 → 56: `fieldTabs`, the record page's field tabs
     // (the same Note).
+    // [ADR-0109 amendment A4, A8] `tool` 14 → 15: `binding`, the action or
+    // flow a tool record runs, required on every authored record.
+    // [ADR-0109 amendment, "Policy fields"] `tool` 15 → 17: `effect` (required
+    // on a flow binding) and the record's own `requiresConfirmation`.
     const CARD_PROPERTY_COUNTS: Record<string, number> = {
         agent: 24, app: 24, dashboard: 21, dataset: 17, field: 89, flow: 24,
-        hook: 24, object: 56, page: 28, position: 14, report: 24, skill: 18, tool: 14,
+        hook: 24, object: 56, page: 28, position: 14, report: 24, skill: 19, tool: 17,
     };
 
     it.each(Object.entries(CARD_PROPERTY_COUNTS))(

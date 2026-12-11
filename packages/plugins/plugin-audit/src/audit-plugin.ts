@@ -49,6 +49,7 @@ import { registerCollabNotificationTopics } from './collab-notification-topics.j
 import { MENTION_EMAIL_TEMPLATES, REPLY_EMAIL_TEMPLATES } from './mention-email.js';
 import { createAppActivityWriter } from './app-activity-door.js';
 import { installReadAuditWriter, type ReadAuditWriterHandle } from './read-audit.js';
+import { installRestoreAudit } from './restore-audit.js';
 import { createAuthEventAuditSink } from './auth-event-audit.js';
 import { createActionInvocationAuditWriter } from './action-invocation-audit.js';
 import { createDataExportAuditWriter } from './data-export-audit.js';
@@ -715,6 +716,10 @@ export class AuditPlugin implements Plugin {
       this.actorSnapshotOf = auditWriters?.resolveActorSnapshot;
       ctx.logger.info('AuditPlugin: audit + activity writers installed');
 
+      // [#40300, ADR-0148 D2] The `restore` row: a recycle-bin restore runs no
+      // hook, so the mirror above never hears it (`restore-audit.ts`).
+      installRestoreAudit(engine, { logger: ctx.logger as any });
+
       // [#31796] The `credential_use` row: recognised on each credential's own
       // throttled use stamp, so it adds no timer of its own
       // (`credential-use-audit.ts`).
@@ -1065,9 +1070,10 @@ export class AuditPlugin implements Plugin {
    * and concluded the guard below had bailed out. It had not: `sys_audit_log`
    * (`lifecycle.class: 'audit'`) and `sys_activity` (`lifecycle.class:
    * 'telemetry'`) are routed by ADR-0057 §3.6 to the dedicated `telemetry`
-   * datasource whenever one is registered — which `os dev` provisions by
-   * default as a SIBLING FILE (`dev.db` → `dev.telemetry.db`). Their tables
-   * were created, in that other store. `sys_comment` carries no lifecycle
+   * datasource whenever one is registered — which `os dev` then provisioned
+   * by default as a SIBLING FILE (`dev.db` → `dev.telemetry.db`; since #40440
+   * only `OS_TELEMETRY_DB=<path>` registers one). Their tables were created,
+   * in that other store. `sys_comment` carries no lifecycle
    * class, stays on the primary, and was the one the reporter found. So the
    * provisioning loop reports the resolved datasource per object, and calls out
    * the split explicitly when it is in effect: a table that is "missing" from

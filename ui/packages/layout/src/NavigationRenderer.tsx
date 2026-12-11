@@ -76,7 +76,7 @@ import {
 } from '@object-ui/components';
 import type { NavigationItem, NavigationEntryItem, KeyedI18nLabel } from '@object-ui/types';
 import { isElementApiDataSourceShape } from '@object-ui/react';
-import { isServerPath } from '@object-ui/core';
+import { classifyNavItemUrl, isServerPath } from '@object-ui/core';
 import { NavTargetLink } from './NavTargetLink';
 // Aliased on import, following PR #4169's convention (as `AppSchemaRenderer`
 // does): this file has its OWN `resolveLabel` over the KEYED vocabulary, and
@@ -211,11 +211,13 @@ export type DocTargetChecker = (target: DocNavTarget) => boolean;
  * `@objectstack/spec` 17.5.0 made a nav entry's `label` optional with a
  * declared semantic: absent ⇒ the entry shows, at RENDER time, the CURRENT label
  * of what it opens — the view's label when it names a view and that view is
- * labelled, else the object's / dashboard's / report's / page's label. Those
- * are the targets the spec's `label` describe names (view, object and dashboard
- * by the September ruling; report and page added by objectstack#39426's
- * ruling); `resolveNavItemLabel` walks them in that order and asks a
- * {@link NavTargetLabelResolver} about each one.
+ * labelled, else the object's PLURAL label (its `pluralLabel`, else its
+ * `label` — an object entry opens the object's list; objectstack#40629) / the
+ * dashboard's / report's / page's label. Those are the targets the spec's
+ * `label` describe names (view, object and dashboard by the September ruling;
+ * report and page added by objectstack#39426's ruling); `resolveNavItemLabel`
+ * walks them in that order and asks a {@link NavTargetLabelResolver} about
+ * each one.
  *
  * `reportIndex` is the odd one: a `report` entry with no `reportName` opens the
  * app's report index, which no metadata record names, so the host answers its
@@ -231,9 +233,10 @@ export type NavLabelTarget =
 
 /**
  * Answers the CURRENT display label of a nav target from the host's metadata —
- * the object schema's `label`, the named view's `label`, the dashboard's,
- * report's or page's `label` — or `undefined` when the target carries none (or
- * is not loaded).
+ * for an `object` target the object schema's `pluralLabel`, else its `label`
+ * (the name of the list the entry opens, objectstack#40629), the named view's
+ * `label`, the dashboard's, report's or page's `label` — or `undefined` when
+ * the target carries none (or is not loaded).
  *
  * This layer holds no metadata, so the host supplies it: the console shell
  * reads the metadata cache it already loads (`useNavTargetLabel` in
@@ -701,9 +704,11 @@ function isKeyedLabel(label: unknown): label is KeyedI18nLabel {
  * The spec's declared default, walked in the spec's order and resolved on every
  * render (nothing is stored, so a rename shows on the next render):
  *
- *  - `object` naming a view → the VIEW's label, else the OBJECT's label, else
- *    the `viewName` it names;
- *  - `object` → the object's label, else `objectName`;
+ *  - `object` naming a view → the VIEW's label, else the OBJECT's plural
+ *    label, else the `viewName` it names;
+ *  - `object` → the object's plural label (its `pluralLabel`, else its
+ *    `label`: the entry opens the object's list, objectstack#40629), else
+ *    `objectName`;
  *  - `dashboard` → the dashboard's label, else `dashboardName`;
  *  - `report` naming a report → the report's label, else `reportName`;
  *  - `page` → the page's label, else `pageName`.
@@ -1210,11 +1215,15 @@ export function resolveHref(
       // `reports` route; a named report its own route.
       return { href: item.reportName ? `${basePath}/report/${item.reportName}` : `${basePath}/reports`, external: false };
     case 'url': {
+      // An app navigation address opens only http, https, mailto or an in-app
+      // path (`classifyNavItemUrl`, the spec's `UrlNavItemSchema.url` rule).
+      // Any other stored value resolves to no link, in every opener.
+      if (classifyNavItemUrl(item.url) === null) return { href: '#', external: false };
       const external = item.target === '_blank';
       // A server path in the same tab is a full-page load, by the url action's
       // own rule (objectstack#40204).
       if (!external && isServerPath(item.url)) return { href: item.url as string, external, server: true };
-      return { href: item.url ?? '#', external };
+      return { href: item.url as string, external };
     }
     case 'component': {
       // Phase 3b: `componentRef` is colon-joined (e.g. `metadata:resource`).

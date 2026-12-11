@@ -32,7 +32,13 @@ import { omitSideCopyFromCopy } from './side-copy-columns.js';
 // `nameField` — the same argument the SECRET_MASK import above makes.
 // [#22738] `canServeApiOperation` is the spec's one exposure decision (ADR-0049),
 // asked of a referenced object before its title is read into a summary.
-import { canServeApiOperation, resolveFieldHistory, referenceTargetOf, resolveDisplayField } from '@objectstack/spec/data';
+import {
+  canServeApiOperation,
+  fieldValuePlainText,
+  resolveFieldHistory,
+  referenceTargetOf,
+  resolveDisplayField,
+} from '@objectstack/spec/data';
 // [#22510] The acting user's object, named by the registry constant rather
 // than a literal — `sys_activity.actor_name` is resolved from its title.
 import { SystemObjectName } from '@objectstack/spec/system';
@@ -87,6 +93,7 @@ import {
   ACTIVITY_KIND_KEY,
   ACTIVITY_MILESTONE_KIND,
   ACTIVITY_TEXT_SOURCES_KEY,
+  omitPlatformMaintainedColumns,
   type ActivityTextSources,
 } from './activity-field-redaction.js';
 import type { LedgerRecordWriteAction } from './audit-log-field-redaction.js';
@@ -115,6 +122,7 @@ import {
 import {
   ACTIVITY_SUMMARY_MESSAGE_KEY,
   composeStoredSummary,
+  hasPlainTextReading,
   englishBooleanWord,
   milestoneTokenNames,
   milestoneTokenRe,
@@ -1444,7 +1452,19 @@ function renderMilestoneSummary(
     }
     const reference = referenceTargetForSummary(field);
     const titlesFor = reference ? lookupTitles?.get(reference) : undefined;
-    const shown = displayFieldValue(field, v, titlesFor);
+    let shown = displayFieldValue(field, v, titlesFor);
+    // [#40138] A rich token interpolates the words a reader sees, never its
+    // markup (`activity-summary-message.ts` reads a field change's sides the
+    // same way, at composition); one that reads as nothing interpolates
+    // nothing, as an empty value does above. objectui draws a milestone from
+    // this sentence and never re-reads a token, so it is read here, once.
+    if (hasPlainTextReading(field.type)) {
+      shown = fieldValuePlainText(shown, field.type);
+      if (shown.trim() === '') {
+        interpolated.delete(key);
+        return '';
+      }
+    }
     const value = summaryValueOf(field, v, titlesFor);
     tokens[key] = value.option !== undefined ? { text: shown, option: value.option } : { text: shown };
     return shown;
@@ -2628,6 +2648,15 @@ export function installAuditWriters(
       });
     }
 
+    // The activity row's change is the ledger's without the columns the
+    // platform maintains (`omitPlatformMaintainedColumns`, the one list): the
+    // feeds draw this row, and a `__search` companion stamped by the write is
+    // no change a person made. Every summary below is composed from these two,
+    // so the change, its code, its sentence and the stamped `changed_fields`
+    // agree. The ledger row above keeps the column.
+    const activityOld = omitPlatformMaintainedColumns(oldValue, getFieldDefs(ctx.object));
+    const activityNew = omitPlatformMaintainedColumns(newValue, getFieldDefs(ctx.object));
+
     // [#6656] Masked, but computed fields KEPT: `recordLabel` reads the
     // object's title field, and an object titled by a text formula would
     // otherwise degrade to the bare id (#5504 names that exact symptom). The
@@ -2748,13 +2777,13 @@ export function installAuditWriters(
         const showsValues = changeValuesShownFor(getObjectDef(ctx.object));
         const lookupTitles = await resolveLookupTitles(
           api,
-          planTrackedLookupReads(summaryFields, oldValue, newValue, showsValues),
+          planTrackedLookupReads(summaryFields, activityOld, activityNew, showsValues),
         );
         const tracked = renderTrackedChangeSummary(
           ctx.object,
           summaryFields,
-          oldValue,
-          newValue,
+          activityOld,
+          activityNew,
           writeLocale,
           showsValues,
           lookupTitles,
@@ -2769,7 +2798,7 @@ export function installAuditWriters(
           const named = renderChangedFieldsSummary(
             ctx.object,
             summaryFields,
-            newValue,
+            activityNew,
             writeLocale,
             label,
             activitySummaryMaxLength(),
@@ -2813,8 +2842,8 @@ export function installAuditWriters(
       mirrorsActivity && impersonatedBy ? await resolveActorSnapshot(api, impersonatedBy) : NO_ACTOR_SNAPSHOT;
 
     const activityMetadata = {
-      old: oldValue,
-      new: newValue,
+      old: activityOld,
+      new: activityNew,
       ...(impersonatedBy
         ? {
             [IMPERSONATED_BY_KEY]: impersonatedBy,

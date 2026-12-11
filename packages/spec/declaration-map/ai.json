@@ -183,6 +183,8 @@
     "RecordContextRelatedRow": "ai/RecordContextRelatedRow",
     "RecordContextRelatedRowSchema": "ai/RecordContextRelatedRow",
     "Skill": "ai/Skill",
+    "SkillAnswerSource": "ai/SkillAnswerSource",
+    "SkillAnswerSourceSchema": "ai/SkillAnswerSource",
     "SkillSchema": "ai/Skill",
     "SkillTriggerCondition": "ai/SkillTriggerCondition",
     "SkillTriggerConditionSchema": "ai/SkillTriggerCondition",

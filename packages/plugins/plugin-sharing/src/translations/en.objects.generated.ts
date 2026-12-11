@@ -17,7 +17,7 @@ import type { TranslationData } from '@objectstack/spec/system';
 export const enObjects: NonNullable<TranslationData['objects']> = {
   sys_record_share: {
     label: "Record Share",
-    pluralLabel: "Record Shares",
+    pluralLabel: "Sharing Details",
     description: "Records shared beyond their owner, one row per grant.",
     fields: {
       id: {
@@ -64,7 +64,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "Source ID",
+        label: "Granted Via",
         help: "Rule name / team id when source != manual"
       },
       granted_by: {
@@ -296,8 +296,8 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_queue: {
-    label: "Queue",
-    pluralLabel: "Queues",
+    label: "Work Queue",
+    pluralLabel: "Work Queues",
     description: "A named group of people that unassigned records can wait in until one of them takes the record.",
     fields: {
       label: {
@@ -313,7 +313,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_queues: {
-        label: "All"
+        label: "All",
+        emptyState: {
+          title: "No queues yet",
+          message: "A queue is a group of people who share incoming work: a record waits in the queue until one of them takes it. Create a queue, then add its members."
+        }
       }
     },
     _validations: {
@@ -353,7 +357,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_queue: {
-        label: "By Queue"
+        label: "By Queue",
+        emptyState: {
+          title: "No queue members yet",
+          message: "Each row puts a user, a team, a position or a business unit into a queue; its people can then see, edit and take the records waiting there. Create a queue first."
+        }
       }
     }
   },
@@ -415,12 +423,35 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_object: {
-        label: "By Object"
+        label: "By Object",
+        emptyState: {
+          title: "No assignment rules yet",
+          message: "An assignment rule sends each new record that matches its condition to a queue or a person. Rules for one object are tried in order; the first match wins."
+        }
       }
     },
     _validations: {
       assignment_rule_name_shape: {
         message: "The name must start with a lowercase letter and use only lowercase letters, digits and underscores, such as route_web_leads. It identifies the rule and cannot be the name of a rule an installed app provides."
+      }
+    }
+  },
+  sys_sharing_rule_backfill: {
+    label: "Sharing Rule Backfill",
+    pluralLabel: "Sharing Rule Backfills",
+    description: "The version of each declared sharing rule whose grants have been backfilled.",
+    fields: {
+      rule: {
+        label: "Sharing Rule",
+        help: "The name of the declared sharing rule."
+      },
+      version: {
+        label: "Version",
+        help: "The hash of the declaration the backfill completed for."
+      },
+      completed_at: {
+        label: "Completed At",
+        help: "When the backfill for this version completed."
       }
     }
   }

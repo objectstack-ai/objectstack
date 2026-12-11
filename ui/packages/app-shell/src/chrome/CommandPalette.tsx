@@ -79,7 +79,7 @@ import { confirmUnsavedLeave } from './unsavedEdits.js';
 import { useMetadata } from '../providers/MetadataProvider.js';
 import { resolveHref, resolveNavItemLabel } from '@object-ui/layout';
 import type { NavigationItem } from '@object-ui/types';
-import { findByName, useNavTargetLabel, type NavTargetLabelOptions } from '../hooks/useNavTargetLabel.js';
+import { findByName, useNavTargetLabel, useObjectRecordNoun, type NavTargetLabelOptions } from '../hooks/useNavTargetLabel.js';
 import { readObjectsByName } from '../hooks/useObjectPresence.js';
 import { useNavTargetColor } from '../hooks/useNavTargetIcon.js';
 
@@ -362,6 +362,9 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
   // cannot make; every other one through the router.
   const openNavEntry = (item: NavigationItem) => {
     const { href, external, server } = resolveHref(item, baseUrl, templateContext);
+    // No address (`#`, which is also every url outside the navigation rule):
+    // nothing to open. The list below already leaves such an entry out.
+    if (href === '#') return;
     if (external) runCommand(() => window.open(href, '_blank', 'noopener,noreferrer'));
     // A server path is a document load too, by the url action's rule (objectstack#40204).
     else if (server || /^([a-z][a-z\d+.-]*:|\/\/)/i.test(href)) runCommand(() => confirmUnsavedLeave(() => window.location.assign(href)));
@@ -549,8 +552,10 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
    *
    * The object is the one `recentItemObject` reads off the address the record
    * was stored under, `/apps/APP/OBJECT/record/ID`; nothing else on the entry
-   * names it. Its label is the object's current one in the viewer's language
-   * (`useNavTargetLabel`), else its machine name; its icon is the object's
+   * names it. Its label is the object's current SINGULAR one in the viewer's
+   * language — the row is one record (`useObjectRecordNoun`; the navigation
+   * rows above name the object's list, the plural, objectstack#40629) — else
+   * its machine name; its icon is the object's
    * declared one, else the record kind's glyph. An entry stored under any other
    * address names no object, so its row shows no type and keeps the neutral
    * glyph — ⛔ never a type guessed from the title.
@@ -561,14 +566,14 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
    * the whole object registry — on Home nothing else has.
    */
   const metadata = useMetadata();
-  const recentTargetLabel = useNavTargetLabel(RECENT_ROW_LABELS);
+  const recentObjectNoun = useObjectRecordNoun();
   const recentContext = (item: RecentItem): { objectName?: string; type?: string; icon?: string; color?: string } => {
     const objectName = recentItemObject(item);
     if (!objectName) return {};
     const def = findByName(readObjectsByName(metadata, [objectName]), objectName) as { icon?: unknown; color?: unknown } | undefined;
     return {
       objectName,
-      type: recentTargetLabel({ kind: 'object', objectName }) ?? objectName,
+      type: recentObjectNoun(objectName) ?? objectName,
       icon: typeof def?.icon === 'string' && def.icon !== '' ? def.icon : undefined,
       color: typeof def?.color === 'string' ? def.color : undefined,
     };

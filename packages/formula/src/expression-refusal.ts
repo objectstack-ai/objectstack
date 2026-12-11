@@ -324,15 +324,14 @@ export interface ExpressionRefusalParams {
    * its object). Every param is that comparison's own, wherever else the
    * source faults the Timestamp typing first (`'Due: ' + record.due_date ==
    * 'x' && record.due_date < record.title` names `<`): `operator` is its
-   * operator — an ordering, or the `==` / `!=` the #32595 walk keeps where a
-   * date field is equated with such a counterpart beside a fault the Timestamp
-   * typing meets (`'Due: ' + record.due_date == 'x' && record.due_date ==
-   * record.title`); `operands` are its operand types as the
-   * Timestamp typing spells them (`google.protobuf.Timestamp > string`); and
-   * `reference` is its text counterpart as written, present only where that
-   * counterpart is a text field read (`record.title`, an index read by its
-   * member spelling, a bare `title` in a flow condition) — absent for computed
-   * text (`isoDate(today())`), whatever other text field the source reads.
+   * operator, always an ordering (`<` `<=` `>` `>=`) — an equality of a date
+   * field with text is never served this code (#38959 remainder (b));
+   * `operands` are its operand types as the Timestamp typing spells them
+   * (`google.protobuf.Timestamp > string`); and `reference` is its text
+   * counterpart as written, present only where that counterpart is a text
+   * field read (`record.title`, an index read by its member spelling, a bare
+   * `title` in a flow condition) — absent for computed text
+   * (`isoDate(today())`), whatever other text field the source reads.
    * Served under the `type-mismatch*` codes until this code gave the sentence
    * its own name.
    */
@@ -357,6 +356,33 @@ export interface ExpressionRefusalParams {
    * there.
    */
   'date-number-ordering-run-may-fail': {
+    readonly operands: string;
+    readonly operator: string;
+    readonly reference?: string;
+  };
+  /**
+   * [#40542] ERROR: `date-number-ordering` at a record-scoped site whose fault
+   * reads null (a formula field): `record.due_date > 5` and
+   * `record.due_date > record.amount` fault on every row, so the expression
+   * never answers.
+   */
+  'date-number-ordering': { readonly operands: string; readonly operator: string; readonly reference?: string };
+  /**
+   * [#40542] ERROR: `date-number-ordering` at a site that FAILS CLOSED (an
+   * `error` validation rule, a field write rule, an option `visibleWhen`, a
+   * hook `condition`) — the fault refuses the write on every row.
+   */
+  'date-number-ordering-fail-closed': {
+    readonly operands: string;
+    readonly operator: string;
+    readonly reference?: string;
+  };
+  /**
+   * [#40542] ERROR: `date-number-ordering` in an advisory (`warning` / `info`)
+   * validation rule, a site that FAILS OPEN — the fault skips the rule on every
+   * row and the write proceeds.
+   */
+  'date-number-ordering-fail-open': {
     readonly operands: string;
     readonly operator: string;
     readonly reference?: string;
@@ -467,6 +493,9 @@ const CODE_TABLE = {
   'date-text-ordering': true,
   'date-number-ordering-run-fails': true,
   'date-number-ordering-run-may-fail': true,
+  'date-number-ordering': true,
+  'date-number-ordering-fail-closed': true,
+  'date-number-ordering-fail-open': true,
   'field-near-miss': true,
   'traversal-bare-and-traversed': true,
   'traversal-multi-hop': true,
