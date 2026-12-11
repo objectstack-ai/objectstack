@@ -29,6 +29,11 @@
  * Harness: the real protocol over a read-only fake engine whose `find` /
  * `findOne` run the real engine's comparand verdict on `where` first, so a
  * filter the real store refuses is refused here too. It has no write verb.
+ * The `constructor` and `toString` rows go red with the fix reverted. The
+ * `__proto__` rows stay green there: its raw index answers `Object.prototype`,
+ * an object the comparand verdict reads as an operator map, so this harness
+ * cannot tell it apart; the real engine over SQLite answered 503 for it at
+ * each entry point above before the fix.
  */
 import { describe, expect, it } from 'vitest';
 import { normalizeFilterComparandTypes } from '@objectstack/spec/data';
