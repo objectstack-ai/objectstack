@@ -480,8 +480,9 @@ export const WIDGET_FILTER_FIELD_UNKNOWN = 'widget-filter-field-unknown';
 /** [#14148] A widget filter key whose relationship prefix is not in `include`. */
 export const WIDGET_FILTER_FIELD_NOT_INCLUDED = 'widget-filter-field-not-included';
 /** [#14148] `options.sortBy` names nothing this widget selects. */
-export { DASHBOARD_COMPARE_DATE_KEY_UNDECLARED };
 export const WIDGET_SORTBY_UNSELECTED = 'widget-sortby-unselected';
+/** [#34308] A compare widget's date window lands on a key its dataset does not declare. */
+export { DASHBOARD_COMPARE_DATE_KEY_UNDECLARED };
 
 /**
  * Pre-ADR-0021 inline-analytics keys. The single-form cutover replaced them
