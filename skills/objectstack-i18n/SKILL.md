@@ -90,7 +90,7 @@ objects.{object}: label, pluralLabel, description
   _milestones.{field}.{value}.summary, _validations.{rule}.message
 globalActions.{action}: the _actions keys (an action with no objectName)
 apps.{app}: label, description, navigation.{id}.{label,keywords[]} (at least one)
-picklists.{picklist}: label, options.{value}
+picklists.{picklist}: label, description, options.{value}
 reports, positions, datasets, permissions (as the stack's permissions[]):
   {name}.label, {name}.description
 reports.{report}.blocks.{block_name}.label
