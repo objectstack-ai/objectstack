@@ -104,10 +104,22 @@
  * and `complete`. The ban has landed by then, so a step that fails does not
  * undo it: the answer says it is not complete, it is reported once to `warn`,
  * and banning the account again retries it. An unban lifts the ban only: no
- * account is resumed, no application enabled, no credential restored. An
- * unban of an AI service account's own row is refused (`409
- * RESOURCE_CONFLICT`): such an account is resumed only through the door that
- * checks its accountable owner (`/service-account/resume`, ADR-0151 D6).
+ * account is resumed, no application enabled, no credential restored.
+ *
+ * ── An AI service account's own row (ADR-0151 D6) ───────────────────────────
+ *
+ * Such an account runs only while its accountable owner's account is active,
+ * and is resumed only through the door that checks that
+ * (`/service-account/resume`). So an unban of its own row is refused (`409
+ * RESOURCE_CONFLICT`), and a ban of it stops it as `/service-account/suspend`
+ * does: a ban with an expiry is refused (`400 INVALID_REQUEST`), and one
+ * already in force keeps its reason (which decides who may resume it) and
+ * answers `alreadySuspended`, losing only an expiry it carried from before.
+ * Both doors read the row's kind from the data engine first; a read that
+ * cannot be made (no engine, or one that throws) answers `503
+ * SERVICE_UNAVAILABLE` and writes nothing. Neither refusal writes an audit row.
+ * Every other writer of the ban columns meets the same rule at the `sys_user`
+ * row guard (`service-account-stop-guard.ts`).
  *
  * ── The admin audit row ─────────────────────────────────────────────────────
  *
@@ -129,7 +141,8 @@ import { writeAdminAudit, type AdminActor, type EndpointResult } from './admin-u
 import { applyUserBan, applyUserUnban, type UserBanWriter } from './user-ban-write.js';
 import { endRegistrationsOfARemovedAccount } from './removed-account-registrations.js';
 import { suspendAccountsOfBannedOwner } from './service-account-owner-leaves.js';
-import { isAgentAccountRow, isAgentAccountUser } from './service-account-identity.js';
+import { isUserBanInForce } from '@objectstack/core';
+import { isAgentAccountRow, readUserRow } from './service-account-identity.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { readUserSource } from './sso-only-local-password.js';
 import {
@@ -386,6 +399,27 @@ export async function runAdminBanUser(
   const target = await ctx.internalAdapter.findUserById(userId);
   if (!target) return notFound();
 
+  // [ADR-0151 D6] On an AI service account this door stops it as suspend does:
+  // no expiry, and a stop already in force is never relabelled, since its
+  // reason decides who may resume it. A timed one left from before loses its
+  // expiry only, so it lasts until it is resumed.
+  const kind = await readTargetKind(deps, 'ban', target, userId);
+  if (kind === 'unread') return agentKindUnread('banned');
+  if (kind.agent) {
+    if (banExpires) return AGENT_ROW_TIMED_BAN_REFUSAL;
+    if (isUserBanInForce(kind.row as never)) {
+      const expires = kind.row.ban_expires ?? kind.row.banExpires;
+      if (expires !== undefined && expires !== null && expires !== '') {
+        await (await banWriterFor(deps, ctx)).updateUser(userId, { banExpires: null, updatedAt: new Date() });
+      }
+      const reason = kind.row.ban_reason ?? kind.row.banReason ?? null;
+      return {
+        status: 200,
+        body: { success: true, data: { userId, banned: true, banReason: reason, alreadySuspended: true } },
+      };
+    }
+  }
+
   // Break-glass — the guard the shadowed vendor route used to inherit from
   // `auth-manager.ts`'s before-hook, which a raw mount no longer reaches.
   if (await isLastLocalCredentialHolder(ctx.adapter, userId)) {
@@ -450,39 +484,69 @@ const AGENT_ROW_UNBAN_REFUSAL: EndpointResult = {
   },
 };
 
-/** The answer when whether the row is an AI service account could not be read: nothing is lifted. */
-const AGENT_KIND_UNREAD: EndpointResult = {
+/** The ban door's answer for an expiry on an AI service account: its stop lasts until it is resumed. */
+const AGENT_ROW_TIMED_BAN_REFUSAL: EndpointResult = {
+  status: 400,
+  body: {
+    success: false,
+    error: {
+      code: 'INVALID_REQUEST',
+      message:
+        'This user is an AI service account, and its suspension has no expiry: it lasts until it is resumed through '
+        + 'POST /api/v1/auth/service-account/resume. Ban it without banExpiresIn. Nothing was changed.',
+    },
+  },
+};
+
+/** The answer when whether the row is an AI service account could not be read: nothing is written. */
+const agentKindUnread = (act: 'banned' | 'lifted'): EndpointResult => ({
   status: 503,
   body: {
     success: false,
     error: {
       code: 'SERVICE_UNAVAILABLE',
       message:
-        'The user record could not be read, so whether it is an AI service account was not decided and the ban was '
-        + 'not lifted. Nothing was changed; try again.',
+        `The user record could not be read, so whether it is an AI service account was not decided and the ban was `
+        + `not ${act === 'banned' ? 'written' : 'lifted'}. Nothing was changed; try again.`,
     },
   },
-};
+});
+
+/** The ban columns the doors read of the target's row. */
+const TARGET_BAN_FIELDS = ['banned', 'ban_reason', 'ban_expires'] as const;
+
+type TargetKind = { agent: false } | { agent: true; row: Record<string, unknown> } | 'unread';
 
 /**
- * Is the target an AI service account? The vendor's row first, then the data
- * engine's (the vendor's model may not carry `principal_kind`). `'unread'`
- * when the engine read threw: the unban fails closed.
+ * Is the target an AI service account, and if so its ban state? Read from the
+ * data engine's row (the vendor's model may not carry `principal_kind`).
+ * `'unread'` when there is no engine to ask or the read threw, unless the
+ * vendor's row already says so: both doors then fail closed (ADR-0151 D6).
  */
-async function isAgentTarget(
+async function readTargetKind(
   deps: AdminBanEndpointDeps,
+  door: 'ban' | 'unban',
   target: unknown,
   userId: string,
-): Promise<boolean | 'unread'> {
-  if (isAgentAccountRow(target)) return true;
-  try {
-    return await isAgentAccountUser(deps.getDataEngine?.(), userId);
-  } catch (error) {
+): Promise<TargetKind> {
+  const engine = deps.getDataEngine?.();
+  const vendorSaysAgent = isAgentAccountRow(target);
+  const unread = (why: string): TargetKind => {
+    if (vendorSaysAgent) return { agent: true, row: target as Record<string, unknown> };
     deps.logger?.warn(
-      `[AuthPlugin] unban of user ${userId} refused: the user record could not be read to decide whether it is an `
-        + `AI service account (${error instanceof Error ? error.message : String(error)}).`,
+      `[AuthPlugin] ${door} of user ${userId} refused: the user record could not be read to decide whether it is `
+        + `an AI service account (${why}).`,
     );
     return 'unread';
+  };
+  if (!engine || typeof engine.find !== 'function') return unread('the data engine is not available');
+  try {
+    const row = await readUserRow(engine, userId, TARGET_BAN_FIELDS);
+    if (isAgentAccountRow(row)) return { agent: true, row: row! };
+    if (vendorSaysAgent) return { agent: true, row: target as Record<string, unknown> };
+    return { agent: false };
+  } catch (error) {
+    return unread(error instanceof Error ? error.message : String(error));
   }
 }
 
@@ -503,8 +567,9 @@ export async function runAdminUnbanUser(
 
   // [ADR-0151 D6] An AI service account is resumed only through the door that
   // checks its owner (`/service-account/resume`); this door lifts a person's ban.
-  const agent = await isAgentTarget(deps, target, userId);
-  if (agent !== false) return agent === true ? AGENT_ROW_UNBAN_REFUSAL : AGENT_KIND_UNREAD;
+  const kind = await readTargetKind(deps, 'unban', target, userId);
+  if (kind === 'unread') return agentKindUnread('lifted');
+  if (kind.agent) return AGENT_ROW_UNBAN_REFUSAL;
 
   // The host first: a reactivation it refuses (the member cap) leaves the person deactivated.
   const host = await askHost(deps, 'reactivated', target, userId, actor);
