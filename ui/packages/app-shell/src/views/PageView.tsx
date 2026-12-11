@@ -44,7 +44,16 @@ import {
 } from '@object-ui/react';
 import { isElementDataSourceConfig } from '@object-ui/core';
 import type { DataSource, QueryParams } from '@object-ui/types';
-import { Button, DataErrorState, Empty, EmptyTitle, EmptyDescription, PageTitleHostContext, Spinner } from '@object-ui/components';
+import {
+  Button,
+  DataErrorState,
+  Empty,
+  EmptyTitle,
+  EmptyDescription,
+  PageActionAddressContext,
+  PageTitleHostContext,
+  Spinner,
+} from '@object-ui/components';
 import { FileText, Pencil, RotateCw } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { MetadataPanel, useMetadataInspector } from './MetadataInspector.js';
@@ -64,6 +73,7 @@ import { readPageObjectScope } from '../console/appObjectScope.js';
 import { PageHeader } from '../layout/PageHeader.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
 import { metadataText } from '../hooks/useNavTargetLabel.js';
+import { usePageActionAddress } from './pageActionAddress.js';
 
 /**
  * Only an interface page (ADR-0047, `interfaceConfig.source`) draws
@@ -404,6 +414,9 @@ export function PageView() {
   // phone breakpoint up it draws the console page header, whose right end
   // holds the shell's button group, and its 「Edit app」 replaces the pencil.
   const phone = usePhoneViewport();
+  // objectstack#40228 — `?runAction=NAME` opens the page's button of that
+  // name once it is drawn (`pageActionAddress.ts`).
+  const pageActionAddress = usePageActionAddress();
 
   if (!page) {
     // `page` metadata is lazy-loaded: on the very first access `pages` is an
@@ -578,6 +591,7 @@ export function PageView() {
                 parentFromList
               >
                 <AppPageRecord binding={appPageRecordBinding(page as Record<string, unknown>)} dataSource={dataSource}>
+                  <PageActionAddressContext.Provider value={pageActionAddress}>
                   <SchemaRenderer
                     schema={{
                       ...page,
@@ -623,6 +637,7 @@ export function PageView() {
                       context: { params },
                     }}
                   />
+                  </PageActionAddressContext.Provider>
                 </AppPageRecord>
               </RelatedRecordActionsBridge>
               </PageTitleHostContext.Provider>

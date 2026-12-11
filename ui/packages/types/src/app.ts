@@ -191,10 +191,12 @@ export interface NavigationEntryItem {
   filters?: SpecObjectNavItem['filters'];
 
   /**
-   * Auto-run deep link (for type: 'object') — the name of an action on the
-   * target object that the list surface runs ONCE on arrival, through the same
-   * execute path as a click (so param dialogs, confirms and entitlement gates
-   * all still apply). Use for "take me straight into create" entries: a
+   * Deep link (for type: 'object') — the name of an action on the target
+   * object whose dialog or confirmation the list surface opens on arrival,
+   * through the same execute path as a click (so param dialogs, confirms and
+   * entitlement gates all still apply). An action with no params and no
+   * `confirmText` opens nothing: an address opens a dialog or a confirmation,
+   * it never runs an action directly. Use for "take me straight into create" entries: a
    * welcome-page CTA that should land the user IN the create dialog rather than
    * on the list, hunting for a second button.
    *
