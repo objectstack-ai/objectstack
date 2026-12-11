@@ -391,10 +391,16 @@ export interface EndpointExecutorDeps {
      * serves, as the trigger routes read them for flow start admission's rule
      * 2b (`HttpDispatcher.flowStartActionDeclarations`). Read only when the
      * caller is an AI service account: such an account is refused a flow that
-     * a confirmation-gated action targets. Absent, a flow endpoint is not
-     * judged by rule 2b (a host that mounts the step by hand without it).
+     * a confirmation-gated action targets. Absent, the door fails closed: an
+     * AI service account's start at a flow endpoint is refused `503`, never
+     * admitted.
      */
     actionDeclarations?: FlowStartDoor['actionDeclarations'];
+}
+
+/** The reader a mount without action declarations is judged by: it never answers. */
+function unreadableActionDeclarations(): Promise<never> {
+    return Promise.reject(new Error('no action declarations reader is mounted for this endpoint'));
 }
 
 /** `query.id`, or a 400-class validation failure naming the missing parameter. */
@@ -621,9 +627,12 @@ async function executeFlow(
     // account's start of a flow that a confirmation-gated action targets is
     // refused with the action door's own `428` and its `details`, whatever the
     // request carries, as at the trigger routes.
+    // A mount that states no reader fails closed: the account is refused `503`.
     const startRefusal = await flowStartRefusal(service, plan.flow, ctx.executionContext, {
         aiExposed: false,
-        ...(deps.actionDeclarations ? { actionDeclarations: deps.actionDeclarations } : {}),
+        actionDeclarations: typeof deps.actionDeclarations === 'function'
+            ? deps.actionDeclarations
+            : unreadableActionDeclarations,
     });
     if (startRefusal) {
         const details = 'details' in startRefusal ? startRefusal.details : undefined;

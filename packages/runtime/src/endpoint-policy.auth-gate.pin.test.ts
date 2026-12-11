@@ -165,6 +165,8 @@ const observed = {
     flowsStarted: [] as string[],
     /** How many times the standalone action listing was read. */
     actionListReads: 0,
+    /** The standalone action listing throws. */
+    failActionList: false,
 };
 
 function fakeMetadataPlugin(): Plugin {
@@ -178,6 +180,7 @@ function fakeMetadataPlugin(): Plugin {
                 loadMany: async (type: string) => {
                     if (type !== 'action') return [];
                     observed.actionListReads++;
+                    if (observed.failActionList) throw new Error('action listing unavailable');
                     return [GATED_STARTER];
                 },
                 matchEndpoint: async (q: { path: string; method: string }): Promise<ApiEndpointMatch | undefined> => {
@@ -286,6 +289,7 @@ describe('ADR-0069 at the declared-endpoint fallback (real boot, real socket)', 
         observed.flowRuns = 0;
         observed.flowsStarted = [];
         observed.actionListReads = 0;
+        observed.failActionList = false;
     });
 
     function request(endpoint: ApiEndpoint, user?: string, extra: Record<string, string> = {}) {
@@ -421,6 +425,15 @@ describe('ADR-0069 at the declared-endpoint fallback (real boot, real socket)', 
                 expect(body.error?.details).toMatchObject({ actionName: GATED_STARTER.name, reason: 'service_account' });
             }
             expect(observed.flowRuns, 'the endpoint ran the gated flow for the account').toBe(0);
+        });
+
+        it('the declarations cannot be read: the account is refused 503 SERVICE_UNAVAILABLE, and the flow never runs', async () => {
+            observed.failActionList = true;
+            const res = await request(OPEN_UNGATED_FLOW, undefined, { 'x-api-key': ACCOUNT_KEY });
+            const text = await res.text();
+            expect(res.status, text).toBe(503);
+            expect((JSON.parse(text) as { error?: { code?: string } }).error?.code).toBe('SERVICE_UNAVAILABLE');
+            expect(observed.flowRuns, 'the endpoint ran a flow it could not judge').toBe(0);
         });
 
         it('CONTROL: the account starts a flow no confirmation-gated action targets', async () => {
