@@ -329,7 +329,7 @@ describe('#7221 — MetadataFacade.unregisterPackage', () => {
 describe('#37500 — an orphaned overlay sheds the uninstalled package’s envelope', () => {
   const P = 'com.acme.crm';
   const envelope = { _packageId: P, _packageVersion: '1.2.0', _provenance: 'package' };
-  const DISPLAY_TYPES: ReadonlyArray<{ type: string; body: Record<string, unknown> }> = [
+  const DISPLAY_TYPES: ReadonlyArray<{ type: string; body: { name: string; locale?: string } }> = [
     { type: 'view', body: { name: 'crm_board' } },
     { type: 'dashboard', body: { name: 'crm_board' } },
     { type: 'report', body: { name: 'crm_board' } },
