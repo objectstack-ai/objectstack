@@ -63,9 +63,7 @@ function renderModifiedToggle() {
         resolved={MODIFIED}
         value={false}
         onChange={() => {}}
-        onReset={() => {}}
         writeScope="global"
-        describeDefault={(v) => (v ? 'On' : 'Off')}
       />
     </I18nProvider>,
   );
