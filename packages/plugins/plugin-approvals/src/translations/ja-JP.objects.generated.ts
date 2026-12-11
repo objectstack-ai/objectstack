@@ -99,7 +99,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       prior_values_json: {
         label: "変更前の値",
-        help: "承認を開始した更新の前に、承認の対象となる項目が持っていた値と、このリクエストが開かれた時点のレコード"
+        help: "承認を開始した更新の前に、承認の対象となる項目が持っていた値、このリクエストが開かれた時点のレコード、および差し戻された時点のレコード"
       },
       flow_run_id: {
         label: "Flow Run",

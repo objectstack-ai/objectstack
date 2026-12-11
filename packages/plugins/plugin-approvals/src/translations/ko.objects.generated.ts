@@ -99,7 +99,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       prior_values_json: {
         label: "이전 값",
-        help: "승인을 시작한 업데이트 이전에 승인 대상 필드가 가졌던 값과, 이 요청이 열릴 때의 레코드"
+        help: "승인을 시작한 업데이트 이전에 승인 대상 필드가 가졌던 값, 이 요청이 열릴 때의 레코드, 그리고 반송될 때의 레코드"
       },
       flow_run_id: {
         label: "플로 실행",

@@ -99,7 +99,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       prior_values_json: {
         label: "Valores anteriores",
-        help: "Os valores que os campos envolvidos na aprovação tinham antes da atualização que a iniciou, e o registro quando esta solicitação foi aberta"
+        help: "Os valores que os campos envolvidos na aprovação tinham antes da atualização que a iniciou, o registro quando esta solicitação foi aberta e o registro quando foi devolvida"
       },
       flow_run_id: {
         label: "Execução do fluxo",

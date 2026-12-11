@@ -99,7 +99,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       prior_values_json: {
         label: "Prior Values",
-        help: "The values the fields the approval concerns held before the update that started it, and the record as this request opened"
+        help: "The values the fields the approval concerns held before the update that started it, the record as this request opened, and the record as it was sent back"
       },
       flow_run_id: {
         label: "Flow Run",

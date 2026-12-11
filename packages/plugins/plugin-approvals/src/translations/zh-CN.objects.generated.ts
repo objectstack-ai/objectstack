@@ -99,7 +99,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       prior_values_json: {
         label: "原值",
-        help: "触发审批的那次更新之前，审批所涉字段的取值，以及此请求打开时的记录"
+        help: "触发审批的那次更新之前，审批所涉字段的取值、此请求打开时的记录，以及退回时的记录"
       },
       flow_run_id: {
         label: "Flow Run",

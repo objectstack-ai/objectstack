@@ -99,7 +99,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       prior_values_json: {
         label: "Valores anteriores",
-        help: "Los valores que tenían los campos afectados por la aprobación antes de la actualización que la inició, y el registro al abrirse esta solicitud"
+        help: "Los valores que tenían los campos afectados por la aprobación antes de la actualización que la inició, el registro al abrirse esta solicitud y el registro al devolverse"
       },
       flow_run_id: {
         label: "Flow Run",

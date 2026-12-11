@@ -99,7 +99,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       prior_values_json: {
         label: "Valeurs antérieures",
-        help: "Les valeurs que les champs concernés par l’approbation avaient avant la mise à jour qui l’a lancée, et l’enregistrement à l’ouverture de cette demande"
+        help: "Les valeurs que les champs concernés par l’approbation avaient avant la mise à jour qui l’a lancée, l’enregistrement à l’ouverture de cette demande et l’enregistrement à son renvoi"
       },
       flow_run_id: {
         label: "Exécution du flux",

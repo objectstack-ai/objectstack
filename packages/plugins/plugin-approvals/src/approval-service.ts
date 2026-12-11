@@ -5203,10 +5203,19 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const windowHeld = await heldReadingsAtWindowClose(
       this.engine, raw, resubmitConfig.approvalStatusField ?? null, this.logger,
     );
+    // A failure to write the readings never blocks a transition: the
+    // `resubmit` action row is already written, so a throw here would leave
+    // the run parked and a retry would record a second resubmit.
     if (windowHeld !== undefined) {
-      await this.engine.update('sys_approval_request', {
-        id: requestId, prior_values_json: windowHeld, updated_at: now,
-      }, { context: SYSTEM_CTX });
+      try {
+        await this.engine.update('sys_approval_request', {
+          id: requestId, prior_values_json: windowHeld, updated_at: now,
+        }, { context: SYSTEM_CTX });
+      } catch (err: any) {
+        this.logger?.warn?.('[approvals] the resubmit went ahead without growing the prior values: they could not be written', {
+          request: requestId, error: err?.message ?? String(err),
+        });
+      }
     }
 
     let resumed = false;

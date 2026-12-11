@@ -99,7 +99,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       prior_values_json: {
         label: "Vorherige Werte",
-        help: "Die Werte, die die von der Genehmigung betroffenen Felder vor der Aktualisierung hatten, die sie gestartet hat, und der Datensatz beim Öffnen dieser Anfrage"
+        help: "Die Werte, die die von der Genehmigung betroffenen Felder vor der Aktualisierung hatten, die sie gestartet hat, der Datensatz beim Öffnen dieser Anfrage und der Datensatz bei ihrer Zurücksendung"
       },
       flow_run_id: {
         label: "Ablaufausführung",

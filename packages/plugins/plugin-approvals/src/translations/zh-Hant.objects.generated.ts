@@ -99,7 +99,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       prior_values_json: {
         label: "原值",
-        help: "觸發審批的那次更新之前，審批所涉欄位的取值，以及此請求開啟時的記錄"
+        help: "觸發審批的那次更新之前，審批所涉欄位的取值、此請求開啟時的記錄，以及退回時的記錄"
       },
       flow_run_id: {
         label: "流程執行",

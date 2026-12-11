@@ -256,6 +256,31 @@ describe('#40399 a request stores its prior values and readings through the flow
     expect(round2.payload_json).toBe(round1.payload_json);
   });
 
+  it('a resubmit whose prior-values write fails still resumes the run, with one resubmit action row', async () => {
+    await automation.execute('expense_approval', { object: OBJECT, record: SAVED, previous: BEFORE, userId: 'submitter' });
+    const round1 = await pending();
+    await service.sendBack(round1.id, { actorId: 'u1' } as any, asUser('u1'));
+    editRecord({ category: 'meals' });
+    const update = fake.update.bind(fake);
+    fake.update = async (object: string, data: any, options?: EngineUpdateDispatchInput) => {
+      if (object === 'sys_approval_request' && data?.id === round1.id && 'prior_values_json' in data && !('status' in data)) {
+        throw new Error('storage refused the write');
+      }
+      return update(object, data, options);
+    };
+
+    const result = await service.resubmit(round1.id, {} as any, asUser('submitter'));
+
+    expect(result.resumed).toBe(true);
+    const round2 = await pending();
+    expect(round2.id).not.toBe(round1.id);
+    expect(round2.flow_node_id).toBe('review');
+    const actions = await fake.find('sys_approval_action', { where: { request_id: round1.id, action: 'resubmit' } });
+    expect(actions).toHaveLength(1);
+    // The write failed, so the returned request keeps the set as it was.
+    expect(held((await requests()).find((r: any) => r.id === round1.id)).prior_values).toEqual({ amount: 500 });
+  });
+
   it('a recall from the window grows the set on the recalled request', async () => {
     await automation.execute('expense_approval', { object: OBJECT, record: SAVED, previous: BEFORE, userId: 'submitter' });
     const round1 = await pending();

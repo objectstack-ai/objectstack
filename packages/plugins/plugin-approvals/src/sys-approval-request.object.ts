@@ -513,7 +513,7 @@ export const SysApprovalRequest = ObjectSchema.create({
       label: 'Prior Values',
       required: false,
       readonly: true,
-      description: 'The values the fields the approval concerns held before the update that started it, and the record as this request opened',
+      description: 'The values the fields the approval concerns held before the update that started it, the record as this request opened, and the record as it was sent back',
       group: 'State',
     }),
 
