@@ -1166,7 +1166,7 @@ describe('a single-object save is refused when the currency it follows is not th
 // amount included (seat ruling record 7000258793 widened #33659's home amount
 // alone). The follow door asks the same of a single save, a batch writer's row
 // and a registration run's end, against the objects as served, through the
-// same predicate (`isTenantCurrencyAmount`) and in the same words
+// same predicate (`isTenantCurrencyRollupSource`) and in the same words
 // (`recordCurrencyDynamicRollupNotHomeError`, `@objectstack/spec/data`).
 describe('a single-object save is refused a `dynamic` roll-up over a child field that is not an amount in the home currency (case (d))', () => {
   async function bootSealed() {
@@ -1407,6 +1407,113 @@ describe('a single-object save is refused a `dynamic` roll-up over a child field
     save(valid.engine, EXPENSE, 'pkg_owner');
     save(valid.engine, { name: 'hr_expense', fields: { ext_home: { type: 'currency', readonly: true }, ...forging('ext_home') } }, 'pkg_ext', 'extend');
     expect(() => save(valid.engine, project('ext_home'))).not.toThrow();
+  });
+});
+
+// ── [#39070, seat word 7606566574] A roll-up of a `dynamic` roll-up at the single-object save ──
+//
+// The follow door admits, as `defineStack` does, a `dynamic` summary over a
+// child `sum` / `min` / `max` / `avg` summary that itself declares `dynamic`
+// (`isTenantCurrencyRollupSource`): one link, whose own (d) the same door
+// judges. A child summary with no `currencyConfig` stays refused, in the same
+// words, whichever end registers second.
+describe('a single-object save admits a `dynamic` roll-up over a child summary that declares `dynamic` itself (case (d), #39070)', () => {
+  async function bootSealed() {
+    const booted = await bootEngine();
+    booted.engine.registry.sealBareNameHolders();
+    return booted;
+  }
+  const save = (engine: ObjectQL, def: unknown) => {
+    const refusal = engine.registry.objectRegistrationRefusal(def as any, undefined, 'own', { againstRegistry: true });
+    if (refusal) throw refusal;
+    return engine.registry.registerObject(def as any, undefined, undefined, 'own');
+  };
+  const LINE = {
+    name: 'hr_budget_line',
+    fields: {
+      budget: { type: 'master_detail', reference: 'hr_budget' },
+      cost: { type: 'currency' },
+    },
+  };
+  const linesOf = (currencyConfig: unknown) => ({
+    type: 'summary',
+    ...(currencyConfig === null ? {} : { currencyConfig }),
+    summaryOperations: { object: 'hr_budget_line', field: 'cost', function: 'sum', relationshipField: 'budget' },
+  });
+  const BUDGET = {
+    name: 'hr_budget',
+    fields: {
+      project: { type: 'master_detail', reference: 'hr_project' },
+      total_cost: linesOf({ currencyMode: 'dynamic' }),
+      bare_total: linesOf(null),
+    },
+  };
+  const project = (field: string, fn = 'sum') => ({
+    name: 'hr_project',
+    fields: {
+      approved_budget: {
+        type: 'summary',
+        currencyConfig: { currencyMode: 'dynamic' },
+        summaryOperations: { object: 'hr_budget', field, function: fn, relationshipField: 'project' },
+      },
+    },
+  });
+  const stackFinding = (objects: unknown[]): string => {
+    try {
+      defineStack({ manifest: { id: 'com.example.dynchain', name: 'dyn-chain', version: '1.0.0', type: 'app' }, objects } as Parameters<typeof defineStack>[0]);
+    } catch (e) {
+      const issues = (e as { issues?: unknown[] }).issues ?? [];
+      expect(issues).toHaveLength(1);
+      return String(issues[0]);
+    }
+    throw new Error('defineStack accepted the pair');
+  };
+
+  it('the HotCRM shape (a sum of a sum of a dynamic cost) registers in either order, as defineStack admits it', async () => {
+    for (const fn of ['sum', 'min', 'max', 'avg']) {
+      const parent = project('total_cost', fn);
+      expect(() => defineStack({ manifest: { id: 'com.example.dynchain', name: 'dyn-chain', version: '1.0.0', type: 'app' }, objects: [parent, BUDGET, LINE] } as Parameters<typeof defineStack>[0]), fn).not.toThrow();
+      for (const order of [[LINE, BUDGET, parent], [parent, BUDGET, LINE], [LINE, parent, BUDGET]]) {
+        const { engine } = await bootSealed();
+        for (const o of order) save(engine, o);
+        expect(engine.registry.getObject('hr_project'), fn).toBeDefined();
+        expect(engine.registry.getObject('hr_budget'), fn).toBeDefined();
+      }
+    }
+  });
+
+  it('a `dynamic` roll-up over a child summary with no `currencyConfig` is refused 422, whichever end registers second, in defineStack\'s words', async () => {
+    const parent = project('bare_total');
+    for (const order of [[BUDGET, parent], [parent, BUDGET]]) {
+      const { engine } = await bootSealed();
+      save(engine, LINE);
+      save(engine, order[0]);
+      const second = (order[1] as { name: string }).name;
+      const err = await refusalOf(() => save(engine, order[1]));
+      expect(envelopeOf(err), second).toEqual(INVALID_METADATA);
+      expect(err?.name, second).toBe('RecordCurrencyFollowRefusedError');
+      expect(err?.objectName, second).toBe('hr_project');
+      expect(err?.fieldName, second).toBe('approved_budget');
+      expect(err?.message, second).toBe(stackFinding([parent, BUDGET, LINE]));
+      expect(err?.message, second).toContain("'hr_budget.bare_total' is a 'summary' field with no `currencyConfig`, so it carries no currency");
+      expect(engine.registry.getObject(second), second).toBeUndefined();
+    }
+  });
+
+  it('the child summary re-saved without its `dynamic` currency is refused, naming the registered roll-up over it', async () => {
+    const { engine } = await bootSealed();
+    for (const o of [LINE, BUDGET, project('total_cost')]) save(engine, o);
+    const stripped = { ...BUDGET, fields: { ...BUDGET.fields, total_cost: linesOf(null) } };
+    const err = await refusalOf(() => save(engine, stripped));
+    expect(envelopeOf(err)).toEqual(INVALID_METADATA);
+    expect(err?.objectName).toBe('hr_project');
+    expect(err?.fieldName).toBe('approved_budget');
+    expect(err?.message).toBe(recordCurrencyDynamicRollupNotHomeError(
+      { object: 'hr_project', field: 'approved_budget', fn: 'sum', childObject: 'hr_budget', childField: 'total_cost' },
+      stripped.fields,
+      stripped.fields.total_cost,
+    ));
+    expect((engine.registry.getObject('hr_budget')?.fields as any)?.total_cost?.currencyConfig).toEqual({ currencyMode: 'dynamic' });
   });
 });
 

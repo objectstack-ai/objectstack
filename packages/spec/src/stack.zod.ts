@@ -51,7 +51,7 @@ import { externalBindingDatasourceRefusal } from './data/external-binding-dataso
 import { InlineGridColumnSchema, summaryFunctionReadsField } from './data/field.zod';
 import {
   isRecordCurrencyCodeField,
-  isTenantCurrencyAmount,
+  isTenantCurrencyRollupSource,
   recordCurrencyDynamicRollupNotHomeError,
   recordCurrencyFollowedCodeError,
   recordCurrencyRecordRollupError,
@@ -5376,12 +5376,16 @@ function recordCurrencyPathOf(field: unknown): { via: string; code: string } | u
  * the one setting ADR-0144 D4 names the home currency, so every row of it is
  * in that currency and its total is too (seat ruling record 7000258793, which
  * widened #33659's admission of a stored home amount alone: D8 rule 5 makes
- * the home field "a `dynamic`-mode currency field", one such amount).
- * Declaring `dynamic` on the roll-up says so without naming the code (D8
- * rule 5: "Metadata never names the home currency"). Any other `dynamic`
- * roll-up is refused: over a `record` or `fixed` amount, a plain number, a
- * formula or another summary, the faces would draw it in the home currency,
- * which the amounts it reads are not known to be in. The object door has already refused a
+ * the home field "a `dynamic`-mode currency field", one such amount). A child
+ * `sum` / `min` / `max` / `avg` summary that itself declares `dynamic` is
+ * admitted too (`isTenantCurrencySummary`, #39070, seat word 7606566574): one
+ * link only, since this pass judges that summary's own (d) as well, so a chain
+ * of them bottoms out at such an amount. Declaring `dynamic` on the roll-up
+ * says so without naming the code (D8 rule 5: "Metadata never names the home
+ * currency"). Any other `dynamic` roll-up is refused: over a `record` or
+ * `fixed` amount, a plain number, a formula, a `count` or a summary that
+ * declares no `dynamic` currency, the faces would draw it in the home
+ * currency, which the amounts it reads are not known to be in. The object door has already refused a
  * `dynamic` summary that names no child field or carries a `defaultCurrency`,
  * and a `count` (`refuseUnadmittedSummaryCurrency`).
  *
@@ -5438,14 +5442,14 @@ function collectRecordCurrencyPathErrors(config: ObjectStackDefinition): string[
       const rollup = { object: objectName, field: fieldName, fn: String(ops.function), childObject: ops.object, childField: ops.field };
       // (d) A `dynamic` roll-up is admitted over an amount in the home
       // currency only (a `dynamic` `currency` field, a stored home amount
-      // included), judged against a child this stack declares and a child
+      // included, or a summary that itself declares `dynamic`, #39070), judged against a child this stack declares and a child
       // field it holds, as (c) is; such an amount is admitted whatever else it
       // is, so nothing below judges it again.
       if (
         summaryCurrency !== undefined && (summaryCurrency.currencyMode ?? 'dynamic') === 'dynamic'
         && declared.has(ops.object) && childField !== undefined
       ) {
-        if (!isTenantCurrencyAmount(childField)) {
+        if (!isTenantCurrencyRollupSource(childField)) {
           errors.push(recordCurrencyDynamicRollupNotHomeError(rollup, child, childField));
         }
         continue;

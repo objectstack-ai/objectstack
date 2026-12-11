@@ -1158,6 +1158,8 @@
     "isSharedRecordIds (function)",
     "isTenancyDisabled (function)",
     "isTenantCurrencyAmount (function)",
+    "isTenantCurrencyRollupSource (function)",
+    "isTenantCurrencySummary (function)",
     "isTextFilterOperator (function)",
     "isTitleEligible (function)",
     "isTransferEligible (function)",

@@ -84,7 +84,7 @@
 import { StandardErrorCode } from '@objectstack/spec/api';
 import {
   isRecordCurrencyCodeField,
-  isTenantCurrencyAmount,
+  isTenantCurrencyRollupSource,
   recordCurrencyDynamicRollupNotHomeError,
   recordCurrencyFollowedCodeError,
   recordCurrencyUnfollowedRollupError,
@@ -562,9 +562,12 @@ export interface RecordCurrencyFollowRegistryView {
  * - (d) a `summary` declaring `currencyMode: 'dynamic'` (or a `currencyConfig`
  *   naming no mode) that rolls up `sum` / `avg` / `min` / `max` of a child
  *   field that is not an amount in the home currency: the child as served
- *   does not declare it a `currency` field in `dynamic` mode
- *   (`isTenantCurrencyAmount`, `defineStack`'s own test; a stored home amount
- *   is one such field, and seat ruling record 7000258793 admits every other).
+ *   declares it neither a `currency` field in `dynamic` mode nor a `sum` /
+ *   `min` / `max` / `avg` summary that itself declares `dynamic`
+ *   (`isTenantCurrencyRollupSource`, `defineStack`'s own test; a stored home
+ *   amount is one such field, seat ruling record 7000258793 admits every other,
+ *   and seat word 7606566574 on #39070 admits the summary, one link only, as
+ *   its own (d) is judged here too).
  *   The faces draw such a total in the organization's home currency, which
  *   its rows are not known to be in (ADR-0144 D8 rule 5). Judged at both ends, as (c) is; a child
  *   field the child does not hold is no verdict. A child amount in its own
@@ -667,7 +670,7 @@ function* followRefusalsOf(
     if (!rollup || !declaresDynamicCurrency(def)) continue;
     const childFields = rollup.child === name ? own : fieldsOf(view.lookup(rollup.child));
     if (!childFields || !Object.prototype.hasOwnProperty.call(childFields, rollup.childField)) continue;
-    if (isTenantCurrencyAmount(childFields[rollup.childField])) continue;
+    if (isTenantCurrencyRollupSource(childFields[rollup.childField])) continue;
     yield [followPairKey('dynamic', name, summaryField, `${rollup.child}.${rollup.childField}`), new RecordCurrencyFollowRefusedError(name, summaryField, recordCurrencyDynamicRollupNotHomeError(
       { object: name, field: summaryField, fn: rollup.fn, childObject: rollup.child, childField: rollup.childField },
       childFields,
@@ -735,7 +738,7 @@ function* followRefusalsOf(
       const childDef = Object.prototype.hasOwnProperty.call(own, rollup.childField) ? own[rollup.childField] : undefined;
       if (childDef === undefined) continue;
       if (declaresDynamicCurrency(def)) {
-        if (isTenantCurrencyAmount(childDef)) continue;
+        if (isTenantCurrencyRollupSource(childDef)) continue;
         yield [followPairKey('dynamic', otherName, field, `${name}.${rollup.childField}`), new RecordCurrencyFollowRefusedError(otherName, field, recordCurrencyDynamicRollupNotHomeError(
           { object: otherName, field, fn: rollup.fn, childObject: name, childField: rollup.childField },
           own,

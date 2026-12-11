@@ -1143,6 +1143,8 @@
     "isSharedRecordIds": "src/data/shared-record-ids.ts#isSharedRecordIds (function)",
     "isTenancyDisabled": "src/data/object.zod.ts#isTenancyDisabled (function)",
     "isTenantCurrencyAmount": "src/data/record-currency-path.ts#isTenantCurrencyAmount (function)",
+    "isTenantCurrencyRollupSource": "src/data/record-currency-path.ts#isTenantCurrencyRollupSource (function)",
+    "isTenantCurrencySummary": "src/data/record-currency-path.ts#isTenantCurrencySummary (function)",
     "isTextFilterOperator": "src/data/filter-text-operator-declared-type.ts#isTextFilterOperator (function)",
     "isTitleEligible": "src/data/display-name.ts#isTitleEligible (function)",
     "isTransferEligible": "src/data/user-action-transfer.ts#isTransferEligible (function)",
