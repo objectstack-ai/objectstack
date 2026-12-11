@@ -56,6 +56,10 @@ describe('[#39526] sys_http_delivery.event — the select and its vocabulary', (
       expect(columns[at + 1], view).toBe('label');
     }
   });
+
+  it('names the event on the phone card too, whose title carries the raw label', () => {
+    expect(HttpDelivery.highlightFields).toContain('event');
+  });
 });
 
 describe('[#39526] httpDeliveryEventOf — the derivation the outbox writes', () => {

@@ -55,7 +55,7 @@ export const HttpDelivery = ObjectSchema.create({
     // to the text that template drew.
     displayNameField: 'display_title',
     nameField: 'display_title', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
-    highlightFields: ['source', 'url', 'status', 'attempts', 'next_retry_at'],
+    highlightFields: ['source', 'event', 'url', 'status', 'attempts', 'next_retry_at'],
 
     listViews: {
         recent: {
