@@ -250,9 +250,7 @@ export const RECORD_TRAIL_PARAM = 'from';
  * page has drawn it (an action with neither answers nothing: the address
  * opens, it never runs), and the key leaves the address (`replace`). A name
  * no drawn button carries (unknown, or hidden by its node's `visibleWhen`)
- * opens nothing and, unlike on a list route, says nothing: the list route
- * reports a hidden named action with a toast, the page route stays silent.
- * Each navigation that is not a replace carries its own request. Read there
+ * opens nothing and says nothing. Each navigation that is not a replace carries its own request. Read there
  * by `usePageActionAddress` (`views/pageActionAddress.ts`).
  */
 export { NAV_RUN_ACTION_PARAM };

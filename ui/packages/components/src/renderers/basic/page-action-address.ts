@@ -22,12 +22,10 @@
  *
  * Only an action that puts a dialog in front of the person answers, judged by
  * the runner's own test (`asksBeforeRunning` in `@object-ui/core`, the one
- * `execute` applies) on the LOCALIZED action the button hands to `execute`:
- * a param dialog, or a confirmation with text (a locale map that resolves to
- * empty text asks nothing, so it does not answer). An action that asks
- * nothing would run the moment the page drew, with nobody having pressed
- * anything, so it does not answer: nothing opens and the address is left as
- * it was. The person still confirms or fills in the dialog, and cancelling it
+ * `execute` applies) on the exact payload the button hands to `execute`: a
+ * param dialog, or a confirmation with text (a locale map that resolves to
+ * empty text asks nothing). Any other action does not answer: nothing opens
+ * and the address is left as it was. The person still confirms or fills in the dialog, and cancelling it
  * runs nothing. The param half needs a param-collection handler on the
  * surface; the console's page route provides one through its action runtime.
  *
@@ -44,8 +42,7 @@
  *
  * Reach is the page's own `element:button` inline actions only: not
  * `action:button` references, and not actions declared on an object (list
- * toolbars, record headers), which have their own deep link, the nav
- * `runAction` slot.
+ * toolbars, record headers).
  */
 
 import { createContext, useContext, useEffect } from 'react';
