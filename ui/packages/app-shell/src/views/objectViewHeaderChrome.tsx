@@ -205,8 +205,19 @@ export function useObjectViewHeaderChrome({
             return (
                 <span className="flex shrink-0 items-center gap-0.5" data-testid="phone-toolbar-actions">
                     {primaryToolbarAction && (
-                        // 36 px tall on the 44 px row: a phone tap target.
-                        <ListHeaderActionBar schema={{ ...toolbarBar, actions: [primaryToolbarAction], maxVisible: 1, mobileMaxVisible: 1, className: '[&_button]:h-9 [&_button]:text-sm' }} />
+                        // An icon button, named by its label (`action:icon`'s
+                        // `aria-label` and tooltip): a labelled button beside
+                        // the comments icon and the ⋯ cut a title as short as
+                        // 「Invitations」 at 390 px. 44 px, the row's tap target.
+                        <ListHeaderActionBar
+                            schema={{
+                                ...toolbarBar,
+                                actions: [{ ...primaryToolbarAction, component: 'action:icon' }],
+                                maxVisible: 1,
+                                mobileMaxVisible: 1,
+                                className: '[&_button]:h-11 [&_button]:w-11',
+                            }}
+                        />
                     )}
                     <ActionBarHostMenuContext.Provider value={menuEntries ?? null}>
                         <ListHeaderActionBar
