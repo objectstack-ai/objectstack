@@ -464,7 +464,7 @@ export async function runAdminBanUser(
       banReason,
       ...(kind.agent ? { banExpires: null } : banExpires ? { banExpires } : {}),
     });
-  await (takeOverFamilyStop ? runAsPlatformAdministratorBan(userId, banReason, ban) : ban());
+  await (takeOverFamilyStop ? runAsPlatformAdministratorBan(userId, banReason, isServiceAccountSuspensionReason, ban) : ban());
   // Sign the banned user out everywhere, exactly as the vendor handler does.
   await ctx.internalAdapter.deleteUserSessions(userId);
   // ...and end what the account ran in its name; an unban restores none of it.

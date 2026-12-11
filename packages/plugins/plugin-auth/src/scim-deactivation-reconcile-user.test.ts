@@ -1955,6 +1955,30 @@ describe('an AI service account stored with a timed ban is re-judged once per de
     expect(await accountBanExpiry(h, 'usr_agent_heal_e')).toBeNull();
     expect(await ledgerRow(h)).toMatchObject({ id: SERVICE_ACCOUNT_TIMED_BAN_HEAL_MIGRATION_ID });
   }, 60_000);
+
+  it('(k) a pass that cannot read the accounts throws nothing into boot, writes and records nothing, and logs it at error', async () => {
+    const h = await boot();
+    const fay = await member(h, 'fay_heal');
+    await agentAccount(h, fay.userId, 'usr_agent_heal_f', AGENT_ORG, { banReason: 'Cooling off', banExpires: new Date(Date.now() + 60_000) });
+    const unreadable = new Proxy(h.engine, {
+      get(target, prop, receiver) {
+        if (prop === 'find') {
+          return async (object: string, ...rest: unknown[]) => {
+            if (object === 'sys_user') throw new Error('the store is unreachable');
+            return (target.find as (...a: unknown[]) => unknown).call(target, object, ...rest);
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const logger = quietLogger();
+    const pass = await runOneTimeServiceAccountTimedBanHeal(unreadable, logger);
+    expect(pass.status).toBe('incomplete');
+    expect(logger.error.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('could not be read in full'))).toHaveLength(1);
+    expect(await ledgerRow(h)).toBeNull();
+    expect(await accountBanExpiry(h, 'usr_agent_heal_f')).not.toBeNull();
+  }, 60_000);
 });
 
 /** A person who administers {@link AGENT_ORG}. */

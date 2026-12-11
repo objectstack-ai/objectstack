@@ -46,8 +46,10 @@
  *    `/admin/ban-user` on an account whose stop in force is this family's
  *    (a suspension, its owner's leaving, deactivation or ban). The
  *    administrator's reason replaces it, so the stop becomes one only a
- *    platform administrator resumes. It admits rule 3 only, for the one
- *    reason the door named; rules 1 and 2 still hold.
+ *    platform administrator resumes. It admits rule 3 only: from a stored
+ *    reason this family wrote, to the one reason the door named, which is
+ *    not one this family writes. A platform administrator's stop is never
+ *    relabelled, under this admission or any other; rules 1 and 2 still hold.
  *
  * Each admission names the one account it was opened for, and is spent by
  * the first write of a ban column on that account's row, whatever its
@@ -80,7 +82,13 @@ export const SERVICE_ACCOUNT_STOP_FIELDS: readonly string[] = Object.freeze([...
  */
 type Admission =
   | { accountId: string; act: 'resume'; spent: boolean }
-  | { accountId: string; act: 'platform-administrator-ban'; reason: string; spent: boolean };
+  | {
+      accountId: string;
+      act: 'platform-administrator-ban';
+      reason: string;
+      isFamilyReason: (reason: unknown) => boolean;
+      spent: boolean;
+    };
 
 const admissionScope = new AsyncLocalStorage<Admission>();
 
@@ -106,11 +114,19 @@ export function runAsServiceAccountResume<T>(accountId: string, work: () => Prom
 /**
  * Run `work` as `/admin/ban-user`'s write of `reason` over `accountId`'s stop
  * in force, which the door has found to be this family's own. Admits that
- * relabel (rule 3) only, for that reason, on the first write of a ban column
- * on that account; a lift or an expiry is still refused.
+ * relabel (rule 3) only, on the first write of a ban column on that account,
+ * and only from a stored reason `isFamilyReason` names to `reason`, which it
+ * does not name; a lift or an expiry is still refused. The predicate is the
+ * lifecycle module's (`isServiceAccountSuspensionReason`), handed in so this
+ * module imports none of the modules that import it.
  */
-export function runAsPlatformAdministratorBan<T>(accountId: string, reason: string, work: () => Promise<T>): Promise<T> {
-  return runAdmitted({ accountId, act: 'platform-administrator-ban', reason, spent: false }, work);
+export function runAsPlatformAdministratorBan<T>(
+  accountId: string,
+  reason: string,
+  isFamilyReason: (reason: unknown) => boolean,
+  work: () => Promise<T>,
+): Promise<T> {
+  return runAdmitted({ accountId, act: 'platform-administrator-ban', reason, isFamilyReason, spent: false }, work);
 }
 
 /** Spend and return the admission open for `accountId`, if one is. */
@@ -172,12 +188,17 @@ export function judgeServiceAccountStopWrite(
     );
   }
   const [reasonNamed, reason] = written(data, BAN_REASON);
-  const relabelAdmitted = admission?.act === 'platform-administrator-ban' && reason === admission.reason;
+  const storedReason = previous.ban_reason ?? previous.banReason ?? null;
+  const relabelAdmitted =
+    admission?.act === 'platform-administrator-ban'
+    && reason === admission.reason
+    && admission.isFamilyReason(storedReason)
+    && !admission.isFamilyReason(reason);
   if (
     reasonNamed
     && !relabelAdmitted
     && isUserBanInForce(previous as never, nowMs)
-    && (reason ?? null) !== (previous.ban_reason ?? null)
+    && (reason ?? null) !== storedReason
   ) {
     throw refuse(
       'This user is an AI service account that is already suspended, and its suspension keeps its own reason. It is '
