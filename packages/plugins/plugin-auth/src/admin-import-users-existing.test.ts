@@ -4,6 +4,7 @@
 // its match field alike on the dry run and on the import, so the Console can
 // say so in the reader's language, and the dry run no longer counts it valid.
 import { describe, it, expect, vi } from 'vitest';
+import { assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { runAdminImportUsers, type IdentityImportDeps } from './admin-import-users.js';
 import { asDuplicateUserRefusal, refuseExistingUsersOnDryRun } from './admin-import-users-existing.js';
 import type { AdminActor } from './admin-user-endpoints.js';
@@ -35,13 +36,19 @@ function deps(existing: Array<Record<string, string>>) {
   });
   const find = vi.fn(async (_obj: string, q: any) => {
     const where = q?.where ?? {};
-    return existing.filter((u) => Object.entries(where).every(([k, v]: [string, any]) =>
-      v && typeof v === 'object' && Array.isArray(v.$in) ? v.$in.includes(u[k]) : u[k] === v));
+    return existing.filter((u) => Object.entries(where).every(([k, v]: [string, any]) => {
+      if (k.startsWith('$')) throw new Error(`fake engine: unsupported combinator ${k}`);
+      return v && typeof v === 'object' && Array.isArray(v.$in) ? v.$in.includes(u[k]) : u[k] === v;
+    }));
   });
   const d: IdentityImportDeps = {
     getAuthApi: async () => ({ createUser, requestPasswordReset: vi.fn(async () => ({ status: true })) }),
     getAuthContext: async () => ({ password: { config: { minPasswordLength: 8, maxPasswordLength: 128 } } }),
-    getDataEngine: () => ({ find, update: vi.fn(async () => ({})), insert: vi.fn(async () => ({})) }),
+    getDataEngine: () => ({
+      find,
+      update: vi.fn(async (_obj: string, data: any, options?: any) => { assertEngineUpdateDispatch(data, options); return {}; }),
+      insert: vi.fn(async () => ({})),
+    }),
     phoneNumberEnabled: () => false,
     emailServiceAvailable: () => true,
     smsInviteAvailable: () => false,
