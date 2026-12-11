@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { resolveBookClaimedDocs, type Book } from '@objectstack/spec/system';
 import { AUTHORING_RULES, runAuthoringRules } from './authoring-rules.js';
 import { runRuntimeAuthoringRules } from './runtime-gate.js';
 import {
@@ -82,6 +83,30 @@ describe('validateBookAudienceClaims — a gated book claims its pages by name',
       books: { crm_admin_guide: { audience: { permissionSet: 'crm_admin' }, groups: [{ key: 'all', label: 'All', include: '*' }] } },
     });
     expect(findings.map((f) => f.where)).toEqual(['book "crm_admin_guide"']);
+  });
+});
+
+describe('book-gated-catch-all-include refuses every pattern that matches every doc name', () => {
+  // The rule's catch-all is the resolver's: a pattern is refused exactly when
+  // the resolver reads it as claiming every name. Asked of the resolver, never
+  // of a list of spellings, so a pattern the resolver widens is caught here.
+  const META = ['.', '+', '?', '^', '$', '{', '}', '(', ')', '|', '[', ']', '\\'];
+  const patterns = [
+    '*', '**', '***', 'crm_*', 'crm_admin_*', '*_guide',
+    ...META.flatMap((m) => [m, `*${m}`, `${m}*`, `*${m}*`, `**${m}`]),
+    '.*', '*.*', '^*$', '(*)', '[*]', '*|*', '*?*', '*{0}', '*+', 'a{0}*', '[^]*',
+  ];
+  const names = ['crm_intro', 'crm_admin_setup', 'ops_manual', 'a', 'zz_guide', ...META.flatMap((m) => [`x${m}`, `${m}x`])];
+  const corpus = names.map((name) => ({ name }));
+  const gate = { permissionSet: 'crm_admin' };
+
+  it('refuses a pattern exactly when the resolver reads it as matching every name', () => {
+    for (const include of patterns) {
+      const probe: Book = { name: 'probe', groups: [{ key: 'all', label: 'All', include }] };
+      const claimsAll = resolveBookClaimedDocs(probe, corpus).size === names.length;
+      const refused = rulesOf({ books: [book(gate, include)] }).includes(BOOK_GATED_CATCH_ALL_INCLUDE);
+      expect([include, refused], include).toEqual([include, claimsAll]);
+    }
   });
 });
 

@@ -17,8 +17,13 @@
  * audience loses a page nobody meant to gate. The ADR-0046 §6.7 amendment
  * states the rule; this is the rule that holds an author to it.
  *
- * What counts as the catch-all: a glob made of `*` alone (`'*'`, `'**'`), the
- * spellings that match every doc name. A namespace glob (`setup_*`), a tag
+ * What counts as the catch-all: a pattern that matches every doc name. A
+ * doc-name pattern matches only what its `*` wildcards spell (`globToRegExp`
+ * in `@objectstack/spec/system` reads every other character literally), so the
+ * patterns that match every name are exactly those made of `*` alone (`'*'`,
+ * `'**'`): any other character must appear in the name. The test file pins this
+ * set against the resolver itself, so the two cannot drift apart. A namespace
+ * glob (`setup_*`), a tag
  * include and pinned `pages` are claims by name and pass. A book gated on
  * nothing (`'org'`, `'public'`, no audience) is out of scope: the rule is about
  * taking a page away, and those audiences take nothing away.
@@ -51,9 +56,13 @@ function gateOf(audience: unknown): string | undefined {
   return undefined;
 }
 
-/** A string glob that matches every doc name. */
+/**
+ * A string pattern that matches every doc name: once its `*` wildcards are
+ * taken out, nothing it spells is left (surrounding blanks are read as
+ * nothing too, a refusal wider than the resolver's reading, never narrower).
+ */
 function isCatchAll(include: unknown): include is string {
-  return typeof include === 'string' && /^\*+$/.test(include.trim());
+  return typeof include === 'string' && include.includes('*') && include.replace(/\*/g, '').trim() === '';
 }
 
 export function validateBookAudienceClaims(stack: AnyRec): BookAudienceClaimFinding[] {
