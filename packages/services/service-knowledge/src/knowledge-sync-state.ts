@@ -29,6 +29,14 @@
  * - A reconcile of the source that completes clears the failures that failed
  *   before its walk began, and removes their dead letters from the queue; a
  *   failure recorded during the walk stays.
+ * - [#38489] The backlog (`sync_backlog`): each node counts the record syncs
+ *   it published and the ones its worker settled (completed, or a dead letter)
+ *   and writes the difference at most every `SYNC_BACKLOG_FLUSH_MS`
+ *   (`knowledge-sync-backlog.ts`), as a compare-and-set on the count, never
+ *   below zero. A reconcile of the source that completes and purges restarts
+ *   it at zero from its end (`sync_backlog_since`) without reading a message:
+ *   from then on a publish counts only when it began at or after that time,
+ *   and a settle only when its message was published at or after it.
  * - The source's removal (`KnowledgeService.dropMetadataSource`) removes its
  *   row.
  *
@@ -93,6 +101,44 @@ export interface KnowledgeSyncFailures {
   lastError?: string;
 }
 
+/**
+ * [#38489] A source's record syncs published and not yet settled: the
+ * backlog its record-sync worker still drains.
+ */
+export interface KnowledgeSyncBacklog {
+  /**
+   * Record syncs published and not yet settled (completed, or kept as a dead
+   * letter), counted since {@link since}. Every node's publishes and settles
+   * land within `SYNC_BACKLOG_FLUSH_MS` of happening.
+   */
+  count: number;
+  /**
+   * ISO-8601 time the count restarted at zero: the end of the last reconcile
+   * of the source that completed and purged while syncs were counted. Absent
+   * until one did.
+   */
+  since?: string;
+}
+
+/** [#38489] What one node adds to a source's backlog in one write ({@link KnowledgeSyncStateStore.applyBacklog}). */
+export interface KnowledgeSyncBacklogDelta {
+  /** One entry per record sync this node published: when its publish began (epoch ms). */
+  published: readonly number[];
+  /**
+   * One entry per record sync this node's worker settled: when the queue says
+   * it was published (epoch ms), `undefined` when the queue did not say.
+   */
+  settled: ReadonlyArray<number | undefined>;
+}
+
+/** One source's sync state as `KnowledgeService.syncStateOf` answers it. */
+export interface KnowledgeSyncStateReading {
+  build: KnowledgeStoredBuild | null;
+  failures: KnowledgeSyncFailures;
+  /** [#38489] Its record syncs published and not yet settled; `{ count: 0 }` where none are counted. */
+  backlog: KnowledgeSyncBacklog;
+}
+
 /** A source as its record names it. */
 export interface KnowledgeSyncStateIdentity {
   /** The source's index key: the row's id. */
@@ -110,6 +156,8 @@ export interface KnowledgeSyncState extends KnowledgeSyncStateIdentity {
   buildId?: string;
   build?: KnowledgeStoredBuild;
   failures: KnowledgeSyncFailures;
+  /** [#38489] Its record syncs published and not yet settled. Absent from a store that keeps none. */
+  backlog?: KnowledgeSyncBacklog;
   /** The stored `failure_count` exactly as read: the compare-and-set's expected value. */
   readonly failureCountStored: unknown;
 }
@@ -167,6 +215,23 @@ export interface KnowledgeSyncStateStore {
   setFailures(key: string, expected: unknown, update: KnowledgeSyncFailuresUpdate): Promise<boolean>;
   /** Remove the source's row. */
   remove(key: string): Promise<void>;
+  /**
+   * [#38489] Add one node's publishes and settles to the source's backlog: a
+   * publish counts when it began at or after the row's `sync_backlog_since`, a
+   * settle when its message was published at or after it (or the queue did
+   * not say when); the count never goes below zero. A compare-and-set on the
+   * count, retried. Answers the count written, or `undefined` when the source
+   * has no row (its delta is dropped). A store without it keeps no backlog.
+   */
+  applyBacklog?(key: string, delta: KnowledgeSyncBacklogDelta): Promise<number | undefined>;
+  /**
+   * [#38489] Restart the source's backlog at zero from `at` (ISO-8601), when
+   * it is not zero already: a compare-and-set on the count, retried. A count
+   * already at zero is left as it is, `sync_backlog_since` included, so a
+   * publish whose count is still on its way is not lost. Answers whether it
+   * wrote.
+   */
+  resetBacklog?(key: string, at: string): Promise<boolean>;
 }
 
 /** The engine surface the store needs: ObjectQL's `find` / `insert` / `update` / `delete`. */
@@ -203,6 +268,13 @@ function instant(v: unknown): string | undefined {
 function count(v: unknown): number {
   const n = typeof v === 'number' ? v : Number(v);
   return Number.isFinite(n) ? n : 0;
+}
+
+/** A stored instant as epoch ms, or `-Infinity` when the row has none: before every time. */
+function instantMs(v: unknown): number {
+  const iso = instant(v);
+  const ms = iso === undefined ? Number.NaN : Date.parse(iso);
+  return Number.isFinite(ms) ? ms : Number.NEGATIVE_INFINITY;
 }
 
 function nullableCount(v: unknown): number | null {
@@ -281,6 +353,7 @@ export function readSyncStateRow(row: Row): KnowledgeSyncState {
   const adapter = text(row.adapter);
   const object = text(row.object);
   const buildId = text(row.build_id);
+  const backlogSince = instant(row.sync_backlog_since);
   return {
     key: String(row.id),
     source: text(row.source) ?? String(row.id),
@@ -294,6 +367,10 @@ export function readSyncStateRow(row: Row): KnowledgeSyncState {
       ...(firstFailedAt === undefined ? {} : { firstFailedAt }),
       ...(lastFailedAt === undefined ? {} : { lastFailedAt }),
       ...(lastError === undefined ? {} : { lastError }),
+    },
+    backlog: {
+      count: count(row.sync_backlog),
+      ...(backlogSince === undefined ? {} : { since: backlogSince }),
     },
     failureCountStored: row.failure_count ?? null,
   };
@@ -498,6 +575,44 @@ export class ObjectStoreKnowledgeSyncState implements KnowledgeSyncStateStore {
   async remove(key: string): Promise<void> {
     await this.engine.delete(KNOWLEDGE_SYNC_STATE_OBJECT, { where: { id: key }, context: SYSTEM_CONTEXT });
   }
+
+  async applyBacklog(key: string, delta: KnowledgeSyncBacklogDelta): Promise<number | undefined> {
+    for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
+      const row = await this.readRow(key);
+      if (row === undefined) return undefined;
+      const stored = row.sync_backlog ?? null;
+      const before = count(stored);
+      const since = instantMs(row.sync_backlog_since);
+      const published = delta.published.filter((at) => at >= since).length;
+      const settled = delta.settled.filter((at) => at === undefined || at >= since).length;
+      const after = Math.max(0, before + published - settled);
+      if (after === before) return after;
+      // Zero is stored as empty, so a source with no backlog shows nothing.
+      if ((await this.updateWhere({ id: key, sync_backlog: stored }, { sync_backlog: after === 0 ? null : after })) > 0) {
+        return after;
+      }
+    }
+    throw new Error(
+      `${KNOWLEDGE_SYNC_STATE_OBJECT}: the record-sync backlog of source '${key}' was not written: the count kept ` +
+        `changing under ${CAS_ATTEMPTS} attempts.`,
+    );
+  }
+
+  async resetBacklog(key: string, at: string): Promise<boolean> {
+    for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
+      const row = await this.readRow(key);
+      if (row === undefined) return false;
+      const stored = row.sync_backlog ?? null;
+      if (count(stored) === 0) return false;
+      if ((await this.updateWhere({ id: key, sync_backlog: stored }, { sync_backlog: null, sync_backlog_since: at })) > 0) {
+        return true;
+      }
+    }
+    throw new Error(
+      `${KNOWLEDGE_SYNC_STATE_OBJECT}: the record-sync backlog of source '${key}' was not restarted: the count kept ` +
+        `changing under ${CAS_ATTEMPTS} attempts.`,
+    );
+  }
 }
 
 /**
@@ -582,6 +697,18 @@ export function syncAttemptError(recordId: string, attempt: number, maxAttempts:
         'here, since it may quote the record.',
       SYNC_FAILURE_TEXT_MAX,
     ),
+  );
+}
+
+/**
+ * The error a reconcile job run that threw hands the job service, which keeps
+ * it in the run's history: the error's class, code and status. ⛔ Never the
+ * error's message: that stays in the server log of the node that met it.
+ */
+export function reconcileRunError(err: unknown): Error {
+  return new Error(
+    `The reconcile run stopped before its report: ${errorKind(err)}. Its own text is in the server log of the node ` +
+      'that ran it; it is not kept here, since it may quote the embedding provider or the store.',
   );
 }
 

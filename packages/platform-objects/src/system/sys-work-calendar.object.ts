@@ -65,8 +65,6 @@ export const SysWorkCalendar = ObjectSchema.create({
   highlightFields: ['code', 'timezone', 'is_default', 'maintained_through'],
 
   fields: {
-    id: Field.text({ label: 'ID', required: true, readonly: true, group: 'System' }),
-
     code: Field.text({
       label: 'Code',
       required: true,
@@ -132,6 +130,11 @@ export const SysWorkCalendar = ObjectSchema.create({
     friday_periods: weekday('Friday'),
     saturday_periods: weekday('Saturday'),
     sunday_periods: weekday('Sunday'),
+
+    // Declared last: a record page without field groups lays the fields out
+    // in declaration order, and the record id is no business row to lead it
+    // (objectstack#40303).
+    id: Field.text({ label: 'ID', required: true, readonly: true, group: 'System' }),
   },
 
   listViews: {

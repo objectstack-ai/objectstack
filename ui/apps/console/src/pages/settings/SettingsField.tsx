@@ -1129,16 +1129,26 @@ export function SettingsField(props: SettingsFieldProps) {
         </div>,
         undefined,
       );
-    case 'color':
+    case 'color': {
+      // objectstack#40330 — an unset colour draws an EMPTY swatch. A native
+      // colour input cannot hold "no value", so it used to show `#000000`,
+      // which read as "the colour is black" on a setting nobody saved. The
+      // input still carries a value for its picker to open on; only its swatch
+      // is hidden while the setting is unset (`data-unset`).
+      const colour = typeof value === 'string' && value.trim() ? value : undefined;
       return wrapper(
         <div className="flex items-center gap-2">
           <Input
             id={id}
             type="color"
-            value={(value as string | undefined) ?? '#000000'}
+            value={colour ?? '#000000'}
             disabled={disabled}
             onChange={(e) => onChange(e.target.value)}
-            className="w-16 h-9 p-1"
+            data-unset={colour ? undefined : ''}
+            className={cn(
+              'w-16 h-9 p-1',
+              !colour && '[&::-webkit-color-swatch]:invisible [&::-moz-color-swatch]:invisible',
+            )}
           />
           <Input
             value={(value as string | undefined) ?? ''}
@@ -1149,6 +1159,7 @@ export function SettingsField(props: SettingsFieldProps) {
           />
         </div>,
       );
+    }
     case 'json':
       return wrapper(
         <Textarea

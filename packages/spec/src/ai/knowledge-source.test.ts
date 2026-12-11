@@ -28,6 +28,7 @@ import { getMetadataTypeSchema } from '../kernel/metadata-type-schemas';
 import { ObjectStackDefinitionSchema } from '../stack.zod';
 import {
   KNOWLEDGE_AFFINITY_MAX_PLACES,
+  KNOWLEDGE_EXPAND_MAX_WINDOW,
   KNOWLEDGE_RETRIEVAL_MODES,
   KnowledgeSourceSchema,
   type KnowledgeSource,
@@ -464,5 +465,63 @@ describe('KnowledgeSourceSchema — `source.retrieval`, how a source is searched
     const retrieval = json.properties.source.properties.retrieval;
     expect(retrieval?.properties?.mode?.enum).toEqual(['vector', 'keyword', 'hybrid']);
     expect(retrieval?.additionalProperties).toBe(false);
+  });
+});
+
+describe('KnowledgeSourceSchema — `source.expand.window`, the neighbouring passages a hit brings (ADR-0161, the dated note of 2026-11-29)', () => {
+  const withExpand = (expand: unknown, split?: unknown): unknown =>
+    ({ ...SOURCE, source: { ...SOURCE.source, expand, ...(split === undefined ? {} : { split }) } });
+
+  it('positive control: a window parses under the default, recursive and markdown splits and is kept as written; absent stays absent', () => {
+    for (const split of [undefined, { strategy: 'recursive' }, { strategy: 'markdown', maxChars: 600 }]) {
+      const r = KnowledgeSourceSchema.safeParse(withExpand({ window: 2 }, split));
+      expect(r.success, JSON.stringify(split)).toBe(true);
+      if (r.success) expect(r.data.source.expand).toEqual({ window: 2 });
+    }
+    expect('expand' in KnowledgeSourceSchema.parse(SOURCE).source).toBe(false);
+    // `expand: {}` declares nothing and adds no default.
+    expect(KnowledgeSourceSchema.parse(withExpand({})).source.expand).toEqual({});
+  });
+
+  it('states the bound on the key: 9, so a hit with its neighbours stays within the 20 passages the refill cap reads for it', () => {
+    expect(KNOWLEDGE_EXPAND_MAX_WINDOW).toBe(9);
+    expect(1 + 2 * KNOWLEDGE_EXPAND_MAX_WINDOW).toBeLessThanOrEqual(20);
+    expect(KnowledgeSourceSchema.safeParse(withExpand({ window: 9 })).success).toBe(true);
+    const issues = issuesOf(withExpand({ window: 10 }));
+    expect(issues.map(([code, path]) => [code, path])).toEqual([['too_big', 'source.expand.window']]);
+    expect(issues[0]![2]).toMatch(/^`window` is at most 9/);
+  });
+
+  it('refuses a window that is not a positive whole number', () => {
+    for (const window of [0, -1, 1.5, '2']) {
+      const issues = issuesOf(withExpand({ window }));
+      expect(issues.map(([, path]) => path), `window: ${String(window)}`).toEqual(['source.expand.window']);
+      expect(issues[0]![2]).toContain('`window` is a whole number from 1 to 9');
+    }
+  });
+
+  it('refuses a window on a `whole` split, naming the fix; the same window without it parses (control)', () => {
+    const issues = issuesOf(withExpand({ window: 1 }, { strategy: 'whole' }));
+    expect(issues.map(([code, path]) => [code, path])).toEqual([['custom', 'source.expand.window']]);
+    expect(issues[0]![2]).toMatch(/^`knowledge_source\.source\.expand\.window` brings the passages beside a hit's passage, and this source's split is `whole`/);
+    expect(issues[0]![2]).toContain("Choose split strategy 'recursive' or 'markdown'");
+    // A `whole` split with an empty `expand` declares no window: nothing to refuse.
+    expect(KnowledgeSourceSchema.safeParse(withExpand({}, { strategy: 'whole' })).success).toBe(true);
+  });
+
+  it('refuses an unknown key under `expand` — `follow` included, which this version does not carry yet — never drops it', () => {
+    for (const key of ['follow', 'siblingsBy']) {
+      const issues = issuesOf(withExpand({ window: 1, [key]: ['policy'] }));
+      expect(issues.map(([code, path]) => [code, path]), key).toEqual([['unrecognized_keys', 'source.expand']]);
+    }
+  });
+
+  it('is published by the type\'s JSON Schema with its bound', () => {
+    const json = z.toJSONSchema(KnowledgeSourceSchema, { io: 'input', unrepresentable: 'any' }) as unknown as {
+      properties: { source: { properties: Record<string, { properties?: Record<string, { minimum?: number; maximum?: number }>; additionalProperties?: unknown }> } };
+    };
+    const expand = json.properties.source.properties.expand;
+    expect(expand?.properties?.window).toMatchObject({ minimum: 1, maximum: 9 });
+    expect(expand?.additionalProperties).toBe(false);
   });
 });

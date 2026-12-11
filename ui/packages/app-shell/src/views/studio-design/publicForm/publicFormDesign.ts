@@ -180,21 +180,25 @@ export function publicFormObjectOf(item: FormDoc): string | undefined {
 }
 
 /**
- * The name a form is shown by, in the words its author gave it: the served
- * (translated) label, else the form's title or label, else the label of its
- * first section (what the form's own page heads it with), else its name
- * without the object prefix (`crm_lead.web_to_lead` → `web_to_lead`). Setup's
- * list names forms the same way.
+ * The name a form is shown by: the served (translated) label, else the form's
+ * title, else the label of the object it creates records of when the caller
+ * can name it (objectstack#40303: a section's heading names a part of the
+ * form, not the form), else its name without the object prefix
+ * (`crm_lead.web_to_lead` → `web_to_lead`). Setup's list names forms the same
+ * way.
  */
-export function publicFormShownName(item: Readonly<FormDoc>): string {
-  const first = Array.isArray(item.sections) ? item.sections.find(isDoc) : undefined;
+export function publicFormShownName(
+  item: Readonly<FormDoc>,
+  objectLabelOf?: (objectName: string) => string | undefined,
+): string {
   const name = text(item.name);
   const dot = name.lastIndexOf('.');
   const pick = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined);
+  const object = publicFormObjectOf(item);
   return (
     pick(item.label) ??
     pick(item.title) ??
-    pick(first?.label) ??
+    (object && objectLabelOf ? pick(objectLabelOf(object)) : undefined) ??
     (dot >= 0 && dot < name.length - 1 ? name.slice(dot + 1) : name)
   );
 }

@@ -64,7 +64,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "來源 ID",
+        label: "授予來源",
         help: "當 source != manual 時，為規則名稱／團隊 ID"
       },
       granted_by: {
@@ -313,7 +313,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_queues: {
-        label: "全部"
+        label: "全部",
+        emptyState: {
+          title: "還沒有佇列",
+          message: "佇列是一組共同處理新工作的人：記錄在佇列中等待，直到其中一人接手。先建立佇列，再新增佇列成員。"
+        }
       }
     },
     _validations: {
@@ -353,7 +357,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_queue: {
-        label: "依佇列"
+        label: "依佇列",
+        emptyState: {
+          title: "還沒有佇列成員",
+          message: "每一列把一個使用者、團隊、職位或業務單位加入一個佇列，其中的人就能檢視、編輯並接手在該佇列中等待的記錄。請先建立佇列。"
+        }
       }
     }
   },
@@ -415,7 +423,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_object: {
-        label: "依物件"
+        label: "依物件",
+        emptyState: {
+          title: "還沒有指派規則",
+          message: "指派規則把每筆符合條件的新記錄交給一個佇列或一個人。同一物件的規則依序嘗試，第一條相符的規則生效。"
+        }
       }
     },
     _validations: {

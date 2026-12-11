@@ -617,7 +617,16 @@ export class ProtocolPackageCommitsFacet {
             // The stored seam yields no item of this row (ADR-0160 D7: a stored
             // action row of the retired type): the copy carries nothing for it.
             if (item === undefined) continue;
-            const outcome = rename.rewrite(row.type, row.name, item);
+            // [#39358] A seed is data: its records are copied as stored, and
+            // only its `object` and `dependsOn` follow the copied objects
+            // (`rewriteSeed`), as the unmanaged import copies one. The
+            // free-text rewrite renamed any record value spelled like an
+            // object name, and left a `dependsOn` name it does not reach as
+            // the source's, so the copy's seed load refused it. No `name` is
+            // stamped on the copy (#39341): `SeedSchema` refuses one.
+            const outcome: { item: unknown } | { refusal: string } = singular === 'seed'
+                ? { item: rename.rewriteSeed(item) }
+                : rename.rewrite(row.type, row.name, item);
             if ('refusal' in outcome) {
                 failed.push({ type: row.type, name: row.name, error: outcome.refusal });
                 continue;
@@ -635,17 +644,6 @@ export class ProtocolPackageCommitsFacet {
                 if (singular === 'permission' && rewritten.packageId === request.sourcePackageId) {
                     rewritten.packageId = request.targetPackageId;
                 }
-                // [#39341] A seed is addressed by its row name alone: its body
-                // has no `name`, and the strict `SeedSchema` refuses one. The
-                // rename engine names every copied body `newName`, so the copy
-                // of each seed was refused at the save door ("Unrecognized
-                // key(s) on this seed: name") and every duplicate of a package
-                // that ships seed data answered `success: false` without it.
-                // The key the engine stamped is taken back off the copy, and the
-                // seed schema stays as strict as it is. The copy's `object`
-                // still follows the copied object (the engine's reference
-                // rewrite).
-                if (singular === 'seed') delete rewritten.name;
             }
             try {
                 // [#32369] The copy's own address before it writes there: what an
@@ -987,8 +985,15 @@ export class ProtocolPackageCommitsFacet {
             // [#30808] A seed item's records are data: the plan already named
             // its object as the copy names it, and the free-text rewrite below
             // would turn any record value spelled like an object name.
-            if (rename === undefined || planned.type === UNMANAGED_SEED_TYPE) {
+            // [#39358] Its `dependsOn` names objects too, and follows the
+            // rename (`rewriteSeed`, the duplicate's own seed rule): left as the
+            // source spelled it, the copy's seed load refused every name.
+            if (rename === undefined) {
                 prepared.push({ type: planned.type, name: planned.name, item: converted });
+                continue;
+            }
+            if (planned.type === UNMANAGED_SEED_TYPE) {
+                prepared.push({ type: planned.type, name: planned.name, item: rename.rewriteSeed(converted, { objectNamed: true }) });
                 continue;
             }
             const outcome = rename.rewrite(planned.type, declaredName, converted);

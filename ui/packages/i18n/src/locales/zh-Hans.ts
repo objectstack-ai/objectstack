@@ -62,6 +62,7 @@ const zh = {
     remove: '移除 {{label}}',
     selectFirst: '请先选择{{fields}}',
     selectRecord: '选择记录',
+    multipleSelection: '（可多选）',
     recordCount: '{{count}} 条记录',
     recordCount_one: '{{count}} 条记录',
     recordCount_other: '{{count}} 条记录',
@@ -217,7 +218,7 @@ const zh = {
     discardMessage: '您有未保存的更改。如果现在关闭此表单，您的编辑将会丢失。',
     // objectui#4024 — the create/edit dialog's `sr-only` accessible
     // description, used when the form declares no `description` of its own.
-    dialogDescriptionFallback: '填写表单字段,然后提交或取消。',
+    dialogDescriptionFallback: '填写表单字段，然后提交或取消。',
     sectionNav: '表单分组',
     sectionNavErrors: '待修正字段：{{number}}',
     deniedDescription: '您没有此字段的编辑权限。',
@@ -905,6 +906,13 @@ const zh = {
       invalidOption: '"{{value}}" 不在允许的选项范围内',
       requiredValue: '此字段为必填项',
       matchAmbiguous: '匹配到多条已有记录，请使用唯一值或记录 ID',
+      invalidEmail: '邮箱格式无效',
+      invalidPhone: '手机号格式无效，请使用以 + 开头的国际格式',
+      identityMissing: '该行需要邮箱或手机号',
+      phoneNotEnabled: '本系统未开启手机号登录，不能导入手机号',
+      inviteNeedsEmail: '发送邀请需要该行有邮箱：请补充邮箱，或换一种登录设置',
+      inviteNeedsMailService: '发送邀请需要能投递的邮件服务：请先配置，或换一种登录设置',
+      userExists: '已存在使用该邮箱或手机号的用户',
       // 导入选项 / 写入模式
       options: '导入选项',
       writeMode: '当某行匹配到已有记录时',
@@ -1201,6 +1209,12 @@ const zh = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: '可编辑',
+    },
+    readOnly: {
+      short: '只读',
+    },
     config: {
       short: '在此配置',
       title: '管理员配置',
@@ -3791,6 +3805,13 @@ const zh = {
     unauthorized: '您没有权限执行此操作。',
     forbidden: '访问被拒绝。',
     unknown: '发生未知错误。',
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: '这里不能新建{{object}}记录：应用不允许新建{{object}}记录。如确需新建，请联系管理员。',
+      update: '这里不能修改{{object}}记录：应用不允许修改{{object}}记录。如确需修改，请联系管理员。',
+      delete: '这里不能删除{{object}}记录：应用不允许删除{{object}}记录。如确需删除，请联系管理员。',
+    },
   },
   refusalDetails: {
     more: '更多',
@@ -4610,7 +4631,7 @@ const zh = {
     description: '请填写以下信息以继续操作。',
     selectPlaceholder: '请选择 {{label}}',
     requiredError: '{{label}} 为必填项',
-    placementIncomplete: '还需选择{{label}}：安置需要同时选业务单元和至少一个职位，或者都不选。',
+    placementIncomplete: '还需选择{{label}}：安置需要同时选业务单元和至少一个岗位，或者都不选。',
     lookupPlaceholder: '{{label}} 的记录 ID',
     lookupHelpText: '该参数未配置引用对象，无法使用记录选择器。请直接填写记录 ID，或联系管理员修正该动作参数。',
     unresolvedParam: '无法显示该参数：它所依据的字段不在对象元数据中，因此无法构建它所需的控件。请联系管理员修正该动作定义。',
@@ -5086,7 +5107,11 @@ const zh = {
   // shared object (objectstack#39419). `{{object}}` is the object's label.
   shareRecipientAccess: {
     cannotOpen: '无法打开{{object}}',
-    remedy: '此用户无法打开任何{{object}}记录：其权限集均未授予{{object}}的查看权限，因此共享给他的记录不起作用。请为其分配一个授予{{object}}查看权限的权限集。',
+    remedy: '此用户无法打开任何{{object}}记录：其权限集均未授予{{object}}的查看权限，因此共享给此用户的记录不起作用。请为其分配一个授予{{object}}查看权限的权限集。',
+  },
+  sharingRuleRef: {
+    deleted: '已删除的规则',
+    deletedHint: '已没有共享规则对应此值：该规则已被删除。存储值：{{value}}',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: '环境时区在创建时已按你的浏览器设为 {{zone}}，可在「系统设置 → 公司设置 → 语言与区域」中修改。',
@@ -5835,8 +5860,8 @@ const zh = {
       not_in: '不属于',
       starts_with: '以…开头',
       ends_with: '以…结尾',
-      is_null: '为 null',
-      is_not_null: '不为 null',
+      is_null: '无值',
+      is_not_null: '有值',
       exists: '已设置',
       notExists: '未设置',
     },
@@ -6454,6 +6479,13 @@ const zh = {
     noSwitchPermission: "开启或关闭表单需要修改应用配置的权限，你目前没有。",
     shippedOff: "关闭（应用自带关闭）",
     statusUnknown: "未知（无法读取所属应用中的此表单）",
+    afterSubmit: "提交后：{{owner}} · {{notify}}",
+    afterSubmitNoRule: "无分配规则",
+    afterSubmitRules: "分配规则 {{names}}",
+    afterSubmitNoFlow: "无提醒流程",
+    afterSubmitFlows: "提醒流程 {{names}}",
+    afterSubmitUnreadable: "提交后：无法读取",
+    afterSubmitHowTo: "如何设置",
   },
   slackSetup: {
     title: "Slack 私信",

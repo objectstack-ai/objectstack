@@ -1092,8 +1092,8 @@ describe('ConditionChipRow — an operator only the advanced panel writes (objec
       '阶段：不等于 输单',
       '金额：大于 100',
       '金额：小于 500',
-      '金额：为 null',
-      '金额：不为 null',
+      '金额：无值',
+      '金额：有值',
       '名称：包含（忽略大小写） acme',
       '名称：以…结尾 inc',
     ]);

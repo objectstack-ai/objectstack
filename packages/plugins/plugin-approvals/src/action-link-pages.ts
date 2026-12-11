@@ -66,7 +66,7 @@ function shell(title: string, body: string): string {
  * [#26181, 2026-10-27] The notification surfaces were re-ruled (ruling A′):
  * an approval notification is rendered for one named recipient, so it names
  * the record by its title as that recipient may read it, else its id
- * (`ApprovalService.subjectNamesFor`). These pages keep the id: the reason
+ * (`ApprovalDisplay.subjectNamesFor`). These pages keep the id: the reason
  * above, no reader to narrow for, still holds here.
  */
 function summaryRows(req: ApprovalRequestRow): string {

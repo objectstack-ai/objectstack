@@ -20,6 +20,18 @@
  *    all, so nothing to dead-letter;
  *  - no connector-slack composed: the request does not ask for `slack`, so no
  *    refusal is logged on every request.
+ *
+ * [#35844] The e-mail and the DM are built under ONE origin — the deployment's
+ * public origin, which this plugin's `publicBaseUrl` option registers with the
+ * kernel's resolver and the Slack channel reads at send time:
+ *
+ *  - a host that sets only `publicBaseUrl` (no address in the environment):
+ *    the DM links the request page at the e-mail's absolute URL, where it used
+ *    to carry the title with no link at all;
+ *  - `publicBaseUrl` beside a different address in the environment: both carry
+ *    the option's origin, where the DM used to carry the environment's;
+ *  - the option in another spelling (upper-case host, trailing slash): one
+ *    normalised origin in both.
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
@@ -84,10 +96,19 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-async function boot(setup: Setup) {
+/**
+ * `origin.publicBaseUrl` is the plugin's option, as a host passes it; `origin.env` is the address the
+ * environment names (`OS_BASE_URL`; `null`: none at all), {@link ORIGIN} when not said. `origin.startOnly`
+ * starts the plugin without its `init()`, as a harness that builds the service alone does. `origin.plugin`
+ * composes an instance the caller built (and may have composed before) in place of a new one.
+ */
+async function boot(
+  setup: Setup,
+  origin: { publicBaseUrl?: string; env?: string | null; startOnly?: boolean; plugin?: ApprovalsServicePlugin } = {},
+) {
   vi.stubEnv('OS_AUTH_URL', undefined);
   vi.stubEnv('BETTER_AUTH_URL', undefined);
-  vi.stubEnv('OS_BASE_URL', ORIGIN);
+  vi.stubEnv('OS_BASE_URL', origin.env === null ? undefined : origin.env ?? ORIGIN);
 
   const engine = new ObjectQL();
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
@@ -132,6 +153,11 @@ async function boot(setup: Setup) {
   };
   const messagingPlugin = new MessagingServicePlugin({ dispatchIntervalMs: 10, dispatchMaxIdleIntervalMs: 20 });
   await messagingPlugin.init(ctx);
+  // The kernel's order: every plugin's `init()` before any `start()`. The plugin registers its
+  // `publicBaseUrl` option as the deployment's public origin in `init()`.
+  const approvalsPlugin = origin.plugin
+    ?? new ApprovalsServicePlugin(origin.publicBaseUrl === undefined ? {} : { publicBaseUrl: origin.publicBaseUrl });
+  if (!origin.startOnly) await approvalsPlugin.init(ctx);
   await engine.syncSchemas();
   await installDefaultOrganization(engine);
   for (const fn of readyHooks.splice(0)) await fn();
@@ -155,7 +181,7 @@ async function boot(setup: Setup) {
   if (setup === 'quiet') await preference({ topic: '*', channel: '*', enabled: true, quiet_hours: { start: hhmm(Date.now() - 3_600_000), end: hhmm(Date.now() + 7_200_000) } });
   slack.requests.length = 0;
 
-  await new ApprovalsServicePlugin().start(ctx);
+  await approvalsPlugin.start(ctx);
   const opened: any = await (services.approvals as any).openNodeRequest({
     object: OBJECT, recordId: 'inv_1', runId: 'run_1', nodeId: 'signoff', flowName: 'slack_signoff',
     config: { approvers: [{ type: 'user', value: APPROVER }], behavior: 'first_response' } as any,
@@ -163,8 +189,8 @@ async function boot(setup: Setup) {
   }, asUser(SUBMITTER));
 
   const deliveries = async () => (await driver.getKnex()('sys_notification_delivery').where({ topic: 'approval.requested' }).select('*')) as any[];
-  const link = `${ORIGIN}/system/approvals?request=${encodeURIComponent(String(opened.id))}`;
-  return { slack, sent, deliveries, link, warnings };
+  const page = `/system/approvals?request=${encodeURIComponent(String(opened.id))}`;
+  return { slack, sent, deliveries, link: `${ORIGIN}${page}`, page, warnings };
 }
 
 /** The deliveries once none is waiting in the outbox. */
@@ -220,5 +246,71 @@ describe('an approval request reaches a linked approver by Slack DM (#34730)', (
     const t = await boot('uncomposed');
     expect(await settled(t.deliveries)).toEqual([`email:${APPROVER}:success`, `inbox:${APPROVER}:success`]);
     expect(t.warnings.filter((w) => w.includes("'slack'"))).toEqual([]);
+  });
+});
+
+describe('the approval e-mail and the Slack DM link the request under one origin (#35844)', () => {
+  const OPTION_ORIGIN = 'https://approvals.example.test';
+
+  /** The request page's link in the DM's text, and in the e-mail's html. */
+  async function links(t: Awaited<ReturnType<typeof boot>>) {
+    expect(await settled(t.deliveries)).toEqual([`email:${APPROVER}:success`, `inbox:${APPROVER}:success`, `slack:${APPROVER}:success`]);
+    const dm = String(t.slack.requests.find((r) => r.method === 'chat.postMessage')?.body.text);
+    const mail = String(t.sent.find((m) => m.to === `${APPROVER}@example.com`)?.html);
+    return {
+      dm: /^\*<([^|>]+)\|Approval requested>\*/.exec(dm)?.[1] ?? `no link: ${dm.split('\n')[0]}`,
+      mail: /<p>Open the approval: ([^<]+)<\/p>/.exec(mail)?.[1].replace(/&amp;/g, '&') ?? 'no link',
+    };
+  }
+
+  it('only the plugin\'s publicBaseUrl is set: the DM carries the e-mail\'s absolute link', async () => {
+    const t = await boot('confirmed', { publicBaseUrl: OPTION_ORIGIN, env: null });
+    const got = await links(t);
+    expect(got.mail).toBe(`${OPTION_ORIGIN}${t.page}`);
+    expect(got.dm).toBe(got.mail);
+    // Nothing was missing: the plugin does not warn of a relative link.
+    expect(t.warnings.filter((w) => w.includes('public base URL') || w.includes('publicBaseUrl'))).toEqual([]);
+  });
+
+  it('publicBaseUrl beside a different address in the environment: both carry the option\'s origin', async () => {
+    const t = await boot('confirmed', { publicBaseUrl: OPTION_ORIGIN });
+    const got = await links(t);
+    expect(got.mail).toBe(`${OPTION_ORIGIN}${t.page}`);
+    expect(got.dm).toBe(got.mail);
+  });
+
+  it('the option in another spelling: one normalised origin in both', async () => {
+    const t = await boot('confirmed', { publicBaseUrl: ' HTTPS://Approvals.Example.test:443/ ', env: null });
+    const got = await links(t);
+    expect(got.mail).toBe(`${OPTION_ORIGIN}${t.page}`);
+    expect(got.dm).toBe(got.mail);
+  });
+
+  it('a composition that starts the plugin without its init(): the option is registered at start, not dropped', async () => {
+    const t = await boot('confirmed', { publicBaseUrl: OPTION_ORIGIN, env: null, startOnly: true });
+    const got = await links(t);
+    expect(got.mail).toBe(`${OPTION_ORIGIN}${t.page}`);
+    expect(got.dm).toBe(got.mail);
+  });
+
+  it('one plugin instance composed into a second kernel registers there too: its e-mail and DM links do not part ways', async () => {
+    const plugin = new ApprovalsServicePlugin({ publicBaseUrl: OPTION_ORIGIN });
+    const first = await boot('confirmed', { plugin, env: null });
+    expect((await links(first)).dm).toBe(`${OPTION_ORIGIN}${first.page}`);
+    await stop?.();
+    await plugin.destroy();
+    // A new kernel: its own service registry, so its own resolver.
+    const second = await boot('confirmed', { plugin, env: null });
+    const got = await links(second);
+    expect(got.mail).toBe(`${OPTION_ORIGIN}${second.page}`);
+    expect(got.dm).toBe(got.mail);
+  });
+
+  it('CONTROL: neither the option nor the environment names an address — a relative e-mail link, a DM with no link, and one warning', async () => {
+    const t = await boot('confirmed', { env: null });
+    const got = await links(t);
+    expect(got.mail).toBe(t.page);
+    expect(got.dm).toBe('no link: *Approval requested*');
+    expect(t.warnings.filter((w) => w.includes('no public base URL'))).toHaveLength(1);
   });
 });

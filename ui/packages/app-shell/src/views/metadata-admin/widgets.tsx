@@ -1737,14 +1737,14 @@ function MasterDetailWidget({
                   )}
                 </th>
               ))}
-              <th className="w-8" />
+              {!readOnly && <th className="w-8" />}
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 && (
               <tr>
                 <td
-                  colSpan={cols.length + 1}
+                  colSpan={cols.length + (readOnly ? 0 : 1)}
                   className="px-2 py-3 text-center text-xs text-muted-foreground"
                 >
                   {t('engine.form.noRows', locale)}
@@ -1764,33 +1764,33 @@ function MasterDetailWidget({
                     />
                   </td>
                 ))}
-                <td className="p-1 text-right">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => removeRow(idx)}
-                    disabled={readOnly}
-                    className="h-7 w-7 p-0"
-                    aria-label={t('engine.form.removeRow', locale)}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
-                </td>
+                {!readOnly && (
+                  <td className="p-1 text-right">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => removeRow(idx)}
+                      className="h-7 w-7 p-0"
+                      aria-label={t('engine.form.removeRow', locale)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={addRow}
-        disabled={readOnly}
-      >
-        <Plus className="h-3.5 w-3.5 mr-1" /> {t('engine.form.addRow', locale)}
-      </Button>
+      {/* objectstack#40208 — a read-only table offers no row write: the rows
+          stay readable, and no control promises an add or a removal the save
+          would never send (a package-owned list, a read-only package). */}
+      {!readOnly && (
+        <Button type="button" variant="outline" size="sm" onClick={addRow}>
+          <Plus className="h-3.5 w-3.5 mr-1" /> {t('engine.form.addRow', locale)}
+        </Button>
+      )}
     </div>
   );
 }

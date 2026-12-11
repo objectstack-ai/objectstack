@@ -35,6 +35,12 @@
  *   the key, because the reset may answer a compromise and the owner's account
  *   is the one in question. A key already revoked before the reset is not
  *   written, so its reason (none) stays truthful.
+ *   The boot-time retirement of a development-seed credential
+ *   (`dev-seed-credential-retirement.ts`) runs this same revocation with its
+ *   own reason, `dev_seed_retired` ({@link DEV_SEED_RETIRED_REVOKE_REASON}),
+ *   on sessions and keys alike, since no administrator reset anything there;
+ *   a key it revoked is restored by a platform administrator only, as one a
+ *   forced reset revoked.
  *
  * - Every sign-in account linked to the user other than its password
  *   (`sys_account` rows of a provider other than `credential`: a social,
@@ -104,6 +110,19 @@ import {
  * revokes. One value, both tables.
  */
 export const FORCED_RESET_REVOKE_REASON = 'admin_password_reset';
+
+/**
+ * The reason the boot-time retirement of a development-seed credential
+ * records (`dev-seed-credential-retirement.ts`), on the same two columns: a
+ * server outside development mode retired what the seed issued, and no
+ * administrator reset any password. A key carrying it is restored by a
+ * platform administrator only, exactly as one carrying
+ * {@link FORCED_RESET_REVOKE_REASON} (`api-key-restore-guard.ts`).
+ */
+export const DEV_SEED_RETIRED_REVOKE_REASON = 'dev_seed_retired';
+
+/** The reasons this module's revocation can record. */
+export type ForcedRevocationReason = typeof FORCED_RESET_REVOKE_REASON | typeof DEV_SEED_RETIRED_REVOKE_REASON;
 
 /** How many rows of one kind this revocation will consider for one user. */
 const DEFAULT_MAX_ROW_SCAN = 500;
@@ -271,8 +290,14 @@ export interface EndedSessions {
 export async function endSessionsActingFor(
   engine: ForcedResetRevocationEngine & { find(object: string, query?: unknown, opts?: unknown): Promise<unknown> },
   userId: string,
-  opts: { pageSize?: number; now?: number } = {},
+  opts: {
+    pageSize?: number;
+    now?: number;
+    /** The `revoke_reason` each tombstone records. Absent ⇒ {@link FORCED_RESET_REVOKE_REASON}. */
+    reason?: ForcedRevocationReason;
+  } = {},
 ): Promise<EndedSessions> {
+  const reason = opts.reason ?? FORCED_RESET_REVOKE_REASON;
   const pageSize = Math.max(1, opts.pageSize ?? DEFAULT_MAX_ROW_SCAN);
   const now = opts.now ?? Date.now();
   const result: EndedSessions = { ended: 0, failed: 0, read: true };
@@ -309,7 +334,7 @@ export async function endSessionsActingFor(
               id,
               expires_at: new Date(now - 1000),
               revoked_at: new Date(now),
-              revoke_reason: FORCED_RESET_REVOKE_REASON,
+              revoke_reason: reason,
             },
             { context: SYSTEM_CTX },
           );
@@ -352,8 +377,16 @@ export async function revokeSessionsAndApiKeys(
     oauthFallback?: MountedOAuthGrants;
     /** Who each revoked SCIM credential's audit row names: the administrator who forced the reset. Absent ⇒ none written. */
     auditActorId?: string;
+    /**
+     * The reason each ended session (`revoke_reason`) and each revoked key
+     * (`revoked_reason`) records. Absent ⇒ {@link FORCED_RESET_REVOKE_REASON},
+     * an administrator's forced reset; the development-seed retirement passes
+     * {@link DEV_SEED_RETIRED_REVOKE_REASON}.
+     */
+    reason?: ForcedRevocationReason;
   } = {},
 ): Promise<ForcedResetRevocationOutcome> {
+  const reason = opts.reason ?? FORCED_RESET_REVOKE_REASON;
   const outcome: ForcedResetRevocationOutcome = {
     sessions: 0,
     apiKeys: 0,
@@ -383,7 +416,7 @@ export async function revokeSessionsAndApiKeys(
   let incomplete = false;
 
   // ── Sessions ────────────────────────────────────────────────────────────
-  const sessions = await endSessionsActingFor(engine as Parameters<typeof endSessionsActingFor>[0], userId, { pageSize: maxScan, now });
+  const sessions = await endSessionsActingFor(engine as Parameters<typeof endSessionsActingFor>[0], userId, { pageSize: maxScan, now, reason });
   outcome.sessions += sessions.ended;
   outcome.failed += sessions.failed;
   if (!sessions.read) incomplete = true;
@@ -405,7 +438,7 @@ export async function revokeSessionsAndApiKeys(
       try {
         await engine.update(
           SystemObjectName.API_KEY,
-          { id: String(row.id), revoked: true, revoked_reason: FORCED_RESET_REVOKE_REASON },
+          { id: String(row.id), revoked: true, revoked_reason: reason },
           { context: SYSTEM_CTX },
         );
         outcome.apiKeys += 1;

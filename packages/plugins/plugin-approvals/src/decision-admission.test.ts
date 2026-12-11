@@ -150,8 +150,10 @@ const OTHER_FLOW = { ...REVIEW_FLOW, name: 'other_review', label: 'Other Review'
 /**
  * @param reviewConfig extra keys for the review step's config (`maxRevisions`,
  *   `escalation`), on {@link REVIEW_FLOW} only.
+ * @param opts.ownerAppliesAny the owning node applies a decision whoever made it
+ *   (the SLA sweep's included), for a control in which the resume succeeds.
  */
-function boot(reviewConfig: Record<string, unknown> = {}) {
+function boot(reviewConfig: Record<string, unknown> = {}, opts: { ownerAppliesAny?: boolean } = {}) {
   const data = makeFakeEngine();
   data.tables.set('listing', [{ id: 'l1', status: 'pending_review' }]);
   let t = Date.parse('2026-12-02T00:00:00Z');
@@ -165,7 +167,7 @@ function boot(reviewConfig: Record<string, unknown> = {}) {
   automation.registerNodeExecutor({
     type: OWNER_FINALIZE,
     async execute(node: any, _vars: unknown, context: any) {
-      if (context?.userId !== PLATFORM_ADMIN) {
+      if (!opts.ownerAppliesAny && context?.userId !== PLATFORM_ADMIN) {
         return { success: false, error: `owner.finalize: ${RULE}`, innerRefusal: { code: 'PERMISSION_DENIED', message: RULE }, userMessage: USER_TEXT };
       }
       finalized.push(String(node.config?.decision));
@@ -335,35 +337,116 @@ describe('decision admission — the owning service refuses before the decision 
     });
   });
 
-  it("the SLA sweep's auto-decision is asked too: refused, no decision recorded, the request still pending", async () => {
-    const env = boot({ escalation: { enabled: true, timeoutHours: 1, action: 'auto_approve', notifySubmitter: true } });
-    const seen: ApprovalDecisionAdmissionInput[] = [];
-    env.service.registerDecisionAdmission(platformAdminOnly(seen));
-    const req = await park(env);
-    env.advance(2 * 3600_000);
+  describe("[#39155, ruling 7447189384] an SLA auto-decision that leaves the request pending takes the `notify` action", () => {
+    const SLA = { enabled: true, timeoutHours: 1, action: 'auto_approve' } as const;
+    const rowsOf = async (env: Env, req: any) => env.data.find('sys_approval_action', { where: { request_id: req.id } });
+    const sweep = async (env: Env) => { env.advance(2 * 3600_000); await env.service.runEscalations(); };
 
-    // The sweep isolates a throwing request (it logs and moves on), so it answers normally.
-    await env.service.runEscalations();
-    expect(seen).toHaveLength(1);
-    // The sweep decides under a system context, which holds no slot and is admitted by the
-    // override arm: `viaOverride` is the arm taken, exactly what the action row would record.
-    expect(seen[0]).toMatchObject({ decision: 'approve', actorId: null, viaOverride: true });
-    expect(seen[0]!.context.isSystem).toBe(true);
+    it('refused by the owning service: still pending, the marker then a "not applied" line, approvers and submitter told', async () => {
+      const env = boot({ escalation: { ...SLA, notifySubmitter: true } });
+      const seen: ApprovalDecisionAdmissionInput[] = [];
+      env.service.registerDecisionAdmission(platformAdminOnly(seen));
+      const req = await park(env);
 
-    const now = (await env.data.find('sys_approval_request', { where: { id: req.id } }))[0];
-    expect(now.status, 'the request is still pending').toBe('pending');
-    expect(now.pending_approvers, 'on the slate it had').toBe(req.pending_approvers);
-    const actions = (await env.data.find('sys_approval_action', { where: { request_id: req.id } })).map((a: any) => a.action);
-    expect(actions, 'no decision is recorded').not.toContain('approve');
-    // What the sweep itself writes BEFORE it decides stays: its single-shot `escalate`
-    // marker (ADR-0042), so a refused auto-decision is not asked again on the next sweep.
-    expect(actions.filter((a: string) => a === 'escalate')).toHaveLength(1);
-    expect(env.automation.listSuspendedRuns().map((r: any) => r.runId), 'the run is still parked').toContain(req.flow_run_id);
-    expect(env.emits.map(e => e.topic), 'no decision outcome is told').not.toContain('approval.approved');
-    expect(env.finalized).toEqual([]);
+      // The sweep isolates a throwing request (it logs and moves on), so it answers normally.
+      await sweep(env);
+      expect(seen).toHaveLength(1);
+      // The sweep decides under a system context, which holds no slot and is admitted by the
+      // override arm: `viaOverride` is the arm taken, exactly what the action row would record.
+      expect(seen[0]).toMatchObject({ decision: 'approve', actorId: null, viaOverride: true });
+      expect(seen[0]!.context.isSystem).toBe(true);
 
-    await env.service.runEscalations();
-    expect(seen, 'single-shot: the next sweep does not ask again').toHaveLength(1);
+      const now = (await env.data.find('sys_approval_request', { where: { id: req.id } }))[0];
+      expect(now.status, 'the request is still pending').toBe('pending');
+      expect(now.pending_approvers, 'on the slate it had').toBe(req.pending_approvers);
+      expect(env.automation.listSuspendedRuns().map((r: any) => r.runId), 'the run is still parked').toContain(req.flow_run_id);
+      expect(env.finalized).toEqual([]);
+
+      const rows = await rowsOf(env, req);
+      expect(rows.map((a: any) => a.action), 'no decision is recorded').not.toContain('approve');
+      // The single-shot marker is first and unchanged (ADR-0042 §1); the log is append-only,
+      // so what the sweep did instead is a system line after it.
+      const at = rows.findIndex((a: any) => a.action === 'escalate');
+      expect(rows.filter((a: any) => a.action === 'escalate')).toHaveLength(1);
+      expect(rows[at]).toMatchObject({ comment: 'auto_approve', actor_id: null });
+      expect(rows[at + 1]).toMatchObject({ action: 'comment', actor_id: null });
+      expect(rows[at + 1].comment).toBe(
+        `SLA escalation auto_approve — not applied: the service that owns flow '${REVIEW_FLOW.name}' refused this approve `
+        + `decision before it was recorded: ${RULE} Nothing was recorded and the request is still pending. `
+        + 'The pending approvers were kept and notified.',
+      );
+
+      // The `notify` action: the pending approvers, then the submitter, told the action taken was `notify`.
+      const notices = env.emits.filter((e: any) => e.topic === 'approval.sla_breached') as any[];
+      expect(notices.map((e) => e.audience)).toEqual([String(req.pending_approvers).split(','), ['u_submitter']]);
+      expect(notices[1].keyedText.params.action).toBe('notify');
+      expect(env.emits.map((e) => e.topic), 'no decision outcome is told').not.toContain('approval.approved');
+
+      // Single-shot: the next sweep does not ask again and tells no one again.
+      const told = env.emits.length;
+      await sweep(env);
+      expect(seen).toHaveLength(1);
+      expect(env.emits).toHaveLength(told);
+      expect((await rowsOf(env, req)).length).toBe(rows.length);
+    });
+
+    it('a required decision output it cannot fill: the same fallback, the reason named', async () => {
+      const env = boot({
+        escalation: { ...SLA, notifySubmitter: true },
+        decisionOutputs: [{ key: 'tier', type: 'text', required: true }],
+      }, { ownerAppliesAny: true });
+      const req = await park(env);
+      await sweep(env);
+
+      const now = (await env.data.find('sys_approval_request', { where: { id: req.id } }))[0];
+      expect(now.status).toBe('pending');
+      const rows = await rowsOf(env, req);
+      const line = rows.find((a: any) => a.action === 'comment' && a.actor_id == null);
+      expect(line?.comment).toMatch(/^SLA escalation auto_approve — not applied: decision output\(s\) `tier` are required to approve/);
+      expect(line?.comment).toMatch(/The pending approvers were kept and notified\.$/);
+      expect(env.emits.filter((e: any) => e.topic === 'approval.sla_breached').map((e: any) => e.audience))
+        .toEqual([String(req.pending_approvers).split(','), ['u_submitter']]);
+      expect(env.finalized).toEqual([]);
+    });
+
+    it('`notifySubmitter: false` keeps the submitter out of it: only the approvers are told', async () => {
+      const env = boot({ escalation: { ...SLA, notifySubmitter: false } });
+      env.service.registerDecisionAdmission(platformAdminOnly());
+      const req = await park(env);
+      await sweep(env);
+      expect(env.emits.filter((e: any) => e.topic === 'approval.sla_breached').map((e: any) => e.audience))
+        .toEqual([String(req.pending_approvers).split(',')]);
+    });
+
+    it('CONTROL — a decision recorded before its resume failed is decided: no fallback, no line, no notice', async () => {
+      // No admission: the decision is recorded, then the owning node refuses the sweep's context.
+      const env = boot({ escalation: { ...SLA, notifySubmitter: true } });
+      const req = await park(env);
+      await sweep(env);
+      const now = (await env.data.find('sys_approval_request', { where: { id: req.id } }))[0];
+      expect(now.status, 'decided, as before this change').toBe('approved');
+      const rows = await rowsOf(env, req);
+      expect(rows.some((a: any) => String(a.comment ?? '').includes('not applied'))).toBe(false);
+      expect(env.emits.map((e: any) => e.topic), 'the throw skips every notice, as it always did').not.toContain('approval.sla_breached');
+    });
+
+    it('CONTROL — an applied auto-decision is unchanged: decided, the owning node runs, no line, the submitter told `auto_approve`', async () => {
+      const env = boot({ escalation: { ...SLA, notifySubmitter: true } }, { ownerAppliesAny: true });
+      const seen: ApprovalDecisionAdmissionInput[] = [];
+      env.service.registerDecisionAdmission({ flow: REVIEW_FLOW.name, check(input) { seen.push(input); return undefined; } });
+      const req = await park(env);
+      await sweep(env);
+      expect(seen).toHaveLength(1);
+      const now = (await env.data.find('sys_approval_request', { where: { id: req.id } }))[0];
+      expect(now.status).toBe('approved');
+      expect(env.finalized).toEqual(['approve']);
+      const rows = await rowsOf(env, req);
+      expect(rows.filter((a: any) => a.action === 'escalate').map((a: any) => a.comment)).toEqual(['auto_approve']);
+      expect(rows.some((a: any) => String(a.comment ?? '').includes('not applied'))).toBe(false);
+      const notices = env.emits.filter((e: any) => e.topic === 'approval.sla_breached') as any[];
+      expect(notices.map((e) => e.audience), 'the approvers are not told: it was decided').toEqual([['u_submitter']]);
+      expect(notices[0].keyedText.params.action).toBe('auto_approve');
+    });
   });
 
   it('an admitted decision is unchanged: recorded, resumed, the owning node runs, the submitter is told', async () => {

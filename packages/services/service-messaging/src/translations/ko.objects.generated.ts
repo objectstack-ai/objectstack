@@ -287,11 +287,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "제목 / 타이틀",
-        help: "이메일 제목이며, SMS는 본문이 비어 있을 때만 보냅니다. 변수: {{ title }}와 {{ body }}(알림 자체의 제목과 본문), {{ topic }}, 그리고 토픽이 보내는 그 밖의 값에는 {{ payload.<key> }}."
+        help: "이메일 제목이며, SMS는 본문이 비어 있을 때만 보냅니다. 변수: {{ topic }}, 선택한 토픽이 보내는 각 값({{ name }} 또는 {{ payload.name }}로 씀, 토픽 선택기에 나열됨), 그리고 알림으로 보내는 토픽에서만 {{ title }}와 {{ body }}(알림 자체의 제목과 본문)."
       },
       body: {
         label: "본문",
-        help: "템플릿 본문이며 `format`에 따라 해석됩니다. 변수: {{ title }}와 {{ body }}(알림 자체의 제목과 본문), {{ topic }}, 그리고 토픽이 보내는 그 밖의 값에는 {{ payload.<key> }}."
+        help: "템플릿 본문이며 `format`에 따라 해석됩니다. 변수: {{ topic }}, 선택한 토픽이 보내는 각 값({{ name }} 또는 {{ payload.name }}로 씀, 토픽 선택기에 나열됨), 그리고 알림으로 보내는 토픽에서만 {{ title }}와 {{ body }}(알림 자체의 제목과 본문)."
       },
       format: {
         label: "본문 형식",
@@ -356,6 +356,18 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       label: {
         label: "레이블",
         help: "진단 레이블 / 이벤트 유형 — X-Objectstack-Event로 노출됩니다"
+      },
+      event: {
+        label: "이벤트",
+        help: "이 전송을 보낸 레코드 변경 유형입니다. 옆의 레이블 열에는 수신 시스템이 받는 것과 같은 이벤트 값이 그대로 표시됩니다. 플로에서 보낸 호출은 비어 있습니다.",
+        options: {
+          "data.record.created": "레코드 생성",
+          "data.record.updated": "레코드 수정",
+          "data.record.deleted": "레코드 삭제",
+          "data.record.restored": "레코드 복원",
+          "data.records.updated": "레코드 일괄 수정",
+          "data.records.deleted": "레코드 일괄 삭제"
+        }
       },
       url: {
         label: "대상 URL",
