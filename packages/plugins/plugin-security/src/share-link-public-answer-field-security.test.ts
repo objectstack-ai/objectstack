@@ -1,19 +1,32 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * A public share link's answer honours field-level security.
+ * A public share link serves no more than its owner may read, shaped for an
+ * anonymous reader.
  *
- * `maskingRule` declares itself for every non-system caller unless the field's
- * `requiredPermissions` are all held, and a permission set that marks a field
- * non-readable deletes it outright. The holder of a share link is a
- * non-system caller, so the record a link serves carries every masked field
- * masked, and no field its minter could not read, whatever the link's own
- * `redactFields` names; `redactFields` only narrows further.
+ * The token admits the row; it confers no field access of its own. So the
+ * record a link serves is:
  *
- * What is real here: the security plugin's read middleware (the one masking
- * channel) and the sharing plugin's share-link service and route family.
- * What is a double: storage, an in-memory table set every read passes through
- * that middleware to reach, exactly as an engine read does.
+ *  1. capped to the fields the link's owner may read, judged when the link is
+ *     redeemed;
+ *  2. shaped as for a non-system reader who holds no permission set and no
+ *     capability: every field with a `maskingRule` masked, every field gated by
+ *     `requiredPermissions` withheld, whatever the owner holds — the owner's
+ *     own unmask capability never passes to the holder;
+ *  3. narrowed further by the link's own `redactFields`.
+ *
+ * A link whose owner cannot be resolved (no `created_by`, or an owner who may
+ * not read the object) still serves, in shape 2 alone. The conversation
+ * messages a link to a conversation exposes are served in the same shape, on
+ * their own object.
+ *
+ * What is real here: the security plugin (its read middleware, the one masking
+ * channel, and its registered `security` service, which the answer is shaped
+ * through), the owner's resolution (`resolveUserSecurityContext`, the resolver
+ * every request resolves through, over a bound security catalog), and the
+ * sharing plugin's share-link service and route family. What is a double:
+ * storage, an in-memory table set every read passes through that middleware to
+ * reach, exactly as an engine read does.
  *
  * Fixtures are synthetic.
  */
@@ -25,33 +38,76 @@ import {
 } from '@objectstack/metadata-core';
 import { ShareLinkService, registerShareLinkRoutes } from '@objectstack/plugin-sharing';
 import { SecurityPlugin } from './security-plugin.js';
+import { bindTestSecurityCatalog } from './__tests__/security-catalog.testkit.js';
 
 const BASE = '/api/v1/share-links';
 const OBJECT = 'contact';
 const RECORD = 'r1';
 const OWNER = 'u_owner';
+const ORG = 'org_synthetic_01';
 const TOKEN = 'tok_synthetic_public_answer_01';
+const CONVERSATION = 'conv_1';
 
-const SCHEMA = {
-  name: OBJECT,
-  publicSharing: { enabled: true, allowedAudiences: ['link_only'], allowedPermissions: ['view'] },
-  fields: {
-    id: { name: 'id', type: 'text' },
-    name: { name: 'name', type: 'text', label: 'Name' },
-    // A rule with no unmask gate: masked for every non-system caller.
-    bank: { name: 'bank', type: 'text', label: 'Bank', maskingRule: 'bank_account' },
-    // A field the owner's permission set marks non-readable.
-    salary: { name: 'salary', type: 'text', label: 'Salary' },
+const SCHEMAS: Record<string, any> = {
+  [OBJECT]: {
+    name: OBJECT,
+    publicSharing: { enabled: true, allowedAudiences: ['link_only'], allowedPermissions: ['view'] },
+    fields: {
+      id: { name: 'id', type: 'text' },
+      name: { name: 'name', type: 'text', label: 'Name' },
+      // A rule with no unmask gate: masked for every non-system caller.
+      bank: { name: 'bank', type: 'text', label: 'Bank', maskingRule: 'bank_account' },
+      // A rule whose unmask gate the owner holds: the owner reads it whole.
+      phone: { name: 'phone', type: 'text', label: 'Phone', maskingRule: 'phone', requiredPermissions: ['unmask_phone'] },
+      // A capability-gated field the owner holds the capability for.
+      ssn: { name: 'ssn', type: 'text', label: 'SSN', requiredPermissions: ['view_ssn'] },
+      // A field the owner's permission set marks non-readable.
+      salary: { name: 'salary', type: 'text', label: 'Salary' },
+    },
+  },
+  ai_conversations: {
+    name: 'ai_conversations',
+    publicSharing: { enabled: true, allowedAudiences: ['link_only'], allowedPermissions: ['view'] },
+    fields: { id: { name: 'id', type: 'text' }, title: { name: 'title', type: 'text' } },
+  },
+  ai_messages: {
+    name: 'ai_messages',
+    fields: {
+      id: { name: 'id', type: 'text' },
+      conversation_id: { name: 'conversation_id', type: 'text' },
+      content: { name: 'content', type: 'text' },
+      // A message field with a rule: masked in the public messages answer.
+      contact_phone: { name: 'contact_phone', type: 'text', maskingRule: 'phone' },
+    },
   },
 };
 
-const ROW = { id: RECORD, name: 'SYNTH-NAME', bank: '6222021234567891234', salary: 'SYNTH-SALARY-01', owner_id: OWNER };
+const ROW = {
+  id: RECORD,
+  name: 'SYNTH-NAME',
+  bank: '6222021234567891234',
+  phone: '13812345678',
+  ssn: 'SYNTH-SSN-01',
+  salary: 'SYNTH-SALARY-01',
+  owner_id: OWNER,
+};
 
-/** The owner's set: reads the object, holds no unmask capability, may not read `salary`. */
+/** The owner's set: reads the object, holds both field capabilities, may not read `salary`. */
 const OWNER_SET: PermissionSet = {
   name: 'pub_owner',
-  objects: { [OBJECT]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false } },
+  systemPermissions: ['unmask_phone', 'view_ssn'],
+  objects: {
+    [OBJECT]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
+    ai_conversations: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
+    ai_messages: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
+  },
   fields: { [`${OBJECT}.salary`]: { readable: false, editable: false } },
+} as any;
+
+/** The same owner after losing read on the shared object. */
+const OWNER_SET_NO_READ: PermissionSet = {
+  ...(OWNER_SET as any),
+  objects: { [OBJECT]: { allowRead: false, allowCreate: false, allowEdit: false, allowDelete: false } },
 } as any;
 
 const OWNER_CONTEXT = { userId: OWNER, positions: [], permissions: ['pub_owner'] };
@@ -65,11 +121,12 @@ function matches(row: any, where: Record<string, any> | undefined): boolean {
   });
 }
 
-async function bootSecurity() {
+async function bootSecurity(ownerSet: PermissionSet) {
   let middleware: ((opCtx: any, next: () => Promise<void>) => Promise<void>) | undefined;
+  let security: any;
   const ql: any = {
     registerMiddleware: (mw: any) => { if (!middleware) middleware = mw; },
-    getSchema: (name: string) => (name === OBJECT ? SCHEMA : undefined),
+    getSchema: (name: string) => SCHEMAS[name],
     findOne: async (object: string, query?: EngineFindOneQueryInput) => { assertEngineFindOnePredicate(object, query); return null; },
     find: async () => [],
   };
@@ -77,13 +134,13 @@ async function bootSecurity() {
     manifest: { register: vi.fn() },
     objectql: ql,
     metadata: {
-      get: async (_type: string, name: string) => (name === OBJECT ? SCHEMA : undefined),
-      list: async (type: string) => (type === 'permission' || type === 'permissions' ? [OWNER_SET] : []),
+      get: async (_type: string, name: string) => SCHEMAS[name],
+      list: async (type: string) => (type === 'permission' || type === 'permissions' ? [ownerSet] : []),
     },
   };
   const ctx: any = {
     logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-    registerService: vi.fn(),
+    registerService: vi.fn((name: string, svc: unknown) => { if (name === 'security') security = svc; }),
     getService: (n: string) => { if (!(n in services)) throw new Error(`service not registered: ${n}`); return services[n]; },
   };
   // No baseline and no fallback: a caller holds exactly the sets its context names.
@@ -91,7 +148,8 @@ async function bootSecurity() {
   await plugin.init(ctx);
   await plugin.start(ctx);
   if (!middleware) throw new Error('SecurityPlugin registered no middleware');
-  return middleware;
+  if (!security) throw new Error('SecurityPlugin registered no security service');
+  return { middleware, security };
 }
 
 /** Storage whose every read passes the security middleware first, as an engine read does. */
@@ -145,7 +203,7 @@ function makeEngine(
       return matched.length;
     },
     getSchema(object: string) {
-      return object === OBJECT ? SCHEMA : { name: object };
+      return SCHEMAS[object] ?? { name: object };
     },
   };
 }
@@ -164,38 +222,60 @@ class MockHttp {
   getInstance() { return null; }
 }
 
-async function harness(link: { redactFields?: string[] } = {}) {
-  const middleware = await bootSecurity();
+interface HarnessOptions {
+  redactFields?: string[];
+  /** The link's owner; `null` mints a link that names none. */
+  createdBy?: string | null;
+  /** The set the owner holds when the link is redeemed. */
+  ownerSet?: PermissionSet;
+  /** The shared object (`contact`, or a conversation for the messages route). */
+  object?: string;
+  record?: string;
+}
+
+async function harness(opts: HarnessOptions = {}) {
+  const ownerSet = opts.ownerSet ?? OWNER_SET;
+  const { middleware, security } = await bootSecurity(ownerSet);
   const tables: Record<string, any[]> = {
     [OBJECT]: [{ ...ROW }],
+    ai_conversations: [{ id: CONVERSATION, title: 'SYNTH-TITLE', owner_id: OWNER }],
+    ai_messages: [
+      { id: 'm1', conversation_id: CONVERSATION, content: 'SYNTH-CONTENT', contact_phone: '13987654321', created_at: '2026-01-01T00:00:00.000Z' },
+    ],
+    // The owner, resolved by the resolver every request resolves through: a
+    // member of the link's organization, granted the owner's set there.
+    sys_user: [{ id: OWNER, email: 'owner@synthetic.test' }],
+    sys_member: [{ id: 'mem_1', user_id: OWNER, organization_id: ORG, role: 'member' }],
+    sys_user_permission_set: [{ id: 'ups_1', user_id: OWNER, permission_set: ownerSet.name, organization_id: ORG }],
     sys_share_link: [{
       id: 'shl_synthetic_01',
       token: TOKEN,
-      object_name: OBJECT,
-      record_id: RECORD,
+      object_name: opts.object ?? OBJECT,
+      record_id: opts.record ?? RECORD,
       permission: 'view',
       audience: 'link_only',
       expires_at: null,
       email_allowlist: null,
       password_hash: null,
-      redact_fields: link.redactFields ?? null,
+      redact_fields: opts.redactFields ?? null,
       label: null,
       revoked_at: null,
-      created_by: OWNER,
+      created_by: opts.createdBy === undefined ? OWNER : opts.createdBy,
+      organization_id: ORG,
       created_at: new Date().toISOString(),
       last_used_at: null,
       use_count: 0,
     }],
   };
-  const engine = makeEngine(middleware, tables);
+  const engine = bindTestSecurityCatalog(makeEngine(middleware, tables), { permissions: [ownerSet as any] });
   const service = new ShareLinkService({ engine: engine as any });
   const http = new MockHttp();
-  registerShareLinkRoutes(http as any, service, engine as any, { basePath: BASE });
+  registerShareLinkRoutes(http as any, service, engine as any, { basePath: BASE, security: () => security });
 
-  /** An anonymous holder redeems the token. */
-  const resolve = async (): Promise<{ status: number; body: any }> => {
-    const handler = http.routes.get(`GET ${BASE}/:token/resolve`);
-    if (!handler) throw new Error('resolve route was not mounted');
+  /** An anonymous holder redeems the token on `route`. */
+  const call = async (route: 'resolve' | 'messages'): Promise<{ status: number; body: any }> => {
+    const handler = http.routes.get(`GET ${BASE}/:token/${route}`);
+    if (!handler) throw new Error(`${route} route was not mounted`);
     const captured: { status: number; body: any } = { status: 200, body: undefined };
     const res: any = {
       json: (data: any) => { captured.body = data; },
@@ -203,17 +283,19 @@ async function harness(link: { redactFields?: string[] } = {}) {
       status: (code: number) => { captured.status = code; return res; },
       header: () => res,
     };
-    await handler({ params: { token: TOKEN }, query: {}, headers: {}, method: 'GET', path: `${BASE}/${TOKEN}/resolve` }, res);
+    await handler({ params: { token: TOKEN }, query: {}, headers: {}, method: 'GET', path: `${BASE}/${TOKEN}/${route}` }, res);
     return captured;
   };
-  return { engine, resolve };
+  return { engine, resolve: () => call('resolve'), messages: () => call('messages') };
 }
 
 describe('a public share link answers with field-level security applied', () => {
-  it('control: the owner reading the record directly sees the masked field masked and no unreadable field', async () => {
+  it('control: the owner reading the record directly sees the gated fields whole, the masked field masked, and no unreadable field', async () => {
     const { engine } = await harness();
     const rows = await engine.find(OBJECT, { where: { id: RECORD }, limit: 1, context: { ...OWNER_CONTEXT } });
     expect(rows[0].bank).toBe('***************1234');
+    expect(rows[0].phone).toBe('13812345678');
+    expect(rows[0].ssn).toBe('SYNTH-SSN-01');
     expect('salary' in rows[0]).toBe(false);
     expect(rows[0].name).toBe('SYNTH-NAME');
   });
@@ -232,6 +314,15 @@ describe('a public share link answers with field-level security applied', () => 
     const res = await resolve();
     expect(res.status).toBe(200);
     expect('salary' in res.body.data.record).toBe(false);
+    expect('salary' in res.body.data.fields).toBe(false);
+  });
+
+  it('the owner\'s unmask and field capabilities do not pass to the holder', async () => {
+    const { resolve } = await harness();
+    const res = await resolve();
+    expect(res.status).toBe(200);
+    expect(res.body.data.record.phone).toBe('138****5678');
+    expect('ssn' in res.body.data.record).toBe(false);
   });
 
   it('the link\'s redactFields still narrow the answer further', async () => {
@@ -240,5 +331,38 @@ describe('a public share link answers with field-level security applied', () => 
     expect(res.status).toBe(200);
     expect('name' in res.body.data.record).toBe(false);
     expect(res.body.data.record.bank).toBe('***************1234');
+    expect('salary' in res.body.data.record).toBe(false);
+  });
+
+  it('a link that names no owner still serves, in the anonymous-reader shape alone', async () => {
+    const { resolve } = await harness({ createdBy: null });
+    const res = await resolve();
+    expect(res.status).toBe(200);
+    expect(res.body.data.record.name).toBe('SYNTH-NAME');
+    expect(res.body.data.record.bank).toBe('***************1234');
+    expect(res.body.data.record.phone).toBe('138****5678');
+    expect('ssn' in res.body.data.record).toBe(false);
+    // No owner to cap to: the field no grant narrows is served.
+    expect(res.body.data.record.salary).toBe('SYNTH-SALARY-01');
+  });
+
+  it('a link whose owner lost read on the object still serves, in the anonymous-reader shape alone', async () => {
+    const { resolve } = await harness({ ownerSet: OWNER_SET_NO_READ });
+    const res = await resolve();
+    expect(res.status).toBe(200);
+    expect(res.body.data.record.name).toBe('SYNTH-NAME');
+    expect(res.body.data.record.bank).toBe('***************1234');
+    expect(res.body.data.record.phone).toBe('138****5678');
+    expect('ssn' in res.body.data.record).toBe(false);
+    expect(res.body.data.record.salary).toBe('SYNTH-SALARY-01');
+  });
+
+  it('the messages a conversation link exposes are served in the same shape', async () => {
+    const { messages } = await harness({ object: 'ai_conversations', record: CONVERSATION });
+    const res = await messages();
+    expect(res.status).toBe(200);
+    expect(res.body.data).toHaveLength(1);
+    expect(res.body.data[0].content).toBe('SYNTH-CONTENT');
+    expect(res.body.data[0].contact_phone).toBe('139****4321');
   });
 });
