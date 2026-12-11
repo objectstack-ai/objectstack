@@ -321,7 +321,7 @@ export const SysUser = ObjectSchema.create({
       ai: {
         exposed: true,
         description:
-          'Lift the ban on a banned user (the record), so they can sign in again. It resumes no AI service account, enables no OAuth application and restores no SCIM credential the ban ended. Platform administrators only. Ask the human to confirm before calling.',
+          'Lift the ban on a banned user (the record), so they can sign in again. It resumes no AI service account, enables no OAuth application and restores no SCIM credential the ban ended. It refuses an AI service account's own record: an AI service account is resumed only through the door that checks its accountable owner (service-account resume). Platform administrators only. Ask the human to confirm before calling.',
         requiresConfirmation: true,
       },
     },

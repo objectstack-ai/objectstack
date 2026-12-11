@@ -104,7 +104,10 @@
  * and `complete`. The ban has landed by then, so a step that fails does not
  * undo it: the answer says it is not complete, it is reported once to `warn`,
  * and banning the account again retries it. An unban lifts the ban only: no
- * account is resumed, no application enabled, no credential restored.
+ * account is resumed, no application enabled, no credential restored. An
+ * unban of an AI service account's own row is refused (`409
+ * RESOURCE_CONFLICT`): such an account is resumed only through the door that
+ * checks its accountable owner (`/service-account/resume`, ADR-0151 D6).
  *
  * ── The admin audit row ─────────────────────────────────────────────────────
  *
@@ -126,6 +129,7 @@ import { writeAdminAudit, type AdminActor, type EndpointResult } from './admin-u
 import { applyUserBan, applyUserUnban, type UserBanWriter } from './user-ban-write.js';
 import { endRegistrationsOfARemovedAccount } from './removed-account-registrations.js';
 import { suspendAccountsOfBannedOwner } from './service-account-owner-leaves.js';
+import { isAgentAccountRow, isAgentAccountUser } from './service-account-identity.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { readUserSource } from './sso-only-local-password.js';
 import {
@@ -427,6 +431,61 @@ export async function runAdminBanUser(
   };
 }
 
+/**
+ * The unban door's answer for an AI service account's own row. Such an account
+ * runs only while its accountable owner's account is active, and resume is the
+ * door that asks that (with the account's organization and owner membership),
+ * so this one lifts nothing on it.
+ */
+const AGENT_ROW_UNBAN_REFUSAL: EndpointResult = {
+  status: 409,
+  body: {
+    success: false,
+    error: {
+      code: 'RESOURCE_CONFLICT',
+      message:
+        'This user is an AI service account. An AI service account is resumed only through the door that checks its '
+        + 'accountable owner: POST /api/v1/auth/service-account/resume. Nothing was changed.',
+    },
+  },
+};
+
+/** The answer when whether the row is an AI service account could not be read: nothing is lifted. */
+const AGENT_KIND_UNREAD: EndpointResult = {
+  status: 503,
+  body: {
+    success: false,
+    error: {
+      code: 'SERVICE_UNAVAILABLE',
+      message:
+        'The user record could not be read, so whether it is an AI service account was not decided and the ban was '
+        + 'not lifted. Nothing was changed; try again.',
+    },
+  },
+};
+
+/**
+ * Is the target an AI service account? The vendor's row first, then the data
+ * engine's (the vendor's model may not carry `principal_kind`). `'unread'`
+ * when the engine read threw: the unban fails closed.
+ */
+async function isAgentTarget(
+  deps: AdminBanEndpointDeps,
+  target: unknown,
+  userId: string,
+): Promise<boolean | 'unread'> {
+  if (isAgentAccountRow(target)) return true;
+  try {
+    return await isAgentAccountUser(deps.getDataEngine?.(), userId);
+  } catch (error) {
+    deps.logger?.warn(
+      `[AuthPlugin] unban of user ${userId} refused: the user record could not be read to decide whether it is an `
+        + `AI service account (${error instanceof Error ? error.message : String(error)}).`,
+    );
+    return 'unread';
+  }
+}
+
 /** `POST /api/v1/auth/admin/unban-user` — the caller is already gated. */
 export async function runAdminUnbanUser(
   deps: AdminBanEndpointDeps,
@@ -441,6 +500,11 @@ export async function runAdminUnbanUser(
   const ctx = await deps.getAuthContext();
   const target = await ctx.internalAdapter.findUserById(userId);
   if (!target) return notFound();
+
+  // [ADR-0151 D6] An AI service account is resumed only through the door that
+  // checks its owner (`/service-account/resume`); this door lifts a person's ban.
+  const agent = await isAgentTarget(deps, target, userId);
+  if (agent !== false) return agent === true ? AGENT_ROW_UNBAN_REFUSAL : AGENT_KIND_UNREAD;
 
   // The host first: a reactivation it refuses (the member cap) leaves the person deactivated.
   const host = await askHost(deps, 'reactivated', target, userId, actor);

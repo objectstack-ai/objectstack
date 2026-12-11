@@ -139,7 +139,10 @@ SKILL.md download (`GET /api/v1/mcp/skill`), and API-key minting.
     does not resume it; a timed ban leaves it suspended after the ban expires.
     `register`, `set-owner` and `resume` refuse an owner whose account is
     disabled, whichever way it was disabled, so the account is resumed only
-    once the owner's account is active again or a new owner is named. A person
+    once the owner's account is active again or a new owner is named. An
+    account is resumed only through `resume`: the platform administrator's
+    unban (`admin/unban-user`) refuses an AI service account's own record
+    (`409 RESOURCE_CONFLICT`) and lifts nothing on it. A person
     who is still accountable for an account is not deleted: the delete is
     refused until a new owner is named. The OAuth applications and SCIM
     credentials the owner registered are ended too (see
