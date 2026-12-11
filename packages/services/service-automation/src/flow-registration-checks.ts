@@ -51,6 +51,7 @@ import type { ExtensionsModule } from './engine-extensions.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import { RESERVED_VARIABLE_KEY_REFUSAL, hasReservedVariableKeySegment } from './scope-key-segments.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 /**
  * The slice of a descriptor's JSON-Schema `configSchema` that the undeclared-key
@@ -215,12 +216,12 @@ export interface RegistrationCheckHost {
     readonly validateDecisionModes: FlowCatalogModule['validateDecisionModes'];
     readonly validateFlowExpressions: FlowCatalogModule['validateFlowExpressions'];
     readonly validateApiTriggerSecret: FlowCatalogModule['validateApiTriggerSecret'];
-    readonly refuseUnpackagedDefaultActive: AutomationEngine['refuseUnpackagedDefaultActive'];
+    readonly refuseUnpackagedDefaultActive: FlowSlotsModule['refuseUnpackagedDefaultActive'];
     readonly registrationChecks: FlowCatalogModule['registrationChecks'];
     readonly actionDescriptors: ExtensionsModule['actionDescriptors'];
     readonly collectUndeclaredConfigKeys: FlowCatalogModule['collectUndeclaredConfigKeys'];
     readonly deriveTriggerBinding: ExtensionsModule['deriveTriggerBinding'];
-    readonly logger: AutomationEngine['logger'];
+    readonly logger: EngineCollaborators['logger'];
     readonly objectSchemaResolver: EngineCollaborators['objectSchemaResolver'];
     readonly valueEnvelopeRefusals: FlowEvaluation['valueEnvelopeRefusals'];
 }

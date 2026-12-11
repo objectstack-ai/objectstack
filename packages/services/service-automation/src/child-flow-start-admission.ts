@@ -112,6 +112,7 @@ import type { AutomationEngine } from './engine.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import { isSlotKeySpelling } from './flow-slots.js';
 import { runOnBehalfOf, runPrincipalKind } from './runtime-identity.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 /**
  * The `AutomationEngine` members {@link childFlowStartRefusal} reads, each typed
@@ -120,8 +121,8 @@ import { runOnBehalfOf, runPrincipalKind } from './runtime-identity.js';
  * (`engine-run.ts`) builds this host over the engine's members.
  */
 export interface ChildFlowStartAdmissionHost {
-    readonly resolveFlowKey: AutomationEngine['resolveFlowKey'];
-    readonly flowCallerPackage: AutomationEngine['flowCallerPackage'];
+    readonly resolveFlowKey: FlowSlotsModule['resolveFlowKey'];
+    readonly flowCallerPackage: FlowSlotsModule['flowCallerPackage'];
     readonly flows: AutomationEngine['flows'];
     readonly userGrantsResolver: EngineCollaborators['userGrantsResolver'];
 }

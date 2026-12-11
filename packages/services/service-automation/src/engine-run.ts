@@ -94,6 +94,7 @@ import type { SuspensionModule } from './engine-suspension.js';
 import type { DispatchModule } from './engine-dispatch.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { EnablementModule } from './engine-enablement.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 /** Running a flow, and the run log of one `AutomationEngine`. */
 export class RunModule {
@@ -149,10 +150,10 @@ export class RunModule {
         private readonly readConsumedSuspensions: () => SuspensionModule['consumedSuspensions'],
         private readonly engineCancelRun: AutomationEngine['cancelRun'],
         private readonly engineListRunsPage: AutomationEngine['listRunsPage'],
-        private readonly resolveFlowKey: AutomationEngine['resolveFlowKey'],
-        private readonly flowCallerPackage: AutomationEngine['flowCallerPackage'],
-        private readonly flowSlotPackage: AutomationEngine['flowSlotPackage'],
-        private readonly flowKeyNow: AutomationEngine['flowKeyNow'],
+        private readonly resolveFlowKey: FlowSlotsModule['resolveFlowKey'],
+        private readonly flowCallerPackage: FlowSlotsModule['flowCallerPackage'],
+        private readonly flowSlotPackage: FlowSlotsModule['flowSlotPackage'],
+        private readonly flowKeyNow: FlowSlotsModule['flowKeyNow'],
         private readonly isFlowEnabled: EnablementModule['isFlowEnabled'],
         private readonly describeDisabledFlow: EnablementModule['describeDisabledFlow'],
         private readonly flowChecksumOf: FlowCatalogModule['flowChecksumOf'],
@@ -1311,9 +1312,9 @@ export class RunModule {
     /**
      * [#31696] File every run the ring holds under the slot key `from` under
      * `to` instead, finished runs included: what a slot change that moved the
-     * key does to the run log (`FlowSlotsFacet.moveFlowRecords`). A run still in
+     * key does to the run log (`FlowSlotsModule.moveFlowRecords`). A run still in
      * flight, or a consumed pause put back later, is filed where it lands
-     * (`AutomationEngine#flowKeyNow`). A moved entry is a new object, so the
+     * (`FlowSlotsModule#flowKeyNow`). A moved entry is a new object, so the
      * body checksum beside the old one ({@link RunModule.entryFlowChecksums})
      * moves to it: a finished run answers the body it ran wherever its entry
      * is filed.

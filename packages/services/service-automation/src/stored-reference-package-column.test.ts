@@ -189,7 +189,8 @@ describe('R10 — the dispatch key\'s coordinates (flowDispatchHolder): the bare
     it('the collision guard: a name two packages hold never claims the bare key, and is scoped to the armed body\'s package', () => {
         // Phase 1's registerFlow refuses arming such a name (#31754), so the armed package is answered by a double.
         expect(automation.flowDispatchHolder(TWO_HOLDERS)).toEqual({ packageId: null, claimBare: false });
-        vi.spyOn(automation, 'armedFlowPackage').mockReturnValue(B);
+        // [#38905 item 9] The holder readers are the slot module's, so the double sits on it.
+        vi.spyOn((automation as unknown as { slots: { armedFlowPackage(name: string): string | undefined } }).slots, 'armedFlowPackage').mockReturnValue(B);
         expect(automation.flowDispatchHolder(TWO_HOLDERS)).toEqual({ packageId: B, claimBare: false });
     });
 });
