@@ -575,8 +575,11 @@ export async function hydrateFlowActivations(this: Pick<FlowDefinitionsHost, 'fl
  * baseline), and resolves the person's own grants only when none are carried.
  * An activation row belongs to no organization and the caller names none, so
  * the context carries no `tenantId`: such a consumer resolves the person's
- * organization-less envelope (no organization-scoped position or permission
- * set, the person alone as peer, platform standing where the person holds it).
+ * organization-less envelope: each of the person's memberships still lends
+ * its role name as a position, but no position or permission-set grant stored
+ * for an organization applies (what a role confers stays inside its own
+ * organization), the person is alone as peer, and platform standing applies
+ * where the person holds it.
  */
 function flowActivationWriteOptions(caller: Pick<AutomationContext, 'userId'> | undefined): MetadataActivationWriteOptions | undefined {
     const userId = caller?.userId;

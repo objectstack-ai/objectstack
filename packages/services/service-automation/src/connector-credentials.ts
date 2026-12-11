@@ -91,9 +91,11 @@ const SYSTEM_CONTEXT = { isSystem: true, positions: [], permissions: [] } as con
  * keeps carried arrays verbatim, so empty ones would leave it on the member
  * baseline. A credential row belongs to the deployment, not to an
  * organization, so the context names none, and such a consumer resolves the
- * person's organization-less envelope: no organization-scoped position or
- * permission set, the person alone as peer, and platform standing where the
- * person holds it.
+ * person's organization-less envelope: each of the person's memberships
+ * still lends its role name as a position, but no position or permission-set
+ * grant stored for an organization applies (what a role confers stays inside
+ * its own organization), the person is alone as peer, and platform standing
+ * applies where the person holds it.
  */
 function attributedContext(userId: string | undefined): { isSystem: true; userId: string } | typeof SYSTEM_CONTEXT {
     return userId ? { isSystem: true, userId } : SYSTEM_CONTEXT;
