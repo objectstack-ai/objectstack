@@ -6,8 +6,8 @@
  *
  * A write the guest made fires a record-change run that carries the guest
  * origin and the guest's organization facts, as the write carried them (the
- * record-change trigger; its pins are `record-change-trigger.guest-origin.test.ts`
- * in `@objectstack/trigger-record-change`). The run's elevated data steps run
+ * record-change trigger; its pins are in `@objectstack/trigger-record-change`'s
+ * `record-change-integration.test.ts`). The run's elevated data steps run
  * for the guest (`resolveRunDataContext`), and plugin-security's organization
  * wall judges them as the guest entry: the caller the same write's
  * `runAs: 'system'` hook is judged as (`ScopedContext.withRunAs`, objectql).
