@@ -4640,9 +4640,6 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "工作日历",
     description: "工作日历：每周的工作时段、时段所在的时区，以及节假日维护到哪一天。按工作时间计算的到期日读取它们。",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "代码",
         help: "公式、审批升级和软件包用来指称此日历的机器代码，如 cn_standard：仅限小写字母、数字和下划线。"
@@ -4693,6 +4690,9 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "星期日",
         help: "当天的工作时段，按日历的时区计，格式为 HH:mm-HH:mm，多个时段用逗号分隔，如 09:00-12:00, 13:00-18:00。时段须在同一天内且结束晚于开始；最晚结束为 24:00。留空表示当天休息。"
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {

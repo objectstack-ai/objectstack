@@ -4640,9 +4640,6 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Calendários de trabalho",
     description: "Calendários de trabalho: o horário semanal, o fuso horário em que ele vale e até quando os feriados estão mantidos. Prazos contados em tempo útil os leem.",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "Código",
         help: "Código de máquina pelo qual fórmulas, escalonamentos de aprovação e pacotes nomeiam este calendário, por exemplo cn_standard: letras minúsculas, dígitos e sublinhados."
@@ -4693,6 +4690,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "Domingo",
         help: "Períodos de trabalho nesse dia no fuso horário do calendário, HH:mm-HH:mm separados por vírgulas, por exemplo 09:00-12:00, 13:00-18:00. Um período termina depois de começar, no mesmo dia; 24:00 é o término mais tardio. Deixe em branco para um dia de folga."
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {

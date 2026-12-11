@@ -4640,9 +4640,6 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Calendarios laborales",
     description: "Calendarios laborales: el horario semanal, la zona horaria en la que se aplica y hasta cuándo están mantenidos los festivos. Las fechas de vencimiento contadas en tiempo laborable los leen.",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "Código",
         help: "Código de máquina con el que las fórmulas, las escalaciones de aprobación y los paquetes nombran este calendario, p. ej. cn_standard: letras minúsculas, dígitos y guiones bajos."
@@ -4693,6 +4690,9 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "Domingo",
         help: "Franjas de trabajo de ese día en la zona horaria del calendario, HH:mm-HH:mm separadas por comas, p. ej. 09:00-12:00, 13:00-18:00. Una franja termina después de empezar, el mismo día; 24:00 es el final más tardío. Déjalo vacío para un día libre."
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {
