@@ -6,7 +6,7 @@
 
 fix(console): an invitee who reopens an invitation they already accepted sees they joined, with a way in
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 The console's accept-invitation page now reads the server's `409 INVITATION_ALREADY_ACCEPTED` answer by its code. It says the invitation was already accepted and that the invitee joined the organization, by the name the answer carries, with an "Open organization" button. The button makes that organization the active one and opens the console root, the same way Continue does after accepting.
