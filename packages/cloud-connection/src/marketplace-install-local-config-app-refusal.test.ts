@@ -83,12 +83,12 @@ async function boot() {
         },
         async find(object: string) { reads.push(object); return []; },
         async insert(object: string) { writes.push(object); return {}; },
-        async update(object: string, data: unknown, options?: unknown) {
+        async update(object: string, data: any, options?: any) {
             assertEngineUpdateDispatch(data, options);
             writes.push(object);
             return {};
         },
-        async delete(object: string, options?: unknown) {
+        async delete(object: string, options?: any) {
             assertEngineDeleteDispatch(options);
             writes.push(object);
             return true;
