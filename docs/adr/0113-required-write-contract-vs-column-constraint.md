@@ -425,15 +425,15 @@ older `required` field; for those fields this amendment changes nothing on creat
 > issue comment 7450818763): the check is neither re-homed in the Studio form designer nor
 > retired; it is a gating rule in `@objectstack/lint`, run at the CLI and at the `form` publish
 > door. The ruling record adds, from its analysis, that where letter c of ruling 5749269225
-> (objectui#6900) kept the refusal in Studio alone, ruling C amends it (both objectui rulings
-> were read only through their in-tree citations). PR #40788 (`c8142d6c`) landed the rule as
-> `form-required-in-gated-section` (`validateRequiredInGatedSections`,
+> (objectui#6900) kept the refusal in Studio alone, ruling C amends it (the objectui rulings the
+> 2026-12-05 note cites were read only through their in-tree citations). PR #40788 (`c8142d6c`)
+> landed the rule as `form-required-in-gated-section` (`validateRequiredInGatedSections`,
 > `packages/lint/src/validate-required-in-gated-section.ts`).
 >
 > *What it refuses.* A `forms[]` item that places a field its object requires, with no default,
 > in a section whose `visibleWhen` reads the acting user. The record save reads no form
-> (#13252), so a signed-in user the predicate hides the section from can never submit it: the
-> save goes out without the field and is refused naming a field that is not on their screen.
+> (#13252), so a signed-in user the predicate hides the section from can never submit the form:
+> the save goes out without the field and is refused naming a field that is not on their screen.
 > The rule does not decide whether the section hides for anyone, which cannot be known while
 > the form is written; it refuses the combination. A field counts when the save would refuse a
 > write without it: `required: true`, no non-empty `defaultValue`, no option marked
@@ -450,7 +450,9 @@ older `required` field; for those fields this amendment changes nothing on creat
 > refused at parse on every form predicate. `app` and `page` are not in that scope, so a section
 > predicate reading them faults and the section is shown: fencing them would refuse forms every
 > user can submit. A predicate over the record (`record`, `previous`, `parent`) is not refused
-> either, because the field's own `requiredWhen` can restate it and the server enforces that.
+> either. A plain `required` field under one fails the same way for a record the predicate
+> hides, and the remedy there is the field's own `requiredWhen` over the same condition, which
+> the server enforces.
 >
 > *Two doors, one registry entry* (`packages/lint/src/authoring-rules.ts`: `tier: 'gating'`,
 > `surfaces: CLI_AND_RUNTIME`, `runtimeTypes: ['form']`). `os validate`, `os build` and `os lint`
