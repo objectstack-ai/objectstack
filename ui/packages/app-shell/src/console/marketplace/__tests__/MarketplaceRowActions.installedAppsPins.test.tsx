@@ -152,6 +152,8 @@ async function uninstallAndConfirm(manifestId: string): Promise<string> {
   const dialog = await screen.findByTestId(`pkg-row-uninstall-dialog-${manifestId}`);
   const describedBy = dialog.getAttribute('aria-describedby');
   const question = flat((describedBy && document.getElementById(describedBy)?.textContent) || '');
+  // objectstack#39802 — the step removes the app: its button is destructive.
+  expect(within(dialog).getByTestId(`pkg-row-uninstall-confirm-${manifestId}`)).toHaveClass('bg-destructive');
   fireEvent.click(within(dialog).getByTestId(`pkg-row-uninstall-confirm-${manifestId}`));
   return question;
 }
@@ -210,7 +212,7 @@ describe('Packages — Uninstall from a marketplace row (objectui#11645)', () =>
     renderPackages(EN);
 
     const question = await uninstallAndConfirm('com.example.crm');
-    expect(question).toBe(flat(fill(en.marketplace.uninstall.confirmNotLoaded, { manifestId: 'com.example.crm', version: '3.2.0' })));
+    expect(question).toBe(flat(fill(en.marketplace.uninstall.confirmNotLoaded, { name: 'com.example.crm', version: '3.2.0' })));
     await waitFor(() => expect(calls).toContainEqual({ path: UNINSTALL_PATH('com.example.crm'), method: 'DELETE' }));
     expect(
       await screen.findByText(fill(en.marketplace.uninstall.successNotLoaded, { manifestId: 'com.example.crm' })),
@@ -225,7 +227,7 @@ describe('Packages — Uninstall from a marketplace row (objectui#11645)', () =>
     renderPackages(EN);
 
     const question = await uninstallAndConfirm('com.example.todo');
-    expect(question).toBe(flat(fill(en.marketplace.uninstall.confirm, { manifestId: 'com.example.todo', version: '1.0.0' })));
+    expect(question).toBe(flat(fill(en.marketplace.uninstall.confirm, { name: 'Todo', version: '1.0.0' })));
     await waitFor(() => expect(calls).toContainEqual({ path: UNINSTALL_PATH('com.example.todo'), method: 'DELETE' }));
     expect(
       await screen.findByText(fill(en.marketplace.uninstall.successInList, { manifestId: 'com.example.todo' })),
@@ -400,7 +402,9 @@ describe.each([
     await waitFor(() => expect(calls).toContainEqual({ path: UNINSTALL_PATH('com.example.todo'), method: 'DELETE' }));
     const result = flat((await screen.findByTestId('pkg-marketplace-result')).textContent ?? '');
 
-    expect(question).toContain('com.example.todo');
+    // objectstack#39802 — the confirm names the app as the row shows it.
+    expect(question).toContain('Todo');
+    expect(question).not.toContain('com.example.todo');
     expect(question).toContain('1.0.0');
     expect(result).toContain('com.example.todo');
     const claims = MEASURED_UNINSTALL_CLAIMS[lang];

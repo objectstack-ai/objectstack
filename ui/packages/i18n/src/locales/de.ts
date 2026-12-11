@@ -4698,6 +4698,8 @@ const de = {
   },
   notifications: {
     regionLabel: "Benachrichtigungen",
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: "Benachrichtigung schließen",
     groupCount: "{{count}} Benachrichtigungen",
     groupUnread: "{{count}} ungelesen",
     groupUnread_one: "{{count}} ungelesen",
@@ -5302,8 +5304,8 @@ const de = {
       details: "Details",
     },
     uninstall: {
-      confirm: "{{manifestId}} v{{version}} aus diesem Laufzeitsystem deinstallieren?\n\nDie App wird sofort aus dem laufenden Kernel entfernt, samt ihren Berechtigungssets und deren Zuweisungen, und das zwischengespeicherte Manifest wird gelöscht. Datensätze in ihren Objekten bleiben in der Datenbank erhalten.",
-      confirmNotLoaded: "{{manifestId}} v{{version}} aus diesem Laufzeitsystem deinstallieren?\n\nDas zwischengespeicherte Manifest wird entfernt. Dieses Laufzeitsystem hat das Paket nicht geladen, daher läuft nichts davon.",
+      confirm: "{{name}} v{{version}} aus diesem Laufzeitsystem deinstallieren?\n\nDie App wird sofort aus dem laufenden Kernel entfernt, samt ihren Berechtigungssets und deren Zuweisungen, und das zwischengespeicherte Manifest wird gelöscht. Datensätze in ihren Objekten bleiben in der Datenbank erhalten.",
+      confirmNotLoaded: "{{name}} v{{version}} aus diesem Laufzeitsystem deinstallieren?\n\nDas zwischengespeicherte Manifest wird entfernt. Dieses Laufzeitsystem hat das Paket nicht geladen, daher läuft nichts davon.",
       successInList: "{{manifestId}} entfernt: Die App ist aus dem laufenden Kernel entfernt, samt ihren Berechtigungssets und deren Zuweisungen. Datensätze in ihren Objekten bleiben in der Datenbank erhalten.",
       successNotLoaded: "{{manifestId}} entfernt. Es war nicht geladen, ein Neustart ist nicht nötig.",
     },
@@ -5318,8 +5320,8 @@ const de = {
         unreadableDeclaration: "{{packageId}} deklariert seine Abhängigkeiten in einer Form, die die Installation nicht lesen kann. Schreiben Sie sie als Zuordnung von Paket-ID zu Versionsbereich und veröffentlichen Sie das Paket erneut.",
       },
       protocolCheckSkipped: {
-        noRange: "{{packageId}} gibt nicht an, welches Plattformprotokoll es unterstützt. Es wurde daher ohne Kompatibilitätsprüfung unter Protokoll {{protocolVersion}} installiert und funktioniert auf dieser Plattformversion möglicherweise nicht. Ein Build des Pakets, der sein unterstütztes Protokoll (engines.protocol) angibt, wird bei der Installation geprüft.",
-        unparsedRange: "{{packageId}} gibt sein Plattformprotokoll als {{requiredRange}} an, was diese Laufzeitumgebung nicht lesen kann. Es wurde daher ohne Kompatibilitätsprüfung unter Protokoll {{protocolVersion}} installiert und funktioniert auf dieser Plattformversion möglicherweise nicht. Ein Build des Pakets mit lesbarem Bereich (engines.protocol) wird bei der Installation geprüft.",
+        noRange: "{{name}} gibt nicht an, welche Plattformversion es unterstützt. Es wurde daher ohne Kompatibilitätsprüfung installiert und funktioniert hier möglicherweise nicht vollständig. Wenn etwas nicht funktioniert, bitten Sie den Herausgeber um eine aktualisierte Version.",
+        unparsedRange: "{{name}} gibt die unterstützte Plattformversion in einer Form an, die dieses System nicht lesen kann ({{requiredRange}}). Es wurde daher ohne Kompatibilitätsprüfung installiert und funktioniert hier möglicherweise nicht vollständig. Wenn etwas nicht funktioniert, bitten Sie den Herausgeber um eine aktualisierte Version.",
       },
     },
   },

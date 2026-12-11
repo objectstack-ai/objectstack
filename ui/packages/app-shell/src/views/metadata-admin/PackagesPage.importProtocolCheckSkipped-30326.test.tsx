@@ -68,12 +68,12 @@ afterEach(() => {
 });
 
 describe('Packages → Import draws protocolCheckSkipped (objectstack#30326)', () => {
-  it('zh: no range — the package, the protocol it was installed under, in place of the server\'s English', async () => {
+  it('zh: no range — the app by its name, in plain words, in place of the server\'s English (objectstack#39802)', async () => {
     await serve({ ...MANAGED, protocolCheckSkipped: { reason: 'no-range', packageId: 'com.acme.psa', protocolVersion: '18.1.0', message: SERVER_MESSAGE } });
     await importFile('zh');
 
     const line = await screen.findByTestId('protocol-check-skipped');
-    expect(line).toHaveTextContent(/^com\.acme\.psa 未声明它支持的平台协议版本，因此已在平台协议 18\.1\.0 下安装，未做兼容性检查/);
+    expect(line).toHaveTextContent(/^PSA 没有说明它支持哪个平台版本，因此安装时没有检查兼容性/);
     expect(screen.queryByText(SERVER_MESSAGE)).not.toBeInTheDocument();
   });
 
@@ -88,7 +88,7 @@ describe('Packages → Import draws protocolCheckSkipped (objectstack#30326)', (
     await importFile('en');
 
     const line = await screen.findByTestId('protocol-check-skipped');
-    expect(line).toHaveTextContent(/^com\.acme\.psa states its platform protocol as latest, which this runtime cannot read, so it was installed under protocol 18\.1\.0 without a compatibility check/);
+    expect(line).toHaveTextContent(/^PSA states the platform version it supports in a form this system cannot read \(latest\), so it was installed without a compatibility check/);
   });
 
   it('CONTROL: an import whose range was checked draws no such line', async () => {
