@@ -667,20 +667,25 @@ function main(argv: readonly string[]): void {
   const { text: spliced, errors: spliceErrors } = renderRegistry(template, byKind);
   errors.push(...spliceErrors);
 
-  let census: FirstShippedCensusInput = { releases: [] };
-  try {
-    census = JSON.parse(readFileSync(join(pkgRoot, FIRST_SHIPPED_CENSUS_PATH), 'utf8')) as FirstShippedCensusInput;
-  } catch (e) {
-    errors.push(`cannot read ${FIRST_SHIPPED_CENSUS_PATH} — ${(e as Error).message}`);
+  // The census is read only for a template that carries the `first-shipped`
+  // region, and is then required. A template without the region (a fixture that
+  // exercises the entry regions alone) renders no map, and the chain's import of
+  // `SEMANTIC_FIRST_SHIPPED` refuses that registry at compile time, so the
+  // absence cannot pass silently into a build.
+  let text = spliced;
+  if (spliced.split('\n').includes(FIRST_SHIPPED_OPEN)) {
+    let census: FirstShippedCensusInput = { releases: [] };
+    try {
+      census = JSON.parse(readFileSync(join(pkgRoot, FIRST_SHIPPED_CENSUS_PATH), 'utf8')) as FirstShippedCensusInput;
+    } catch (e) {
+      errors.push(`cannot read ${FIRST_SHIPPED_CENSUS_PATH} — ${(e as Error).message}`);
+    }
+    const firstShipped = deriveFirstShipped(census);
+    errors.push(...firstShipped.errors);
+    const rendered = renderFirstShipped(spliced, firstShipped.map, byKind.semantic.map((e) => e.id));
+    errors.push(...rendered.errors);
+    text = rendered.text;
   }
-  const firstShipped = deriveFirstShipped(census);
-  errors.push(...firstShipped.errors);
-  const { text, errors: firstShippedErrors } = renderFirstShipped(
-    spliced,
-    firstShipped.map,
-    byKind.semantic.map((e) => e.id),
-  );
-  errors.push(...firstShippedErrors);
 
   if (errors.length) {
     console.error('build-migration-registry: the entry directories are not readable as a registry.\n');
