@@ -120,6 +120,7 @@ import { bulkConfirmTemplateRoots } from '@objectstack/spec/ui';
 // is a `template` slot too, judged in its own module by the same judge.
 import { actionCopyTemplateIssues } from './validate-action-copy-templates.js';
 import { actionRefusalTemplateIssues, hookRefusalTemplateIssues } from './validate-hook-refusal-templates.js';
+import { hookReadEventConditionIssues } from './validate-hook-read-event-condition.js';
 import {
   ruleMessages,
   ruleMessageTemplateIssues,
@@ -4965,6 +4966,10 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // compiled here (logic, an unknown formatter, an empty hole and an
   // argument-less `currency` are errors), off an object write, like the hook
   // `condition` walk above.
+  // [#33529] A hook on a read event (`beforeFind` / `afterFind`) whose
+  // `condition` reads the record it does not carry, off an object write, like
+  // the hook `condition` walk above.
+  if (!objectWrite) issues.push(...hookReadEventConditionIssues(stack, fieldIndex));
   if (!objectWrite) issues.push(...hookRefusalTemplateIssues(stack));
 
   // [#24798] The bulk `confirmText` template slots: an object's own
