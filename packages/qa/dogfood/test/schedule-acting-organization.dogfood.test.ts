@@ -215,7 +215,20 @@ for (const databaseDriver of ['sqlite-wasm', 'memory'] as const) {
       ).toBeGreaterThanOrEqual(2);
 
       const admin = await ql.findOne('sys_user', { where: { email: 'admin@objectos.ai' }, ...SYS });
-      recipientId = String(admin?.id ?? 'usr_system');
+      expect(admin?.id, 'the recipient must be a user of the install').toBeTruthy();
+      recipientId = String(admin.id);
+
+      // The recipient is a MEMBER of both organizations. An in-app message
+      // reaches members of its own organization only, so the inbox rows the
+      // pins below read exist only for a recipient who belongs to the
+      // organization each run carries: `orgA` for the declared schedule run,
+      // `orgB` for control A. Membership in both leaves the property these pins
+      // measure — WHICH organization a run's writes carry — to the declaration
+      // and the caller alone; a recipient outside either would leave every
+      // inbox read empty for a reason that has nothing to do with it.
+      for (const organizationId of [orgA, orgB]) {
+        await ql.insert('sys_member', { user_id: recipientId, organization_id: organizationId, role: 'member' }, SYS);
+      }
 
       automation.registerFlow(DECLARED_FLOW, declaringScheduleFlow(orgA, recipientId));
       automation.registerFlow(UNDECLARED_FLOW, organizationLessScheduleFlow(recipientId));
