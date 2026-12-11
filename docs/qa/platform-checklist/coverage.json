@@ -26,6 +26,7 @@
         "ai.console-ai-surface-gating",
         "platform-core.bare-name-one-holder-refusal",
         "ai.agent-chain-bounds",
+        "ai.agent-chain-fan-out",
         "ai.agent-background-run-quota-fail-closed",
         "ai.agent-background-run-free-plan-refused",
         "access-security.agent-background-run-account-ceiling",

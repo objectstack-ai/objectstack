@@ -1984,6 +1984,73 @@
       ]
     },
     {
+      "id": "ai.agent-chain-fan-out",
+      "title": "A relay of agents that fans out across records stays inside what the agent-trigger record says bounds it: the chain cap bounds depth and the rate is per agent per record, so when each run creates or touches several records the runs of one chain multiply with depth. Every run of such a chain carries the one chain root, the total a tester counts from one save is bounded where the merged record says it is, and a run past that bound is refused with its reason",
+      "since": null,
+      "status": "planned",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "an administrator of a paid organization who sets two agents and a record-creating flow between them",
+        "a member whose single save starts the first agent"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a host that registers the agent-run dispatcher and runs background agent runs (objectstack-ai/cloud#5698). The open edition registers none, so no agent trigger is bound there and these clauses cannot run on an open-edition boot",
+          "two agents A and B as ai.agent-chain-bounds sets them up (write-back field objectstack#40902, customer package objectstack#40903, record trigger objectstack#40914, each bound to its own AI service account with the background switch on through the route objectstack#40917 declares), except that B’s trigger is on a child object",
+          "a record-change flow that A’s write starts and that inserts k child records (k of at least 3), each matching B’s trigger, and a second flow that B’s write starts and that inserts k more records matching A’s trigger, so that one save relays A → k×B → k²×A within one chain",
+          "the chain carrier objectstack#40915 lands (the draft’s D6 envelope key agentChain), and the agent’s run list with each skipped run’s reason and chain root (objectstack#40905, objectstack#40917)",
+          "the host’s background budget for the organization readable before and after the save, and a scratch organization whose budget a tester may spend"
+        ],
+        "knownGaps": [
+          "what bounds a chain’s total across records is not settled in the draft agent-trigger record of PR #40949: its bounds are depth (the chain cap) and a per-agent-per-record rate, and only the host’s background budget (its D3, stated there for bulk saves) limits a fan-out. The L2 contract review on #40913 (comment 7637675546, S2) asks the record to state this in Consequences and either name the budget as a fourth bound or list a per-agent total under Not decided here. The clauses that name a bound follow the MERGED record; ⛔ do not reuse a draft figure or invent a total",
+          "if the merged record still names no bound on a chain’s total, the bounding clause records blocked(spec) with the counted total, never pass"
+        ]
+      },
+      "acceptance": [
+        {
+          "clause": "one save starts the fan-out relay, and every run it leads to, on whichever record, carries the chain root of A’s first run: a tester can count a chain’s runs from the run lists alone",
+          "oracle": "api",
+          "verify": "after one save, read A’s and B’s run lists and group the rows by chain root: one root, and its rows number the runs the fixture’s k and the chain cap predict",
+          "evidence": "the run rows with their chain roots and records"
+        },
+        {
+          "clause": "the per-record rate does not refuse the fan-out (each run is on a fresh record) and the chain cap refuses only depth: the record’s statement that these two bounds leave cross-record fan-out to another bound holds as observed",
+          "oracle": "api",
+          "verify": "in the same run lists, count rate refusals (none expected on fresh records) and cap refusals (only at the depth the merged record sets)",
+          "evidence": "the refusal rows with their reasons"
+        },
+        {
+          "clause": "the chain’s total is bounded where the merged agent-trigger record says it is (the draft names only the host’s background budget; S2 of the review asks for that budget or a per-agent total to be named): past that bound the next run is refused with that bound’s reason and the chain root, and the triggering save still answers 2xx",
+          "oracle": "api",
+          "verify": "count the chain’s runs against the merged record’s bound, read the first refusal row past it and the budget before and after the save; read the save response",
+          "evidence": "the chain’s run rows, the refusal row, both budget reads and the save response"
+        }
+      ],
+      "negative": [
+        "the same flows with k = 1: the chain is a plain relay, its total equals its depth and the chain cap stops it as ai.agent-chain-bounds states. The control that tells fan-out from a relay",
+        "a run past the bound is not replayed when the budget or the bound allows again: the next save starts a new chain"
+      ],
+      "source": [
+        "#40913 ruling record 7636852166, 2026-12-11 (「允许，加接力上限和限速」): an agent’s write may start another agent; a cap on the chain’s length, a per-record rate; a refused run is recorded with its reason",
+        "the draft agent-trigger record of card #40913 (PR #40949, branch claude/issue-40913-wip; not on main at the base sha, and its ADR number is settled when it rebases, so it is not cited by number) D3 (the host’s background budget, and a host that cannot establish a yes refuses) and D6 (the carrier and the three bounds, points 16–22)",
+        "the L2 contract review of PR #40949 on #40913, comment 7637675546, S2: none of the three bounds limits fan-out across records; the per-record rate replaced the prior art’s per-agent workspace rate, which did bound it",
+        "packages/triggers/trigger-record-change/src/record-change-trigger.ts#RecordChangeTrigger (the hook registration the agent trigger reuses, which fires per inserted record)",
+        "card #40919 scope item 1 (循环)",
+        "ai.agent-chain-bounds (depth, self-start and the per-record rate; this item adds what they leave across records)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-11",
+          "change": "initial — planned. The fan-out item of card #40919 (slice 2 of cloud#5023), written to the draft agent-trigger record (PR #40949) D3/D6 and to S2 of its L2 contract review, at base d6060186. Planned: none of slice 2 is on main at the base sha (objectstack#40914–#40917 and objectstack-ai/cloud#5698 open). Steps arrive with the implementation, in the edit that promotes this item after a checklist-test run in which it passes (that run is card #40919’s second half, held for objectstack-ai/cloud#5698 and objectstack#40907)",
+          "ref": "#40919"
+        }
+      ]
+    },
+    {
       "id": "ai.agent-background-run-quota-fail-closed",
       "title": "A background agent run whose host cannot establish that the budget allows it is refused: when the background budget, or a store the check needs, cannot be read, the run is skipped with its reason, no model call is made, the save is unaffected, and no person’s conversation quota is charged in its place",
       "since": null,
