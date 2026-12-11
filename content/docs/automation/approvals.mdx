@@ -1449,12 +1449,13 @@ naming it (ADR-0131).
 `department` / `org_membership_level` keep their whole membership, so there is
 nothing to skip; a position-holder's leave is handled by position delegation
 (ADR-0091), not here. Out-of-office delegation is self-service: every member
-reads, creates and edits their own delegations through the data API, and nobody,
-an administrator included, declares one for another person. Members hold no
-delete: end a delegation early by moving its `valid_until`. Setup → Routing &
-Approvals → *Delegations (OOO)* is the organization owners' and administrators'
-list of every delegation. For a single in-flight request, `reassign` hands one
-slot to another user directly.
+reads, creates and edits their own delegations, from **Account → Inbox → *Out of
+Office*** (a list of their own rows) or through the data API, and nobody, an
+administrator included, declares one for another person. Members hold no delete:
+end a delegation early by moving its `valid_until`. Setup → Routing & Approvals →
+*Delegations (OOO)* is the organization owners' and administrators' list of every
+delegation. For a single in-flight request, `reassign` hands one slot to another
+user directly.
 </Callout>
 
 ### Error codes
