@@ -22,6 +22,7 @@ import { SchemaRenderer, SchemaRendererProvider } from '@object-ui/react';
 // Registers `object-kanban`; the board's chunk is imported at module scope (objectui#3010).
 import '../index';
 import '../KanbanImpl';
+import { ObjectKanban } from '../ObjectKanban';
 
 const OBJECT = 'crm_expense';
 const WITHHELD = 'crm_project';
@@ -86,5 +87,38 @@ describe('ObjectKanban over a field a disabled package withholds (objectstack#34
     const ds = makeDataSource(false);
     renderBoard(ds);
     await waitFor(() => expect(everyRead(ds)).toContain(WITHHELD));
+  });
+});
+
+/**
+ * The lane field itself withheld, on a board asked to page its lanes with
+ * declared columns: every lane query would filter on it and be refused, so the
+ * board keeps its one query, which names no lane field.
+ */
+describe('ObjectKanban paging its lanes on a lane field a disabled package withholds (objectstack#34989)', () => {
+  afterEach(() => cleanup());
+  const mountPaged = (ds: any) => render(
+    <SchemaRendererProvider dataSource={ds}>
+      <ObjectKanban
+        schema={{ type: 'object-kanban', objectName: OBJECT, groupBy: WITHHELD, columns: [{ id: 'p1', title: 'P1' }, { id: 'p2', title: 'P2' }], filter: [['amount', '>', 1]] } as any}
+        dataSource={ds}
+        lanePaging={{}}
+      />
+    </SchemaRendererProvider>,
+  );
+
+  it('asks one query with no lane filter, and none of its reads names the lane field', async () => {
+    const ds = makeDataSource(true);
+    mountPaged(ds);
+    await waitFor(() => expect(everyRead(ds)).toContain('amount'));
+    expect(everyRead(ds)).not.toContain(WITHHELD);
+    expect(ds.find.mock.calls.every(([, p]: [string, any]) => p?.$count !== true), 'no lane query (lane queries ask their count)').toBe(true);
+  });
+
+  it('control: with the package on, each lane is its own query on the lane field', async () => {
+    const ds = makeDataSource(false);
+    mountPaged(ds);
+    await waitFor(() => expect(ds.find.mock.calls.filter(([, p]: [string, any]) => p?.$count === true).length).toBeGreaterThanOrEqual(3));
+    expect(everyRead(ds)).toContain(WITHHELD);
   });
 });

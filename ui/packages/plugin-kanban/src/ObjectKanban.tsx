@@ -54,6 +54,7 @@ import {
   referencedRecordTitle,
   stateMachineNextValues,
   readWithheldFieldNames,
+  refersToWithheldField,
   withoutWithheldFilterFields,
   withoutWithheldSort,
   type SchemaLike,
@@ -834,6 +835,10 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
    */
   const pagedLaneIdsKey = useMemo((): string | null => {
     if (!lanePagingAsked || !schema.groupBy) return null;
+    // objectstack#34989 — a lane field a disabled package withholds cannot be
+    // filtered on (`400 INVALID_FIELD`): no lane query can be asked, so the
+    // board keeps its one query, which names no lane field.
+    if (refersToWithheldField(schema.groupBy, readWithheldFieldNames(objectDef))) return null;
     if (schema.swimlaneField || schema.grouping?.fields?.[0]?.field) return null;
     const usable = (id: unknown) => id !== undefined && id !== null && id !== '';
     const declared =
@@ -2077,7 +2082,10 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     const expand = !perms?.isLoaded || !schema.objectName
       ? expandable
       : expandable.filter((f) => perms.checkField(schema.objectName as string, f, 'read'));
+    // objectstack#34989 — no "Load more" read on a lane field a disabled
+    // package withholds: every lane read would name it and be refused.
     hostLaneReadRef.current = hostLanePages && schema.objectName && schema.groupBy
+      && !refersToWithheldField(schema.groupBy, readWithheldFieldNames(objectDef))
       ? {
           question: hostPageQuestion,
           pages: hostLanePages,
