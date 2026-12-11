@@ -312,7 +312,7 @@ describe('the node judges an address by the members of the notification\'s organ
     it('on a node that names email and inbox, an address no member holds is mailed as written and handed to no other channel', async () => {
         for (const address of NOT_A_MEMBERS) {
             const stack = boot();
-            const { run, step } = await runOnce(stack, { recipients: [address], channels: ['inbox', 'email'] });
+            const { run } = await runOnce(stack, { recipients: [address], channels: ['inbox', 'email'] });
             expect(run.success).toBe(true);
             expect(stack.mailed).toEqual([address]);
             expect(rowsOf(stack, INBOX_OBJECT)).toHaveLength(0);
