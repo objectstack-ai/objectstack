@@ -62,7 +62,6 @@ function renderBar({
   const C = ComponentRegistry.get('action:bar');
   if (!C) throw new Error('action:bar is not registered');
   const bar = (
-    // eslint-disable-next-line react-hooks/static-components -- ComponentRegistry.get returns a registered renderer (stable reference), not a component created during render
     <C schema={{ type: 'action:bar', location: LOCATION, maxVisible: 1, mobileMaxVisible: 1, actions, visible }} />
   );
   return render(
