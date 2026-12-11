@@ -99,6 +99,20 @@ function usePicklistExtensions(picklist: string, owner: string | undefined): Loa
   return usePickerLoad(load);
 }
 
+/**
+ * Whether the page of this list offers Add option: the list names its owning
+ * package, and the customize door is open to this caller (under its walled
+ * verdict only the platform operator may write into a pair, so the door would
+ * refuse). The one predicate the preview and the edit page's read-only notices
+ * read (objectstack#40208), so no notice sends the admin to another package
+ * while the page offers the add, and none names an add the page does not offer.
+ */
+export function usePicklistAddOptionOffered(draft: Record<string, unknown> | null): boolean {
+  const walled = useCustomizeDoorWalled();
+  const owner = draft && typeof draft._packageId === 'string' ? draft._packageId : '';
+  return !!owner && !walled;
+}
+
 /** The translation that differs from `source`, or `null` where none does. */
 function differing(translated: string, source: string): string | null {
   return translated && translated !== source ? translated : null;
@@ -210,10 +224,7 @@ export function PicklistPreview({ name, draft, locale }: MetadataPreviewProps) {
   const { picklistLabel, picklistDescription } = useObjectLabel();
   const translatedLabel = picklistName ? differing(picklistLabel(picklistName, ''), label) : null;
   const translatedDescription = picklistName ? differing(picklistDescription(picklistName, ''), description) : null;
-  // The customize door's walled verdict: under it only the platform operator
-  // may write into a pair, so the page offers no add (the door would refuse).
-  const walled = useCustomizeDoorWalled();
-  const canAdd = !!owner && !walled;
+  const canAdd = usePicklistAddOptionOffered(d);
 
   if (!picklistName) {
     return (

@@ -3443,6 +3443,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.pkg.readonly': '只读',
   'engine.studio.pkg.readonlyHint': '只读软件包 — 请切换或新建可写软件包后再编辑。',
   'engine.studio.pkg.customizableHint': '只读软件包 — 你的修改会保存为本环境对它的定制，软件包本身保持安装时的样子。',
+  'engine.studio.pkg.picklistAddOptionHint': '只读软件包 — 选项列表自身的选项保持安装时的样子。要增加取值，请使用「扩展」中的「添加选项」：它保存在本环境的定制包里。',
   'engine.studio.shownTranslated': '在 {language} 中显示为“{label}”。',
   'engine.studio.pkg.readonlyLink': '只读 · 用覆盖定制',
   'engine.studio.customize.action': '定制',
