@@ -491,9 +491,10 @@ function readsAsAddress(recipient: string): boolean {
 
 /**
  * [#25647, ruling 6386629237 letter B] A recipient a value envelope COMPUTED
- * must be a user. An envelope that evaluates to an address a user holds
- * resolves to that user's id here; one that evaluates to an address no user
- * holds fails the node, pointing to `{ emailField }`. An address WRITTEN OUT
+ * must be a member of the notification's organization (a user, when the
+ * notification has none). An envelope that evaluates to an address such a
+ * member holds resolves to that member's id here; one that evaluates to any
+ * other address fails the node, pointing to `{ emailField }`. An address WRITTEN OUT
  * in the metadata is the author's constant and is not looked at: it never
  * reaches `computed`.
  *

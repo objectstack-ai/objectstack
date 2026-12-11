@@ -360,9 +360,11 @@ function notifyRecipientsRefusal(input: unknown): string {
  *  - a **string** is one recipient as written — a user id, or an audience
  *    selector the messaging service resolves (such as `team:ID`); an email
  *    address written out as a string is no audience selector but an **author
- *    constant**, sent as written: to the user who holds it, or else, on the
- *    `email` channel, to the address itself (ruling 6386629237 on #25647,
- *    letter B);
+ *    constant**, sent as written: to the member of the notification's
+ *    organization who holds it (any user, when the notification has none), or
+ *    else, on the `email` channel, to the address itself (ruling 6386629237 on
+ *    #25647, letter B); a node that does not name `email` fails on an address
+ *    no such member holds;
  *  - a **list** holds one entry per recipient, each a string as written or a
  *    CEL value envelope evaluated per run — an entry that evaluates to a list
  *    (a multi-user field, a list variable) adds EACH of its recipients, so a
@@ -377,9 +379,10 @@ function notifyRecipientsRefusal(input: unknown): string {
  * same ruling, made by #25721, `d1e329e96d`: `screenComputedAddresses` in
  * service-automation's notify node). In a node whose `channels` include
  * `email` — the one channel that sends to the address itself — a computed
- * recipient that reads as an address, bare or as `user:ADDRESS`, must be a
- * user's: one a user holds resolves to that user's id, and one that NO user
- * holds fails the node with a located message pointing to `{ emailField }`,
+ * recipient that reads as an address, bare or as `user:ADDRESS`, must be
+ * held by a member of the notification's organization (by a user, when the
+ * notification has none): one a member holds resolves to that member's id,
+ * and any other fails the node with a located message pointing to `{ emailField }`,
  * as does one that cannot be looked up (no data engine, a failing lookup). A
  * node that does not name `email` (`inbox` alone, the messaging default)
  * mails nobody, and its computed recipients reach the messaging resolver
