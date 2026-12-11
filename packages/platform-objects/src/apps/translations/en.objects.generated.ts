@@ -4640,9 +4640,6 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Working Calendars",
     description: "Working calendars: the weekly working hours, the time zone they are local to, and how far the holidays are maintained. Due dates counted in working time read them.",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "Code",
         help: "Machine code formulas, approval escalations and packages name this calendar by, such as cn_standard: lowercase letters, digits and underscores."
@@ -4693,6 +4690,9 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "Sunday",
         help: "Working periods that day in the calendar's time zone, HH:mm-HH:mm separated by commas, such as 09:00-12:00, 13:00-18:00. A period ends later than it starts on the same day; 24:00 is the latest end. Leave blank for a day off."
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {

@@ -4640,9 +4640,6 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "工作日曆",
     description: "工作日曆：每週的工作時段、時段所在的時區，以及假日維護到哪一天。依工作時間計算的到期日會讀取它們。",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "代碼",
         help: "公式、審批升級與套件用來指稱此日曆的機器代碼，如 cn_standard：僅限小寫字母、數字和底線。"
@@ -4693,6 +4690,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "星期日",
         help: "當天的工作時段，依日曆的時區計，格式為 HH:mm-HH:mm，多個時段以逗號分隔，如 09:00-12:00, 13:00-18:00。時段須在同一天內且結束晚於開始；最晚結束為 24:00。留空表示當天休息。"
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {

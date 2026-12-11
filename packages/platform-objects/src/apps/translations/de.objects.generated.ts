@@ -4640,9 +4640,6 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Arbeitskalender",
     description: "Arbeitskalender: die wöchentlichen Arbeitszeiten, die Zeitzone, in der sie gelten, und bis wann die Feiertage gepflegt sind. Fälligkeitsdaten, die in Arbeitszeit gezählt werden, lesen sie.",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "Code",
         help: "Maschinencode, mit dem Formeln, Genehmigungseskalationen und Pakete diesen Kalender benennen, z. B. cn_standard: Kleinbuchstaben, Ziffern und Unterstriche."
@@ -4693,6 +4690,9 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "Sonntag",
         help: "Arbeitszeiten an diesem Tag in der Zeitzone des Kalenders, HH:mm-HH:mm durch Kommas getrennt, z. B. 09:00-12:00, 13:00-18:00. Ein Zeitraum endet am selben Tag später, als er beginnt; 24:00 ist das späteste Ende. Für einen freien Tag leer lassen."
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {

@@ -4640,9 +4640,6 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Calendriers de travail",
     description: "Calendriers de travail : les horaires hebdomadaires, le fuseau horaire dans lequel ils s’appliquent et jusqu’à quand les jours fériés sont tenus à jour. Les échéances comptées en temps ouvré les lisent.",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "Code",
         help: "Code machine par lequel les formules, les escalades d’approbation et les packages désignent ce calendrier, par ex. cn_standard : lettres minuscules, chiffres et traits de soulignement."
@@ -4693,6 +4690,9 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "Dimanche",
         help: "Plages de travail ce jour-là dans le fuseau horaire du calendrier, au format HH:mm-HH:mm séparées par des virgules, par ex. 09:00-12:00, 13:00-18:00. Une plage se termine après son début, le même jour ; 24:00 est la fin la plus tardive. Laissez vide pour un jour non travaillé."
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {
