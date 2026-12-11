@@ -865,7 +865,6 @@ const zh = {
       missingRequiredHint: '无法继续——以下必填字段未映射：{{fields}}。请在文件中添加对应的列，或返回上一步重新上传包含该列的文件。',
       legacyFallbackNotice: '已通过兼容模式导入：当前连接不支持服务端导入接口，因此所有值均以文本写入，未做服务端类型转换。请升级后端/客户端以获得完整的导入支持（类型转换与关联查找）。',
       required: '必填',
-      invalidType: '{{type}} 格式无效',
       legacyReferenceBlocked: '导入已阻止：{{fields}} 是关联字段，需要服务端导入接口把名称解析为记录 ID，而当前连接不支持。按纯文本导入会写坏数据。请升级后端/客户端，或取消这些列的映射后再导入。',
       // 自动匹配（Airtable 风格）
       autoMatched: '自动匹配',
@@ -906,6 +905,13 @@ const zh = {
       invalidOption: '"{{value}}" 不在允许的选项范围内',
       requiredValue: '此字段为必填项',
       matchAmbiguous: '匹配到多条已有记录，请使用唯一值或记录 ID',
+      invalidEmail: '邮箱格式无效',
+      invalidPhone: '手机号格式无效，请使用以 + 开头的国际格式',
+      identityMissing: '该行需要邮箱或手机号',
+      phoneNotEnabled: '本系统未开启手机号登录，不能导入手机号',
+      inviteNeedsEmail: '发送邀请需要该行有邮箱：请补充邮箱，或换一种登录设置',
+      inviteNeedsMailService: '发送邀请需要能投递的邮件服务：请先配置，或换一种登录设置',
+      userExists: '已存在使用该邮箱或手机号的用户',
       // 导入选项 / 写入模式
       options: '导入选项',
       writeMode: '当某行匹配到已有记录时',

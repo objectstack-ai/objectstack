@@ -50,6 +50,7 @@ import {
   buildSharedMappingDraft, isSharedMappingName, suggestSharedMappingName,
   type SharedMappingDraft, type SharedMappingRefusal,
 } from './sharedMappingDraft';
+import { identityRowErrorMessage, rowResultField } from './importIdentityRowErrors';
 
 /** Default English fallback strings used when no I18nProvider is mounted
  *  (standalone / unit-test usage). Mirrors the keys under `grid.import.*`.
@@ -201,6 +202,14 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.import.invalidOption': '"{{value}}" is not one of the allowed options',
   'grid.import.requiredValue': 'This field is required',
   'grid.import.matchAmbiguous': 'Matches more than one existing record — use a unique value or the record id',
+  // The identity import's row codes (`importIdentityRowErrors.ts`).
+  'grid.import.invalidEmail': 'Not a valid email address',
+  'grid.import.invalidPhone': 'Not a valid phone number — use the international format starting with +',
+  'grid.import.identityMissing': 'The row needs an email or a phone number',
+  'grid.import.phoneNotEnabled': 'Phone sign-in is not enabled here, so phone numbers cannot be imported',
+  'grid.import.inviteNeedsEmail': 'An invitation needs an email on this row — add one, or choose another sign-in setup',
+  'grid.import.inviteNeedsMailService': 'Invitations need a mail service that delivers — set one up, or choose another sign-in setup',
+  'grid.import.userExists': 'A user with this email or phone number already exists',
   // Import-job history
   'grid.import.history': 'History',
   'grid.import.historyBack': 'Back to import',
@@ -241,7 +250,6 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.import.importNRows_other': 'Import {{count}} Rows',
   'grid.import.importingProgress': 'Importing…',
   'grid.import.required': 'Required',
-  'grid.import.invalidType': 'Invalid {{type}}',
   'grid.import.legacyReferenceBlocked': 'Import blocked: {{fields}} are relation fields that need the server import route to resolve names into record IDs, and this connection doesn’t support it. Importing them as plain text would corrupt the data. Upgrade the backend/client, or unmap these columns and import them separately.',
   // Shown in the mapping step when a required field has no column mapped — the
   // reason the Next button is disabled. Field names are listed as `label (name)`.
@@ -632,7 +640,7 @@ function formatDryRunError(
   value: string | undefined,
   t: (key: string, vars?: Record<string, unknown>) => string,
 ): { fieldLabel?: string; message: string } {
-  const fieldLabel = rowErrorFieldLabel(r.field, fieldLabelByName);
+  const fieldLabel = rowErrorFieldLabel(rowResultField(r), fieldLabelByName);
   // Prefer the value the row actually supplied; fall back to the token the
   // server echoed into its message.
   const shown = (value ?? '').trim() || extractQuotedValue(r.error) || '';
@@ -667,6 +675,8 @@ function formatDryRunError(
     case 'AMBIGUOUS_MATCH':
       return { fieldLabel, message: t('grid.import.matchAmbiguous') };
   }
+  const identityMessage = identityRowErrorMessage(r.code, t);
+  if (identityMessage) return { fieldLabel, message: identityMessage };
   let message = (r.error ?? r.code ?? '').trim();
   // Drop a leading `<api-name>:` the server prepended, so it isn't shown on top
   // of the label we render.
@@ -882,7 +892,6 @@ function checkImportCell(
 /** The sentence a cell refusal reads as: the one the server's code reads as, where one exists. */
 function cellRefusalMessage(
   refusal: CellRefusal,
-  field: ImportTargetField,
   t: (key: string, vars?: Record<string, unknown>) => string,
 ): string {
   switch (refusal.code) {
@@ -892,7 +901,7 @@ function cellRefusalMessage(
     case 'invalid_date': return t('grid.import.invalidDate', { value: refusal.value });
     case 'invalid_time': return t('grid.import.invalidTime', { value: refusal.value });
     case 'invalid_option': return t('grid.import.invalidOption', { value: refusal.value });
-    case 'invalid_email': return t('grid.import.invalidType', { type: field.type });
+    case 'invalid_email': return t('grid.import.invalidEmail');
   }
 }
 
@@ -1036,10 +1045,11 @@ function mergeRowFindings(
     const rIdx = result.row - 1;
     if (!(rIdx >= 0 && rIdx < rowCount)) { request.push(result); continue; }
     const list = byRow.get(rIdx) ?? [];
-    const duplicate = result.field !== undefined
-      && list.some((f) => f.source === 'client' && f.field.name === result.field);
+    const field = rowResultField(result);
+    const duplicate = field !== undefined
+      && list.some((f) => f.source === 'client' && f.field.name === field);
     if (duplicate) continue;
-    list.push({ source: 'server', result, csvIdx: result.field ? csvIdxByField.get(result.field) : undefined });
+    list.push({ source: 'server', result, csvIdx: field ? csvIdxByField.get(field) : undefined });
     byRow.set(rIdx, list);
   }
   return { byRow, request };
@@ -2923,7 +2933,7 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
     // two halves of one row read alike.
     const fieldName = finding.field.name;
     const fieldLabel = fieldLabelByName.get(fieldName) ?? fieldName;
-    return { fieldLabel, message: cellRefusalMessage(finding.refusal, finding.field, t) };
+    return { fieldLabel, message: cellRefusalMessage(finding.refusal, t) };
   };
   // The rows the import is expected to write: those with no finding at all.
   const importableRowCount = rows.length - findings.byRow.size;
