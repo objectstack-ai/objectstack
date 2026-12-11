@@ -401,3 +401,83 @@ describe('[E3] two packages hold one name: the account is judged on the set it w
     await expect(h.beforeInsert!(ctxOf('sys_user_position', { user_id: 'u_bot', position: CRM_POSITION }))).resolves.toBeUndefined();
   });
 });
+
+describe('[#32600] a disabled package\'s set or position is judged on its definition, not read as absent', () => {
+  const HR = 'com.acme.hr';
+  /** HR's set above the ceiling, and one within it. */
+  const HR_SUPER = 'hr_super';
+  const HR_CLERK = 'hr_clerk';
+  /** HR's position binding the set above the ceiling. */
+  const HR_CHIEF = 'hr_chief';
+
+  /** The real engine with package HR installed on its registry, holding both sets and the position. */
+  async function withHr() {
+    const h = await boot();
+    const registry = (h.engine as any).registry;
+    registry.installPackage({ id: HR, name: HR, version: '1.0.0', type: 'app', namespace: 'hr' } as never, 'code');
+    registry.registerItem('permission', {
+      name: HR_SUPER, label: HR_SUPER, objects: { crm_lead: { allowRead: true, viewAllRecords: true } }, _packageId: HR,
+    } as any, 'name' as any, HR);
+    registry.registerItem('permission', {
+      name: HR_CLERK, label: HR_CLERK, objects: { crm_lead: { allowRead: true, allowEdit: true } }, _packageId: HR,
+    } as any, 'name' as any, HR);
+    registry.registerItem('position', { name: HR_CHIEF, label: HR_CHIEF, permissionSets: [HR_SUPER], _packageId: HR } as any, 'name' as any, HR);
+    return { h, registry };
+  }
+
+  const move = (h: Harness, object: string, id: string, userId: string) =>
+    h.engine.update(object, { id, user_id: userId }, { context: PLATFORM_ADMIN } as any);
+
+  it('moving a person\'s grant of the disabled package\'s breaching set onto the account is refused, naming what breaches; the grant stays the person\'s', async () => {
+    const { h, registry } = await withHr();
+    const created: any = await grant(h, 'u_person', HR_SUPER);
+    registry.disablePackage(HR);
+    const env = expectAccountRefusal(await refusalOf(() => move(h, 'sys_user_permission_set', created.id, 'u_bot')), 'permission_set', HR_SUPER);
+    expect(env.fields[0].message).toBe(agentAccountSetGrantMessage(HR_SUPER, 'u_bot', ['objects.crm_lead.viewAllRecords']));
+    const [stored] = await rows(h, 'sys_user_permission_set', { id: created.id });
+    expect(stored?.user_id).toBe('u_person');
+  });
+
+  it('a grant whose package column names the disabled package is judged on that package\'s set, and refused', async () => {
+    const { h, registry } = await withHr();
+    const created: any = await h.engine.insert(
+      'sys_user_permission_set', { user_id: 'u_person', permission_set: HR_SUPER, permission_set_package: HR, organization_id: ORG }, { context: SYS } as any,
+    );
+    registry.disablePackage(HR);
+    expectAccountRefusal(await refusalOf(() => move(h, 'sys_user_permission_set', created.id, 'u_bot')), 'permission_set', HR_SUPER);
+    const [stored] = await rows(h, 'sys_user_permission_set', { id: created.id });
+    expect(stored).toMatchObject({ user_id: 'u_person', permission_set_package: HR });
+  });
+
+  it('moving a person\'s assignment of the disabled package\'s position onto the account is refused at `position`, naming the set it binds', async () => {
+    const { h, registry } = await withHr();
+    const created: any = await assign(h, 'u_person', HR_CHIEF);
+    registry.disablePackage(HR);
+    const env = expectAccountRefusal(await refusalOf(() => move(h, 'sys_user_position', created.id, 'u_bot')), 'position', HR_CHIEF);
+    expect(env.fields[0].message).toContain(`'${HR_SUPER}' (objects.crm_lead.viewAllRecords)`);
+    const [stored] = await rows(h, 'sys_user_position', { id: created.id });
+    expect(stored?.user_id).toBe('u_person');
+  });
+
+  it('CONTROL: the disabled package\'s set within the ceiling moves onto the account, as the enabled one does', async () => {
+    const { h, registry } = await withHr();
+    const enabled: any = await grant(h, 'u_person', HR_CLERK);
+    await move(h, 'sys_user_permission_set', enabled.id, 'u_bot');
+    expect((await rows(h, 'sys_user_permission_set', { id: enabled.id }))[0]?.user_id).toBe('u_bot');
+    const disabled: any = await grant(h, 'u_platform', HR_CLERK);
+    registry.disablePackage(HR);
+    await move(h, 'sys_user_permission_set', disabled.id, 'u_person');
+    expect((await rows(h, 'sys_user_permission_set', { id: disabled.id }))[0]?.user_id).toBe('u_person');
+  });
+
+  it('CONTROL: a person still receives the disabled package\'s breaching set and position (nothing that exists narrows)', async () => {
+    const { h, registry } = await withHr();
+    const set: any = await grant(h, 'u_platform', HR_SUPER);
+    const position: any = await assign(h, 'u_platform', HR_CHIEF);
+    registry.disablePackage(HR);
+    await move(h, 'sys_user_permission_set', set.id, 'u_person');
+    await move(h, 'sys_user_position', position.id, 'u_person');
+    expect((await rows(h, 'sys_user_permission_set', { id: set.id }))[0]?.user_id).toBe('u_person');
+    expect((await rows(h, 'sys_user_position', { id: position.id }))[0]?.user_id).toBe('u_person');
+  });
+});

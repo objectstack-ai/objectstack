@@ -31,6 +31,22 @@
  * closed: every holder of the name the catalog serves is judged, and a breach
  * of any refuses the write.
  *
+ * [#32600] A disabled package's set or position is judged too. The catalog
+ * serves none of a disabled package's items, so its answer for one is
+ * "not found" — read alone, that let an UPDATE move a person's grant of such a
+ * set, or their assignment of such a position, onto an account unjudged (a
+ * fresh grant naming it is already refused by the grant-name refusal). The
+ * disable is reversible, so the account would hold the set the day the package
+ * comes back. Where the catalog answers nothing, the registry's own items of
+ * disabled packages are read (`includeDisabledPackages`, as the position
+ * rename carry reads them) and judged on their definitions: for a grant, the
+ * set of the package its column names when that package holds it, else every
+ * disabled holder of the name; for a position, the disabled package's
+ * position and every set it binds, each read from that position. A refused
+ * read is judged over the disabled holders as well as the served ones. A
+ * registry without those reads (a test stand-in) has no disabled holder to
+ * show, and the write proceeds unjudged as before: the clamp still holds.
+ *
  * For an INSERT (one dispatch per row) and an UPDATE (one dispatch per
  * matched row, with that row's stored image as `previous`). The holder is the
  * row's `user_id` after the write; only a holder whose `sys_user` row reads
@@ -197,6 +213,20 @@ interface AgentAccountGrantEngine {
   unregisterHooksByPackage?: (packageId: string) => number;
   find?: (object: string, query: any) => Promise<any[]>;
   getSchema?: (object: string) => unknown;
+  /** [#32600] The registry, read for a disabled package's items (ObjectQL's `SchemaRegistry` answers both). */
+  registry?: DisabledHolderRegistry;
+}
+
+/** [#32600] The registry reads a disabled package's items come from. */
+interface DisabledHolderRegistry {
+  listItems?(type: string, packageId?: string, options?: { includeDisabledPackages?: boolean }): readonly unknown[];
+  isPackageDisabled?(packageId?: string): boolean;
+}
+
+/** One item of `(type, name)` a disabled package holds, with that package. */
+interface DisabledHolderItem {
+  packageId: string;
+  definition: Record<string, unknown>;
 }
 
 type Logger = { warn?: (msg: string, meta?: any) => void } | undefined;
@@ -229,38 +259,93 @@ async function isAgentAccount(engine: AgentAccountGrantEngine, userId: string, t
 }
 
 /**
+ * [#32600] The items of `(type, name)` disabled packages hold — what the
+ * served catalog never answers — read from the registry with
+ * `includeDisabledPackages`; `[]` from a registry without those reads.
+ */
+function disabledHolderItems(registry: DisabledHolderRegistry | undefined, type: 'permission' | 'position', name: string): DisabledHolderItem[] {
+  if (typeof registry?.listItems !== 'function' || typeof registry.isPackageDisabled !== 'function') return [];
+  const out: DisabledHolderItem[] = [];
+  for (const item of registry.listItems(type, undefined, { includeDisabledPackages: true }) ?? []) {
+    if (!isPlainRecord(item) || item.name !== name) continue;
+    const owner = typeof item._packageId === 'string' && item._packageId !== '' ? item._packageId : undefined;
+    if (owner === undefined || !registry.isPackageDisabled(owner)) continue;
+    out.push({ packageId: owner, definition: item as Record<string, unknown> });
+  }
+  return out;
+}
+
+/**
  * The ceiling breaches of the set `name`, read the way the authorization
  * resolver reads the reference (`scope`: a grant's stored package column, or
- * the position that binds it — ADR-0150 D3/D8), per its catalog definition;
- * `[]` when the catalog holds none.
+ * the position that binds it — ADR-0150 D3/D8), per its catalog definition.
  *
  * [#32164] A read the rule refuses (two holders, none named) places no set,
  * so it fails CLOSED: every holder of the name the catalog serves is judged,
  * and a breach of any refuses the write. Before #32164 the bare name was read,
  * and a refused read answered no breach.
+ *
+ * [#32600] A disabled package's set is judged on its definition (module
+ * note): where the catalog answers "not found", the set of the package the
+ * reference names when that package holds it disabled, else every disabled
+ * holder of the name; a refused read adds every disabled holder to the served
+ * ones. `[]` only when no holder, served or disabled, holds the name.
  */
-async function setBreaches(catalog: SecurityCatalogReader, name: string, scope?: SecurityCatalogReferenceScope): Promise<string[]> {
+async function setBreaches(
+  catalog: SecurityCatalogReader,
+  name: string,
+  scope: SecurityCatalogReferenceScope | undefined,
+  registry: DisabledHolderRegistry | undefined,
+): Promise<string[]> {
   const answer = await resolveCatalogReference(catalog, 'permission', name, scope);
   if (answer.status === 'resolved') return agentCeilingBreaches(answer.entry.definition);
-  if (answer.status === 'not-found') return [];
+  const disabled = disabledHolderItems(registry, 'permission', name);
   const breaches = new Set<string>();
+  if (answer.status === 'not-found') {
+    const named = typeof scope?.packageId === 'string' ? disabled.filter((h) => h.packageId === scope.packageId) : [];
+    for (const holder of named.length > 0 ? named : disabled) {
+      for (const breach of agentCeilingBreaches(holder.definition)) breaches.add(breach);
+    }
+    return [...breaches];
+  }
   for (const entry of await catalog.list('permission')) {
     if (entry.name !== name) continue;
     for (const breach of agentCeilingBreaches(entry.definition)) breaches.add(breach);
   }
+  for (const holder of disabled) {
+    for (const breach of agentCeilingBreaches(holder.definition)) breaches.add(breach);
+  }
   return [...breaches];
 }
 
-/** The sets the position `name` binds that breach the ceiling, each read from the position (ADR-0150 D3), per the catalog definitions. */
-async function positionBreachingSets(catalog: SecurityCatalogReader, name: string): Promise<AgentAccountBreachingSet[]> {
-  const entry: SecurityCatalogEntry | undefined = await catalog.resolve('position', name);
-  const bound = Array.isArray(entry?.definition?.permissionSets) ? entry!.definition.permissionSets : [];
-  const out: AgentAccountBreachingSet[] = [];
-  for (const setName of new Set(bound.filter((n): n is string => typeof n === 'string' && n !== ''))) {
-    const breaches = await setBreaches(catalog, setName, entry ? { position: entry } : undefined);
-    if (breaches.length > 0) out.push({ name: setName, breaches });
+/**
+ * The sets the position `name` binds that breach the ceiling, each read from
+ * the position (ADR-0150 D3), per the catalog definitions. [#32600] A position
+ * the catalog does not serve is read from the disabled package that holds it
+ * (module note), so its bindings are judged as the served position's are.
+ */
+async function positionBreachingSets(
+  catalog: SecurityCatalogReader,
+  name: string,
+  registry: DisabledHolderRegistry | undefined,
+): Promise<AgentAccountBreachingSet[]> {
+  const served: SecurityCatalogEntry | undefined = await catalog.resolve('position', name);
+  const entries: SecurityCatalogEntry[] = served
+    ? [served]
+    : disabledHolderItems(registry, 'position', name).map((h) =>
+        ({ type: 'position', name, definition: h.definition, source: 'registry', packageId: h.packageId }) as SecurityCatalogEntry);
+  const out = new Map<string, Set<string>>();
+  for (const entry of entries) {
+    const bound = Array.isArray(entry.definition?.permissionSets) ? entry.definition.permissionSets : [];
+    for (const setName of new Set(bound.filter((n): n is string => typeof n === 'string' && n !== ''))) {
+      const breaches = await setBreaches(catalog, setName, { position: entry }, registry);
+      if (breaches.length === 0) continue;
+      const held = out.get(setName) ?? new Set<string>();
+      for (const breach of breaches) held.add(breach);
+      out.set(setName, held);
+    }
   }
-  return out;
+  return [...out].map(([setName, breaches]) => ({ name: setName, breaches: [...breaches] }));
 }
 
 /** Judge one row image: the holder and the value it holds after the write. */
@@ -287,8 +372,8 @@ async function judge(
   let breaching: AgentAccountBreachingSet[];
   try {
     breaching = isGrant
-      ? [{ name: value, breaches: await setBreaches(catalog, value, scope) }].filter((s) => s.breaches.length > 0)
-      : await positionBreachingSets(catalog, value);
+      ? [{ name: value, breaches: await setBreaches(catalog, value, scope, engine.registry) }].filter((s) => s.breaches.length > 0)
+      : await positionBreachingSets(catalog, value, engine.registry);
   } catch (e) {
     logger?.warn?.(
       `[security] the security catalog could not be read, so a ${ctx.object} write for an AI service account was ` +
