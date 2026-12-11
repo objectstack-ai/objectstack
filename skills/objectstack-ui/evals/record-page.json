@@ -167,7 +167,7 @@
           "definePage(",
           "defineForm(",
           "sections:",
-          "colSpan",
+          "colSpan:",
           "relatedList: 'contract', columns",
           "columns: 2, relatedList"
         ]
