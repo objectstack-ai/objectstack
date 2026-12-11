@@ -30,7 +30,7 @@ import { BulkDataEventType, DataEventType } from '@objectstack/spec/api';
  * data-event vocabulary, per-record and bulk — exactly what a webhook
  * delivery's `label` carries (the auto-enqueuer writes `event.type` there).
  * Read from the spec enums, never re-listed, so a new data event cannot be
- * missed here; the object's select options are pinned equal to this set.
+ * missed here; the object's select reads its options from the same enums.
  */
 export const HTTP_DELIVERY_EVENT_VALUES: readonly string[] = [
     ...DataEventType.options,

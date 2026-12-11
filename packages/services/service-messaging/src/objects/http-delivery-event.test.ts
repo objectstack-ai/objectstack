@@ -28,9 +28,10 @@ const fields = HttpDelivery.fields as Record<string, any>;
 const optionValues = (): string[] => (fields.event.options as Array<{ value: string }>).map((o) => o.value);
 
 describe('[#39526] sys_http_delivery.event — the select and its vocabulary', () => {
-  it('is an optional, single select', () => {
+  it('is an optional, read-only, single select (the outbox is its only writer)', () => {
     expect(fields.event.type).toBe('select');
     expect(fields.event.required).toBe(false);
+    expect(fields.event.readonly).toBe(true);
     expect(fields.event.multiple ?? false).toBe(false);
   });
 

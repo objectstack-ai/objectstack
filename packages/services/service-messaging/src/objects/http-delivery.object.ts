@@ -1,6 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { Field, ObjectSchema } from '@objectstack/spec/data';
+import { BulkDataEventType, DataEventType } from '@objectstack/spec/api';
 import { F } from '@objectstack/spec';
 
 /**
@@ -27,6 +28,21 @@ import { F } from '@objectstack/spec';
  *
  * @namespace sys
  */
+/**
+ * [#39526] The admin-language name of each value `event` stores. Typed over
+ * the spec's data-event enums, so a new member there fails the build here
+ * until it has a name, and the select's options (read from the same enums
+ * below) can never refuse a value the outbox derives.
+ */
+const HTTP_DELIVERY_EVENT_LABELS: Readonly<Record<DataEventType | BulkDataEventType, string>> = {
+    'data.record.created': 'Record created',
+    'data.record.updated': 'Record updated',
+    'data.record.deleted': 'Record deleted',
+    'data.record.restored': 'Record restored',
+    'data.records.updated': 'Records updated in bulk',
+    'data.records.deleted': 'Records deleted in bulk',
+};
+
 export const HttpDelivery = ObjectSchema.create({
     name: 'sys_http_delivery',
     label: 'HTTP Delivery',
@@ -161,22 +177,22 @@ export const HttpDelivery = ObjectSchema.create({
         // the platform's data-event types, null otherwise — a flow `http` node's
         // `flow:<node>` label, a producer's free text. So no producer passes it,
         // and a label outside the vocabulary can never fail the insert. The
-        // option values are `DataEventType` + `BulkDataEventType`
-        // (`@objectstack/spec/api`), pinned equal in
-        // `http-delivery-event.test.ts`; they are spelled out here because the
-        // translation extractor reads this file's literals. No backfill: the
-        // table's 30d telemetry retention ages the earlier rows out, and those
-        // still show their raw label. No `maxLength`, as `status` below.
-        event: Field.select([
-            { label: 'Record created', value: 'data.record.created' },
-            { label: 'Record updated', value: 'data.record.updated' },
-            { label: 'Record deleted', value: 'data.record.deleted' },
-            { label: 'Record restored', value: 'data.record.restored' },
-            { label: 'Records updated in bulk', value: 'data.records.updated' },
-            { label: 'Records deleted in bulk', value: 'data.records.deleted' },
-        ], {
+        // options are read from `DataEventType` + `BulkDataEventType`
+        // (`@objectstack/spec/api`), the same enums the outbox derives from, so
+        // the two cannot disagree; the translation extractor reads the
+        // evaluated object, so its labels are extracted as any literal's.
+        // `readonly`: the outbox's system-context insert is the only writer.
+        // No backfill: the table's 30d telemetry retention ages the earlier
+        // rows out, and those still show their raw label. No `maxLength`, as
+        // `status` below.
+        event: Field.select({
             label: 'Event',
             required: false,
+            readonly: true,
+            options: [...DataEventType.options, ...BulkDataEventType.options].map((value) => ({
+                value,
+                label: HTTP_DELIVERY_EVENT_LABELS[value],
+            })),
             description:
                 'Which record change sent this delivery. The Label column beside it shows the same event '
                 + 'as the receiving system sees it. Empty for a flow call.',
