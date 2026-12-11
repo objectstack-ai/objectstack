@@ -1039,7 +1039,12 @@ Provider** (or `POST /api/v1/auth/sso/delete-provider` with
   opens records its provider (`sys_session.sso_provider_id`); the delete
   revokes the live sessions that record this provider, with `revoke_reason`
   `sso_provider_deleted`, so their next request is signed out. A session signed
-  in any other way (a password, another provider) is left as it is;
+  in any other way (a password, another provider) is left as it is. Sessions
+  opened before this rule shipped are included: at the first start of the
+  release that carries it, people who sign in through single sign-on are asked
+  to sign in once more (`revoke_reason` `sso_sign_in_renewal`), once per
+  deployment, and recorded in `sys_migration` (id `sso-sign-in-renewal`) so
+  later starts do not repeat it;
 - **removes its group mappings and the permission-set grants they projected**
   (the grants whose `reason` is the provider's projection marker), never a grant
   made by hand or by SCIM.
