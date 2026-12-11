@@ -1,4 +1,5 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+// test-budget: 40 — compiles the package type graph once: the lib, `@objectstack/spec`, `@objectstack/verify` and `vitest` declaration files are parsed and bound once per parse mode in this worker and shared by one TypeScript Program per scaffolded project and mode (the on-ramp's Starter and blank, each `os init` template, as written and under NodeNext, and the control), after two plain-node scaffolds of the on-ramp's bin; no CI reading yet, local reading 27.5 s of test time on a shared container x 1.25, rounded up
 
 /**
  * PIN (#40698) — a new project from either scaffolder type-checks under
