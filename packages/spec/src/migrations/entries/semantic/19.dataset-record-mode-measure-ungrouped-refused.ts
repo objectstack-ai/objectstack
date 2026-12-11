@@ -30,9 +30,13 @@ export const entry: SemanticMigration = {
   reason:
     'A record-mode amount or quantity is a bare number whose currency or unit lives in another field, one per '
     + 'record, so a total that does not group by that field adds 100 USD to 100 EUR (or 10 KGM to 10 LBR) and '
-    + 'answers 200. Every query of such a measure was already refused (`400 INVALID_FIELD`), but the dataset '
-    + 'saved and compiled clean, so the author learned it only when a chart failed in front of someone else. '
-    + 'ADR-0144 and ADR-0158 rule the refusal at build. ⚠️ The refusal is the WHOLE dataset: after upgrade a '
+    + 'answers 200. Every query of such a raw measure was already refused (`400 INVALID_FIELD`), but the dataset '
+    + 'saved and compiled clean, so the author learned it only when a chart failed in front of someone else; '
+    + 'ADR-0144 and ADR-0158 rule that refusal at build. The derived half is different: a derived `sum` / '
+    + '`difference` across units DID answer once its operands\' unit dimensions were selected, and its number '
+    + 'was wrong, because it adds the bare numbers (10 KGM + 10 LBR answers 20, in no unit). Refusing it is '
+    + 'ruling 7622364296 on objectstack#36083, not an ADR sentence, and it takes away an answer that was served '
+    + 'before. ⚠️ The refusal is the WHOLE dataset: after upgrade a '
     + 'dataset carrying such a measure no longer compiles, so its other measures stop being served with it, and '
     + 'it drops out of the dataset catalogue, until the measure is fixed',
   acceptanceCriteria:
