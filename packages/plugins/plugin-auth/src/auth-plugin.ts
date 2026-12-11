@@ -2345,7 +2345,9 @@ export class AuthPlugin implements Plugin {
         // [ADR-0151 D1] A user's principal kind is fixed when the row is
         // created, and an AI service account names a person accountable for
         // it — for every writer, the system included, ahead of every other
-        // `sys_user` hook (priority 4). See service-account-identity.ts.
+        // `sys_user` hook (priority 4). See service-account-identity.ts. Its
+        // stop is lifted only through resume (ADR-0151 D6,
+        // service-account-stop-guard.ts).
         registerServiceAccountRowGuard(engine, {
           packageId: 'com.objectstack.plugin-auth.service-account-row',
           logger: ctx.logger,

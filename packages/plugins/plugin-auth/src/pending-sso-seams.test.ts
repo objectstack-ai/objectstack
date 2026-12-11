@@ -195,6 +195,7 @@ describe('[#33181] the ban doors choose their writer and tell the host', () => {
     const deps = {
       getAuthContext: async () => ctx,
       getBanWriter: async () => ({ updateUser: async (_id: string, data: Record<string, unknown>) => void writes.push(data) }),
+      getDataEngine: () => rowEngine({ id: 'usr_t' }),
     };
     expect((await runAdminBanUser(deps, ADMIN, post({ userId: 'usr_t' }))).status).toBe(200);
     expect((await runAdminUnbanUser(deps, ADMIN, post({ userId: 'usr_t' }))).status).toBe(200);
@@ -204,7 +205,7 @@ describe('[#33181] the ban doors choose their writer and tell the host', () => {
 
   it('CONTROL: a writer answering undefined (the admin plugin mounted) leaves the vendor adapter writing, and no host keeps the answer as it was', async () => {
     const { ctx, vendorWrites } = context();
-    const res = await runAdminBanUser({ getAuthContext: async () => ctx, getBanWriter: async () => undefined }, ADMIN, post({ userId: 'usr_t' }));
+    const res = await runAdminBanUser({ getAuthContext: async () => ctx, getBanWriter: async () => undefined, getDataEngine: () => rowEngine({ id: 'usr_t' }) }, ADMIN, post({ userId: 'usr_t' }));
     expect(res.status).toBe(200);
     expect(vendorWrites.map((w) => w.banned)).toEqual([true]);
     expect(res.body.data).not.toHaveProperty('host');
