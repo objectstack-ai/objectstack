@@ -197,7 +197,7 @@ describe('[#20215] the `app` and `plugin` templates wire every generator barrel'
     const template = TEMPLATES[key];
     const config = template.configContent(PROJECT, NS);
     for (const b of SCAFFOLD_WIRED_BARRELS) {
-      expect(config).toContain(`import * as ${b.stackKey} from './${b.dir}';`);
+      expect(config).toContain(`import * as ${b.stackKey} from './${b.dir}/index.js';`);
       expect(config).toContain(`  ${b.stackKey}: exportsOf(${b.stackKey}),`);
       expect(Object.keys(template.srcFiles)).toContain(`${b.dir}/index.ts`);
     }
@@ -350,7 +350,7 @@ describe('[#20215] an empty barrel never overwrites a file that is already there
 
     const written = writeTemplateSrcFiles(TEMPLATES.app.srcFiles, root, PROJECT, NS);
 
-    const templateLine = `export { default as myAppItem } from './${NS}_item.view';`;
+    const templateLine = `export { default as myAppItem } from './${NS}_item.view.js';`;
     expect(fs.readFileSync(barrel, 'utf-8')).toBe(`${kept}\n${templateLine}\n`);
     expect(written).toContain('src/views/index.ts');
     expect(written).toContain(`src/views/${NS}_item.view.ts`);
