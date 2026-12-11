@@ -3432,6 +3432,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/objectql/src/package-scoped-heal-on-install.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/objectql/src/plugin-governance-scoped-metadata.test.ts",
       "verb": "findOne",
       "pinned": 1
