@@ -59,7 +59,10 @@ export const SysRecordShare = ObjectSchema.create({
   // API name and the id half as a raw id; the Details tab is where
   // `record_id` draws as the labelled pointer card
   // (`sharing-pointer-pairs.test.ts`).
-  highlightFields: ['recipient_id', 'access_level', 'source'],
+  // [#39706] `source_id` follows `source`: a phone-width list draws each row
+  // as a card of these fields, and its `sharing-rule-ref` face names the rule
+  // behind a rule grant there too, as the Source ID column does on a desktop.
+  highlightFields: ['recipient_id', 'access_level', 'source', 'source_id'],
 
   // A list names the shared record with the pointer's id half, `record_id`:
   // the console draws it as the target record and fetches the type half
@@ -303,7 +306,11 @@ export const SysRecordShare = ObjectSchema.create({
       // display hint only: the column stays this text column (no pointer pair,
       // `sharing-pointer-pairs.test.ts`; no stored label copy, a second source
       // of truth), and a row whose `source` is not `rule` draws the text.
+      // The face reads the row's `source`, so a list fetches it even where no
+      // Source column is shown (`rule_grants`), as `recipient_id` declares
+      // `recipient_type`.
       widget: 'sharing-rule-ref',
+      dependsOn: ['source'],
     }),
 
     granted_by: Field.lookup('sys_user', {

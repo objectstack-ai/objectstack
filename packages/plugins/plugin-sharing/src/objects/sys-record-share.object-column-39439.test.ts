@@ -67,7 +67,8 @@ describe('sys_record_share — an Object column drawn by the object-ref face (#3
     expect(views.all_shares.sort).toEqual([{ field: 'created_at', order: 'desc' }]);
     expect(views.by_object.sort).toEqual([{ field: 'object_name', order: 'asc' }, { field: 'created_at', order: 'desc' }]);
     expect(SysRecordShare.nameField).toBe('recipient_id');
-    expect(SysRecordShare.highlightFields).toEqual(['recipient_id', 'access_level', 'source']);
+    // `source_id` joined after `source` (#39706): a phone card names the rule.
+    expect(SysRecordShare.highlightFields).toEqual(['recipient_id', 'access_level', 'source', 'source_id']);
     expect(Object.values(views).filter((v) => v.grouping !== undefined)).toEqual([]);
   });
 });

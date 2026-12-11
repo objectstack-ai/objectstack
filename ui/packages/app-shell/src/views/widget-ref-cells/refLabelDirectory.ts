@@ -465,6 +465,13 @@ export function useSharingRuleLabel(
   const entry = useBookEntry(dataSource, key, (book) =>
     book.askSharingRule(id, key, async () => {
       const items = (await store.ref.current?.ensureType(DECLARED_SHARING_RULE_TYPE)) ?? [];
+      // The console's store never rejects: a failed list read resolves `[]`
+      // and records the failure as the type's status. An empty list read that
+      // way is not "no rule is declared", and taking it as one would call a
+      // live declared rule deleted, so it is a failed read here.
+      if (store.ref.current?.getTypeStatus?.(DECLARED_SHARING_RULE_TYPE) === 'error') {
+        throw new Error(`metadata type ${DECLARED_SHARING_RULE_TYPE} failed to load`);
+      }
       const map = new Map<string, CatalogItem>();
       for (const item of Array.isArray(items) ? items : []) {
         if (typeof item?.name === 'string' && item.name) map.set(item.name, { label: sharingRuleLabel(item) });

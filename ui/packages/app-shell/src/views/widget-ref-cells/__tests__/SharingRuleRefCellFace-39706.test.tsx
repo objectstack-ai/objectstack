@@ -46,8 +46,12 @@ const ROWS = [
   { id: 'shr_102', name: 'apac_accounts', label: '' },
 ];
 
-function metadataStore(declared: unknown[] | Error = DECLARED): MetadataContextValue & { ensureType: ReturnType<typeof vi.fn> } {
+function metadataStore(
+  declared: unknown[] | Error = DECLARED,
+  status: 'ready' | 'error' = 'ready',
+): MetadataContextValue & { ensureType: ReturnType<typeof vi.fn> } {
   return {
+    getTypeStatus: () => status,
     apps: [], objects: [], dashboards: [], reports: [], pages: [],
     loading: false, error: null,
     refresh: async () => {}, invalidate: () => {},
@@ -179,7 +183,28 @@ describe('objectstack#39706 — a rule grant names its sharing rule', () => {
     await waitFor(() => expect(ds.find).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 0));
     expect(cell(0)).toHaveTextContent('crm_share_open_deals');
+    expect(deletedMark(0)).toBeNull();    cleanup();
+    // The console's real store never rejects: a failed read RESOLVES an empty
+    // list and records 'error' as the type's status. Still a failed read.
+    const ds3 = ruleSource();
+    const quiet = metadataStore([], 'error');
+    renderFaces(SharingRuleRefCellFace, [{ value: 'crm_share_open_deals', dependentValues: RULE }], {
+      dataSource: ds3,
+      store: quiet,
+    });
+    await waitFor(() => expect(ds3.find).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(quiet.ensureType).toHaveBeenCalledWith('sharing_rule');
+    expect(cell(0)).toHaveTextContent('crm_share_open_deals');
     expect(deletedMark(0)).toBeNull();
+  });
+
+  it('control: an empty declared list that loaded fine is an answer, so a value no row holds is deleted', async () => {
+    renderFaces(SharingRuleRefCellFace, [{ value: 'crm_share_open_deals', dependentValues: RULE }], {
+      dataSource: ruleSource(),
+      store: metadataStore([], 'ready'),
+    });
+    await waitFor(() => expect(deletedMark(0)).not.toBeNull());
   });
 
   it('asks nothing for a row that is not a rule grant, or a host without the readers', async () => {

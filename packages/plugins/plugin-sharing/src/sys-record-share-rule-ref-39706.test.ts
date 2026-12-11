@@ -23,6 +23,8 @@ describe('#39706 — sys_record_share.source_id is drawn as the rule it names', 
     const sourceId = fields.source_id;
     expect(sourceId.type).toBe('text');
     expect(sourceId.widget).toBe('sharing-rule-ref');
+    // The face reads `source`: declared so every list fetches it.
+    expect(sourceId.dependsOn).toEqual(['source']);
     // A display hint only: not the id half of a pointer pair.
     expect(sourceId.referenceVia).toBeUndefined();
   });
@@ -32,6 +34,12 @@ describe('#39706 — sys_record_share.source_id is drawn as the rule it names', 
     expect(all).toContain('source_id');
     expect(all.indexOf('source_id')).toBe(all.indexOf('source') + 1);
     expect(views.rule_grants.columns).toContain('source_id');
+  });
+
+  it('names the rule on a phone-width card too: source_id follows source in highlightFields', () => {
+    const highlights = (SysRecordShare.highlightFields ?? []) as string[];
+    expect(highlights).toContain('source_id');
+    expect(highlights.indexOf('source_id')).toBe(highlights.indexOf('source') + 1);
   });
 
   it('control: the other text columns keep their own faces', () => {
