@@ -111,15 +111,20 @@
  * Such an account runs only while its accountable owner's account is active,
  * and is resumed only through the door that checks that
  * (`/service-account/resume`). So an unban of its own row is refused (`409
- * RESOURCE_CONFLICT`), and a ban of it stops it as `/service-account/suspend`
- * does: a ban with an expiry is refused (`400 INVALID_REQUEST`), and one
- * already in force keeps its reason (which decides who may resume it) and
- * answers `alreadySuspended`, losing only an expiry it carried from before.
- * Both doors read the row's kind from the data engine first; a read that
- * cannot be made (no engine, or one that throws) answers `503
- * SERVICE_UNAVAILABLE` and writes nothing. Neither refusal writes an audit row.
- * Every other writer of the ban columns meets the same rule at the `sys_user`
- * row guard (`service-account-stop-guard.ts`).
+ * RESOURCE_CONFLICT`), and a ban of it never carries an expiry: one asked
+ * with an expiry is refused (`400 INVALID_REQUEST`), and the write clears any
+ * expiry the row holds, a lapsed one included, which would otherwise admit
+ * its keys. The ban reason decides who may resume the account: a stop in
+ * force that its own family wrote (a suspension, or its owner's leaving,
+ * deactivation or ban) takes the administrator's reason, as on any other
+ * user, so only a platform administrator resumes it; a stop that is already a
+ * platform administrator's keeps its reason and answers `alreadySuspended`,
+ * losing only an expiry it carried from before (an audit row records that
+ * write). Both doors read the row's kind from the data engine first; a read
+ * that cannot be made (no engine, or one that throws) answers `503
+ * SERVICE_UNAVAILABLE` and writes nothing. Neither refusal writes an audit
+ * row. Every other writer of the ban columns meets the same rule at the
+ * `sys_user` row guard (`service-account-stop-guard.ts`).
  *
  * ── The admin audit row ─────────────────────────────────────────────────────
  *
@@ -143,6 +148,8 @@ import { endRegistrationsOfARemovedAccount } from './removed-account-registratio
 import { suspendAccountsOfBannedOwner } from './service-account-owner-leaves.js';
 import { isUserBanInForce } from '@objectstack/core';
 import { isAgentAccountRow, readUserRow } from './service-account-identity.js';
+import { isServiceAccountSuspensionReason } from './service-account-lifecycle.js';
+import { runAsPlatformAdministratorBan } from './service-account-stop-guard.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { readUserSource } from './sso-only-local-password.js';
 import {
@@ -305,6 +312,7 @@ const auditBan = (
   event: 'user.admin_banned' | 'user.admin_unbanned',
   host: EnvironmentUserHostOutcome | undefined,
   ended?: BanEnded,
+  extra?: Record<string, unknown>,
 ): Promise<void> =>
   writeAdminAudit(
     { getDataEngine: () => deps.getDataEngine?.(), logger: deps.logger },
@@ -324,6 +332,7 @@ const auditBan = (
               revocationComplete: ended.complete,
             }
           : {}),
+        ...extra,
       },
     },
   );
@@ -399,24 +408,32 @@ export async function runAdminBanUser(
   const target = await ctx.internalAdapter.findUserById(userId);
   if (!target) return notFound();
 
-  // [ADR-0151 D6] On an AI service account this door stops it as suspend does:
-  // no expiry, and a stop already in force is never relabelled, since its
-  // reason decides who may resume it. A timed one left from before loses its
-  // expiry only, so it lasts until it is resumed.
+  // [ADR-0151 D6] On an AI service account this door stops it with no expiry,
+  // since a stop that lapses would admit its keys while its owner may still be
+  // disabled. A stop already in force that this family wrote (a suspension,
+  // its owner's leaving, deactivation or ban) takes the administrator's
+  // reason, so only a platform administrator resumes it; one that is already
+  // a platform administrator's keeps its reason, and loses only an expiry it
+  // carried from before.
   const kind = await readTargetKind(deps, 'ban', target, userId);
   if (kind === 'unread') return agentKindUnread('banned');
+  let takeOverFamilyStop = false;
   if (kind.agent) {
     if (banExpires) return AGENT_ROW_TIMED_BAN_REFUSAL;
     if (isUserBanInForce(kind.row as never)) {
-      const expires = kind.row.ban_expires ?? kind.row.banExpires;
-      if (expires !== undefined && expires !== null && expires !== '') {
-        await (await banWriterFor(deps, ctx)).updateUser(userId, { banExpires: null, updatedAt: new Date() });
+      const storedReason = kind.row.ban_reason ?? kind.row.banReason ?? null;
+      takeOverFamilyStop = isServiceAccountSuspensionReason(storedReason) && !isServiceAccountSuspensionReason(banReason);
+      if (!takeOverFamilyStop) {
+        const expires = kind.row.ban_expires ?? kind.row.banExpires;
+        if (expires !== undefined && expires !== null && expires !== '') {
+          await (await banWriterFor(deps, ctx)).updateUser(userId, { banExpires: null, updatedAt: new Date() });
+          await auditBan(deps, actor, userId, 'user.admin_banned', undefined, undefined, { alreadySuspended: true, banExpiresCleared: true });
+        }
+        return {
+          status: 200,
+          body: { success: true, data: { userId, banned: true, banReason: storedReason, alreadySuspended: true } },
+        };
       }
-      const reason = kind.row.ban_reason ?? kind.row.banReason ?? null;
-      return {
-        status: 200,
-        body: { success: true, data: { userId, banned: true, banReason: reason, alreadySuspended: true } },
-      };
     }
   }
 
@@ -439,10 +456,15 @@ export async function runAdminBanUser(
   // the deactivation does not happen (ruling 5).
   if (host && !host.notified && host.reason === 'host_failed') return HOST_UNANSWERED_DEACTIVATION;
 
-  await applyUserBan(await banWriterFor(deps, ctx), userId, {
-    banReason,
-    ...(banExpires ? { banExpires } : {}),
-  });
+  const writer = await banWriterFor(deps, ctx);
+  // An AI service account's ban never keeps an expiry, not even one whose
+  // time has passed: a lapsed one left in place would admit its keys again.
+  const ban = () =>
+    applyUserBan(writer, userId, {
+      banReason,
+      ...(kind.agent ? { banExpires: null } : banExpires ? { banExpires } : {}),
+    });
+  await (takeOverFamilyStop ? runAsPlatformAdministratorBan(userId, banReason, ban) : ban());
   // Sign the banned user out everywhere, exactly as the vendor handler does.
   await ctx.internalAdapter.deleteUserSessions(userId);
   // ...and end what the account ran in its name; an unban restores none of it.

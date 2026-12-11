@@ -23,27 +23,43 @@
  *  3. **Relabelling a stop in force.** A write of a different `ban_reason` on
  *     an account whose ban holds: the reason decides who may resume it (a
  *     platform administrator's stop only a platform administrator lifts), so
- *     relabelling it would hand the lift to someone else.
+ *     relabelling it would hand the lift to someone else. The one relabel
+ *     admitted is a platform administrator's ban of a stop this family
+ *     wrote, which hands the lift to a platform administrator only (below).
  *
  * What stays open: stopping a running account (or one whose ban has lapsed),
  * with any reason and no expiry, and clearing the expiry of a stop in force,
  * which makes it last (`service-account-owner-leaves.ts` does exactly that
- * when the owner is disabled).
+ * when the owner is disabled, and `/admin/ban-user` on a platform
+ * administrator's timed stop).
  *
  * The refusal is `403 PERMISSION_DENIED`, the engine-policy shape both
  * transports already map (the auth adapter's `rethrowAsBetterAuthError`, the
  * REST data layer's `mapDataError`), naming the resume door.
  *
- * ## The resume door's scope
+ * ## The two admissions, each spent on one write
  *
- * Resume writes the lift inside {@link runAsServiceAccountResume}, a scope
- * bound to the one account it judged. The guard admits a lift only inside a
- * scope naming that row, so no other writer, and no other account in the
- * same request, borrows it.
+ *  - **Resume** ({@link runAsServiceAccountResume}): the lift, written by the
+ *    resume door after it has judged the account's organization and owner.
+ *    It admits that one write whole.
+ *  - **A platform administrator's ban** ({@link runAsPlatformAdministratorBan}):
+ *    `/admin/ban-user` on an account whose stop in force is this family's
+ *    (a suspension, its owner's leaving, deactivation or ban). The
+ *    administrator's reason replaces it, so the stop becomes one only a
+ *    platform administrator resumes. It admits rule 3 only, for the one
+ *    reason the door named; rules 1 and 2 still hold.
  *
- * Judged on the by-id path, where the engine binds the stored row as
- * `previous`; a multi-row system update binds none, and the row guard judges
- * nothing there, as it judges the kind and the owner.
+ * Each admission names the one account it was opened for, and is spent by
+ * the first write of a ban column on that account's row, whatever its
+ * verdict; when the door's own work returns, it is spent too. So no other
+ * writer, no other account in the same request, and no write the door's work
+ * scheduled to land later (a timer, a queued callback) borrows it.
+ *
+ * Judged on every path that binds the stored row as `previous`: a by-id write,
+ * and each row of a multi-row (`where`, `multi: true`) update, which the
+ * engine dispatches row by row with that row's pre-image
+ * (`@objectstack/objectql`, `engine-hook-dispatch.ts`). A write with no stored
+ * row lands on nothing.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -57,14 +73,52 @@ const BAN_EXPIRES = ['ban_expires', 'banExpires'] as const;
 /** Every spelling of a ban column; a write that names none of them is not judged here. */
 export const SERVICE_ACCOUNT_STOP_FIELDS: readonly string[] = Object.freeze([...BANNED, ...BAN_REASON, ...BAN_EXPIRES]);
 
-const resumeScope = new AsyncLocalStorage<{ accountId: string }>();
+/**
+ * One door's admission: the account it was opened for, what it admits, and
+ * whether a write has spent it. The object is shared by every async frame the
+ * door's work starts, so spending it in one frame spends it in all of them.
+ */
+type Admission =
+  | { accountId: string; act: 'resume'; spent: boolean }
+  | { accountId: string; act: 'platform-administrator-ban'; reason: string; spent: boolean };
+
+const admissionScope = new AsyncLocalStorage<Admission>();
+
+async function runAdmitted<T>(admission: Admission, work: () => Promise<T>): Promise<T> {
+  try {
+    return await admissionScope.run(admission, work);
+  } finally {
+    // Spent when the door's work returns, whether or not a write spent it: a
+    // write the work scheduled to land later finds no admission.
+    admission.spent = true;
+  }
+}
 
 /**
  * Run `work` as the resume door's lift of `accountId`'s stop. Only the resume
  * door calls this, after it has judged the account's organization and owner.
+ * The admission is spent by the first write of a ban column on that account.
  */
 export function runAsServiceAccountResume<T>(accountId: string, work: () => Promise<T>): Promise<T> {
-  return resumeScope.run({ accountId }, work);
+  return runAdmitted({ accountId, act: 'resume', spent: false }, work);
+}
+
+/**
+ * Run `work` as `/admin/ban-user`'s write of `reason` over `accountId`'s stop
+ * in force, which the door has found to be this family's own. Admits that
+ * relabel (rule 3) only, for that reason, on the first write of a ban column
+ * on that account; a lift or an expiry is still refused.
+ */
+export function runAsPlatformAdministratorBan<T>(accountId: string, reason: string, work: () => Promise<T>): Promise<T> {
+  return runAdmitted({ accountId, act: 'platform-administrator-ban', reason, spent: false }, work);
+}
+
+/** Spend and return the admission open for `accountId`, if one is. */
+function spendAdmission(accountId: string | undefined): Admission | undefined {
+  const admission = admissionScope.getStore();
+  if (accountId === undefined || !admission || admission.spent || admission.accountId !== accountId) return undefined;
+  admission.spent = true;
+  return admission;
 }
 
 const has = (data: Record<string, unknown>, key: string): boolean =>
@@ -100,8 +154,8 @@ export function judgeServiceAccountStopWrite(
   nowMs: number = Date.now(),
 ): void {
   if (!SERVICE_ACCOUNT_STOP_FIELDS.some((key) => has(data, key))) return;
-  const accountId = typeof previous.id === 'string' ? previous.id : undefined;
-  if (accountId !== undefined && resumeScope.getStore()?.accountId === accountId) return;
+  const admission = spendAdmission(typeof previous.id === 'string' ? previous.id : undefined);
+  if (admission?.act === 'resume') return;
 
   const [bannedNamed, banned] = written(data, BANNED);
   if (bannedNamed && !isOnFlag(banned) && isOnFlag(previous.banned)) {
@@ -118,7 +172,13 @@ export function judgeServiceAccountStopWrite(
     );
   }
   const [reasonNamed, reason] = written(data, BAN_REASON);
-  if (reasonNamed && isUserBanInForce(previous as never, nowMs) && (reason ?? null) !== (previous.ban_reason ?? null)) {
+  const relabelAdmitted = admission?.act === 'platform-administrator-ban' && reason === admission.reason;
+  if (
+    reasonNamed
+    && !relabelAdmitted
+    && isUserBanInForce(previous as never, nowMs)
+    && (reason ?? null) !== (previous.ban_reason ?? null)
+  ) {
     throw refuse(
       'This user is an AI service account that is already suspended, and its suspension keeps its own reason. It is '
         + `lifted only through ${RESUME_DOOR}. Nothing was changed.`,
