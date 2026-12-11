@@ -992,7 +992,10 @@ export function resolveMetaItemAddress(
  * enabled holders alone. [#36090] A name no package holds in the registry is
  * refused with the same mark ({@link storedRowHolderSignal}): the doors admit
  * `_env` unless the read naming no package serves a row stamped to an
- * installed, enabled package, before a restart as after it.
+ * installed, enabled package, before a restart as after it. [#35379] The
+ * environment's item is asked at the addressed member, the canonical one
+ * when none is named, so naming no member is the same request as naming
+ * the canonical member.
  * Types outside the covered set keep the bare read, as `?package=` does for
  * them.
  *
@@ -1013,7 +1016,14 @@ export function admitEnvironmentQualifier(
     const registry = exactQualifierRegistry(host);
     if (!registry) throw unjudgeableRefusal(request, { kind: 'environment' }, 'no-resolver');
     // [#32076] Admitted, `_env` is read as a caller with no package: its refusal names the environment.
-    if (registry.getEnvironmentScopedItem(request.type, request.name, request.member) !== undefined) {
+    // [#35379, ruling 7303972758] The environment's item AT the addressed member:
+    // the named one, else the canonical one, as {@link admitExactQualifier} asks.
+    // Asked with the raw selector, a read naming no member counted the
+    // environment's first member of a bundle it holds only in another member,
+    // so after a restart `_env` naming no member was admitted and served an
+    // installed package's stamped canonical row (200) where `?member=en-US`
+    // was refused 409 naming that package.
+    if (registry.getEnvironmentScopedItem(request.type, request.name, bundleMemberDiscriminator(request.type, request.member)) !== undefined) {
         refuseUnjudgeableByNameRead(host, request, { kind: 'environment' });
         return;
     }
