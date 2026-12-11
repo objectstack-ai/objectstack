@@ -92,7 +92,7 @@ import {
     STORED_METADATA_BODY_COLUMN,
     STORED_METADATA_TYPE_COLUMN,
 } from '@objectstack/spec/kernel';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 
 export { isStoredMetadataBodyObject };
 
@@ -102,16 +102,17 @@ export { isStoredMetadataBodyObject };
  * The read exits are reached with either spelling (`GET /api/v1/meta/datasources`
  * arrives as `datasources`), while the registry is keyed by the SINGULAR
  * metadata type name (Prime Directive #3). Normalised here through the same
- * `PLURAL_TO_SINGULAR` map `computeMetadataDiagnostics` uses, so a plural read
- * and a singular read cannot disagree about whether a credential is withheld.
+ * own-key `pluralToSingular` fold `computeMetadataDiagnostics` uses, so a plural
+ * read and a singular read cannot disagree about whether a credential is
+ * withheld, and an inherited member name (`constructor`) folds to itself.
  */
 function redactorFor(type: string): MetadataTypeRedactor | undefined {
-    return getMetadataTypeRedactor(PLURAL_TO_SINGULAR[type] ?? type);
+    return getMetadataTypeRedactor(pluralToSingular(type));
 }
 
 /** The type's carry-forward retirement, resolved through the same spelling as {@link redactorFor}. */
 function carryForwardRetirementFor(type: string) {
-    return getMetadataTypeCarryForwardRetirement(PLURAL_TO_SINGULAR[type] ?? type);
+    return getMetadataTypeCarryForwardRetirement(pluralToSingular(type));
 }
 
 /**

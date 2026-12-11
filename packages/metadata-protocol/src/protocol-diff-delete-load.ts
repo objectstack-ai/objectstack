@@ -41,7 +41,7 @@ import {
     readLegacyOrganizationRows,
 } from '@objectstack/metadata-core';
 import { isMissingTableError } from '@objectstack/metadata/errors';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { isServedOverrideRowOf } from './served-override.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { someShipperOf } from './protocol-environment-rows.js';
@@ -639,7 +639,7 @@ export class ProtocolDiffDeleteLoadFacet {
             if (lockErr) throw lockErr;
         }
 
-        const singularTypeForRepo = PLURAL_TO_SINGULAR[request.type] ?? request.type;
+        const singularTypeForRepo = pluralToSingular(request.type);
         // #5927 — the fact the four delete receipts below have to tell the
         // truth about, hoisted to method scope because it is read by BOTH
         // delete paths (repository and legacy raw-engine) and by `intent`.
@@ -1270,7 +1270,7 @@ export class ProtocolDiffDeleteLoadFacet {
             {
                 const targetState: 'active' | 'draft' = request.state === 'draft' ? 'draft' : 'active';
                 if (host.shouldDropStorage(request.type, request.name, request.dropStorage, targetState)) {
-                    await host.dropObjectStorage(PLURAL_TO_SINGULAR[request.type] ?? request.type, request.name);
+                    await host.dropObjectStorage(pluralToSingular(request.type), request.name);
                 }
             }
 
@@ -1409,7 +1409,7 @@ export class ProtocolDiffDeleteLoadFacet {
             // nothing gets `undefined` and no page is judged — the save door's
             // posture on that host, announced by the host at boot.
             const sduiManifest = (records as Array<{ type?: unknown }>).some(
-                (r) => (PLURAL_TO_SINGULAR[String(r.type)] ?? r.type) === 'page',
+                (r) => pluralToSingular(String(r.type)) === 'page',
             ) ? host.resolveSduiManifest() : undefined;
             /** [ADR-0131 D6] Overlays of sealed managed content, reported. */
             const sealedOverlays: SealedOverlayRow[] = [];
@@ -1418,7 +1418,7 @@ export class ProtocolDiffDeleteLoadFacet {
                 let extensionRefusals: readonly StoredObjectExtensionRefusal[] = [];
                 try {
                     // Normalize DB type to singular (DB may store legacy plural forms)
-                    const normalizedType = PLURAL_TO_SINGULAR[record.type] ?? record.type;
+                    const normalizedType = pluralToSingular(record.type);
                     if (host.isUnservedSealedOverlay(normalizedType, String(record.name))) {
                         // [#15206] A row under a datasource name the host
                         // defines in code is named once, by the
@@ -1619,7 +1619,7 @@ export class ProtocolDiffDeleteLoadFacet {
                     loaded++;
                 } catch (e) {
                     errors++;
-                    if ((PLURAL_TO_SINGULAR[record.type] ?? record.type) === OBJECT_EXTENSION_TYPE) {
+                    if (pluralToSingular(record.type) === OBJECT_EXTENSION_TYPE) {
                         // [#39401] One line for an extension row the registry did
                         // not take, whichever door refused it: the object-shaped
                         // lines below would name the wrong consequence and route.
