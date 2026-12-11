@@ -262,6 +262,14 @@ import {
   rowFromRequest,
 } from './approval-service/rows.js';
 import { type ParticipantProbe, SCHEMA_READ_DELEGATED_OBJECTS } from './approval-service/read-doors.js';
+import {
+  filterAsksForPlatformSlot,
+  foldOwnApproverId,
+  platformSlotReach,
+  platformSlotReachesRequest,
+  widenOrgScope,
+  withReach,
+} from './approval-service/platform-slot-reach.js';
 import { RECORD_DELETE_CANCEL_LIMIT } from './approval-service/limits.js';
 import type { ApprovalNodeAutoOutcome, ApprovalRecordRun, ApprovalRootRun } from './approval-service/node-runs.js';
 import { type RunStepRecord, runStoredLabel } from './approval-service/run-step-record.js';
@@ -8228,6 +8236,44 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     return true;
   }
 
+  /**
+   * [#34409 · ruling 7626577500, letter A] The list and the count, as one
+   * caller asks them: the approver filter with the caller's own id folded to
+   * the addresses they act under (`foldOwnApproverId`), and the platform
+   * slot's reach outside the caller's organization (`platformSlotReach`),
+   * already applied to the filter's organization narrowing. One reading for
+   * both doors, so the count agrees with the list it paginates.
+   */
+  private async platformSlotScope(
+    filter: { approverId?: string | string[] } | undefined,
+    where: Record<string, any>,
+    tenantOrg: string | null,
+    caller: ActingCaller | null,
+  ): Promise<{ approverTargets: string[]; reach: Awaited<ReturnType<typeof platformSlotReach>> }> {
+    const sent = (Array.isArray(filter?.approverId) ? filter!.approverId : filter?.approverId ? [filter.approverId] : [])
+      .map(t => String(t).trim())
+      .filter(Boolean);
+    const reach = await platformSlotReach(this.engine, caller, tenantOrg, ApprovalService.APPROVER_INDEX_CAP);
+    widenOrgScope(where, tenantOrg, reach.all);
+    return { approverTargets: foldOwnApproverId(sent, caller), reach };
+  }
+
+  /**
+   * {@link approverRequestIds} for the list and the count: the index read
+   * inside the caller's organization, plus the requests outside it that wait
+   * on the platform slot when the filter asks for the slot (`pending`, from
+   * {@link platformSlotScope}; empty for a caller the slot does not reach).
+   */
+  private async approverIdsWithinReach(
+    targets: string[],
+    tenantOrg: string | null,
+    pending: ReadonlySet<string>,
+  ): Promise<string[] | null> {
+    const ids = await this.approverRequestIds(targets, tenantOrg);
+    if (!ids || pending.size === 0 || !filterAsksForPlatformSlot(targets)) return ids;
+    return [...new Set([...ids, ...pending])];
+  }
+
   async listRequests(
     filter: {
       object?: string;
@@ -8242,14 +8288,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     context: ExecutionContext,
   ): Promise<ApprovalRequestRow[]> {
     const { where, tenantOrg } = await this.buildRequestWhere(filter, context);
-    const approverTargets = (Array.isArray(filter?.approverId) ? filter!.approverId : filter?.approverId ? [filter.approverId] : [])
-      .map(t => String(t).trim())
-      .filter(Boolean);
+    const caller = await this.actors.actingCaller(context);
+    const { approverTargets, reach } = await this.platformSlotScope(filter, where, tenantOrg, caller);
 
     // Every filter now pushes into the engine (issue #1745): approver via
     // the normalized index, status arrays via $in — so the page window is
     // always engine-side and correct at any table size.
-    const ids = await this.approverRequestIds(approverTargets, tenantOrg);
+    const ids = await this.approverIdsWithinReach(approverTargets, tenantOrg, reach.pending);
     if (ids) {
       if (ids.length === 0) return [];
       where.id = ids.length === 1 ? ids[0] : { $in: ids };
@@ -8260,10 +8305,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // what this caller actually participates in.
     // [#8652] The filter's own `object`/`recordId` is what names the target
     // record the read-only tier anchors on; without them nothing is widened.
-    const caller = await this.actors.actingCaller(context);
-    if (!this.applyVisibility(where, await this.visibleRequestIds(context, tenantOrg, {
+    // [#34409] The platform slot's reach joins what this caller may see.
+    if (!this.applyVisibility(where, withReach(await this.visibleRequestIds(context, tenantOrg, {
       object: filter?.object, recordId: filter?.recordId,
-    }, caller))) return [];
+    }, caller), reach.all))) return [];
 
     const findOpts: EngineQueryOptions = {
       where,
@@ -8298,21 +8343,21 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     context: ExecutionContext,
   ): Promise<number> {
     const { where, tenantOrg } = await this.buildRequestWhere(filter, context);
-    const approverTargets = (Array.isArray(filter?.approverId) ? filter!.approverId : filter?.approverId ? [filter.approverId] : [])
-      .map(t => String(t).trim())
-      .filter(Boolean);
+    const caller = await this.actors.actingCaller(context);
+    const { approverTargets, reach } = await this.platformSlotScope(filter, where, tenantOrg, caller);
 
-    const ids = await this.approverRequestIds(approverTargets, tenantOrg);
+    const ids = await this.approverIdsWithinReach(approverTargets, tenantOrg, reach.pending);
     if (ids) {
       if (ids.length === 0) return 0;
       where.id = ids.length === 1 ? ids[0] : { $in: ids };
     }
 
     // #3590 — the count must agree with the list it paginates, so it reads the
-    // same target (#8652) as `listRequests` above.
-    if (!this.applyVisibility(where, await this.visibleRequestIds(context, tenantOrg, {
+    // same target (#8652) and the same platform-slot reach (#34409) as
+    // `listRequests` above.
+    if (!this.applyVisibility(where, withReach(await this.visibleRequestIds(context, tenantOrg, {
       object: filter?.object, recordId: filter?.recordId,
-    }))) return 0;
+    }, caller), reach.all))) return 0;
 
     const countFn = (this.engine as any).count;
     if (typeof countFn === 'function') {
@@ -8451,13 +8496,25 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   ): Promise<{ raw: any; caller: ActingCaller | null } | null> {
     // `organizationId` is not on the envelope — see isOverrideActor().
     const tenantOrg = (context as any)?.organizationId ?? context?.tenantId;
-    const raw = await findRequestRow(this.engine, requestId, tenantOrg ?? null);
+    let raw = await findRequestRow(this.engine, requestId, tenantOrg ?? null);
+    let caller = raw || !tenantOrg ? undefined : await this.actors.actingCaller(context);
+    // [#34409 · ruling 7626577500] A request the platform slot reaches is
+    // served outside the caller's organization to a caller in live platform
+    // standing: found anywhere, then kept only when its slate holds the slot
+    // or a decision was taken under it. That is the reach rule itself, so the
+    // participant rule below is not asked of it.
+    let reached = false;
+    if (!raw && tenantOrg && caller?.platformAdmin === true) {
+      const anywhere = await findRequestRow(this.engine, requestId, null);
+      reached = await platformSlotReachesRequest(this.engine, caller, tenantOrg ?? null, anywhere);
+      if (reached) raw = anywhere;
+    }
     if (!raw) return null;
-    const caller = await this.actors.actingCaller(context);
+    if (caller === undefined) caller = await this.actors.actingCaller(context);
     // #3590: tenant scoping alone let any authenticated user read any request
     // — and, once decision attachments derived their access from the request
     // (#3580), its files too. Participation is the rest of the rule.
-    if (enforceVisibility) {
+    if (enforceVisibility && !reached) {
       // [#8652] The row itself names the target record, so a request loaded by
       // id carries its own anchor — which is what makes `listActions` and the
       // decision-attachment gate follow this rule without a second copy of it.
