@@ -138,6 +138,13 @@ const CALLERS: Record<string, Classification> = {
       + 'which of the ids that expansion left bare the caller is refused; for those it puts, in that same read\'s value, '
       + 'the id the row already holds and the target\'s display name (or the `Record #` floor), and it serves no row of its own',
   },
+  'packages/types/src/share-link-field-shape.ts': {
+    kind: 'not-a-door',
+    reason:
+      "the public share-link answer's field shape (`readShareLinkFieldShape`): it asks the admission of the link's OWNER, "
+      + "never of a caller, only to decide whether that owner's readable fields cap the answer; it only removes or masks "
+      + 'fields of the row the share-link route already read, and it serves no row of its own',
+  },
 };
 
 /**
