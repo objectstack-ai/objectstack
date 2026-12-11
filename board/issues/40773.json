@@ -1,0 +1,31 @@
+{
+  "number": 40773,
+  "kind": "issue",
+  "title": "security: a by-id write whose select policy fails to compile answers 400 for the writer's own row but 403 for another's row or a missing id",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T05:50:11Z",
+  "updated_at": "2026-12-11T06:22:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40773",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① behaviour defect with a named location. Zone data-1211 measured it at PR #40764 head `0e8bb931` (a follow-up of the #40764 L1). Grade: p3. It needs a misconfigured policy, and the answer differs only for the caller's own row.\n\n## 维护者速读\n- 是什么：读取策略配置坏了(无法编译)时，按 id 改或删自己那条记录报 400,别人的记录或不存在的 id 报 403,两种回答不一致。\n- 为什么：#39225 把正常情况统一成一个回答，这个坏配置的情况还分两种。\n- 要你做什么：无。\n\n## Defect\nSetup: a by-id write where the writer's select RLS policy fails to compile, so the caller's read answers 400 `INVALID_FILTER`.\n- For private update and delete, public_read update and delete, and public_read_write delete: the writer's own row gets 400 `INVALID_FILTER`. Another's row and a missing id get the record-level 403 \"You do not have access to this record\".\n- For public_read_write update, all three cases get the 403, so there is no split.\n\nWhere it splits:\n- The own row takes step 2.7's no-write-filter branch, `packages/plugins/plugin-security/src/security-plugin-authz-middleware.ts:1857` (`callerCannotReadAddressedRow`). That branch rethrows any declared refusal (`security-plugin.ts:4475`).\n- The other two cases take the first branch, where `:1813` adopts only a 403.\n\n## Done when\nThe broken-policy class gets one answer in every cell, with pins. Two ways to get there:\n- (a) both branches throw the read's 400. This moves about 46 pins.\n- (b) `:1857` maps a non-403 refusal to the record-level 403.\n\nPick one and record why."
+}

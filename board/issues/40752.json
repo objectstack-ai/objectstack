@@ -1,0 +1,32 @@
+{
+  "number": 40752,
+  "kind": "issue",
+  "title": "ux(mobile): on the phone card face the API-name line inherits the title's semibold weight",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T04:32:47Z",
+  "updated_at": "2026-12-11T05:15:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40752",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① visual defect with a named location (L1 7609817468 on PR #40730, #40579). Grade: p3 — cosmetic; the secondary line reads heavier than the label it explains.\n\n## 维护者速读\n- 是什么：手机卡片上，第二行的英文 API 名(等宽字体)继承了标题的半粗体，看起来比上面的中文名还重。\n- 为什么：视觉层级反了，看起来像是 API 名才是主信息。\n- 要你做什么：无。\n\n## Defect\nAfter PR #40730 (#40579: labels instead of machine names), the phone card face draws the API-name line as a monospace secondary line, but it inherits the title's semibold weight, so it reads heavier than the label above it.\n\n## Expected\n- [ ] The API-name line uses the regular weight and muted secondary style of other phone-card secondary lines.\n- [ ] A 390 px visual or class pin.\n\nRe-check: open a Studio metadata list at 390 px and compare the two lines' weights."
+}

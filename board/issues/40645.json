@@ -2,8 +2,8 @@
   "number": 40645,
   "kind": "issue",
   "title": "Three shipped texts still name knowledge Setup paths without their group (after #40580)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,22 @@
   "labels": [
     "area:ux",
     "bug",
-    "pm:queue",
+    "domain:server",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-10T09:34:25Z",
-  "updated_at": "2026-12-10T10:13:27Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T06:12:17Z",
+  "closed_at": "2026-12-11T06:10:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40645",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① product defect with named locations. Grade: p3 — wording in one refusal message, one doc and one README; nothing breaks. Source: L1 review 7578037679 on PR #40634 (#40580), remainder of #40580.\n\n## 维护者速读\n- 是什么：还有三处文字写着旧的或缺分组的设置路径。\n- 为什么：用户照着找会找不到页面。\n- 要你做什么：无。\n\n## Locations\n1. `packages/plugins/knowledge-turso/src/turso-adapter.ts:1200`: published 503 refusal says \"(Settings → AI & Embedder)\"; the pgvector twin is already pinned, turso is not.\n2. `content/docs/protocol/knowledge.mdx:650`: \"Setup → Search Terms\" lacks its group.\n3. `packages/services/service-knowledge/README.md:46` (shipped): \"Setup → Knowledge Sync Status\" lacks its group.\n\nFix: use the current Setup paths and add turso to the pin in `packages/spec/src/ui/setup-paths-in-runtime-text.pin.test.ts`.\nRe-check: `git grep -n \"AI & Embedder\\|Setup → Search Terms\\|Setup → Knowledge Sync Status\" -- packages content`"

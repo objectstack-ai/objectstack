@@ -1,0 +1,37 @@
+{
+  "number": 40754,
+  "kind": "pull_request",
+  "title": "fix(messaging): template help scopes title and body to notification topics",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T04:39:09Z",
+  "updated_at": "2026-12-11T06:15:36Z",
+  "closed_at": "2026-12-11T06:15:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T06:15:32Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40754",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg7oKnknBrzwaNGg7UvUf5C5)_\n\nFixes #40202\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在设置的通知模板表单里，「主题 / 标题」和「正文」下面的帮助文字只列真正能用的变量，不再对短信验证码等主题许诺 `{{ title }}` 和 `{{ body }}`。\n- 替照着帮助文字写短信模板、结果发出空白的管理员解决问题；上方的变量列表上一轮已改对，这次改下面这两段。\n- 只改说明文字，发送和渲染都没动；改错了最多是说明不准，直接撤回即可。\n- 无\n\n## What changes\n\n- `sys_notification_template.subject` and `.body` help (`notification-template.object.ts`) now read: \"Variables: {{ topic }}, each value the chosen topic sends as {{ name }} or {{ payload.name }} (the topic picker lists them), and, on topics sent as notifications, {{ title }} and {{ body }} (the notification's own title and text).\" Each keeps its own first sentence. This is the card's Expected wording.\n- Before, both helps promised `{{ title }}` and `{{ body }}` on every topic, and named only `{{ payload.<key> }}` for the topic's values. The auth SMS topics (`auth.phone_otp`, `auth.phone_invite`) render through plugin-auth's `interpolatePhoneSms`, which fills only the topic's own values and `topic`, so a template that followed the help sent blanks.\n- `{{ name }}` is accurate on both render paths: `renderNotification` spreads the payload into the context (`template-renderer.ts`), and `interpolatePhoneSms` does the same with `data` (`phone-sms-texts.ts`).\n- The stale code comment beside them (\"no topic declares its own payload keys\") is rewritten: topics now declare their values, which the topic picker lists.\n- The two strings are re-translated in all 11 locale bundles (en and ten hand-written locales). `os i18n extract` leaves the source-hash tables unchanged, since these leaves carry no hash entries.\n\n## Tests\n\n- `src/objects/notification-template.object.test.ts`: pins the English source of both helps verbatim. It reads the variables each help names through the renderer's own hole grammar (`topic`, `name`, `payload.name`, `title`, `body`, in that order) and renders each through `renderNotification` (`[approval.requested] [N-1] [N-1] [Approve PO-7] [Needs your approval]`). The existing CONTROL, a variable the renderer does not fill renders blank, is kept.\n- `pnpm --filter @objectstack/service-messaging typecheck` exit 0; `pnpm --filter @objectstack/service-messaging test`: 94 files, 1257 tests passed, at bb824fda.\n- `git grep` for the old sentence outside the bundles, CHANGELOGs and this test: no hits.\n\n## Screenshots\n\nReal showcase app (`objectstack dev --seed-admin`) behind the `ui/` console dev server, Playwright Chromium, 1440 px, deviceScaleFactor 2, light theme. Setup › 通知模板, an SMS template row on topic `auth.phone_otp` (channel sms, locale zh-CN), edit form open. Files in the project's files: `card-40202/edit-phone-otp-zh-CN.png`, `card-40202/edit-phone-otp-body-zh-CN.png`, `card-40202/edit-phone-otp-en-US.png`.\n\n- **zh-CN, top of the form:** the topic's value list (`{{ code }}`, `{{ appName }}`, `{{ minutes }}`, and `{{ topic }}` on every template), with the new 主题 / 标题 help under the Subject field. It names `{{ topic }}`, the values as `{{ name }}` / `{{ payload.name }}`, and `{{ title }}` / `{{ body }}` only on topics sent as notifications.\n- **zh-CN, scrolled:** the same help under 正文, below the editor.\n- **en, top of the form:** the English source as pinned.\n\nCopy-only change, layout unchanged: per the UI quality reference only the text fit is judged. Both helps wrap inside their column with nothing cut off.\n\n## Acceptance notes\n\n- None.\n\n## Verification\n\nTwo-minute check: Setup › Notification Templates › New, pick topic `auth.phone_otp`, and read the help under Subject / Title and Body.\n\nFiles to read first:\n1. `packages/services/service-messaging/src/objects/notification-template.object.ts`: the two help strings and the comment.\n2. `packages/services/service-messaging/src/translations/zh-CN.objects.generated.ts`: one locale, to compare against the English source.\n\n<details><summary>Local gates</summary>\n\nDerived with `node scripts/pm/dispatch-gates.mjs --commands` (70 families, tree at bb824fda). Reconciled with `--ran`: 70 derived, 68 exit 0, 2 NOT-MEASURED.\n\n- NOT MEASURED: `node scripts/check-plugin-teardown-shape.mjs --self-test`, exit 3, prerequisite: its fixture is pinned to a commit the shallow clone cannot reach. Not this diff's family; CI judges it.\n- NOT MEASURED: `pnpm check:dual-build-cjs-loads`, exit 3, prerequisite: reads every package's dist/, and this container built only the showcase closure. CI judges it.\n- Every other CI family: the PR's check-runs.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (spec not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes (CI).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: n/a.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English (the 维护者速读 block is the fleet's required Chinese summary).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CXFWwiMSnjEpJ8iGwv\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CXFWwiMSnjEpJ8iGwv -->\n"
+}

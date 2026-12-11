@@ -1,0 +1,36 @@
+{
+  "number": 40721,
+  "kind": "pull_request",
+  "title": "fix(analytics): the read-scope compiler checks a comparand's type for single-value media columns too",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T02:31:57Z",
+  "updated_at": "2026-12-11T06:46:42Z",
+  "closed_at": "2026-12-11T06:45:41Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-11T06:45:41Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40721",
+  "body": "security@os-justin · os-justin · session_01QSeKYp5oYNGrRTH32crMsE\n\nClause-②: no (narrowing)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 配置行级权限的管理员：在单值附件类字段仍按旧格式存储的部署上，分析报表的原生 SQL 路径与 SQL 预览遇到对这类字段做标量比较的读取范围时，由照常出数变为被拒绝；其他读取范围结果不变。\n- 为什么做：让报表读取范围对单值附件类字段的判定与查询条件入口一致，属于报表行级权限加固。\n- 出错会怎样：受影响的报表查询会报服务端错误（策略内容不外露），完成附件字段迁移后即恢复；改动可随本次合并整体撤回。\n- 要你做什么：无。\n\n## What changes\n\nOne read-scope rule in `@objectstack/service-analytics`:\n\n**The read-scope compiler checks a comparand's type for single-value media columns too.** A read-scope leaf that compares a scalar (`=`, `$ne`, `$in`, `$nin`, the orderings, `$between`, the text-prefix operators) against a single-value media column (`file`, `image`, `avatar`, `video`, `audio`) that the storing driver still keeps as JSON (the ADR-0104 dual-encoding window) is refused with `READ_SCOPE_COMPILE_FAILED` / 500 before any statement runs. This is the rule a field declared multi-valued or JSON-stored already follows, and the `where` door already applies it to the same columns. The storage answer comes from the same driver hook the `where` door reads (`jsonColumnFieldClass`). Both of the compiler's callers pass it: the native-SQL face and the `/analytics/sql` echo. The null tests and an empty `$in` keep compiling. A host whose driver cannot name the column's storage is not judged.\n\nRead first, by risk:\n\n1. `packages/services/service-analytics/src/read-scope-sql.ts`: the new `jsonColumnFieldClass` compile option and the second arm of `assertNoScalarComparisonOnJsonStoredField`.\n2. `packages/services/service-analytics/src/strategies/native-sql-strategy.ts` and `strategies/objectql-strategy.ts`: one added option at each compile site (`readScopeJsonColumnClassResolver` in `json-column-comparison-refusal.ts`).\n3. `packages/services/service-analytics/src/__tests__/read-scope-single-value-media-column.test.ts`.\n\n## Tests\n\n- New `src/__tests__/read-scope-single-value-media-column.test.ts`, 30 cases. It runs on the production composition: a real `AnalyticsServicePlugin` over a real engine and `SqlDriver` (SQLite), on both the native face and the `/analytics/sql` echo, plus the compiler directly. Against origin/main's source, 25 fail and 5 (the controls) pass. With the fix, 30 pass.\n- Ablation: disabling the new arm (`node scripts/ablation-replace.mjs`, anchor hit 1 to 0, restored to the HEAD blob with `git diff HEAD` empty) turns the same 25 red.\n- `pnpm --filter @objectstack/service-analytics exec vitest run --maxWorkers=2`: 232 files passed, 6051 tests passed, 345 skipped (at abbbf5bd1e2).\n- `pnpm --filter @objectstack/service-analytics typecheck`: exit 0.\n\n## Acceptance notes\n\n- Clause-② carries the narrowing arm, so this PR is a `needs:dogfood-battery` candidate for the seat.\n- Membership operators (`$contains`, `$notContains`) on a single-value media column are outside `JSON_COLUMN_INCOMPATIBLE_OPERATORS` and keep compiling. That matches the `where` door.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/service-analytics exec vitest run --maxWorkers=2 src/__tests__/read-scope-single-value-media-column.test.ts` prints `Tests 30 passed (30)`.\n\n<details><summary>Local gates, at abbbf5bd1e2</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands` derived 75 commands for this diff. All 75 ran, and `--ran` reconciles 75 of 75.\n- 72 exited 0. `check:query-options-erasure` and `check:type-check-debt` hit the loop's 280 s limit; rerun alone, both exited 0.\n- NOT MEASURED, left to CI: `check:dual-build-cjs-loads` (PREREQUISITE NOT MET, exit 3: it needs the whole workspace built, and Build Core runs it).\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYp5oYNGrRTH32crMsE\n"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 40765,
+  "kind": "issue",
+  "title": "docs(releases): the v19 page leaves out next.4 and next.5 breaking changes from pull requests not titled with `!`",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "documentation",
+    "domain:devx",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-11T05:21:51Z",
+  "updated_at": "2026-12-11T07:16:58Z",
+  "closed_at": "2026-12-11T07:15:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40765",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① documentation defect with a named location. It was found in the L1 of PR #40713, the count was confirmed by that L1, and the seat re-read it on `main` f2814909. Grade: p2, the same shape as #40684. 19.0.0 is released, and upgraders read this page for what to act on.\n\n## 维护者速读\n- 是什么：v19 发布说明里，next.4 和 next.5 有 12 条破坏性变更没列出，因为它们的 PR 标题没带 `!`。\n- 为什么：19.0.0 已发版，升级的人靠这页知道要做什么。和 #40684 同一类问题。\n- 要你做什么：无。\n\n## Defect\n`content/docs/releases/v19/index.mdx:28` says that for `next.4` and `next.5` the page carries only the pull requests titled with `!`. Twelve breaking changesets from PRs not titled with `!` are therefore missing:\n- `next.4`: 2 changesets, from #39246 and #39118.\n- `next.5`: 10 changesets from 9 PRs: #39361, #39454, #39538, #39692, #39552, #39551, #39599, #39676 and #39668.\n\nNone of these 11 PR numbers appears on the page at `main` f2814909.\n\n## Expected\n- [ ] The 12 changesets are listed under the section `classifyReleaseBullet` puts them in, each with its pass marker, as #40684 does for next.3 and next.7.\n- [ ] The sentence at line 28 and the page counts are updated.\n\nRe-check: `for n in 39246 39118 39361 39454 39538 39692 39552 39551 39599 39676 39668; do grep -c \"#$n\" content/docs/releases/v19/index.mdx; done`"
+}

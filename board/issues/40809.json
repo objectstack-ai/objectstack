@@ -1,0 +1,31 @@
+{
+  "number": 40809,
+  "kind": "issue",
+  "title": "dashboards: a context token or date macro as a text global-filter default shows raw in the filter bar, and two spellings have no pin",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-11T07:27:56Z",
+  "updated_at": "2026-12-11T08:19:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40809",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ② follow-up with a named location (L2 7613250132 on PR #40794, N1 and N2). Grade: p3. The query resolves correctly; only the filter bar's display is wrong, and that is read from the code, not run.\n\n## 维护者速读\n- 是什么：仪表盘文本型全局筛选的默认值写成上下文变量或日期宏时，查询能正确解析，但筛选栏可能直接显示原始占位符；另外 `${…}` 写法和日期宏没有测试。\n- 为什么：用户看到的筛选值和实际查询不一致。\n- 要你做什么：无。\n\n## Items\n- **N1:** a context token or date macro used as a text default resolves in the query, but the filter bar shows the raw placeholder. This was read in `dashboard-filters.ts` `resolvePeriodKeyDefault` and not run. Confirm it in the running app first.\n- **N2:** add pins for the `${…}` spelling and for a date macro on a text default, beside `packages/lint/src/validate-filter-tokens.test.ts`.\n\n## Done when\nThe filter bar shows the same resolved value the query uses (or N1 is measured false and recorded), and both pins exist."
+}

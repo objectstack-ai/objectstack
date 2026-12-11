@@ -1,0 +1,31 @@
+{
+  "number": 40719,
+  "kind": "issue",
+  "title": "Console: an invitee who reopens an already-accepted invitation sees they joined, with a way in",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:ui",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T02:27:41Z",
+  "updated_at": "2026-12-11T03:44:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40719",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZmzZU9GWg5mWbF6iW\n\nBlocked-by: #40718\n\nFiling gate: the Clause-② follow-up #33681's acceptance names (\"the console follow-up (showing the joined state) is filed as a `domain:ui` card\"), filed by the #33681 card thread when its server PR opened. Reader: `domain:ui` (console accept-invitation page). Grade p3, the parent's grade.\nDedupe: `is:issue INVITATION_ALREADY_ACCEPTED`, `is:issue invitation already accepted joined console` — expect only #33681 and #33650.\n\n## 维护者速读\n\n被邀请人接受后再次打开邀请链接，服务端（#40718，修 #33681）将回答「已接受」并给出组织名；控制台还需据此显示「你已加入某某组织」并给出进入入口，而不是现在的通用「邀请已被使用、已过期或已撤销」提示。\n\n## Producer\n\nAfter #40718 lands, `GET /api/v1/auth/organization/get-invitation?id=ID` answers a signed-in recipient whose invitation is accepted, and who is still a member of its organization, with `409` and body `{ code: \"INVITATION_ALREADY_ACCEPTED\", message, organizationId, organizationName, organizationSlug }`. Every other caller and state is unchanged (400 `INVITATION_NOT_FOUND`, 403 `YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION`, 401 signed out). The code is registered in the spec error-code ledger under `@objectstack/plugin-auth`.\n\n## Expected\n\nThe console accept-invitation page (the page #33650 / PR #33679 worded) reads `INVITATION_ALREADY_ACCEPTED` and shows \"you have joined ORGANIZATION_NAME\" with a way in (switch to that organization / open it), instead of the not-found sentence. Any other refusal reads as today.\n\n## Acceptance\n\n- The page handles `INVITATION_ALREADY_ACCEPTED` by code, never by message text, naming the organization from the body.\n- The way in activates or opens the named organization.\n- A pin for the joined state, and a CONTROL that `INVITATION_NOT_FOUND` still shows today's sentence.\n- Screenshots of the joined state.\n\nRefs #33681\n"
+}

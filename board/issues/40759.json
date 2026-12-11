@@ -1,0 +1,37 @@
+{
+  "number": 40759,
+  "kind": "pull_request",
+  "title": "fix(studio,setup): drop Studio's Package management item; Packages list stacks as cards on a phone",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T05:03:01Z",
+  "updated_at": "2026-12-11T06:53:21Z",
+  "closed_at": "2026-12-11T06:53:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T06:53:19Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40759",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgE94eZXFMeaZTTf1aQVX3VG)_\nFixes #40310\nFixes #40311\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- Studio 左侧栏不再有「软件包管理」：点它只会跳出 Studio（转到设置 > 软件包）或回到 Studio 入口。同组的「App Builder」已经打开当前软件包的概览。\n- 手机上「设置 > 软件包」改成一行一张卡片，版本、状态、来源、更新都看得全，不再横向滚动；桌面表格不变。\n- 风险小：旧的 `/component/developer/packages` 书签照旧跳转；可直接撤回。\n- 无\n\n## What changes\n\n**#40310 (option A, zone claim 7609836896 + amendment 7609998335)**\n- `packages/platform-objects/src/apps/studio.app.ts`: Studio's `group_overview` drops `nav_packages` (`componentRef: 'developer:packages'`). It opened the retired development face (#37401), which `retiredPackagesFaceTarget` bounces out of Studio. App Builder, first in the same group, opens `/studio` (the package's 概览 Overview).\n- `packages/platform-objects/src/apps/translations/*.ts` and `*.source-hashes.ts`: the `apps.studio.navigation.nav_packages` label and its recorded hash row go in every locale (Setup's own `nav_packages` stays). `app-nav-translation-parity` requires this.\n- `ui/packages/app-shell/src/layout/UnifiedSidebar.tsx`: the Studio-only rewrite of a `developer:packages` item into a \"Package management\" link goes, with its package-scope plumbing (`studioScopeSearch` and its imports).\n- `ui/packages/i18n/src/locales/*.ts`: `sidebar.packageManagement` stays in all 11 locales, unread (it shipped in a published `@object-ui/i18n`); `en.ts` carries the kept-unread comment (L1 7611538639).\n- `retiredPackagesFace.ts`: doc comment only.\n- Premise measured on `origin/main` f2814909: `studio.app.ts:125`, `UnifiedSidebar.tsx:610-617`.\n\n**#40311**\n- `ui/packages/app-shell/src/views/metadata-admin/PackagesPage.tsx`: below the 768 px app breakpoint (`max-md:`, the width the object list's card rows switch at) the same table markup stacks as cards: header hidden, each row a bordered column, each value cell a line labelled by its column through `data-label` drawn with CSS `content: attr(data-label)`, so the cell text stays the value and every existing test reads the same DOM. Empty cells (no update off the marketplace, no actions) draw no line. Module rows indent under their app. Desktop table unchanged.\n\n## Tests\n\n- `setup-packages-door.test.ts`: the \"Studio still ships the development-surface entry\" case is flipped to \"the declared Studio app ships no entry to the package list\" (control: App Builder still leads Overview); header prose corrected.\n- `UnifiedSidebar.studioNoHome-12113.test.tsx`: fixture drops the item; the control now asserts no package-management link and no `/component/developer/packages` href.\n- New `PackagesPage.phoneCards-40311.test.tsx` (2): the phone-face classes on table/thead/tbody/row; the `data-label` of each value cell, the cell text without the label, an empty update cell.\n- Local: `vitest run` on `packages/platform-objects/src/apps/` 962 passed (4 files fail to import on unbuilt local deps, same on main); ui `UnifiedSidebar*`, `PackagesPage*`, `retiredPackages*`, `AppContent.studioRootLanding-12113` + the new file: 48 files, 425 passed. eslint on touched ui files: 0 errors.\n- Ablation at 69644bac (on disk, restored by copy): `PackagesPage.tsx` back to `f2814909` reds both `PackagesPage.phoneCards-40311` cases (2 failed of 2); `studio.app.ts` back to `f2814909` reds the Studio case of `setup-packages-door.test.ts` (1 failed, 3 passed). Restored: 2/2 and 4/4 pass.\n- CI runs the full suites and gate farm.\n\n## Screenshots\n\nShowcase, fresh DB (`objectstack dev --seed-admin`), console via Vite HMR at 87fedfd5, signed in as the seeded admin, light theme, dsf 2. Files in the project folder `card-40310-40311/`.\n\n- `2-packages-390.png`: Setup → Packages at 390 px: each package a card (name; Version, Status, Source each labelled); no sideways scroll (document scrollWidth 390, table 340 of 340).\n- `3-packages-1280.png`: same page at 1280 px: the table as before, all five columns.\n- `4-neighbour-users-390.png`: neighbour, Setup → Users at 390 px (object list card rows), for consistency.\n- `1-studio-sidebar-1280.png`: the Studio a default boot serves (`/studio/com.example.showcase`): its sidebar is the console's own metadata-type list and had no Package management item before this PR either.\n\nBefore shot for #40311: the card's evidence, shot 2 in `37401-packages-dev-face/`.\n\n## Acceptance notes\n\n- #40310 premise, measured: the \"Package management\" item lives only in the declared `@objectstack/studio` app (`studio.app.ts`) and the console sidebar's rewrite of it. A default boot does not serve that app (`/api/v1/meta/app` lists showcase_app, setup, account, workbench), so its Studio (`/studio/...`) never drew the item; hosts that load `@objectstack/studio` did. This PR removes the dead entry at its source; no visible change in a default boot.\n- Claims: #40310 7610715136, #40311 7610724342 (Branch `claude/project-thread-ppfa2x`).\n- Found while shooting and fixed here: the table's `[&_tr:last-child]:border-0` dropped the last phone card's border (87fedfd5).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CY4fMrXSvbaHRRaeWC\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CY4fMrXSvbaHRRaeWC -->\n"
+}

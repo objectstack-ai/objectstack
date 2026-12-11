@@ -2,8 +2,8 @@
   "number": 40591,
   "kind": "issue",
   "title": "New project template: two comments say the Console's language menu offers only the chosen languages, but it offers every language and marks the untranslated ones",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,23 @@
   },
   "labels": [
     "area:build",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-09T15:25:11Z",
-  "updated_at": "2026-12-09T16:13:42Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T07:43:41Z",
+  "closed_at": "2026-12-11T07:42:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40591",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** (generated-code comment contradicts behaviour) · Source: fleet (new-project walkthrough on the maintainer's order of 2026-12-09 「更新最新的代码，模拟新项目创建的完整过程，并测试创建出的新项目」; tarballs of objectstack `6e966bbb89` / 19.0.0-next.7 packed by `scripts/publish-smoke.sh`, project created interactively with the repo-built create-objectstack — template Starter, languages `zh-Hans,en` — then `pnpm install`, `pnpm run dev`, Console zh-Hans).\nDedupe: introduced by #40486 (merged 2026-12-09, \"a new project asks which languages it uses, and generates only those\"); no card on the comment.\n\nIf-never-done: shipped-text — every project create-objectstack generates carries the two comments in `objectstack.config.ts` and `src/translations/index.ts`; a developer reading them expects a two-language menu and sees eleven.\n\nGrading: area:build · Bug · p3 · reach: every project created by create-objectstack since #40486 · evidence: measured + code read.\n\n## What happens\n\nThe generated project says, in `objectstack.config.ts` (template `packages/create-objectstack/src/templates/blank/objectstack.config.ts:104`):\n\n> the Console's language menu offers only the languages listed here\n\nand in `src/translations/index.ts:4`: \"language menu offers only the languages listed there\".\n\nWith `supportedLocales: ['zh-Hans', 'en']`, the Console's 语言 menu offers all 11 platform languages; the 9 not chosen carry a `*` and the footnote 「应用内容显示为默认语言」. That is deliberate (`ui/packages/app-shell/src/layout/LanguageOptions.tsx` — `appContentInDefault` marks the languages the app's own content is not translated into; the platform's own UI serves every table language).\n\nThe README's \"Languages\" section is accurate (\"the Console's language menu offers each one\"); only the two comments are wrong. A developer reading them expects a two-language menu and files a bug, or removes a language expecting it to vanish.\n\n## Fix\n\nReword both comments to what happens: the menu offers every platform language; the ones listed here are the app's own languages, and any other shows the app's content in `defaultLocale` (marked `*`). Keep the template tests that pin the comment text in step.\n\n## Acceptance\n\n- Both comments state the real menu behaviour; scaffold tests updated."

@@ -1,0 +1,34 @@
+{
+  "number": 40799,
+  "kind": "pull_request",
+  "title": "fix(plugin-sharing): judge a sharing rule's user recipient again when the rule moves to another organization",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T07:00:07Z",
+  "updated_at": "2026-12-11T07:32:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40799",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYCeprD234ZMsDyLKP\n<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgSP1ZUAsciv2bWFC9Z7ApJs)_\n\nFixes #39387\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — skills/** does not teach the sharing-rule recipient guard; content/docs (two sentences) pending the maintainer's word, see Acceptance notes\n\n## 维护者速读\n\n- 管理员把一条共享规则换到另一个组织时，如果规则的接收人不是那个组织的成员，现在会被拒，之前会静默保存一条谁也共享不到的规则。\n- 属于「共享规则接收人校验」的收尾：上一轮只在换接收人时校验，漏了只换组织的两种写法。\n- 只影响组织成组或无组织墙的部署上换组织的写入；已存规则不动，仍可停用或改其他字段，可直接撤回本改动。\n- 无。\n\n## What changes\n\n`bindRuleRecipientGuard` (`packages/plugins/plugin-sharing/src/rule-hooks.ts`) judged an update only when it changed the `user` recipient. Two re-point writes slipped past it:\n\n- an update that changes only `organization_id` returned at the \"no recipient key\" early exit;\n- a full-form save that moves the rule and sends the stored user again returned at the \"same recipient\" early exit, before the organization was read.\n\nNow an update whose supplied, non-empty `organization_id` differs from the stored one is judged in the organization it moves the rule to, whether or not it re-sends the recipient. An update that keeps both the stored recipient and the stored organization is still not judged, so a rule whose user has left can still be switched off or edited otherwise. A null or empty `organization_id` is not a move (behind a wall the verdict stands aside with no organization; with no wall the organization does not enter the verdict). The card's \"organization or target moves\" is read as organization or recipient: `object_name` does not enter `userRecipientRefusal`, so there is no object-move arm.\n\n**With no organization wall, moving a rule whose user no longer exists to another organization becomes a refusal** (`400 VALIDATION_FAILED` under `recipient_id`); before it was stored. Pinned below.\n\nBoth cases are reachable only under `group` posture or with no wall: under `isolated` the tenant wall refuses the re-point first.\n\nChangeset: one `patch` for `@objectstack/plugin-sharing` with the BREAKING paragraph, the caller's fix, and ADR-0087 `not-required (no-migration-prescription)`, as in PR #39361.\n\n## Tests\n\n`packages/plugins/plugin-sharing/src/sharing-rule-recipient-guard.test.ts`, new describe `[#39387]` on real `ObjectQL` + `SqlDriver` (sqlite in memory), each refusal beside a control that changes one value:\n\n- `group`: an `organization_id`-only move to an organization the stored user is not in is refused (code, sentence, `fields` entry), the row stays where it was; control: the same move for a member of the target organization is stored.\n- `group`: a full-form move re-sending the same user is refused; control: the same move re-sending a member of the target organization is stored.\n- `group` control: a full-form save re-sending the stored organization and a gone user is not judged (switch-off still works).\n- `single`: an organization move of a rule whose user is gone is refused; a rule whose user exists moves.\n\n<details><summary>Local runs (head before the main merge 76d1ca5f / 5a0fb366)</summary>\n\n- `pnpm --filter @objectstack/plugin-sharing exec vitest run --maxWorkers=2 src/sharing-rule-recipient-guard.test.ts`: 22 passed (22).\n- Ablation (fix reverted, tests kept): 3 failed | 19 passed — exactly the three refusal pins; every control stays green.\n- `pnpm --filter @objectstack/plugin-sharing test`: 93 files, 1996 passed, 11 skipped. `typecheck`: exit 0.\n\n</details>\n\n## Acceptance notes\n\n- `content/docs/permissions/sharing-rules.mdx` (the paragraph ending \"can still be switched off\") and `content/docs/kernel/runtime-services/sharing-service.mdx` line 108 (\"a write that keeps the stored recipient is not judged\") still describe the old rule. The zone added both to the claim; the edit is waiting for the maintainer's word in the project thread and will land on this PR before it leaves draft.\n- `needs:dogfood-battery` is owed by the `(narrowing)` arm (seat applies it).\n\n## Verification\n\nRead first: `rule-hooks.ts` `bindRuleRecipientGuard` (the `movedOrganization` line and the two early exits it now guards).\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-sharing exec vitest run --maxWorkers=2 src/sharing-rule-recipient-guard.test.ts` → 22 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6Ca36QgbNmogrxbM3gJ\n"
+}

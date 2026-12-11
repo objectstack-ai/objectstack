@@ -1,0 +1,37 @@
+{
+  "number": 40758,
+  "kind": "pull_request",
+  "title": "fix(sharing): keep paging a sharing-rule read past a page an afterFind hook emptied",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "os-bill",
+    "id": 324100929,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T04:57:18Z",
+  "updated_at": "2026-12-11T06:45:44Z",
+  "closed_at": "2026-12-11T06:45:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T06:45:41Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40758",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYCeprD234ZMsDyLKP\n\n<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgSFtRpvYsjVC5ysgQE6CfWz)_\n\nFixes #39893\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 共享规则按条件分页读取记录时，如果某个应用钩子把一整页都过滤掉，过去读取会在这一页停下，后面的匹配记录这一轮就漏掉了。现在会继续读到后面。\n- 碰到空页时，用引擎的 count（不经过 afterFind 钩子）核对游标之后是否还有行；有就加大 limit 从同一位置重读，直到拿到行或确认剩下的全被钩子过滤。\n- 重读最宽 16 页；超过仍被全部过滤时整次读取作废并记下对象和游标，不撤销任何授权。count 失败同样作废。没有 count 的引擎行为不变。每轮收尾多一次 count，中途每个被清空的游标再多一次。\n- 无\n\n## What changes\n\n`keysetPages` (`packages/plugins/plugin-sharing/src/declared-rule-reconcile.ts`) no longer believes an empty page on its own. The keyset port gains an optional `count(object, { filter })`. When a page comes back empty and the port can count:\n\n- count the rows past the cursor (the same filter, cursor predicate and context as the page);\n- `0` ends the read;\n- more than `0` means a hook emptied the page: the same cursor is read again at twice the limit, capped at that count, until a read returns rows (the cursor moves on from its last row and the limit returns to one page) or a read whose limit covers every counted row is still empty (every remaining row is one the hook drops, so the read ends);\n- the limit never grows past `KEYSET_HIDDEN_RUN_MAX_PAGES` (16) pages: a read at that width that is still empty while more rows are counted past the cursor is refused, its message naming the object and the cursor (the criteria read logs it), so no single read materialises a long hidden run (the engine clamps no `limit`);\n- a count that fails rejects the read, like a failed page, so no caller diffs or revokes on it; a count that is not a non-negative whole number is refused the same way; so is the over-wide case above.\n\nA port without `count` ends on the first empty page, as before. The `atMost` single-read shortcut is unchanged.\n\n`SharingRuleService` wires `count` into its three keyset ports (`findMatchingRows`, `reconcileAcrossOrganizations`, `systemReadPort`) through `keysetCount(context)`, which calls `engine.count` in the same context the pages are read in, and answers `undefined` when the engine has none. `SharingEngine` (`sharing-service.ts`) gains the optional `count?` member; ObjectQL already implements it.\n\nWhy `count`: `ObjectQL.find` runs `afterFind` on every read, system reads included (`engine-find.ts`), and has no hook-free option. `ObjectQL.count` runs no find hook when the driver counts (`engine-count-aggregate.ts`), so it is the corroborating read #39866's contract record (S3) named.\n\n## Why\n\nThe carrier of #39866's accepted deviation: an `afterFind` hook that drops a full page (1,000 consecutive matches at the production page size) ended the criteria read, and the pass then treated every later matching row as unmatched.\n\n## Verification\n\n`packages/plugins/plugin-sharing/src/sharing-rule-reconcile-paging-39851.test.ts` (real `SqlDriver` behind a real `ObjectQL`), new block `[#39893] a page an afterFind hook empties is not the last page either`:\n\n- a hook hiding two whole middle pages: `evaluateRule` reaches every row after them; only the hidden records lose their grants; read limits `[20, 20, 20, 40, 80, 20, 20, 20]`;\n- a hook hiding every remaining row: the read ends, never reading past the counted rows (last limit = the count);\n- a failing count rejects the pass and every grant stays;\n- an engine with no `count` ends on the first empty page;\n- at page 5 (widest re-read 80 rows): a hidden run of 75 is read past at the widest re-read (positive control), and a run of 80 refuses the pass, every grant stays, and the warn names the object and the cursor.\n\nThe widening and refusal cases fail on `main`'s pager (checked by reverting `declared-rule-reconcile.ts` alone).\n\n- `plugin-sharing` vitest: 92 files, 1,986 passed, 11 skipped.\n- `plugin-sharing` typecheck (incl. `check:test-typecheck`): OK.\n- eslint on the changed files: clean.\n- `check:issue-citations`, `check:tenant-chokepoint`, `check:engine-double-contract`, `check:objectql-double-limit`, `check-comment-mask-adoption`, `check-affected-docs`, `check-temporal-live-filter`: pass.\n\nCost: one `count` at the closing read of every keyset pass, and one more at each cursor a hook emptied.\n\n## Acceptance notes\n\n- none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

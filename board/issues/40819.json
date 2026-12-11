@@ -1,0 +1,31 @@
+{
+  "number": 40819,
+  "kind": "issue",
+  "title": "approval request payload_json still shows the first submission's values at round two",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T07:42:28Z",
+  "updated_at": "2026-12-11T08:24:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40819",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ② existing defect with a named location (zone workflow-1210 observation, confirmed by L2 7613601292 N1 on PR #40797). Grade: p3. The approver's view of a resubmitted request can show stale values.\n\n## 维护者速读\n- 是什么：审批被退回后重新提交，第二轮的请求里 payload_json 仍是第一次提交的值，审批人看到的可能是旧数据。\n- 要你做什么：无。\n\n## Item\nOn main, when a returned request is resubmitted, the request's `payload_json` keeps the first submission's values at round two. Context: ADR-0019 R3 (line 439 in PR #40797's text, the approver view). Not changed by PR #40797, which is the ADR amendment for #40399.\n\nDone when: round two's `payload_json` reflects the resubmitted values, with a test."
+}

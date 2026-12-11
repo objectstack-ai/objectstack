@@ -1,0 +1,37 @@
+{
+  "number": 40768,
+  "kind": "pull_request",
+  "title": "fix(service-knowledge): a heading ending in an escaped # keeps it, and heading paths resolve backslash escapes",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T05:34:52Z",
+  "updated_at": "2026-12-11T06:59:21Z",
+  "closed_at": "2026-12-11T06:59:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T06:59:18Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40768",
+  "body": "Fixes #40554\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：知识库按 Markdown 切分时，标题「C #」（存成 `## C \\#`）的标题路径从错误的「C \\」变为「C #」，标题「C#」也不再被截成「C」，标题里其它反斜杠转义也按 Markdown 规则还原。\n- 为什么做：Markdown 字段的可视编辑器让这种标题更常见，而标题路径正是检索答案引用、搜索排序所依据的文字。\n- 出错会怎样：按 Markdown 切分的知识源会整体重建一次索引；若规则有误，只影响含反斜杠的标题路径，可直接撤回本改动。\n- 要你做什么：无。\n\n## What changes\n\n`matchHeading` in `packages/services/service-knowledge/src/split/splitter.ts`:\n\n- A run of `#` at the end of a heading closes it only when a space or tab comes before it, or when it is the whole text, as in CommonMark (folded in per L1 N1). `# C#` now reads `C#` and `# x###` reads `x###` (they read `C` and `x`); `# x ###` still reads `x`. A backslash-escaped `#` is never preceded by a space, so it never starts a closing run: `## C \\#` now reads `C #`; it read `C \\`. The earlier escape-parity special case is subsumed by this rule and removed.\n- The heading text then resolves its backslash escapes the CommonMark way (new `resolveBackslashEscapes`): a backslash before ASCII punctuation is dropped, any other backslash stays; inside a code span (a backtick run up to the next run of exactly as many backticks) the backslash is literal and the span is kept as written; an escaped backtick opens no span.\n- Both stay linear in the line length (one scan plus a forward-only pointer per backtick-run length), as the docblock promises; new 100,000-character shapes pin it.\n- `SPLIT_ALGORITHM_VERSION_BY_STRATEGY.markdown` moves 2 to 3, as that table's own contract requires for a change that gives different passages for the same text: every `markdown` index is rebuilt once under a new fingerprint.\n\n## Tests\n\n- `split.test.ts`: new pinned split tests (`# Languages` / `## C \\#` gives heading path `['Languages', 'C #']`, content prefix `Languages > C #`; `## C#` gives `['Languages', 'C#']` and `## F# ##` gives `['Languages', 'F#']`) and a table of 16 heading readings; two readings follow CommonMark under the folded rule, `## C \\##` reads `C ##` and `# a \\\\#` reads `a \\#` (escaped closing hash, double/triple backslash, `\\*`, `\\.`, non-punctuation backslash, code spans with backslashes, escaped backtick, unmatched backtick).\n- `split-linear-time.test.ts`: four new 100,000-character heading shapes (backslash runs, escaped-hash runs, backtick runs, backtick runs of growing length) and one for `resolveBackslashEscapes` over unmatched backtick runs of shrinking length. Every existing capture reads unchanged except the two the folded rule changes: `# C#` now reads `C#` and `# x###` reads `x###`; a `# x ###` capture pins that a spaced closing run still closes.\n- Ablation (on-disk revert of the escape check and the escape resolution): both new `split.test.ts` cases turn red (2 failed / 41 passed), restored green.\n- Ablation of the folded rule (on-disk removal of the space-or-tab check, head 6c27682f): 4 failed / 73 passed across the three files (both heading-path split tests, the readings table, the capture table), restored green: 77 passed.\n\n## Acceptance notes\n\n- **Fingerprint pins moved with the version bump** (file added to the claim by amendment 1): `src/__tests__/index-fingerprint.test.ts` now pins `SPLIT_ALGORITHM_VERSION_BY_STRATEGY.markdown` at `3`, `PINNED.markdown` and the inline snapshot at `fp1:357c946e27cff709850c0c80a5d6aac8ca8ab59557fb4954c35e082a92ca38e0` (re-measured on head 6c27682f: unchanged, because the fingerprint hashes the version number, which this fold keeps at 3), and keeps the old value `fp1:08c130e5...` as `MARKDOWN_V2`, the v2 predecessor, beside `MARKDOWN_V1`. The three service-knowledge test files (index-fingerprint, split, split-linear-time) and the package typecheck are green locally.\n- Second Expected bullet: escapes resolve the CommonMark way as above. Not interpreted, and kept as written as the heading path always kept them: emphasis, links, entities, autolinks and raw HTML (a backslash inside an autolink or raw HTML would be resolved; neither is a realistic heading shape).\n- Folded per L1 N1: a closing run with no space before it no longer closes (`# C#` reads `C#`, `# x###` reads `x###`), as CommonMark reads them. It rides the same `markdown` version 3 bump, so every markdown index is still rebuilt once, not twice. The capture table in `split-linear-time.test.ts` pins the new readings.\n\n## Verification\n\nRead first: `matchHeading` and `resolveBackslashEscapes` in `splitter.ts` (the space-or-tab closing-run check and the code-span pointer), then the new readings table in `split.test.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/service-knowledge exec vitest run --maxWorkers=2 src/__tests__/split.test.ts src/__tests__/index-fingerprint.test.ts` shows the `backslash escapes in a heading` cases and the fingerprint pins green.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZG21KFNcfPQ2Es5Tc\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CZG21KFNcfPQ2Es5Tc -->\n\n"
+}

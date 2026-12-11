@@ -1,0 +1,37 @@
+{
+  "number": 40743,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): a copied seed is data; its object and dependsOn follow the copy",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T03:47:29Z",
+  "updated_at": "2026-12-11T06:45:43Z",
+  "closed_at": "2026-12-11T06:45:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T06:45:41Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40743",
+  "body": "Fixes #39358\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户复制一个软件包后，复制件里的种子数据保留原样，并能在复制件里正常装载；之前数据内容被改写、依赖仍指向原包而装载失败。\n- 属于软件包复制与导入这条线，替复制软件包的管理员解决复制件种子装不上的问题。\n- 出错时复制件的种子数据可能装载失败或内容被改动；本改动可直接撤回，撤回即回到旧行为。\n- 无\n\n## What changes\n\n- `packages/metadata-protocol/src/package-namespace-rename.ts`: the rename engine gains `rewriteSeed`. A seed is data: it maps the seed's `object` and every `dependsOn` entry through the package's object renames, leaves `records` untouched, and stamps no name.\n- `packages/metadata-protocol/src/protocol-package-commits.ts`: `duplicatePackage` rewrites seeds with `rewriteSeed` instead of the generic metadata `rewrite` (which walked record values as if they were metadata and renamed them). The earlier seed-name delete is dropped as no longer needed. The unmanaged import also maps `dependsOn` through the rename (same defect class, same file: its `dependsOn` never followed the copy).\n- New door test `packages/metadata-protocol/src/protocol-package-commits.seed-copy.test.ts` (stub engine pinned to the engine dispatch contract, real `SeedLoaderService`), plus unit cases in `package-namespace-rename.test.ts`.\n- `scripts/engine-double-contract.pinned.json`: the ledger row for the new test's engine double, written by `node scripts/check-engine-double-contract.mjs --write` (generated, 3 rows added, 0 lost).\n- Changeset `.changeset/39358-duplicate-seed-data.md`.\n\n## Tests\n\nPremise measured red on `origin/main` 149c4cb74 (booted kernel scratch: ObjectKernel + ObjectQLPlugin + real SeedLoaderService; then pinned in the new door test):\n\n- (a) duplicatePackage rewrote seed record values (a note `dupsrc_customer` became `dupdst_customer`) and a record field holding a bare object name (`band` became `dupdst_band`).\n- (b) `dependsOn` naming a bare legacy object, or a prefixed object that is also a field key, kept the source name, and the copy's seed load refused it: `Seed dataset acme_lead declares dependsOn crm_account, which no dataset of this load seeds`.\n\n<details><summary>Readings</summary>\n\n- On main, pre-fix: `seed-copy.test.ts` 4 failed (records diff `crm_account` to `acme_account`, title `crm_lead` to `acme_lead`; dependsOn `crm_account` not `acme_account`; loader refusal above; unmanaged dependsOn `crm_account`).\n- After fix, head 7187feee4: `pnpm --filter @objectstack/metadata-protocol exec vitest run --maxWorkers=2 src/protocol-package-commits.seed-copy.test.ts src/package-namespace-rename.test.ts` gives Test Files 2 passed, Tests 35 passed, `VERDICT command-exit 0`.\n- Full metadata-protocol at a5bcb81b8: typecheck + build + vitest run gives Test Files 404 passed, 10 skipped; Tests 24208 passed, 51 skipped; `VERDICT command-exit 0`.\n- Downstream consumers of metadata-protocol (prefix-filter direction): objectql duplicate/unmanaged-import/publish-seed/seed suites 13 files 74 passed; runtime package-duplicate + packages domains + legacy-tag copy 62 files 1218 passed; cloud-connection marketplace-install-local 71 files 849 passed; service-package unmanaged-import-base-row 3 passed.\n\n</details>\n\n## Acceptance notes\n\n- Noted, not filed: a copied seed of a bare legacy object keeps its source row name (`band_seed` in the copy, beside object `dupdst_band`), while the unmanaged import names it after the copy object. Naming only; the copy loads.\n- Noted, not filed: the booted-kernel pin the card asks for would belong in `packages/objectql` (outside this surface). The booted-kernel measurement was run as an uncommitted scratch; the committed pin uses the metadata-protocol stub-engine harness with the real `SeedLoaderService`.\n\n## Verification\n\nRead first (by risk): `package-namespace-rename.ts` (`rewriteSeed`, the object/dependsOn mapping), `protocol-package-commits.ts` (the duplicate and unmanaged-import seed hunks), `protocol-package-commits.seed-copy.test.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/metadata-protocol exec vitest run src/protocol-package-commits.seed-copy.test.ts` shows all cases passing; revert the two `protocol-package-commits.ts` hunks and the same command shows 4 failures.\n\n<details><summary>Gates</summary>\n\nHead 7187feee4. `node scripts/pm/dispatch-gates.mjs --commands` derived 79 families for this diff; 77 run, each exit 0; `--ran` reconciliation: 79 derived, 77 run, 2 NOT-MEASURED, 0 UNRUN.\n\n- `pnpm check:engine-double-contract`: exit 0 (`OK — 1485 pinned, 119 in the DEBT ledger, 3 exempt`), after `--write` added the 3 rows for the new test.\n- NOT MEASURED: `check:query-options-erasure`, `check:type-check-debt` (repo-wide lint scans killed by my 240s per-command timeout on the shared box, no verdict line reached). CI's.\n- `check:dual-build-cjs-loads` needs a full build: NOT MEASURED locally at a5bcb81b8, CI's.\n- `node scripts/check-nul-bytes.mjs`: OK.\n- `test:repo` and repo-wide `pnpm lint`: CI's.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CY6YUDfcCSNwjMWFuo\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CY6YUDfcCSNwjMWFuo -->\n"
+}

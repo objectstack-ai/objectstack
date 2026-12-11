@@ -1,0 +1,37 @@
+{
+  "number": 40726,
+  "kind": "issue",
+  "title": "service-automation: re-point ADR-0126 and the flow liveness ledger to FlowSlotsModule, then retire AutomationEngine's two delegation stubs",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "priority:p3",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-11T02:51:55Z",
+  "updated_at": "2026-12-11T06:47:38Z",
+  "closed_at": "2026-12-11T06:45:42Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40726",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① follow-up of a delivered card with named locations (#38905 map r3 finished by PR #40701; this is its one Tier H tail). Grade: p3 — no behaviour change; stale anchors in an ADR and a ledger, plus two delegation stubs.\n\n## 维护者速读\n- 是什么：#38905 把流程槽位搬进 `FlowSlotsModule` 后，ADR-0126 的两处引用和流程活性账本的一处还指向旧位置；`AutomationEngine` 上还留着两个只做转发的方法。\n- 为什么：文档和账本指向不存在的位置，会误导后来的人；留着转发方法也妨碍以后改动。\n- 要你做什么：这个 PR 改 ADR 文本，属于 Tier H，需要你或 os-zhuang 批准。\n\n## Items\n- [ ] Re-point `docs/adr/0126-*.md` lines 261 and 267 and `packages/spec/liveness/flow.json:46` to `FlowSlotsModule` (`packages/services/service-automation/src/engine-flow-slots.ts`).\n- [ ] Retire the delegation stubs `packagedFlowDefault` and `refuseUnpackagedDefaultActive` on `AutomationEngine`, so callers go to the module. Update the facade delegation registry if it lists them.\n- [ ] About 10 lines plus 3 anchors. Tier H (ADR text), handed to the maintainer for merge.\n\nSource: zone workflow-1210 after #38905 r3 (end state on main: `engine.ts` 3015/3015, 0 static blocks, no service-automation exception rows).\n\nRe-check: `grep -n \"packagedFlowDefault\\|refuseUnpackagedDefaultActive\" packages/services/service-automation/src/engine.ts; sed -n 46p packages/spec/liveness/flow.json`"
+}

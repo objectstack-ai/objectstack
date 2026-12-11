@@ -1,0 +1,32 @@
+{
+  "number": 40828,
+  "kind": "pull_request",
+  "title": "test(cli): probe an undeclared flag in the invocation-loudness nightly e2e",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T08:16:11Z",
+  "updated_at": "2026-12-11T08:18:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40828",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgTaqxz8piLbuWQUaDey4s7L)_\n\nFixes #40783\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只改了命令行工具的一项夜间端到端测试,产品行为没有任何变化。\n- 为什么做:命令行开发模式新增了关闭控制台的开关后,这项夜间测试还把它当作「不存在的开关」来探测,导致主干夜间测试变红。\n- 出错会怎样:只影响测试本身,最坏是夜间测试继续报红,不碰用户;可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n`packages/cli/test/invocation-loudness.e2e.test.ts` probes \"an unknown flag on `dev` fails loudly\". It used `os dev --no-ui` as that unknown flag. `dev` now declares `ui` with `allowNo: true` (the `serve` declaration), so `--no-ui` boots dev instead of failing, and the four tests in the `an unknown flag on dev` describe went red on the nightly tier (run 48722037821).\n\n- The probe now uses `--not-a-real-flag`. Verified against `packages/cli/src/commands/dev.ts`: no flag of that name, and the command is not `strict = false`.\n- The three expectations that name the flag (`Nonexistent flag: ...` twice, `Invoked as: objectstack dev ...` once) are updated to the new name. **No assertion is dropped, skipped, renamed or weakened**; test titles are unchanged.\n- The header no longer claims `dev` rejects `--no-ui`. It keeps the original measurement and marks it historical, and says the probe's subject is any undeclared flag, not a particular one.\n\nTest-only diff. `packages/cli` publishes `files: [dist, README.md, CHANGELOG.md]`, so nothing under `test/` ships: `skip-changeset`.\n\n## Tests\n\n<details><summary>Red on the base (94fee2c97), then green on e845119527</summary>\n\n`OS_TEST_TIERS=nightly pnpm --filter @objectstack/cli exec vitest run --maxWorkers=2 test/invocation-loudness.e2e.test.ts`\n\nBefore the change (base `94fee2c97`), same four failures as the nightly:\n\n```\n× still fails — no flag surface was widened\n× puts ONE unmistakable line FIRST on stderr, ahead of the usage dump\n× attributes the failure to the invocation, not to a server that died\n× keeps stdout empty\nAssertionError: expected '  Run in a directory with objectstack…' to contain 'Nonexistent flag: --no-ui'\nAssertionError: expected '\\n◆ Development Mode\\n───────────────…' to be '' // Object.is equality\nTests  4 failed | 10 passed (14)\n```\n\nAfter (head `e845119527`):\n\n```\nTest Files  1 passed (1)\n     Tests  14 passed (14)\n```\n\n</details>\n\n## Acceptance notes\n\n- None. Nothing out of scope came up.\n\n## Verification\n\nFiles to read first, by risk:\n\n1. `packages/cli/test/invocation-loudness.e2e.test.ts`, the `beforeAll` probe line and the `an unknown flag on dev` describe: the only behavioural hunk, a flag name swap.\n2. The same file's header block: prose only.\n\nTwo-minute check: `OS_TEST_TIERS=nightly pnpm --filter @objectstack/cli exec vitest run test/invocation-loudness.e2e.test.ts` (after building the cli dependency closure). Expected: `14 passed (14)`.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (n/a, test only)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (CI-owned run)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset. (Nothing publishes: `skip-changeset`)\n- [x] 6. `packages/spec` touched: n/a.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZJhEqfZQwKzq3MQSn\n"
+}

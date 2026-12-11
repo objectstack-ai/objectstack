@@ -1,0 +1,38 @@
+{
+  "number": 40794,
+  "kind": "pull_request",
+  "title": "feat(lint)!: a dashboard global filter's string default is judged for an unknown placeholder",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T06:49:25Z",
+  "updated_at": "2026-12-11T08:21:20Z",
+  "closed_at": "2026-12-11T08:20:17Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-11T08:20:17Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40794",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYCeprD234ZMsDyLKP\n<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgNDin2TJxmR2saHBJmF8Dxj)_\n\nFixes #35396\n\nClause-②: no (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: none\n\n## 维护者速读\n\n- 搭仪表盘的人在校验应用时，仪表盘全局筛选的默认值里写错的占位符（比如把本周写错）现在会直接报错，以前要等用户打开仪表盘才报错、组件全空。\n- 替数据层收口一个校验漏洞：筛选条件里的占位符一直在查，唯独全局筛选的默认值没查。\n- 只影响命令行校验，发布入口不变；写对的占位符和普通文字不受影响，出错时删掉这次改动即可撤回。\n- 无\n\n## What changes\n\n- `packages/lint/src/validate-filter-tokens.ts`: a new dashboard pass, `judgeGlobalFilterDefaults`, classifies each string `dashboards[N].globalFilters[M].defaultValue` whose filter is not `type: 'date'` with the same classifier as a value inside a filter. Same rule id `filter-token-unknown`, same message and hint, path `dashboards[N].globalFilters[M].defaultValue`, where `dashboard \"NAME\" · global filter \"KEY\"` (the filter's `name`, else `field`, else its index). Findings follow the same dashboard's widget findings. `{record_id}` there gets the no-record-in-context refusal, because a dashboard has no record.\n- Not judged: a `type: 'date'` default (the schema's #4614 refinement already judges it at parse, so it is never reported twice), number and boolean defaults, a literal with no braces, a literal that only contains braces inside it.\n- `FILTER_KEYS` in `filter-walk.ts` is untouched on purpose: `globalFilters` entries are declarations, not conditions, and adding a key there would also widen the empty-combinator and preset-comparand rules.\n- ADR-0087 ledger: new semantic entry `dashboard-global-filter-default-placeholder-refused` (protocol 19), with `relevantWhen` on `dashboards`, plus its rows in `semantic-relevance.test.ts` and `semantic-relevance-coverage-38929.test.ts` (claim amendment 7612388664).\n- `packages/spec/src/automation/flow-value-slot-template.ts`: docblock only. A CRUD filter placeholder is \"a context token, a date macro or a period key such as `{current_iso_week}`\" (scope note 7003950674).\n- Changeset: lint minor + spec minor, BREAKING paragraph for the narrowing, `adr-0087: registered` line.\n\n## Tests\n\n- New pins in `packages/lint/src/validate-filter-tokens.test.ts` (8 cases under \"a dashboard global filter default\"): a misspelt text default is refused with path, where and the `{current_iso_week}` hint; the filter is named by `field`, then by index; the period key, a context token, a plain literal and a literal containing braces raise nothing; a default with no type is judged like text; `{record_id}` is refused by name; date, number and boolean defaults are untouched; ordering after widget findings.\n- Ablation: with the `judgeGlobalFilterDefaults` call removed, 5 of the new pins go red (`Tests 5 failed | 42 passed (47)`), and the code was restored.\n\n<details><summary>Local runs (head 4ae9a45b)</summary>\n\n- `os-verify-lock.sh -c \"pnpm turbo run build --filter=@objectstack/lint --concurrency=2 && pnpm --filter @objectstack/lint run check:doc-formula-expressions && pnpm --filter @objectstack/lint typecheck && pnpm --filter @objectstack/lint test\"`: VERDICT command-exit 0, `Test Files 266 passed (266)`, `Tests 10578 passed (10578)`.\n- `pnpm --filter @objectstack/spec exec vitest run --project local --maxWorkers=2 src/migrations`: VERDICT command-exit 0, `Test Files 6 passed (6)`, `Tests 256 passed | 8 todo (264)`.\n- `pnpm --filter @objectstack/spec typecheck`: VERDICT command-exit 0.\n- `node scripts/check-adr-0087-registration.mjs --base origin/main`: exit 0, `registered dashboard-global-filter-default-placeholder-refused (new here ...)`.\n- `pnpm --filter @objectstack/spec run check:spec-changes` and `check:upgrade-guide`: exit 0.\n- `check-changeset-no-major`, `check-closing-keyword-parity`, `check-empty-changeset`, `check-issue-citations`, `check-drift-comment`, `check:adr-anchors`, `check-nul-bytes`: exit 0.\n- Every other family `dispatch-gates --commands` derives is left to CI; the check-runs on this head are the evidence.\n\n</details>\n\n## Acceptance notes\n\n- First read, by risk: `packages/lint/src/validate-filter-tokens.ts` (`judgeGlobalFilterDefaults` and its call in the surface loop), then the ledger entry `packages/spec/src/migrations/entries/semantic/19.dashboard-global-filter-default-placeholder-refused.ts`.\n- The rule is `surfaces: CLI_ONLY`, so the narrowing reaches `os validate`, `os build` and `os lint`; the publish door is unchanged.\n- First-party exposure: `git grep -n -E \"defaultValue: ['\\\"]\\{\" -- examples` finds 0 braced string defaults, so no example stack turns red.\n\n## Verification\n\nTwo minutes: `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-filter-tokens.test.ts`; expect 47 passed, including the 8 cases under \"a dashboard global filter default\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CbQrct558cw9uqM5Lm\n"
+}

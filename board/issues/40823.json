@@ -1,0 +1,33 @@
+{
+  "number": 40823,
+  "kind": "pull_request",
+  "title": "fix(automation,approvals): attributed system contexts carry no empty permission arrays",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T08:03:42Z",
+  "updated_at": "2026-12-11T08:05:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40823",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYCeprD234ZMsDyLKP\n<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg5vjP3NwKV3FQNYFGbiiq8k)_\n\nFixes #38759\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 系统替某个人代写记录时（启停流程、审批邮件链接里点同意或驳回、连接器的连接与凭据），由这次写入触发、声明按\"用户身份\"运行的钩子，现在按这个人自己的权限运行，不再只按成员基线权限运行。\n- 这是数据权限一致性的修复，沿用十月审批代写那次已有的裁决，把同类的四处写入方改成同一个做法。\n- 只影响这几类平台对象上按用户身份运行的钩子；写入本身的授权不变，出问题可以直接撤回本 PR。\n- 无。\n\n## What changes\n\nRoute B of the card, ruled by the zone in claim 7612814915 as an application of ruling 6271152775 (#24519). No new ruling.\n\nBoth readers already agree on one convention: an elevated context that names a person and carries no `permissions` gets that person's own grants resolved; carried arrays are kept verbatim, even empty ones (the member baseline). The readers are the rule-message `readerContext` (`engine-rule-message-rendering.ts`) and the `runAs: 'user'` hook seed (`ScopedContextFacet.seedUserGrants`, `engine-scoped-context.ts`). Ruling 6271152775 fixed the approvals mirror on the producer side, by leaving the arrays off. The card's candidate (resolve whenever the carried sets are empty) would reverse that convention and re-broaden the ADR-0090 D10 delegated-agent ceiling, which `resolveRunDataContext` carries as `positions: []` plus the agent's scope sets (possibly `[]`). So this PR fixes the remaining same-family producers instead:\n\n- `flow-definitions.ts` `flowActivationWriteOptions`: the activation ledger write for a toggle's caller is `{ isSystem: true, userId }`.\n- `approval-service.ts` action-link redeem: `decide` is handed `{ isSystem: true, userId: person }`.\n- `connector-connections.ts`, `connector-credentials.ts`: a write made for a user goes through a new `attributedContext(userId)` (`{ isSystem: true, userId }`); a user-less write keeps the store's `SYSTEM_CONTEXT`.\n- Both readers get a comment naming the convention and the ruling. No reader logic changes.\n\n**Hooks that now run on the person's own grants** (instead of the member baseline): every `runAs: 'user'` hook fired by\n- the `sys_metadata_activation` write of a flow enable/disable made for a caller;\n- the writes `ApprovalService.decide` makes under the context it is handed, on an emailed action-link approve or reject whose slot resolves to a person (the record's status mirror already used its own attributed context);\n- `sys_connector_connection` connect, reconnect and revoke writes, and `sys_connector_credential` set and clear writes, made for a user.\n\nEach write is still authorized by `isSystem` alone. Hand-built app contexts keep today's reading; the changeset tells authors to leave the arrays off to have the person's grants resolved.\n\n## Tests\n\n<details><summary>Targeted tests (local, at the head before the merge-only commit; no src change since)</summary>\n\n- `@objectstack/objectql`: `hook-run-as.test.ts` 40/40, `engine-rule-message-rendering.test.ts` passed (60 tests across the two files).\n- `@objectstack/service-automation`: `flow-toggle-caller-attribution`, `connector-connections`, `connector-credential-door`, `runas-user-hook-org-peers.integration` all passed (57 tests). After the double rework, `connector-connections` + `connector-credential-door` 47/47.\n- `@objectstack/plugin-approvals`: `approval-service.test.ts` 573/573, plus `status-mirror-envelope.integration`, `action-page-member.integration` (599 tests over the 3 files).\n- Typecheck: `@objectstack/objectql`, `@objectstack/service-automation`, `@objectstack/plugin-approvals` green, test-layer debt ledgers held.\n</details>\n\n<details><summary>New pins</summary>\n\n- Hook seed: carried empty arrays stay verbatim with no resolver read; absent arrays read the person's `sys_user_permission_set` (every other seeded fact carried, so only the grants axis decides).\n- Rule-message reader: `{ isSystem: true, userId, positions: [], permissions: [] }` is asked as the person with the empty sets, and no grant read is attempted.\n- Producers: toggle ledger write, action-link `decide` context, connector connection connect/reconnect/revoke and credential set/clear contexts are `{ isSystem: true, userId }`; user-less controls keep the store's system context.\n</details>\n\n<details><summary>Ablation</summary>\n\nPutting the empty arrays back in all four producers turns red exactly the producer pins: the 2 toggle attribution pins, the connection and the credential pin, and the action-link pin (5 failed); restored with `git checkout HEAD`, tree clean. The connector pins were ablated again after they moved to spies on the real engine (2 failed). The reader pins pin unchanged behaviour, so they have no ablation.\n</details>\n\n## Acceptance notes\n\n- `scripts/check-plugin-teardown-shape.mjs --self-test`: NOT MEASURED locally (shallow clone cannot reach its pinned fixture commit); CI runs it.\n- `check:dual-build-cjs-loads`, `check:i18n`: NOT MEASURED locally (PREREQUISITE NOT MET, this worktree built only the touched packages' closure); CI runs both.\n- First version of the connector pins declared recording engine doubles, which `check:engine-double-contract` asked to ratchet into its ledger; they now spy on the real engine instead, so no ledger file is touched.\n\n## Verification\n\nRead first: `connector-connections.ts` `attributedContext`, `approval-service.ts` action-link redeem, `flow-definitions.ts` `flowActivationWriteOptions`.\n\nTwo-minute check: `pnpm --filter @objectstack/service-automation exec vitest run src/flow-toggle-caller-attribution.test.ts`. Expect both attribution pins to see `{ isSystem: true, userId: 'u_admin' }`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CbZuM1Tjkpee24wN6D)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CbZuM1Tjkpee24wN6D\n"
+}

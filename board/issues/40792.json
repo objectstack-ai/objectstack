@@ -1,0 +1,38 @@
+{
+  "number": 40792,
+  "kind": "pull_request",
+  "title": "fix(lint)!: refuse a kanban or gallery list view grouped by a dotted path",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T06:43:12Z",
+  "updated_at": "2026-12-11T07:54:16Z",
+  "closed_at": "2026-12-11T07:53:16Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-11T07:53:16Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40792",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgCivUXijVn2QnjkV7oqd8XQ)_\nFixes #38794\nClause-②: no (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: follow-up #40796\n\n## 维护者速读\n\n- 作者在命令行校验或保存看板、画廊列表视图时，若按「关联记录的某个字段」这种带点的名字分组，会被直接拒绝并给出改法；画廊按关联记录分组时，组名显示为记录名称而不是一串乱码。\n- 补上表格视图同类检查（上一张分组卡）留下的看板与画廊两种视图，三种视图对同一份分组从此说法一致。\n- 碰到的是已经这样分组的看板或画廊视图作者，下次保存会被拒（这样的视图本来所有卡片都挤在一个空分组里，示例应用与平台自带视图无一受影响）；撤回本合并即可恢复原状。\n- 无\n\n## What changes\n\nRoute A (refuse), per the zone's routing after the showcase measurement (card comment 7611755397).\n\n1. **Item 1, lint** (`packages/lint/src/validate-list-view-field-refs.ts`): `list-view-field-dotted` now judges a `kanban` list view's first grouping level (its swimlane) and every grouping level of a `gallery` list view, with the grid's condition (a dotted name the object does not declare verbatim). Each kind's message names its own effect (`dottedGroupingEffect`): grid = 400 INVALID_FIELD; board = one \"Uncategorized\" swimlane; gallery = one \"(empty)\" group. Hint unchanged: group by the single-valued relation itself. Calendar, timeline, gantt, map and a board's levels past 0 do not read grouping and stay unjudged.\n2. **Item 1, gallery** (`ui/packages/plugin-list/src/ObjectGallery.tsx`): a gallery grouped by a lookup keyed every card under `String(expandedRecord)` = one \"[object Object]\" group, so the lint hint would have sent authors to a broken view. Lookup cells are now keyed by the referenced record's id and named by the shared `referencedRecordTitle` ladder (the one the grid's group headers read); groups sort by label.\n3. **Item 2**: an empty-head name (`.name`) passed lint and the engine refuses it; now refused on every judged kind, and added to the engine/lint parity set.\n4. **Item 3**: the `os explain list-view-field-dotted` \"Not judged\" sentence gets its \"and\" back; the explanation now names the gallery and the board.\n5. ADR-0087 notice entry `publish-refuses-kanban-gallery-grouping-by-a-dotted-path` + one row in each relevance test; changeset `lint: minor`, `spec: patch`, `plugin-list: patch`.\n\n## Tests\n\n- `pnpm --filter @objectstack/lint test`: 266 files, 10571 passed; `typecheck` 0.\n- `packages/lint/src/validate-list-view-field-refs.group-field-38433.test.ts`: new `[#38794]` block (board + gallery refused with their effects, relation itself quiet, `.name` refused, gallery judges every level and the board only level 0, unknown head stays `list-view-field-unknown`, `validate` + runtime `view` save door, `os explain`); the old kanban/gallery CONTROL rows narrowed to calendar/timeline/gantt/map.\n- Parity `packages/objectql/src/aggregate-query-shape-door.group-by-dotted-lint-parity.test.ts`: 10 passed (`.name` added).\n- `packages/spec` `src/migrations`: 6 files, 256 passed after regenerating the registry.\n- `ui`: `vitest run packages/plugin-list/` 194 files, 2111 passed; `type-check` 0. New `ObjectGallery.groupLookupLabel-38794.test.tsx` (2 tests). Ablation: with `ObjectGallery.tsx` restored to the merge base, the lookup test fails (1 failed, 1 passed — the scalar CONTROL stays green); restored, 2 passed.\n- Local gates on the final tree: `check-adr-0087-registration` (1 breaking changeset, registered, new entry), `check-changeset-no-major`, `check-empty-changeset`, `check-closing-keyword-parity`, `check-issue-citations`, `check-nul-bytes`, docs-audit pair: all exit 0. The rest of the derived families are left to CI.\n\n## Screenshots\n\nShowcase on a fresh console build, `showcase_task` (10 rows), scratch views not committed. Files in the project folder `card-38794/`:\n\n- Before, desktop 1400, light: `before-kanban-dotted-desktop.png` (board grouped by `project.name`: one UNCATEGORIZED (10) swimlane, no warning), `before-gallery-dotted-desktop.png` (gallery: one \"(empty) 10\" group), `before-gallery-lookup-desktop.png` (gallery grouped by `project`: one \"[object Object] 10\" group).\n- After, gallery grouped by `project`, light: `after-gallery-lookup-desktop.png` (1280) and `after-gallery-lookup-390.png` (390): Compliance Audit 2, Data Platform 2, Mobile App 1, Website Relaunch 5.\n- Neighbour: `neighbor-gallery-desktop.png` (the showcase's own Cards gallery).\n- `os validate` on the showcase with the two dotted scratch views: exactly two `list-view-field-dotted` errors, board and gallery wording (`os-validate-dotted-probes.log`).\n\nQuality line (dev-ui-quality): ①–⑥ hold; the change is the group header text only, cards and layout unchanged and matching the neighbour gallery.\n\n## Acceptance notes\n\n- A board's grouping levels past 0 are never read by the board; left unjudged, as before.\n- `skills/objectstack-ui/rules/list-views.md` states the grid refusal only; it owes the kanban/gallery sentence (`Skills-docs: follow-up owed`).\n\n## Verification\n\nRead first: `dottedGroupingEffect` and `checkGroupField` in `validate-list-view-field-refs.ts`; the `groupedItems` memo in `ObjectGallery.tsx`.\n\nTwo-minute check: add `grouping: { fields: [{ field: 'project.name' }] }` to a kanban view in the showcase and run `os validate`: one `list-view-field-dotted` error naming the \"Uncategorized\" swimlane.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CaktrssmKUYKnDcTta\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CZJhEqfZQwKzq3MQSn -->"
+}

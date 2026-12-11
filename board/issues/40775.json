@@ -1,0 +1,32 @@
+{
+  "number": 40775,
+  "kind": "pull_request",
+  "title": "fix(app-shell): an address opens an action, never runs it",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T05:55:26Z",
+  "updated_at": "2026-12-11T07:42:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40775",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DFjYFvFDusb6pdPLccUKHsL)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户可见:从链接打开列表页时,链接里点名的按钮不再自动执行,会先弹出确认或该按钮自己的对话框,用户点了才执行。\n- 风险:改动只在控制台前端,可直接撤回。\n\n## What changes\n\nRule: an address opens an action, never runs it. An action named by the list address is armed only through one helper; an action with its own dialog (declared confirmation, parameters, or a modal/form kind) opens it as before, and every other kind is given a translated confirmation (new key in all 11 locale packs) and runs only after the user accepts. Both consumers of the address (list header toolbar, environment list toolbar) use the helper.\n\n## Tests\n\nTests named \"an address opens an action, never runs it\" (useOfferedNavRunAction, 9 cases; EnvironmentListToolbar, 2 cases): 5 red on the tests-only commit, green after; 7 targeted files, 92 passed. i18n 1906 passed. app-shell and i18n type-check exit 0.\n\nSecurity: the hardening rule is the whole public description; details are with the security seat.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1DXhGadTHLAPDLAHW\n\n<!-- signed: security@os-elon-musk · os-elon-musk · session_016WV4d1DXhGadTHLAPDLAHW -->"
+}

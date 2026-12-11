@@ -2,8 +2,8 @@
   "number": 40037,
   "kind": "issue",
   "title": "Studio create page: the refusal banner shows the server's wire sentence when a draft already holds the name",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:build",
     "domain:ui",
     "finding",
-    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [
-    "os-bill"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-06T23:18:36Z",
-  "updated_at": "2026-12-11T02:15:02Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T03:35:27Z",
+  "closed_at": "2026-12-11T03:34:22Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40037",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPYzrxSKZTDFiBNRx7\n\n## Finding\n\nFrom the end-to-end walk of #36910 (zone ost-T, PR #40018, dev report 7465913998, class a, measured on the showcase app).\n\n**Symptom (public UI):** on the Studio create page, when Save is refused with 409 because a draft already holds the name, the red banner shows the door's wire sentence (the precondition header and a token) instead of a plain message such as \"A draft with this name already exists\". Related: #39998 (the published-item case, which is not refused at all).\n\nTaker: zone `ost-T` of `repo:objectstack@os-steve` once triaged.\n\nDedupe words: create refused banner · METADATA_CONFLICT wire sentence · draft holds the name."

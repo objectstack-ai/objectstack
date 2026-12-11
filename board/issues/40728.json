@@ -1,0 +1,32 @@
+{
+  "number": 40728,
+  "kind": "issue",
+  "title": "ux(mobile): at 390 px, Invite User cannot be reached from the Users, Members or Invitations list toolbars",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T02:59:23Z",
+  "updated_at": "2026-12-11T03:16:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40728",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① product defect with a named location, measured. Grade: p3 — a phone admin can still invite through the Organization record; the list toolbars hide the action.\n\n## 维护者速读\n- 是什么：手机宽度(390 px)下，用户、成员、邀请三个列表的工具栏里找不到「邀请用户」,只有进组织记录页才能打开邀请对话框。\n- 为什么：管理员在手机上邀请同事时找不到入口。\n- 要你做什么：无。\n\n## Defect\nSource: zone ux L1 on PR #40702 (#39629), measured there. At a 390 px viewport, the Invite User action is not reachable from the Users, Members or Invitations list toolbars; only the Organization record reaches the invite dialog. On desktop the toolbars offer it.\n\n## Expected\n- [ ] At 390 px each of the three lists reaches the invite dialog (toolbar overflow or a phone action), the same dialog the desktop toolbar opens.\n- [ ] A phone-viewport pin per list.\n\nRe-check: open Setup › Users / Members / Invitations at 390 px and look for Invite User."
+}

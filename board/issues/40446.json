@@ -2,8 +2,8 @@
   "number": 40446,
   "kind": "issue",
   "title": "Console write surfaces other than a related list's Add still show the raw English \"API operation '…' is not allowed on object '…'\" refusal (405 OBJECT_API_METHOD_NOT_ALLOWED)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-08T14:43:08Z",
-  "updated_at": "2026-12-08T15:21:04Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T06:17:40Z",
+  "closed_at": "2026-12-11T06:15:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40446",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzgJA5Q2NQv1ragxXEh\n\nFiling gate: ① product defect (user-visible, named site) · Source: fleet (review follow-up of PR #40415 for #40378: the dev's out-of-scope observation in report 7516419155, filing asked by L1 osa-L1-c in verdict 7519754682)\nGrading: area:ux · Bug · p3 · reach: not measured on a boot (the related-list half was measured on hotcrm, #40378 comment 7512795181); named site below · triage may raise to p2 on a repro, as it graded #40378's sibling half.\nDedupe: `\"is not allowed on object\"` 14 hits, `OBJECT_API_METHOD_NOT_ALLOWED` 97 hits, open: only #40378 (this card's source, whose PR fixes the related-list Add line only).\n\n## 维护者速读\n- 是什么：PR #40415 只把相关列表「添加」那一处的「对象不允许这种操作」报错改成了中文并说明原因；控制台其它写入入口碰到同一个 405 时，仍显示英文原句。\n- 为什么：界面是中文时不该冒英文报错，报错要说清原因。\n- 要你做什么：无。\n\n## What happens\n- `ui/packages/react/src/utils/error-message.ts` (the shared refusal-to-text reader) has no localized sentence for `OBJECT_API_METHOD_NOT_ALLOWED`, so every console surface that shows a write refusal through it prints the server's English sentence.\n- PR #40415 localizes the sentence only at the related list's Add refusal site in `RelatedList.tsx`, because a shared helper needed a new export from `@object-ui/react`, outside that card's surface.\n\n## Expected\n- [ ] A 405 `OBJECT_API_METHOD_NOT_ALLOWED` reaching a person on any console write surface shows a sentence in the user's language naming the object and the refused kind of change (and any app-marked `userMessage`), from one shared reader; the related-list line reuses it.\n- [ ] Pins: zh-CN and en sentence from the shared reader; one non-related-list surface shows it.\n\n## Business reason\nAn admin or user whose write is refused by an object's `apiMethods` sees English in a Chinese console and no reason, the same defect #40378 fixed for one button. Reader: the area:ux zone that picks it up (domain:ui)."

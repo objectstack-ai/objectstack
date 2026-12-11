@@ -1,0 +1,36 @@
+{
+  "number": 40790,
+  "kind": "pull_request",
+  "title": "docs(releases): the v19 page lists the next.4 and next.5 breaking changesets from pull requests not titled with `!`",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T06:36:44Z",
+  "updated_at": "2026-12-11T07:15:48Z",
+  "closed_at": "2026-12-11T07:15:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T07:15:46Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40790",
+  "body": "Fixes #40765\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 读 19 发布说明的升级者,现在能在破坏性变更清单里逐条看到第四、第五个预览版里标题未标破坏性的 12 项变更(第四个 2 项、第五个 10 项),页面顶部的计数随之更新。\n- 属于 19.0 正式版发布说明的收尾,补齐上一轮补列后留下的最后一处「只在变更日志里」的说明。\n- 只改一页文档,不碰代码;写错只是说明文字不准,可直接撤回。\n- 无。\n\n## What changes\n\nOne file, `content/docs/releases/v19/index.mdx` (the claim's file surface). Each new line is the changeset's own summary, shortened, with its pull request and the pass marker, in the section `classifyReleaseBullet` (`scripts/release-github-releases.mjs`) puts it in: manual under Action required, a `registered` ADR-0087 disposition under Migrated for you. Same shape as #40710.\n\nThe set was re-derived here: `classifyReleaseBullet` over the 213 renames into `.changeset/pre/` in `779ff419` (next.4) finds 14 breaking, and over the 155 in `bd27ebe5` (next.5) finds 23. Dropping the changesets whose pull request is titled with `!` leaves exactly the card's 12 (2 + 10 from 9 pull requests).\n\n- **`next.4`, 2 lines, marked \"`next.4`\"**\n  - Action required (1): #39118 (Namespaces, bundles and metadata saves).\n  - Migrated for you (1): #39246 (Checks at the build and publish doors).\n- **`next.5`, 10 lines, marked \"`next.5`\"**\n  - Action required (6): #39361, #39454, #39538 (Access); #39551, #39692 (Namespaces, bundles and metadata saves); #39552 (The CLI and `verify`).\n  - Migrated for you (4): #39676 and #39668 twice (Composition and packages); #39599 (Knowledge sources).\n- **Counts and sentences.** At a glance: Action required 134 to 141, Migrated for you 95 to 100 (top-level bullet counts, re-measured). The top paragraph no longer says next.4 and next.5 list only the `!` pull requests. \"How this list was built\": the next.4 and next.5 bullets now say their non-`!` breaking changesets are listed the same way (next.4: one to act on, one registered; next.5: six to act on, four registered, with #39668's two changesets on two lines). The cross-check counts the 205 `!` pull requests, which this change does not move, so it is unchanged.\n- The five registered lines' entries are on the protocol-19 step, as the Migrated-for-you intro already says of lines marked \"`next.4`\" and \"`next.5`\": each entry file is `19.*` under `packages/spec/src/migrations/entries/semantic/`.\n- The `FORM_TYPE_SWITCH_REQUIRED` sentences are untouched.\n\nRead first, by risk:\n1. The two #39668 lines under Composition and packages: one changeset adds the `picklist_extension` type and says it refuses nothing an author writes, but carries the pull request's registered disposition, so the classifier puts it under Migrated for you; its line says so and points at the next line.\n2. The #39118 line (Namespaces, bundles and metadata saves): the loose-files default change, condensed from the changeset's migration paragraphs.\n3. The \"How this list was built\" next.4 and next.5 bullets (the counts).\n\nTwo-minute verification: `for n in 39246 39118 39361 39454 39538 39692 39552 39551 39599 39676 39668; do grep -c \"#$n\" content/docs/releases/v19/index.mdx; done` prints a non-zero count for each (on `origin/main` each is 0).\n\n## Tests\n\nDocs only: no package code or tests change.\n\n## Acceptance notes\n\n- Placement within a section follows the page's order by pass: each new line sits after that section's last line of its own pass and before the next pass's lines.\n- One bullet per changeset, as #40710 did; #39668's two changesets get two lines.\n- #39692's changeset also moves the bracketed `?object[]=` refusal to the view list's wording; that half was already refused and is not breaking, so the line leaves it out.\n- `skip-changeset`: the diff touches only `content/docs/**`, which no package's `files[]` ships.\n\n## Verification\n\n<details><summary>Local gates at 95b9c00d6</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands --repo objectstack-ai/objectstack`: 52 derived commands, all exit 0 at `95b9c00d6`. Five first exited 1 or 3 on a missing build (`check:doc-formula-expressions`, `check:doc-security-posture`, `@objectstack/spec check:docs`, `check:skill-examples`, `check:docs-transcript-drift`), then passed after `turbo run build --filter='@objectstack/lint...' --filter='@objectstack/client-react...' --concurrency=2` under `os-verify-lock` (VERDICT command-exit 0, 48 tasks).\n- `--ran` with exit codes: \"52 derived famil(ies) accounted for — 52 run, 0 NOT-MEASURED (a DERIVED zero — all 52 recorded an exit code and none of them is 3)\".\n- `node scripts/check-release-section-coverage.mjs --strict`: exit 0, \"OK — 18 published minor(s) across 4 GA major(s) in scope (v16, v17, v18, v19)\". The non-strict arm: exit 0, same line.\n- `pnpm check:doc-anchors`: \"1256 internal #fragment link(s) across 369 source file(s) all resolve to a real heading\".\n- `pnpm check:release-notes` OK; `pnpm check:release-page-status` exit 0; `pnpm check:nul-bytes` OK; `pnpm check:docs-single-h1` OK.\n- Zero CJK characters on the page (grep over the CJK, Hangul and full-width ranges: no hit); control-byte self-scan: no hit.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CY6YUDfcCSNwjMWFuo)_\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CY6YUDfcCSNwjMWFuo -->"
+}

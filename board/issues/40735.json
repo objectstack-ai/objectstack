@@ -1,0 +1,36 @@
+{
+  "number": 40735,
+  "kind": "pull_request",
+  "title": "fix(console): invite dialogs drop the mail notice once mail is set up, without a reload",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T03:15:23Z",
+  "updated_at": "2026-12-11T05:16:32Z",
+  "closed_at": "2026-12-11T05:16:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T05:16:30Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40735",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg4Qc4UoVbkNGVcpNn4g8NeW)_\nFixes #39255\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在设置里配好邮件后，同一页面里再打开\"邀请用户\"，不再提示\"不会发出邮件\"；以前要刷新页面才消失。\n- 属于邀请时提前提醒邮件未配置那项工作的收尾，替配置邮件的管理员解决误导提示。\n- 出错时最多是提示仍需刷新才变（回到以前的样子），邀请本身不受影响，可直接撤回。\n- 无\n\n## What changes\n\n- `@object-ui/auth`: `AuthClient` gains optional `refreshConfig()` (drops the signed-in-stretch cache of `GET /config` and reads again; `createAuthClient` implements it). `AuthContextValue` gains optional `refreshAuthConfig()`: resolves with the new answer, then bumps a generation so `getAuthConfig` gets a new identity. Every effect keyed on `getAuthConfig` (the console's `features` scope in `AppContent`, `RequireOrganization`, the tenancy posture hooks) re-reads and shares the one fresh answer. No new request beyond the refresh itself.\n- `@object-ui/console`: `SettingsView`'s post-success re-read (`reread`, after save, clear-beneath-pin and action) also calls `refreshAuthConfig()`, on every namespace: the sign-in doors and other served flags move the same way as `emailDelivery`. A failed refresh is swallowed; the page and the held answer stay as they were.\n- Premise as measured on `origin/main` 149c4cb7: two caches, not one. `ui/packages/app-shell/src/console/AppContent.tsx:356-384` reads `features` once per `getAuthConfig` identity, and `ui/packages/auth/src/createAuthClient.ts` caches the config until sign-out. Re-running AppContent's effect alone would have read the stale cached answer. The server side (`isEmailDeliveryLive()`) is already read at call time.\n- `AppContent.tsx` is unchanged: its existing `[getAuthConfig]` effect is the consumer; `featuresSettled` only ever flips to true, so a refresh never puts the boot shell back.\n\nRead first: `ui/packages/auth/src/AuthProvider.tsx` (generation + `refreshAuthConfig`), `ui/apps/console/src/pages/settings/SettingsView.tsx` (`reread`), `ui/packages/auth/src/createAuthClient.ts` (`refreshConfig`).\n\n## Tests\n\n- New `ui/packages/auth/src/__tests__/refreshAuthConfig-39255.test.tsx` (3): real client over stubbed fetch (`/config` answers `emailDelivery: false`, then `true`); control that `getConfig` keeps the first answer; `refreshConfig` reads again and later `getConfig` shares it; real `AuthProvider` with a reader shaped like AppContent's effect sees `true` without a remount, with exactly one new `/config` read.\n- New `ui/apps/console/src/pages/settings/__tests__/SettingsView.authConfigAfterSave-39255.test.tsx` (5): no refresh on load; one after a save; one after an action; none after a refused save; a failed refresh still reads as a save with no error toast.\n- Ablation (on-disk, then restored by `git checkout`): dropping `authConfigGeneration` from `getAuthConfig`'s deps and dropping the `refreshAuthConfig` call reds 4 of the 8 (the provider reader case and the save/action/failed-refresh cases); the 4 controls stay green.\n- Local, at e7a7d725: `pnpm --dir ui exec vitest run` on the two new files + `createAuthClient.test.ts` + `SettingsView.rereadAfterSave-13382`, `platformManaged-34149`, `clearBeneathPin-30665`: all passed. `pnpm --filter @object-ui/auth --filter @object-ui/console type-check`: exit 0. eslint on touched files: no new finding (the one `SettingsView.tsx` error, \"Cannot create components during render\", is present on `origin/main` too).\n- CI runs the full UI suite and the gate farm.\n\n## Screenshots\n\nDesktop 1280 px, dsf 2, light theme, showcase (`pnpm dev -- --fresh`, console via Vite HMR at e7a7d725), signed in as the seeded admin. One browser tab, no reload in between (a `window` marker set before the first dialog is still there at the end; client-side navigation only). Files in the project folder `card-39255/`.\n\n- `1-before-invite-dialog.png`: Setup → Users → Invite User with the log transport: the \"Mail is not configured on this server\" notice above the form.\n- `3-mail-settings-saved.png`: same tab, Setup → Email Channel, provider SMTP, host `smtp.example.com`, from `noreply@example.com`, saved (\"Settings saved\"). `/api/v1/auth/config` reads in the tab: 2 before the save, 3 after (the one refresh).\n- `4-after-invite-dialog.png`: back to Users in the same tab, Invite User again: no notice, the dialog opens on its description. Server now answers `features.emailDelivery: true`.\n- `control-main-after-save-invite-dialog.png`: control with `SettingsView.tsx` and `AuthProvider.tsx` at `origin/main`, same script on a fresh server: config reads stay 2 after the save and the notice is still drawn.\n- `0-neighbour-users-list.png`: neighbour page, the Users list the dialog opens over, unchanged.\n\nUI quality: the dialog itself is untouched by this diff; the after shot is the dialog's existing no-notice layout (title, description, Email, Role, actions), consistent with the neighbour list page.\n\n## Acceptance notes\n\n- The refresh runs after any namespace's save, not just mail: one `/config` read per successful save, shared by every reader.\n- Not covered: a change made in another tab or by another administrator still needs a reload or the next save in this tab; the card asks only for the same-session case.\n\n## Verification\n\nBoot showcase, sign in as admin, open Setup → Users → Invite User: the \"no email will go out\" notice shows. In the same tab, save the Email settings with an SMTP host, then open Invite User again: the notice is gone, no reload.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CbdBYaNsjShXTD5Cg2\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6Ca94pq4szpCcKu7cEt -->\n"
+}

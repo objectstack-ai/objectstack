@@ -1,0 +1,37 @@
+{
+  "number": 40795,
+  "kind": "pull_request",
+  "title": "fix(create-objectstack): language comments describe the menu the Console really shows",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T06:51:00Z",
+  "updated_at": "2026-12-11T07:42:55Z",
+  "closed_at": "2026-12-11T07:42:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T07:42:53Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40795",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgTaqxz8piLbuWQUaDey4s7L)_\n\nFixes #40591\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用官方新建项目工具创建项目的开发者，读到的语言说明从「语言菜单只列出这里选的语言」改为「菜单列出平台全部语言，未选的语言只把应用内容显示为默认语言并带星号」，代码行为不变。\n- 属于新项目创建体验的整理，替照着注释排查「为什么菜单有十一种语言」的开发者解决误解。\n- 只改注释，出错最多是说明仍不够清楚，不影响任何运行结果，可以直接撤回。\n- 无。\n\n## What changes\n\nThree comments said the Console's language menu offers only the languages in `i18n.supportedLocales`. The menu offers every platform language (the language list in the Console's app shell, `LanguageOptions.tsx`): the listed ones are the app's own languages, and for any other the Console's own text follows the pick while the app's content shows in `defaultLocale`, marked with an asterisk (`appContentInDefault`, footnote \"App content shows in the default language\").\n\n- `packages/create-objectstack/src/templates/blank/objectstack.config.ts`: the `i18n` block comment.\n- `packages/create-objectstack/src/templates/blank/src/translations/index.ts`: the header comment.\n- `examples/app-starter/objectstack.config.ts`: the same sentence (\"offers only the locales an app lists\").\n- `packages/create-objectstack/src/blank-template-locales.test.ts`: its header said the `i18n` list \"is what the Console's language menu offers\"; reworded the same way. No test pins the comment text (no assertion reads either comment), so no assertion changes.\n- Changeset: `create-objectstack` patch (the template ships in `dist/templates`). `examples/app-starter` is a private package, so it takes none.\n\n`locale-choice.ts` (which rewrites the generated config for the chosen languages) does not touch these comments, so the reworded text is what every generated project gets. The README's \"Languages\" section (\"the Console's language menu offers each one\") is already accurate and is unchanged.\n\n**Read first** (by risk): `packages/create-objectstack/src/templates/blank/objectstack.config.ts` (the text every new project carries), then `src/translations/index.ts`.\n\n## Tests\n\n<details><summary>create-objectstack test + typecheck at 5c4b74e041</summary>\n\n`pnpm --filter create-objectstack test && pnpm --filter create-objectstack typecheck` (through `os-verify-lock.sh`): `Test Files 29 passed (29)`, `Tests 541 passed (541)`, typecheck exit 0, `VERDICT command-exit 0`.\n\n</details>\n\n<details><summary>Derived gate families</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands --repo objectstack-ai/objectstack` at 5c4b74e041 named 70 commands; results are in the report comment on the card. `check:dual-build-cjs-loads` printed `PREREQUISITE NOT MET` (needs a full workspace build): NOT MEASURED locally, CI's Lint and Repo Gates carry it. `examples/app-starter` typecheck/test not run locally (comment-only change; its closure is the full runtime): CI carries it.\n\n</details>\n\n## Acceptance notes\n\n- Repository grep for other copies of the wrong sentence (\"offers only\", \"language menu ... only/listed\", \"supportedLocales ... menu/offer\") outside changelogs and release notes: no other shipped copy.\n- Comment-only change; no behaviour moves, so no ablation applies.\n\n## Verification\n\nTwo-minute check: `git grep -n \"offers only the\" -- packages/create-objectstack examples/app-starter` prints nothing; then `npm create objectstack` with languages `zh-Hans,en` and open `objectstack.config.ts` in the new project: the `i18n` comment says the menu offers every platform language and marks the others `*`, which is what the Console's 语言 menu shows.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes (CI).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n---\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZJhEqfZQwKzq3MQSn\n"
+}

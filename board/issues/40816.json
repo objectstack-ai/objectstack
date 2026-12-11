@@ -1,0 +1,32 @@
+{
+  "number": 40816,
+  "kind": "issue",
+  "title": "lint form-required-in-gated-section: three same-hazard shapes outside the ruled fence",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T07:40:36Z",
+  "updated_at": "2026-12-11T08:22:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40816",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ② review follow-up with a named location (PR #40788 Acceptance notes; L2 7613596223 N2). Grade: p3. Same hazard as #39852 (a required field a signed-in user can never fill), each outside ruling C 7450818763's fence.\n\n## 维护者速读\n- 是什么：#39852 的 lint 规则只拦了一种“必填字段被隐藏、永远提交不了”的写法，还有三种同类写法没拦。\n- 要你做什么：无。\n\n## Items\n1. An object-required field (no default) whose own form-field entry carries an identity `visibleWhen` (`current_user`, `user`, `ctx`, `os`). This one has real reach.\n2. A record-rooted section predicate over a plain `required` field. The docs now teach `requiredWhen` for that case; decide whether lint warns.\n3. An object `fieldGroups[]` entry with `requiresFeature` holding a required member.\n\nDone when: each shape is either refused by the rule from PR #40788 (`packages/lint`) with a pin, or recorded here as declined with the reason."
+}

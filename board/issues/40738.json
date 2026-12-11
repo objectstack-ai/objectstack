@@ -1,0 +1,36 @@
+{
+  "number": 40738,
+  "kind": "pull_request",
+  "title": "fix(setup): datasources page takes the console header; zh null operators read 无值/有值 (#39047)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T03:34:15Z",
+  "updated_at": "2026-12-11T05:16:36Z",
+  "closed_at": "2026-12-11T05:16:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T05:16:31Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40738",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg6nEgxWYyYeQhAHrdQCzsLn)_\nPart of #39047\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员打开设置 → 数据源，页头和其它设置页一样了（标题下一行说明、右侧刷新图标、新建按钮和帮助按钮）；中文下筛选条件「为 null / 不为 null」改为「无值 / 有值」。\n- 来自首次使用设置页的走查打磨清单，替第一次上手的管理员减少技术味和不一致。\n- 只是页头排版和两条中文文案，出错最多是页头样式不对或字样不对，可直接撤回。\n- 无。\n\n## What changes\n\nThis PR is the console half of #39047 (items 4 and 6, partly). It leaves the card open: items 2, 4 (team view), 6 (repeated title on Cloud Connection and Connect an AI Assistant) and 7 land in the translations/metadata PR that follows; item 3 (two overflow menus on the Users list) waits on a design choice; items 1, 5, 8, 9, 10 and 12 wait on rulings.\n\n- **Setup → Datasources takes the console page header** (`DatasourceResourcePage.tsx`): `PageHeader` with the title, the description as its subtitle, refresh as the header's icon button (`page-header-refresh`), New datasource as its action, and the shell's help button. It was a hand-made `h1` block with its own Refresh button and no help button.\n- **zh-Hans / zh-Hant `is_null` / `is_not_null`** read 无值 / 有值 (無值 / 有值) instead of 为 null / 不为 null. They label the filter panel's operators and the view-bar chips (Sessions shows 「撤销时间：无值」). The chip test in plugin-list follows.\n\nRead first: the `return (` hunk of `DatasourceResourcePage.tsx` (the wrapper div now closes twice at the end).\n\n## Tests\n\nAt head efced181:\n- `pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/datasource/ packages/plugin-list/src/conditions/__tests__/listConditions.test.tsx`: 10 files, 148 tests passed. The new case, `Setup → Datasources draws the console page header (objectstack#39047)`, is a top-level `describe` in the existing `DatasourceResourcePage.locale-13460.test.tsx` harness.\n- Ablation: with `DatasourceResourcePage.tsx` restored from main, the new case fails (1 failed / 5 passed). Restored.\n- Derived gates (`dispatch-gates.mjs --commands`): 31 of 32 exit 0. NOT MEASURED: `pnpm --dir ui exec vitest run scripts/`. It was OOM-killed in this container (its bundle-budget cases need a built console), so CI runs it.\n- NOT MEASURED locally: `@object-ui/app-shell` type-check. The ui sibling packages are not built in this container (every error is a missing `@object-ui/*` module), so `Type Check UI` in CI covers it.\n- `overlap-check.mjs`: clean against origin/main and #40720, which shares the two zh locale files.\n\n## Screenshots\n\nLight theme, `examples/app-starter` (`--fresh`), zh-CN, dev admin. The files are in the project folder `card-39047/pr-a/`.\n\n- `ds-before-1280.png`: main. Hand-made heading, text Refresh button, no help button.\n- `ds-after-1280.png`: this branch at 1280 px (dsf 2). Console page header: icon tile, title, description, refresh icon, 新建数据源, help.\n- `ds-after-390.png`: this branch at 390 px (dsf 2). The header folds the description to one line and keeps refresh and New.\n- `session-after-1280.png`: neighbouring page, Setup → Sessions. The default view's locked chip reads 「撤销时间：无值」.\n\n## Acceptance notes\n\n- Other locales still say \"null\" (en \"Is null\", ja \"null である\", …). The card's finding was the zh reading, so the other locales are left as they are.\n- Item 3 (Users list shows both a ⋯ for the declared actions and a ⋮ for the page menu, `user.png` in the same folder) is not fixed here. Merging the two needs either the action bar to take host menu entries or the page menu to take the bar's overflow. It goes to the zone for a choice.\n- The paused patch's `page:header` lift in `PageView` (drop an authored header that only repeats the page name) is not used. The repeated title is a producer problem, so the follow-up PR fixes the two pages' metadata (`description` instead of an echoing `page:header`), per Prime Directive 12.\n\n## Verification\n\nOpen Setup → Datasources: the page header matches Setup → System Overview (title, one-line description, refresh icon, help button).\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6Ca94pq4szpCcKu7cEt -->\n\n"
+}

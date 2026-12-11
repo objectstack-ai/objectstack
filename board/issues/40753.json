@@ -1,0 +1,38 @@
+{
+  "number": 40753,
+  "kind": "pull_request",
+  "title": "fix(knowledge): name knowledge Setup pages by their whole current path",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ui",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T04:34:33Z",
+  "updated_at": "2026-12-11T06:10:46Z",
+  "closed_at": "2026-12-11T06:10:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T06:10:44Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40753",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgWqzcCs6dWa4HfFpkzdyrEG)_\nFixes #40645\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 知识库三处文字里的设置路径补上了分组（应用与 AI），照着找能找到页面。\n- 是 #40580 的收尾：一句 turso 报错、一篇协议文档、一份 README。\n- 只改文字，报错码和状态不变；出问题直接撤回即可。\n\n## What changes\n\n- `packages/plugins/knowledge-turso/src/turso-adapter.ts`: the no-embedder 503 refusal names `Setup → Apps & AI → AI Model Service` instead of the retired \"Settings → AI & Embedder\", word for word like its pgvector twin.\n- `content/docs/protocol/knowledge.mdx`: \"Setup → Search Terms\" becomes `Setup → Apps & AI → Search Terms`.\n- `packages/services/service-knowledge/README.md`: \"Setup → Knowledge Sync Status\" becomes `Setup → Apps & AI → Knowledge Sync Status`, set in bold so the path ends at punctuation, as the pin reads it.\n- `packages/spec/src/ui/setup-paths-in-runtime-text.pin.test.ts`: three new rows (turso adapter, protocol page, README) and one contributor (`nav_knowledge_sync_states` from `knowledge-service-plugin.ts`), so these paths are held against the live Setup tree from now on.\n- One patch changeset for `@objectstack/knowledge-turso` and `@objectstack/service-knowledge`.\n\n## Why\n\nA user who hits the turso refusal or reads either text is sent to a Setup path that does not lead to the page (triage 7582580714). The pgvector twin was already fixed and pinned; these three were the remainder of #40580.\n\n## Verification\n\n- `pnpm exec vitest run src/ui/setup-paths-in-runtime-text.pin.test.ts` in `packages/spec`: 121 passed. Before the README was bolded, its new row failed because the path ran straight into \"answer\", which shows the new rows bite.\n- `git grep -n \"AI & Embedder\\|Setup → Search Terms\\|Setup → Knowledge Sync Status\" -- packages content`: only CHANGELOG history and the `keywords: ['AI & Embedder']` search alias remain.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: only a test file; no generated artifact changes.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CYjxzeLVEG78SaVRiA -->\n"
+}

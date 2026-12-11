@@ -14,18 +14,20 @@
     "area:ai",
     "documentation",
     "domain:skills",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-11T00:43:37Z",
-  "updated_at": "2026-12-11T01:15:09Z",
+  "updated_at": "2026-12-11T08:12:49Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40704",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① skill text out of step with the protocol, named location (Skills-docs follow-up owed by PR #40699). Grade: p2 — follow-up of the p2 card #40542; an agent reading the skill will keep writing a date-vs-number ordering that the build now refuses.\n\n## 维护者速读\n- 是什么：#40542 之后，日期和数字比大小、日期加数字字段，在所有位置都会被构建拒绝；formula 技能第 5 条只讲了「日期算术被拒」，没讲比较。\n- 为什么：AI 照技能写表达式时会写出构建不通过的条件。\n- 要你做什么：无。\n\n## Defect\n`skills/objectstack-formula/SKILL.md` rule 5 (lines 101-108) says the build refuses date arithmetic (`end - start`, `date + n`). PR #40699 (Fixes #40542) also refuses a `date` / `datetime` field ordered against a number (`record.due_date > record.amount`, `record.due_date > 5`) and a number field added to a date, at every record site (validation, `requiredWhen` / `readonlyWhen`, option and field-group `visibleWhen`, hooks, actions, sharing-rule `condition`, cell formatting) and in formula fields (`date-number-ordering`). The rule does not say so.\n\n## Expected\n- [ ] Rule 5 names the ordering refusal and gives the rewrite (compare against a date: `date(record.due_date) > today()`, or `daysBetween(...) > n`), after PR #40699 merges.\n- [ ] Token ratchet row raised by the measured delta if the rule grows (`scripts/check-skills-token-ratchet.mjs`).\n\nBlocked-by: #40699\n\nRe-check: `sed -n 101,108p skills/objectstack-formula/SKILL.md`"

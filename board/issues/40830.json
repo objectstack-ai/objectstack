@@ -1,0 +1,33 @@
+{
+  "number": 40830,
+  "kind": "pull_request",
+  "title": "fix(setup): work calendar leads with its business fields; untitled public forms named by their object; teams by organization sort by name",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T08:21:22Z",
+  "updated_at": "2026-12-11T08:23:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40830",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgMtHYXxDym6gAHh4aUzhxfb)_\n\nPart of #40303\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：系统设置里「工作日历」详情页先显示代码和名称，ID 放到最后；没有标题的公开表单按所属对象名称显示（如「Inquiry」），不再借用第一个分区的标题；「团队 → 按组织」视图仍按组织分组，组内按名称排序，排序标签不再显示「按 组织 (按 ID) 排序」。\n- 为什么做：所有者第一周走查记下的系统设置小毛病（第 5、14 项），这是拆出来的第三批。\n- 出错会怎样：只影响字段显示顺序、表单显示名和一个视图的排序，数据不受影响；直接撤回这次改动即可。\n- 要你做什么：无。\n\n## What changes\n\nPR 3 of the owner-walkthrough card: items 5 and 14, per amendment 7613199959. Item 4, the create-user permission-set label and `own_and_reports` are covered by #39801; item 16 (key-policy \"modified\" badge) is split out to its own card; the import-users row errors become PR 3b.\n\n- **Item 5, work calendar leads with its id.** `sys_work_calendar` declares no field groups, so its record page lays fields out in declaration order, and `id` was declared first. It is now declared last; Code and Name lead.\n- **Item 5, teams by organization sorted by org id.** `sys_team.by_org` sorted by `organization_id` then `name` while also grouping by `organization_id`, so its sort chip read 「按 组织 (按 ID) 排序」. The grouping already orders the groups, so the sort is now `name` only. (#40767 already made `all_teams` the default view; this touches only `by_org`.)\n- **Item 14, untitled public form named by its first section.** `shownName` (Setup → Public forms) and `publicFormShownName` (form designer) fell back to the first section's label when a form had no label or title. The order is now label → title → the form's object label → the name's last segment. Setup passes a resolver built from `useMetadata().objects` (effect keyed on a stringified name/label list, not the array identity); the designer passes the open object's label.\n\n## Tests\n\n- New: `platform-objects/src/system/sys-work-calendar-field-order.test.ts` (no field groups; Code and Name first; `id` last), a `by_org` block in `platform-objects/src/identity/sys-team-setup-list.test.ts` (groups by organization; sorts by name only), `app-shell/.../publicForm/publicFormShownName-40303.test.ts` (3), and in `PublicFormsSetupPage.test.tsx` \"names a form with no label or title by its object, not its first section\". Changed: `publicForms.test.ts` naming test (object label via resolver; with none, the name's segment), `PublicFormsDesigner.test.tsx` holder-name fixture (the old first-section fallback had made two names coincide).\n- Ablation, item 14: `publicForms.ts` reset to origin/main makes the new Setup-page test red; restored, 14 of 14 green.\n- Ablation, by_org: the old two-key sort restored makes the new `by_org` test red (1 failed of 8); restored, 8 of 8 green.\n- Local: `@objectstack/platform-objects` 143 files / 2576 tests pass; public-form tests 6 files / 115 tests pass.\n- Derived gates: see Verification.\n\n## Screenshots\n\nShowcase app (`pnpm --filter @objectstack/example-showcase dev -- --fresh`), console via Vite on this branch, seeded admin, zh-CN, light theme, desktop 1280. Files in the project folder `card-40303/`.\n\n- `pr3-1-after-public-forms.png`: Setup → 公开表单: the untitled `showcase_inquiry.contact` form is listed as \"Inquiry\" (before, by code reading: its first section's \"Tell us about yourself\").\n- `pr3-2-after-work-calendar-detail.png`: a work calendar's record page: 代码 first, ID last.\n- `pr3-3-team-detail-main.png`: a team's record page on main: first row 成员数 (see Acceptance notes).\n- `pr3-4-before-team-list-sort.png`: Setup → 团队 → 按组织 before: sort chip 「按 组织 (按 ID) 排序」.\n- `pr3-5-after-team-by-org-sort.png`: same view with this PR: 「按 名称 排序」.\n\nUI quality line: ① no new controls; ② names and chips read as business words, no raw ids; ③ layouts unchanged; ④ ⑤ no new blank area; ⑥ the work calendar page now opens like its neighbours (business fields first).\n\n## Acceptance notes\n\n- Team detail: measured in the running app, its first row is 成员数, not the id, so no team record-page change. An `id` row on a record page without field groups is general renderer behaviour (auto-grouping hides audit/tenant fields but not `id`); only the work calendar declared `id` first, and only that declaration is changed here.\n- The designer names a holder by the open object's label only; Setup resolves any object it has metadata for.\n\n## Verification\n\nHead: `22e8d0e6`.\n\nRead first: `ui/packages/app-shell/src/views/setup/publicForms.ts` (`shownName`), `PublicFormsSetupPage.tsx` (the resolver and effect key).\n\nTwo-minute check: Setup → 公开表单, a form with no title shows its object's name; Setup → 工作日历, open one: 代码 first; Setup → 团队 → 按组织: chip 「按 名称 排序」.\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CZnFS2K1uj33Zzp2hW -->\n"
+}

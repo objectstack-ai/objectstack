@@ -1,0 +1,37 @@
+{
+  "number": 40739,
+  "kind": "pull_request",
+  "title": "fix(ui): one shared localized sentence for a write an object API refuses (related list Add, inline-edit Save)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T03:40:23Z",
+  "updated_at": "2026-12-11T06:15:36Z",
+  "closed_at": "2026-12-11T06:15:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T06:15:32Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40739",
+  "body": "Fixes #40446\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在不允许修改的对象上，用户在记录页行内编辑点保存、或在相关列表里添加已有记录被拒时，看到的是自己语言的一句话（说明哪类改动不被允许、去找管理员），不再是给开发者看的英文报错。\n- 为什么做：「写入被拒提示本地化」这张卡，替中文等非英语用户把对象接口拒写的提示讲清楚。\n- 出错会怎样：只影响这一种拒写的提示文字，其它报错照旧显示；可直接撤回。\n- 要你做什么：无\n\n## What changes\n\n- `@object-ui/react` exports `apiMethodRefusalMessage(err, t, { change, object, label })` (with `RefusedChangeKind`, `ApiMethodRefusalInput`): for a `405 OBJECT_API_METHOD_NOT_ALLOWED` it answers a sentence in the user's language naming the object and the refused kind of change (`create` / `update` / `delete` / `link`), followed by any `userMessage` the app marked for the user; any other refusal answers `null`, so a surface keeps its own line.\n- `@object-ui/i18n` adds `errors.apiMethodRefused.create`, `.update`, `.delete` to all 11 built-in packs.\n- `@object-ui/plugin-detail`:\n  - `RelatedList` Add refusal now reads through the shared reader (what it shows is unchanged).\n  - `InlineEditSaveBar` asks the shared reader (`change: 'update'`, object label from the record context) before its `extractWriteErrorMessage` / `cleanError` fallback, so an inline save on an object whose API does not serve `update` shows e.g. `这里不能修改报销单记录：应用不允许修改报销单记录。如确需修改，请联系管理员。` and marks no field.\n\nRead first (by risk):\n1. `ui/packages/plugin-detail/src/InlineEditSaveBar.tsx` — the new branch in `presentRefusal`, after the external-write check.\n2. `ui/packages/react/src/utils/error-message.ts` — `apiMethodRefusalMessage`.\n3. `ui/packages/plugin-detail/src/RelatedList.tsx` — the Add refusal now delegating.\n\nTwo-minute verification: `pnpm --dir ui exec vitest run packages/plugin-detail/src/__tests__/InlineEditSaveBar.apiMethodRefusal-40446.test.tsx` → 2 passed (the zh-CN sentence appears in the Save bar's alert on a 405).\n\n## Tests\n\nAll at head `9b7dc6e5ba`.\n\n<details><summary>Rendered pin (new): InlineEditSaveBar.apiMethodRefusal-40446.test.tsx</summary>\n\n- `pnpm --dir ui exec vitest run --maxWorkers=2 packages/plugin-detail/src/__tests__/InlineEditSaveBar.apiMethodRefusal-40446.test.tsx` → `Test Files 1 passed (1) · Tests 2 passed (2)`, `VERDICT command-exit 0`.\n- Real `I18nProvider` (zh-CN) over the shipped packs, real `RecordContextProvider` with the object label `报销单`; a `405 OBJECT_API_METHOD_NOT_ALLOWED` from `update` puts `这里不能修改报销单记录：应用不允许修改报销单记录。如确需修改，请联系管理员。` in the bar's alert, no `API operation` text, and no per-field hint. A 500 keeps its own line.\n\n</details>\n\n<details><summary>Ablation of the new InlineEditSaveBar branch</summary>\n\n- `node scripts/ablation-replace.mjs --file ui/packages/plugin-detail/src/InlineEditSaveBar.tsx --anchor 'const methodRefusal = objectName' --replacement 'const methodRefusal = false && objectName' -- pnpm --dir ui exec vitest run ...40446.test.tsx`\n- Mutation landed (anchor 1 → 0, blob `daa18ef8a43c` → `7ab8687dc829`); the zh-CN case went red: `AssertionError: expected 'API operation \\'update\\' is not allow…' to contain '这里不能修改报销单记录：…'` (`Tests 1 failed | 1 passed`). Restored: blob after restore = HEAD blob `daa18ef8a43c`, `git diff HEAD` empty. The test imports the component from source, so no dist rebuild is involved.\n\n</details>\n\n<details><summary>Package runs and type-check</summary>\n\n- `pnpm --dir ui exec vitest run --maxWorkers=2 packages/plugin-detail/ packages/react/src/utils/error-message.apiMethodRefusal.test.ts` → `Test Files 443 passed | 1 skipped (444) · Tests 4254 passed | 18 skipped (4272)`, `VERDICT command-exit 0`.\n- `pnpm --filter @object-ui/plugin-detail --filter @object-ui/react run type-check` → exit 0.\n\n</details>\n\n<details><summary>Derived gate families (dispatch-gates --commands, 44)</summary>\n\n- 43 run locally under the verify lock, each exit 0 (adr-0087-registration, changeset-no-major, empty-changeset, closing-keyword-parity, sdui-manifest, nul-bytes, published-files, test-source-alias, undeclared-dep-imports, type-check-coverage/debt, where-matcher and the rest).\n- NOT MEASURED: `pnpm --dir ui exec vitest run scripts/` — reason: the ui scripts suite was left to CI (Test UI) to keep the shared box free; `--ran` names it UNRUN.\n\n</details>\n\n## Screenshots\n\n- 1280 · light · zh-CN · inline edit of 金额 saved on an object whose API refuses `update` (405): the bar shows `这里不能修改报销单记录：应用不允许修改报销单记录。如确需修改，请联系管理员。` under the input — `card-40446/screenshots/inline-edit-save-api-refusal-zh-CN-1280-light.png`\n- 1280 · light · zh-CN · neighbour: the same record page before editing — `card-40446/screenshots/record-page-neighbour-1280-light.png`\n- Taken from a scratch Vite entry in `ui/apps/console` (not committed) mounting the real `RecordDetailView` with a stub data source whose `update` throws the 405 as the client SDK does.\n\nSelf-check (text-only change, layout unchanged):\n1. Content in cards/sections: yes — the sentence sits in the field's own edit box, inside the details section.\n2. Action next to its object: yes — the refusal is under the input being saved.\n3. Lists as tables/cards: n/a — no list changed.\n4. Status as badges/meta: yes — unchanged (已提交 badge); the refusal reads as the existing red hint line.\n5. No large blank areas at desktop width: unchanged from the neighbour page; the sentence fits on one line at 1280.\n6. Consistent with the neighbour page: yes — same page, same type and spacing; only the hint line added.\n\n## Acceptance notes\n\n- Other write surfaces (record form create/edit, list inline cells, kanban drop, bulk delete, etc.) adopt `apiMethodRefusalMessage` later; this PR covers the shared reader, the related list's Add and the inline-edit Save bar.\n\n## Verification\n\n- Local subset above at head `9b7dc6e5ba`; every other family is read from this PR's check-runs.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6Ca94pq4szpCcKu7cEt\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6Ca94pq4szpCcKu7cEt -->\n"
+}

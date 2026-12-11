@@ -1,0 +1,36 @@
+{
+  "number": 40729,
+  "kind": "issue",
+  "title": "closedStates: pin the cannot-judge sentence on the cascade and restore judgements, and word it verb-neutrally (follow-up of #38518)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-11T02:59:30Z",
+  "updated_at": "2026-12-11T06:11:12Z",
+  "closed_at": "2026-12-11T06:10:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40729",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CXXapifuZ91a5xYmZZ\n\nFiling gate: ③ seat-directed follow-up of #38518 (zone data-1211 asked) · Source: contract review 7608202326 on PR #40717, notes N1 and N2\nRelated: #38518, PR #40717\n\n## 维护者速读\n\n- 用户无感：补两处测试，并把「判断不了」那句提示改得对删除、恢复也通顺。\n- 「已关闭单据锁定」收尾的遗留小项，来自上一张卡的契约审核意见。\n- 只动测试和一句提示文字，可直接撤回。\n- 无\n\n## What is left\n\nN1 (test pins). PR #40717 sets `record_closed_unjudged` as the `userMessage` of every `cannot_judge` refusal through `sayUnjudged`, which wraps the five exported judgements in `packages/objectql/src/closed-state-lock.ts`. Three are pinned by a `cannot_judge` case: create (a master named by something other than one id), by-id write (a failed state read) and predicate write (the per-row ceiling). `judgeClosedStateCascadeSet` and `judgeClosedStateRestore` have no `cannot_judge` case in any suite, so dropping `sayUnjudged` from either stays green. Add one case per export that asserts `reason` `cannot_judge` and `userMessage` equal to the catalog sentence (for example a cascade whose line read fails, and a restore whose master state read fails), in `packages/qa/dogfood/test/closed-state-lock.test.ts`.\n\nN2 (wording). The en sentence \"It could not be confirmed that this record can still be changed, so nothing was saved. Try again, …\" (and its zh-CN, ja-JP, es-ES forms) reads slightly off when the refused write is a delete or a restore, and \"Try again\" does not help the two deterministic causes (a master named by something other than one id, the per-row ceiling). Reword verb-neutrally in all four locales, keeping it opaque: no \"closed\", no placeholder, no API name, id or state value (ADR-0162 D8; ruling 7303861217 leaves wording to PR review).\n\nGrade: area:data · Feature · reach: apps that declare `closedStates` and hit a cannot-judge case\nSuggested-grade: p3 · test gap and wording polish on an unreleased sentence\nDedupe: searched `record_closed_unjudged` (all issues): only #38518.\n"
+}

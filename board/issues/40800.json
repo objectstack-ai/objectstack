@@ -1,0 +1,35 @@
+{
+  "number": 40800,
+  "kind": "pull_request",
+  "title": "fix(formula)!: timestamp(record.x) ordered against a number field is refused at every site",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T07:00:35Z",
+  "updated_at": "2026-12-11T08:07:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40800",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgPgnAtDGBsnvFuzqLZzxbKw)_\n\nFixes #40705\n\nClause-②: no (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: #40704\n\n## 维护者速读\n- 写公式、校验规则、显示条件、共享规则或流程条件的人：用 timestamp(某个日期时间字段) 去和数字字段比大小，以前保存时不报错，现在发布时直接报错，并给出改法。\n- 补上 #40542（日期与数字比较报错）漏掉的一种写法。\n- 不改的话，这类写法运行时每一行都报错：公式读成空、规则拒写或失效、流程中断。改后的影响是：以前能发布的这种写法现在发布不了。没有开关可以恢复旧行为，只能回滚这个 PR。\n- 无\n\n## What changes\n\n- `packages/formula/src/validate.ts`, `dateNumberFieldOrdering`: one last ask, made only when the source is otherwise clean. The date fields are `dyn` (the text the run holds, through any call) and the number fields are typed. Only a `date-ordering` answer is taken from it. Every earlier ask stops at `timestamp(google.protobuf.Timestamp)`, which has no overload, before it reaches the ordering. The finding takes each site's #40542 arm. No date field is typed in that ask, so it carries no `reference`, and the sentence says \"a date\".\n- At a sharing rule (`filterCompiled`), a source that `compileCelToFilter` cannot lower (a call) gets its own clause: \"this condition is compiled to a query filter, which cannot lower this one, so the rule cannot be enforced as written\". The epoch-milliseconds sentence would be false there, because there is no filter. A lowerable source keeps the #40542 sentence.\n- `packages/spec/.../19.timestamp-call-number-field-ordering-refused.ts`: one ADR-0087 narrowing entry. Its `relevantWhen` keys are the same as `record-site-date-number-ordering-refused`, it is pinned at every coverage site where that entry is pinned, and it is registered in both relevance tests.\n\n## Tests\n\n<details><summary>formula: 79 files, 2692 tests passed at 7d8157fe</summary>\n\n`bash scripts/pm/os-verify-lock.sh -c \"pnpm --filter @objectstack/formula exec vitest run --maxWorkers=2\"` gave `VERDICT command-exit 0`. The new file is `validate-date-number-timestamp-call-40705.test.ts`. It covers 6 sites (formula, fail-closed, fail-open, sharing rule, record-triggered flow, flow with no declared outcome) × 4 refused spellings, and asserts that `celEngine.evaluate` faults on each. Controls assert that the run answers and the validation is clean: `timestamp(x) > timestamp(y)`, against a timestamp literal, `== record.amount`, `< now()`. It also pins that the literal spelling stays `invalid-cel` and that a date-only field keeps `date-text-call`. A codes pin covers the new sharing-rule sentence. No existing pin moved.\n\nAblation: with `validate.ts` at the merge base, the new file gives 7 failed / 8 passed. The 8 that pass are the controls, the literal and date-only pins, and the not-lowerable check, which hold on the base by design.\n</details>\n\n<details><summary>spec migrations: 6 files, 256 passed / 8 todo</summary>\n\n`pnpm --filter @objectstack/spec gen:migration-registry && pnpm --filter @objectstack/spec exec vitest run --project local --maxWorkers=2 src/migrations` gave `VERDICT command-exit 0`.\n</details>\n\n<details><summary>gates run locally</summary>\n\n`pnpm --filter @objectstack/formula typecheck` (tsc plus check:test-typecheck) passed with exit 0. `pnpm check:error-code-casing` passed with exit 0. `node scripts/check-nul-bytes.mjs` passed with exit 0. The rest is left to CI.\n</details>\n\n## Acceptance notes\n\n- Premise re-measured on origin/main 704cf134 before the first edit. The field spelling was clean at all 6 sites, the run faulted, and the literal spelling was `invalid-cel`. The claim's pointer \"validate.ts about :2560\" is `celTypeToValueType`, the formula value inference, which plays no part here. The stop is inside `firstTypeMismatch`'s Timestamp typing (cel-engine.ts). The fix lives in `validate.ts`, inside the claimed surface.\n- The card asked for \"the filter-compiled sentence at sharing-rule condition\". Measured, `compileCelToFilter('timestamp(record.picked_up_at) > record.amount')` answers `unsupported operand \"call\"`, so no filter exists to describe. The site keeps the refusal, with the not-lowerable clause above. That clause also covers `date(record.due_date) > record.amount`, which on main carried the epoch sentence.\n- `timestamp(string(record.picked_up_at)) > record.amount` is caught by the same ask (`string(Timestamp)` stopped the check too).\n- `.changeset/40705-timestamp-call-number-field-ordering.md` is the changeset the card's done-when names. The claim's file surface does not list `.changeset/`.\n\n## Verification\n\nRead first: `validate.ts`, the `[#40705]` block at the end of `dateNumberFieldOrdering`, then the not-lowerable clause in the `date-ordering` branch.\n\nTwo-minute check: `pnpm --filter @objectstack/formula exec vitest run --maxWorkers=2 src/validate-date-number-timestamp-call-40705.test.ts` should show all 15 tests passing.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6Cbfn49mgx5jMdRMiea\n"
+}

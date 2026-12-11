@@ -1,0 +1,37 @@
+{
+  "number": 40786,
+  "kind": "pull_request",
+  "title": "fix(setup): manager and create-user copy without machine words (#39801 P1)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T06:14:39Z",
+  "updated_at": "2026-12-11T07:25:00Z",
+  "closed_at": "2026-12-11T07:24:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T07:24:58Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40786",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg5XXkJ7syHwh91aq2ifPXLz)_\nPart of #39801\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在用户页「设置经理」「移除经理」看到的说明改成人话（谁来审批、经理能看哪些记录），不再出现机器词；「创建用户」成功弹窗里的权限集显示名称而不是机器名。\n- 属于「管理员看不到审批按岗位走」这张卡的第一部分（文案），替按岗位配置审批的管理员解决看不懂的提示。\n- 出错时最多是弹窗里权限集又显示成机器名或说明文字不准，用户和授权本身不受影响，可直接撤回。\n- 无。\n\n## What changes\n\nP1 of 4 for #39801 (zone claim 7610773619, amendment 7610851427): the copy items. The card stays open for P1b (the Set Manager picker hides the user being edited, waiting on `field.zod.ts`), P2 (reassign hides the submitter), P3 (manager on the user record) and P4 (create-user positions and the empty-position notice).\n\n- **Set Manager / Remove Manager / Manager field help** (`sys-user.object.ts` + all 11 `*.objects.generated.ts` leaves): the action description, the remove confirm text and the `manager_id` field help no longer name `own_and_reports`; they say the reporting chain decides who approves the user's requests and which records managers can see. The AI-facing `ai.description` keeps the scope name (an agent reads it). The zh-CN `managerId` help text also gets a full-width comma.\n- **Create User result dialog** (`admin-user-endpoints.ts`, `auth-plugin.ts`, `sys-user.object.ts`): create-user's answer gains `permissionSetLabel` beside `permissionSet`. It is the permission set's `label` read through the run protocol's `getMetaItem` (the reader import-users already gets, now wired at the create-user site too), falling back to the name when there is no reader, no label, or the read throws; the read never fails the call. The result dialog reads `permissionSetLabel`. The answer still carries `permissionSet` (additive: Clause-② widening).\n- **Record picker** (`RecordPickerDialog.tsx`, `useFieldTranslation.ts`, console locale packs): the screen-reader title suffix \" (multiple selection)\" is now `lookup.multipleSelection`, with a value in every console locale (the all-locales parity test requires it; this widens the claim's `{en,zh-Hans}` to the other eight packs, line-local additions). zh-Hant regenerated.\n- **zh-Hans form dialog fallback**: 「填写表单字段,然后提交或取消。」 → full-width comma.\n\n## Tests\n\n- `packages/plugins/plugin-auth`: `vitest run src/admin-user-endpoints.test.ts` 110 passed (new: `permissionSetLabel` for label / no label / reader throws / no reader; the result dialog reads `permissionSetLabel`, not `permissionSet`); `pnpm typecheck` exit 0.\n- `packages/platform-objects`: `vitest run src/identity src/apps/translations` 1498 passed after updating `create-user-result-dialog-copy.test.ts` to the new path.\n- `ui/`: `vitest run packages/fields` 5441 passed; `vitest run packages/i18n packages/fields/src/widgets/__tests__` 2468 passed after merging main (df610730); `@object-ui/fields` type-check exit 0.\n- Derived gate list (`dispatch-gates.mjs --commands`, 84 commands) run locally on 214f40ab; no red from this diff. Two exit-3 prerequisite refusals, NOT MEASURED locally: `check:dual-build-cjs-loads` (needs `packages/qa/scenarios/dist`) and `check-plugin-teardown-shape.mjs --self-test` (self-test did not reach its verdict in this container); CI runs both.\n\n## Screenshots\n\nDesktop 1400 px, dsf 2, light theme, zh-CN, showcase (`objectstack dev --ui --seed-admin`, console built from this branch), signed in as the seeded admin. Files in the project folder `card-39801/`.\n\n- `1-set-manager-dialog.png`: Setup → Users → Ada Auditor → ⋯ → 设置经理: the description reads 「设置该用户的经理。汇报链决定由谁审批该用户的申请，并让经理能查看下属的记录。」, no machine word; the help under the picker uses full-width punctuation.\n- `2-create-user-result.png`: Create User with permission set 示例经理 (showcase_manager): the result dialog's 权限集 row shows `Showcase Manager` (the authored label), not `showcase_manager`.\n- `3-create-user-permission-picker.png`: the permission set picker in the same dialog, for comparison (localized labels).\n- `4-position-holders-list.png`: Setup → 岗位成员 on main: positions already carry zh labels and sort by label (pinyin order) — see Acceptance notes.\n\nCopy-only diff, layout unchanged: one shot per changed surface, quality line not judged (`dev-ui-quality.md`).\n\n## Acceptance notes\n\n- **Premise corrected — positions unsorted / no Chinese label:** on main, Setup → 岗位成员 sorts by label (`catalogEntries`, `localeCompare`) and every showcase position, `guest` included, has a zh label (screenshot 4). The card's walkthrough ran HotCRM; `crm_executive`'s missing zh label belongs to HotCRM's translation bundle (out of this repo). So `RegistryRefField.tsx` and `examples/app-showcase/**` from the claim are untouched. — dropped, premise refuted on main.\n- **The result dialog shows the AUTHORED label, not the session-locale label:** the picker reads `/api/v1/meta/permission`, which the REST layer translates per request; `getMetaItem` inside plugin-auth answers the authored label, so a zh-CN admin sees `Showcase Manager` where the picker showed 示例经理 (screenshots 2 vs 3). Localizing it needs the request locale and the i18n service at the create-user door (or a console-side label lookup in the result dialog). — folded into P4 of #39801 (create-user positions, the same door), per zone amendment 7611927197; no separate card.\n- The `(multiple selection)` suffix is `sr-only`: no visible change, so no screenshot.\n\n## Verification\n\nRead first: `admin-user-endpoints.ts` `readPermissionSetLabel` (the label read must never fail an account that is already created); `auth-plugin.ts` create-user site (optional wiring, same shape as import-users); the zh-CN leaves in `zh-CN.objects.generated.ts` around `set_user_manager`.\n\nTwo-minute check: in the showcase as admin, Users → Create User, pick any permission set, confirm: the result dialog's Permission Set row shows the set's label.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZNEK3FYLBbGRQc8jw\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6Ca94pq4szpCcKu7cEt -->\n"
+}

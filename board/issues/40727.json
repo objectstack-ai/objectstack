@@ -1,0 +1,37 @@
+{
+  "number": 40727,
+  "kind": "pull_request",
+  "title": "fix(runtime): list_metadata_items names an object_extension by its target and says what it extends",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T02:58:06Z",
+  "updated_at": "2026-12-11T05:16:31Z",
+  "closed_at": "2026-12-11T05:16:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T05:16:30Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40727",
+  "body": "Fixes #39748\n\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:在助手里改对象时,助手列出对象扩展,每条都带上它扩展的对象名,能直接读到详情,不再说\"名字对不上读不了\"。\n- 为什么做:属于 AI 问数史诗,替通过助手和 MCP 搭建应用的人解决扩展无法定位的问题。\n- 出错会怎样:只影响扩展列表那一行的名字,保存与发布不受影响,可直接撤回。\n- 要你做什么:无\n\n## What changes\n\n- `summaryOf` in `packages/runtime/src/domains/mcp-authoring.ts` names every listed row by `listSlotNameOf`, the protocol's own slot-name rule: the item's `name`, and for an `object_extension` body (which carries `extend` and no `name`) its target, the name `get_metadata_item` reads it by. An `object_extension` row also carries `extend`. A `picklist_extension` body likewise carries `extend` and no `name`, so `listSlotNameOf` names its row by the list it extends the same way: its `name` goes from `null` to that list (no `extend` member). The `package` row and every other type's row are unchanged.\n- `packages/metadata-protocol/src/index.ts` re-exports `listSlotNameOf` and `OBJECT_EXTENSION_TYPE` from `protocol-object-extension-item.ts` (claim amendment 1, route A), so the runtime reads the one slot-name rule rather than a second copy. This widens the package entry, hence `Clause-②: yes`.\n- One changeset, `patch` for `@objectstack/runtime` and `@objectstack/metadata-protocol` (kind `none`).\n\nRead first, by risk:\n1. `packages/runtime/src/domains/mcp-authoring.ts`, the `summaryOf` hunk: `listSlotNameOf` answers `item.name` whenever the key is present, so a non-string `name` still lands as `null`, as before.\n2. `packages/metadata-protocol/src/index.ts`: the two-name re-export.\n3. `packages/runtime/src/domains/mcp-authoring.test.ts`, the new last `describe`.\n\n## Tests\n\nAll local readings at HEAD `1a981204`.\n\n<details><summary>New pins: list, then round-trip, on the MCP door and the in-process door</summary>\n\nNew top-level `describe` in `mcp-authoring.test.ts` over the real metadata protocol (in-memory SQLite): a code package owns `crm_account` and `crm_opportunity`; its `.custom` pair holds a published extension of `crm_account` and an unpublished draft of `crm_opportunity`. Both doors that share the tool are driven: the MCP door through the real `/mcp` domain (`authorThroughDomain`), and `createInProcessAuthoringRegistry`.\n\n- List (default, `state: active`, `state: draft`): rows are `{ name: 'crm_account', extend: 'crm_account', draft: false }` and `{ name: 'crm_opportunity', extend: 'crm_opportunity', draft: true }`, `packageId` the pair.\n- Round-trip: for the published row and the draft row, the listed `name` goes into `get_metadata_item` (no state, and pinned to its state) and the served body's `extend` equals it.\n\n```\npnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/mcp-authoring.test.ts -t object_extension\n      Tests  2 passed | 79 skipped (81)\npnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/mcp-authoring\n Test Files  4 passed (4)\n      Tests  94 passed (94)\npnpm --filter @objectstack/runtime --filter @objectstack/metadata-protocol typecheck\nVERDICT command-exit 0\n```\n\n</details>\n\n<details><summary>Ablation: one line mutated, both pins red, restored to the HEAD blob</summary>\n\n`node scripts/ablation-replace.mjs` replaced `const name = listSlotNameOf(type, item);` with `const name = item.name;` (anchor 1 to 0, blob a3683a02 to f238bea8). Runtime tests import the source, so no rebuild sits between the mutation and the run.\n\n```\n FAIL  ... > lists the published extension and the draft by their targets, each with extend, on both doors\n FAIL  ... > round-trips: each listed name reads its extension back with get_metadata_item, published and draft, on both doors\n      Tests  2 failed | 79 skipped (81)\nablation-replace:   blob after restore  a3683a0233c2b2a36eedb27724ef05e3a566f007\nablation-replace:   blob at HEAD        a3683a0233c2b2a36eedb27724ef05e3a566f007\nablation-replace:   git diff HEAD       empty\n```\n\n</details>\n\n<details><summary>Derived gate families (dispatch-gates --commands, 73)</summary>\n\n68 ran with exit 0. Five NOT MEASURED, left to CI: `check-comment-mask-corpus`, `check:query-options-erasure` and `check:type-check-debt` hit the local per-command time cap (exit 124); `check-plugin-teardown-shape --self-test` needs a commit the shallow clone cannot reach (exit 3); `check:dual-build-cjs-loads` needs the whole workspace built (exit 3, PREREQUISITE). `--ran` reconciliation: 73 derived, 68 run, 5 NOT-MEASURED, 0 UNRUN.\n\n</details>\n\n## Live check\n\nNOT MEASURED: the change alters an MCP tool result, so a live check is owed, but this container has no subscription login (`claude auth status` answers `loggedIn: false`) and no other credential is allowed. The verification seat measures it: ask the assistant on `pnpm dev:crm` with one `object_extension` saved to add a field to that object, and read whether it names the extension by its target.\n\n## Acceptance notes\n\n- `listSlotNameOf` also slots a `picklist_extension` under its `extend`, so a `picklist_extension` row now gains a `name` (its target list) but no `extend` member: the ruling adds `extend` to `object_extension` rows only. Carrier: none; noted, not filed.\n\n## Verification\n\nTwo minutes: `pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/mcp-authoring.test.ts -t object_extension` should print `2 passed`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CZG21KFNcfPQ2Es5Tc)_\n\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CZG21KFNcfPQ2Es5Tc -->\n"
+}

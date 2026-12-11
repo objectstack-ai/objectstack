@@ -1,0 +1,32 @@
+{
+  "number": 40813,
+  "kind": "issue",
+  "title": "os migrate meta: a record form the 19 move relocates loses the comments of its old view block",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T07:35:55Z",
+  "updated_at": "2026-12-11T08:24:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40813",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ② out-of-scope finding with a named location (L2 7611292778 on PR #40713, out_of_scope_findings 1; delta 7613481369). Grade: p3. Source comments are lost, values are not.\n\n## 维护者速读\n- 是什么：`os migrate meta` 的 19 迁移把记录表单从视图块挪走时，旧视图块上的源码注释不会跟过去。\n- 要你做什么：无。\n\n## Item\nWhen the protocol-19 move relocates a record form out of its view block, the comments written on that view block are dropped. The conversion reads parsed values, which carry no comments, so PR #40713 cannot reach it. PR #40713 says `Fixes #39812`; this card keeps the item alive after #39812 closes (today it is only in an Acceptance note).\n\nDone when: a moved form keeps (or the move reports) the comments of its old view block, or the docs for `os migrate meta` say plainly that comments on a moved block are not carried."
+}

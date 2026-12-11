@@ -1,0 +1,36 @@
+{
+  "number": 40740,
+  "kind": "pull_request",
+  "title": "test(qa): publish dry-run npx check reads command tokens, not temp-dir letters",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T03:43:14Z",
+  "updated_at": "2026-12-11T05:16:32Z",
+  "closed_at": "2026-12-11T05:16:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T05:16:30Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40740",
+  "body": "Fixes #40675\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：用户无感，只改了一个内部测试的检查方式。\n- 为什么做：为评测工具的发布脚本测试去掉随机误报，避免无关的改动请求平白变红、要重跑。\n- 出错会怎样：最坏是测试少拦一种写法，不影响任何已发布内容，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n- `packages/qa/scenarios/test/export/publish.test.ts`: the dry-run assertion `expect(text).not.toContain('npx')` matched the three letters anywhere in the output, including inside the random `mkdtemp` suffix of the `--work` dir (`gallery-publish-work-npxHMG`), so it failed about one run in a few hundred. It now asserts `npxCommandTokens(text)` is empty: whitespace-separated tokens (quotes stripped) that are exactly `npx` or an executable path ending `/npx`. The intent stays strong: a printed `npx ...` command, a `/usr/local/bin/npx ...` path or a quoted `'npx'` still fail it.\n- New pins (the card's second Expected box): the helper on its own (a temp-dir name with `npx` inside is not counted; the word, the path and the quoted form are), and an end-to-end dry run with a `--work` dir created as `gallery-publish-work-npx...`, which asserts the output does contain the letters (so the fixture actually exercises the case) and carries no `npx` command token.\n- Test-only: the package ships `dist`, `README.md`, `CHANGELOG.md`; no test file is in `dist` ⇒ `skip-changeset`.\n\n## Tests\n<details><summary>scenarios package, head 44d234d0</summary>\n\n- `pnpm --filter @objectstack/scenarios exec vitest run --maxWorkers=2 test/export/publish.test.ts`: 24 passed (24), VERDICT command-exit 0.\n- `pnpm --filter @objectstack/scenarios typecheck` then build + `pnpm --filter @objectstack/scenarios test`: 48 files, 1506 passed, VERDICT command-exit 0.\n- Ablation: helper mutated on disk to the old substring rule (`t.includes('npx')`) ⇒ both new tests red (2 failed | 22 passed); restored.\n</details>\n\n## Acceptance notes\n- None.\n\n## Verification\n- Read first: the `npxCommandTokens` helper next to `io()`, then the new `describe` block after the dry-run test.\n- Two minutes: `pnpm --filter @objectstack/scenarios exec vitest run --maxWorkers=2 test/export/publish.test.ts` ⇒ 24 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZG21KFNcfPQ2Es5Tc\n"
+}

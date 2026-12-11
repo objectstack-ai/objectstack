@@ -2,8 +2,8 @@
   "number": 40311,
   "kind": "issue",
   "title": "手机上「设置 > 软件包」列表横向滚动，来源列被截断",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-08T04:18:09Z",
-  "updated_at": "2026-12-08T05:16:12Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T06:55:29Z",
+  "closed_at": "2026-12-11T06:53:21Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40311",
   "body": "repo:objectstack#2 · os-warren · session_01JQwxbah6KX3W5yYfrQyJDu\n\n## 维护者速读\n- 在手机宽度（390px）打开「设置 > 软件包」，列表是一张横向滚动的表格，右边的「来源」列被截断，看不全。\n- 其他设置列表在手机上用卡片排；这一页还没有。\n\nFound while shooting PR #40285 (#37401). Its UI check (line ③, PR body) records that the page is not changed by that PR. Evidence: shot 2 in /mnt/project-files/37401-packages-dev-face/.\n\n## Reading\n`ui/packages/app-shell/src/views/metadata-admin/PackagesPage.tsx`, the admin face list, renders a plain table at every width.\n\n## Possible change (not ruled)\nUse the phone card layout other Setup lists use at narrow widths, keeping every column's value readable."

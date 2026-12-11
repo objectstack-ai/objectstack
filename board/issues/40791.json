@@ -1,0 +1,32 @@
+{
+  "number": 40791,
+  "kind": "issue",
+  "title": "spec(data): a field-level suggestFrom key, { field, transform: 'slugify' }, that create forms use to suggest a machine name",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:spec",
+    "enhancement",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-11T06:39:00Z",
+  "updated_at": "2026-12-11T07:14:54Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40791",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ③ maintainer-directed: Bill on the #39156 decision card, 2026-12-03T14:47Z, 「A 加通用声明,自动生成」 (ruling record 7382065140; analysis 7381573253). The ruling owes one `domain:spec` card that lands before the console half. Grade: p3, inherited from #39156.\n\n## 维护者速读\n- 是什么：给字段加一个通用声明 `suggestFrom`,说明「这个字段的值可以从同对象的另一个字段按 slugify 自动生成」。新建表单据此自动填 API 名称。\n- 为什么：你 12-03 裁定 #39156 选 A(「加通用声明，自动生成」);规范先落地，控制台和四个对象再采用。\n- 要你做什么：无。\n\n## Scope (spec PR only)\n- `packages/spec/src/data/field.zod.ts`: the key on the target field, `suggestFrom: { field: string, transform: 'slugify' }`. The transform enum opens with `slugify` only, the same word metadata-admin's transform uses (ruling term 5). field.zod.ts is over 1000 lines, so add the key and one call only. The refinements go in a new sibling `field-suggest-from.ts` with its own test.\n- `packages/spec/src/data/object.zod.ts`: same-object checks. The source must be a declared field of the same object and not the field itself, and the target must not be readonly, computed or formula.\n- `packages/spec/liveness/field.json` and its state counts: `planned`, with carrier #39156 (there are precedents for planned).\n- Generated surfaces as their gates ask: `authorable-surface/data.json`, the strictness ledger counts, metadata-form reconciliation.\n- `content/docs/references/data/field.mdx`, and a minor changeset.\n\n`Clause-②: yes` and `Metadata-protocol: added`, so a fable contract L2 is owed. Precedent: PR #28244 (lookupAutofill). Estimated size M–L. Full measure: `/mnt/project-files/card-39156/surface-1211.md`.\n\nOut of scope: the console half and the four adopters (`sys_queue`, `sys_assignment_rule`, `sys_sharing_rule`, `sys_webhook`) stay on #39156. Any pre-submit format check stays out (standing ruling on #4372).\n\nDispatch waits on `field.zod.ts`, which open PRs #40678 (#40630) and #40722 (#39070) hold.\n\n## Done when\nThe key and its same-object checks are in the spec with tests and docs, liveness reads `planned`, and #39156 can unblock."
+}

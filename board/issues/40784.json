@@ -1,0 +1,34 @@
+{
+  "number": 40784,
+  "kind": "issue",
+  "title": "approvals: retire the unused public actionLinkUrl and fix the approvals.json:522/:569 prose (from #38665)",
+  "state": "closed",
+  "state_reason": "duplicate",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T06:12:19Z",
+  "updated_at": "2026-12-11T06:13:04Z",
+  "closed_at": "2026-12-11T06:13:04Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40784",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ② leftover with a named location (#38665 step plan close-out; L1 7610342218 finding 1 on PR #40750). Grade: p3. There are no callers and no user-visible effect, so this is a sweep row.\n\n## 维护者速读\n- 是什么：审批插件拆分完成后剩下的两件小事：一个没人调用的公开方法 `actionLinkUrl` 要退役，`approvals.json` 两处说明文字要改。\n- 为什么：#38665 拆分计划已完成，这两项留作每周清扫的一行。\n- 要你做什么：无。\n\n## Items\n- `actionLinkUrl`: public, with 0 callers, anchored at `approvals.json:1523`. The #38665 step plan left its retirement as a triage question. Retire it, or record why it stays.\n- `approvals.json:522` and `:569`: the prose L1 finding 1 names on PR #40750 now trails the move of the notifier into `ApprovalNotifier`. Fix it.\n\n## Done when\nBoth items are shipped or recorded on the workflow sweep."
+}

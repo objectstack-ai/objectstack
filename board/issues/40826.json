@@ -1,0 +1,29 @@
+{
+  "number": 40826,
+  "kind": "issue",
+  "title": "formula: daysFromNow(number field) validates clean and faults on every row (no overload for a double)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "bug",
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T08:13:45Z",
+  "updated_at": "2026-12-11T08:13:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40826",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZG21KFNcfPQ2Es5Tc\n\nFiling gate: ① product defect with a named location (the formula build accepts an expression that faults on every row). Grade: left for triage (`finding`).\n\n## 维护者速读\n- 是什么：公式里写 `daysFromNow(record.amount)`（参数是数字字段）能通过构建校验，但运行时每一行都会出错，因为这个函数没有接受小数类型的重载。\n- 为什么：作者在构建时没被拦住，上线后才发现每条记录都算不出来。\n- 要你做什么：无。\n\n## Defect\nSource: card thread for #40704 (PR #40825, Acceptance notes; report 7614284622), measured on main e79431a3 with the built formula package: `validateExpression` passes `daysFromNow(record.amount)` with a number field, and the expression faults on every row at evaluation because `daysFromNow` has no overload for a double.\n\n## Expected\n- [ ] The build refuses `daysFromNow` (and its siblings, if they share the gap) with an argument type the runtime cannot evaluate, or the runtime accepts it — whichever the formula contract declares.\n- [ ] A pin for the number-field case and a control for an integer literal.\n\nRe-check: `grep -rn \"daysFromNow\" packages/formula/src | head`"
+}

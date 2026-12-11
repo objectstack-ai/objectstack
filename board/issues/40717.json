@@ -2,9 +2,9 @@
   "number": 40717,
   "kind": "pull_request",
   "title": "feat(spec,objectql): a person-facing sentence for the closed-state lock's cannot-judge refusal",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -23,11 +23,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-11T02:24:11Z",
-  "updated_at": "2026-12-11T02:26:34Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-11T03:54:07Z",
+  "closed_at": "2026-12-11T03:54:06Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T03:54:05Z",
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/40717",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgG6fZZqwGBKMExSTiVtBmfY)_\n\nFixes #38518\n\nClause-②: yes (widening: one new key in the published Operation Message Catalog)\nMetadata-protocol: none\nRuling-ref: ruling 7303861217 on #38518, the maintainer tapped 「加一句不透明提示」 on 2026-12-01T07:12Z (option B)\n\n## 维护者速读\n\n- 设了「已关闭状态」的对象，在系统判断不了一次写入能不能做而拒绝时，用户以前看到带接口名的开发者句子，现在看到一句普通提示（四种语言）。\n- 这是「已关闭单据锁定」功能的收尾：让锁的每一条拒绝都只给人看人话，不露接口名。\n- 只影响这类很少见的拒绝的提示文字，拒绝本身和状态码不变；出问题可直接撤回。\n- 无\n\n## What changes\n\n- `packages/spec/src/system/operation-message.ts`: new catalog key `record_closed_unjudged`, no placeholders, in en, zh-CN, ja-JP and es-ES, plus its row in the catalog table and a doc paragraph. It does not say the record is closed (the lock does not know that) and names no record id, API name or state value (ADR-0162 D8).\n- `packages/objectql/src/closed-state-lock.ts`: each of the five exported judgements (`judgeClosedStateByIdWrite`, `judgeClosedStateCreate`, `judgeClosedStatePredicateWrite`, `judgeClosedStateCascadeSet`, `judgeClosedStateRestore`) now runs its body through one helper, `sayUnjudged`, that sets the sentence, in the caller's locale, as the `userMessage` of a `cannot_judge` refusal. Code (`409 RECORD_LOCKED`), `reason` and the developer `message` are unchanged, as the ruling says. Bodies moved into non-exported functions unchanged.\n- Tests: catalog rows for the key; the three D4 cases in the dogfood lock suite now assert the sentence; the sentence suite's pin flips from \"no userMessage\" to the sentence, with an API-name/id/state-value scan and a zh-CN check.\n- `.changeset/38518-closed-record-unjudged-message.md`: patch for spec and objectql.\n\nRead first (by risk): `closed-state-lock.ts` `sayUnjudged` and the five wrappers; the four sentences in `operation-message.ts` (wording is the implementer's draft, reviewed here).\n\nTwo-minute check: `pnpm --filter @objectstack/dogfood exec vitest run test/closed-state-refusal-sentence.test.ts`; expect the \"could not judge\" case green with `userMessage` equal to the catalog's `record_closed_unjudged`.\n\n## Tests\n\nAll runs on head `7aadb853` (tree identical to the runs before commit).\n\n<details><summary>Targeted tests and typecheck</summary>\n\n- `pnpm --filter @objectstack/spec exec vitest run src/system/operation-message.test.ts`: 112 passed\n- `pnpm --filter @objectstack/dogfood exec vitest run test/closed-state-lock.test.ts test/closed-state-refusal-sentence.test.ts test/closed-state-refusal-security-source.test.ts`: 3 files, 97 passed\n- `pnpm --filter @objectstack/objectql test`: 652 files, 14811 passed\n- typecheck: objectql, spec, dogfood: exit 0\n\n</details>\n\n<details><summary>Ablation</summary>\n\nDisabled the `sayUnjudged` condition in `closed-state-lock.ts`, rebuilt objectql, re-ran the two dogfood suites: 6 failed / 82 passed (the new `userMessage` assertions). Restored, rebuilt: 88 passed.\n\n</details>\n\n## Acceptance notes\n\n- Reading taken: the ruling keeps the developer error text, so only `userMessage` is added and `message` stays the developer sentence (the catalog's \"userMessage of refusals whose message stays the developer sentence\" pattern), unlike the closed/master refusals, which also rewrite `message`.\n- L2 at contract-review tier is owed (`packages/spec/src/**` non-test).\n\n## Verification\n\nDerived gates (`dispatch-gates.mjs --commands`, 98 commands) run locally: 95 exit 0. NOT MEASURED locally, left to CI: `check-plugin-teardown-shape --self-test` (positive control pinned to a commit a shallow clone cannot reach), `check:dual-build-cjs-loads` (PREREQUISITE NOT MET: studio, client-react, scenarios have no dist here), `check:query-options-erasure` (self-test passed; the ratchet scan passed the 300 s local cap).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CXXapifuZ91a5xYmZZ\n"

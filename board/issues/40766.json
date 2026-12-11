@@ -1,0 +1,37 @@
+{
+  "number": 40766,
+  "kind": "pull_request",
+  "title": "fix(runtime): a standalone boot names the compiled artifact it read, and the file a refusal came from",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T05:29:22Z",
+  "updated_at": "2026-12-11T06:41:46Z",
+  "closed_at": "2026-12-11T06:41:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T06:41:44Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40766",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgTaqxz8piLbuWQUaDey4s7L)_\n\nFixes #40152\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 在本地目录里运行独立服务或迁移命令的人:以前遗留的旧编译产物被悄悄读入并报出看不出来源的错误,现在启动时会打印读入的文件路径,拒绝信息也写明是哪个文件、路径从哪来。\n- 属于开发者体验改进,替云端团队解决了一次因误读报错而误立紧急卡的问题。\n- 出错最多是多一行提示或报错文字变长,不影响数据,可直接撤回。\n- 无\n\n## What changes\n\nTriage ruling (verbatim): \"The cheaper half, naming the artifact path in the refusal plus a boot log line on the fallback, is enough to close it.\" This PR is exactly that half; the compile-side refusal is not done.\n\n`packages/runtime/src/standalone-stack.ts` only:\n\n- `artifactPathSource(cfg)` names where the artifact path came from (`artifactPath`, `OS_ARTIFACT_PATH`, or the default `CWD/dist/objectstack.json`), mirroring the `??` chain of `resolveArtifactPathInput`.\n- When the default path was taken AND a file was found there, one `console.warn` line on stderr names it (`--json` stdout stays one document). A named artifact prints nothing new; an absent default is already reported by the loader.\n- `constructArtifactAppPlugin` wraps the `AppPlugin` construction: a refusal is rethrown naming the artifact path and its origin, with a recompile/remove hint; the original error is kept as `cause` and its `code` (if any) is copied onto the wrapper.\n- `packages/runtime/src/app-plugin.ts` is not touched (held by another claim); the path is named from the stack, not from the plugin.\n- Changeset: `@objectstack/runtime` patch.\n\nRead first (by risk):\n1. `standalone-stack.ts`, hunk `constructArtifactAppPlugin`: the wrapper changes the thrown error's message and class identity for every AppPlugin refusal at boot; `cause` and `code` are preserved.\n2. `standalone-stack.ts`, hunk at the `artifactBundle && artifactPathOrigin.isDefault` line: the new stderr line.\n3. `standalone-stack-default-artifact-path-named.test.ts`.\n\nTwo-minute verification: in an empty directory, write `dist/objectstack.json` containing `{\"permissions\":[],\"plugins\":[]}` and run `os migrate plan` there. Expected: a stderr line `[StandaloneStack] booting the compiled artifact at '.../dist/objectstack.json' (the default ...)`, then a refusal that names that same path.\n\n## Tests\n\nAll at head `16d6641707`.\n\n<details><summary>New test file, 3 cases: pass</summary>\n\n`pnpm --filter @objectstack/runtime exec vitest run --project local --maxWorkers=2 --reporter=verbose src/standalone-stack-default-artifact-path-named.test.ts`\n\n```\n ✓ a stale default artifact is refused naming its path, its origin, and keeping AppPlugin's refusal as cause 5214ms\n ✓ a NAMED stale artifact is refused naming the path and `artifactPath`, with no fallback line 3ms\n ✓ a valid default artifact composes and logs the fallback line once 2ms\n Tests  3 passed (3)\n```\n</details>\n\n<details><summary>All 17 runtime standalone-stack test files: pass</summary>\n\n`vitest run --project local --maxWorkers=2 src/standalone-stack*.test.ts` (17 files)\n\n```\n Test Files  17 passed (17)\n      Tests  324 passed (324)\n```\n</details>\n\n<details><summary>Runtime typecheck: pass</summary>\n\n`pnpm --filter @objectstack/runtime typecheck` exit 0; `check:test-typecheck: OK — ... 27 file(s) / 183 error(s) / 66 pinned signature(s) held` (unchanged ledger).\n</details>\n\n<details><summary>Ablation, both halves (via scripts/ablation-replace.mjs, restored to the HEAD blob each time)</summary>\n\nThe test imports `./standalone-stack.js` from `src`, so no dist rebuild was involved.\n\n- A: inject `throw err;` before the wrapper is built (anchor 1 -> 0, blob 2fd47a83 -> 63b8bdf7): the two refusal cases go red, the control stays green. `Tests 2 failed | 1 passed (3)`.\n- B: replace the fallback-line condition with `false` (anchor 1 -> 0, blob 2fd47a83 -> ac54cfa5): the default-stale case and the control go red, the named case stays green. `Tests 2 failed | 1 passed (3)`.\n- Both restores: `blob == HEAD (2fd47a8351c8) and git diff HEAD is empty`.\n</details>\n\n<details><summary>Derived gates: 72 of 72 exit 0</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 72 families for the 3-path change set (merge base f28149094). Run in three foreground batches; every one exited 0. Reconciliation: `✓ dispatch-gates --ran: 72 derived famil(ies) accounted for — 72 run, 0 NOT-MEASURED (a DERIVED zero — all 72 recorded an exit code and none of them is 3).`\n</details>\n\n## Acceptance notes\n\n- The tests assert that the message contains the artifact path and the origin label. The path is the point of the card. The origin label is the second thing the ruling asks the message to carry, so asserting it is deliberate and not wording drift.\n- This is a boot-time refusal, not an HTTP envelope. AppPlugin's refusal carries no `code`, so the tests assert the `cause` chain instead; the wrapper copies `code` across when there is one.\n- Not done (optional per triage): refusing at compile time to write an artifact the runtime will not boot.\n\n## Verification\n\n- Local: build of runtime's dependency closure (`pnpm --filter '@objectstack/runtime^...' build`, exit 0), the tests above, typecheck, both ablations, the 72 derived gates.\n- Left to CI: repo-scan families, `test:repo`, the full package matrix.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZJhEqfZQwKzq3MQSn\n"
+}

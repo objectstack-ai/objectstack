@@ -1,0 +1,31 @@
+{
+  "number": 40818,
+  "kind": "issue",
+  "title": "summary-of-summary chain refusal: pin a 3-object cycle and a chain leading into a cycle; message for S→T→U→T",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T07:41:37Z",
+  "updated_at": "2026-12-11T08:23:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40818",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ② review follow-up with a named location (PR #40722: L2 7613598898 N1, zone L1 7613558760 N1). Grade: p3, a sweep line. The walk is general and refuses these today; only the pins and one message are missing.\n\n## 维护者速读\n- 是什么：#39070 的循环引用拒绝逻辑正确，但缺两种情形的回归测试，另有一条报错文案容易误读。\n- 要你做什么：无。\n\n## Items\n1. The registry pins cover a self cycle and a two-object cycle only. Add a pin for a 3-object cycle and one for a chain that leads into a cycle (S→T→U→T).\n2. For S→T→U→T, the message raised under S reads as if S itself loops. Say which objects form the loop."
+}

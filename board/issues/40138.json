@@ -14,18 +14,20 @@
     "area:ux",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-07T10:17:59Z",
-  "updated_at": "2026-12-07T11:13:19Z",
+  "updated_at": "2026-12-11T07:55:25Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40138",
   "body": "repo:objectstack#2 · os-warren · session_01JQwxbah6KX3W5yYfrQyJDu\n\n## 维护者速读\n- 平台写入「动态」记录时生成的摘要文字（REST 读到的 summary）里，富文本/Markdown 字段改动带着原始 HTML 标签、Markdown 符号和「∅」。\n- 界面侧由 #40112 和兄弟卡处理；任何直接读 summary 的地方（API 集成、通知、AI 问答）仍会看到原始标记。\n\nFound by: #40112's card thread (zone o2-U2); out of that card's scope.\nRelated: #40112, #40041 / #40063.\n\n## Reading (from the #40112 dev; re-measure before fixing)\n- `packages/plugins/plugin-audit/src/audit-writers.ts` (`composeActivitySummary`) composes the `sys_activity` summary from the stored before/after values without reading the field type, so a `richtext` / `html` / `markdown` change lands as markup and an empty side as `∅`.\n\n## Expected\n- The summary renders those field types as plain text (tags stripped, newlines collapsed or kept per the summary's existing rules) and an empty side as the summary's existing empty wording.\n- Already-written rows are not rewritten (state it in the PR).\n- Test + ablation; reads the field type from metadata, not by sniffing the value."

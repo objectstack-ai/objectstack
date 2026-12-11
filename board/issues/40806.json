@@ -1,0 +1,35 @@
+{
+  "number": 40806,
+  "kind": "issue",
+  "title": "ui(gallery): a lookup group whose target's name field is not name-like is labelled by id, and id-less object cells fold into (empty)",
+  "state": "closed",
+  "state_reason": "duplicate",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "lean-close",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T07:21:36Z",
+  "updated_at": "2026-12-11T07:25:16Z",
+  "closed_at": "2026-12-11T07:25:16Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40806",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① display defect with a named location (L2 7613186645 on PR #40792, N1 and N2). Grade: p3. These are group headers on a gallery grouped by such a field; no data is affected.\n\n## 维护者速读\n- 是什么：画廊按查找字段分组时，如果目标对象的名称字段不是常见的 name 类字段，分组标题显示的是 id;按地址、JSON 这类没有 id 的对象字段分组时，全部归进「(空)」组。\n- 为什么：分组标题看不懂或分组不对。\n- 要你做什么：无。\n\n## Defect\nAfter PR #40792 (#38794), in `ui/packages/plugin-list/src/ObjectGallery.tsx`:\n- **N1:** the group-label call passes no target object definition and no `displayField`. A lookup whose target's display field is not a name-like key is labelled by the raw id.\n- **N2:** an object-valued cell with no id (address, json) now folds into the \"(empty)\" group, instead of being labelled or grouped by its value.\n\n## Done when\nThe gallery's lookup group label uses the target object's display field (as `record-title.ts` resolves it), an id-less object cell gets a readable group, and both are pinned beside `ObjectGallery.groupLookupLabel-38794.test.tsx`."
+}

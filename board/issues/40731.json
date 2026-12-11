@@ -1,0 +1,37 @@
+{
+  "number": 40731,
+  "kind": "issue",
+  "title": "seed locale: hot reload judges OS_SEED_LOCALE on new objects' datasets only, and ResolvedBootSeedLocale is not exported",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T03:00:19Z",
+  "updated_at": "2026-12-11T05:51:56Z",
+  "closed_at": "2026-12-11T05:43:56Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40731",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① product defect with a named location (L2 7607922991 N1–N4 on PR #40708, #39021). Grade: p3 — follow-up of the p3 card #39021; `os dev` only, plus type export and test hygiene.\n\n## 维护者速读\n- 是什么：#39021 加了 `OS_SEED_LOCALE`;`os dev` 热重载新对象时，按新对象自己的数据集判断语言，只有回退语言数据的新对象会被跳过，而全新启动会加载它。另有一个类型没导出、两处测试缺口。\n- 为什么：开发时看到的示例数据和全新启动不一致。\n- 要你做什么：无。\n\n## Items\n- [ ] N1: the hot-reload seeder judges `OS_SEED_LOCALE` against the new objects' datasets only, so a new object with only a fallback-locale set is skipped under `os dev`, while a fresh boot loads it. Judge it as the boot does.\n- [ ] N2: `ResolvedBootSeedLocale` appears in `describeSeedLocale`'s published signature but is not exported from the package `index.ts`. Export it (api-surface baseline follows).\n- [ ] N3: add a direct pin on `describeSeedLocale`'s old input sources (unchanged behaviour).\n- [ ] N4: the earlier cases in the PR's test file do not clear `OS_SEED_LOCALE`; reset it in `beforeEach`/`afterEach`.\n\nBlocked-by: #40708\n\nRe-check: `grep -rn \"OS_SEED_LOCALE\\|ResolvedBootSeedLocale\" packages/ --include=*.ts | head`"
+}

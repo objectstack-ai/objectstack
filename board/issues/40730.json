@@ -1,0 +1,36 @@
+{
+  "number": 40730,
+  "kind": "pull_request",
+  "title": "fix(studio): sharing-rule Object column and phone card face show object labels",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "os-bill",
+    "id": 324100929,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T03:00:03Z",
+  "updated_at": "2026-12-11T05:38:35Z",
+  "closed_at": "2026-12-11T05:38:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T05:38:33Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40730",
+  "body": "Fixes #40579\n<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg8HbDucRJRAQbfkueyjjNfq)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：Studio 共享规则列表的「对象」列显示对象名称（悬停看机器名）；手机宽度（390 px）下所有元数据列表的卡片也显示和表格一样的名称单元格，不再是机器名。\n- 为什么做：#40576 后动作、数据集列表已显示名称，这两处漏了。\n- 出错会怎样：最坏是卡片文字排版不好看，数据不受影响，可直接撤回。\n- 要你做什么：无\n\n## What changes\n\n- `anchors.ts`: the `sharing_rule` registration adds `listCells.object` reusing `objectCell` (`objectNameCell.tsx`), the cell the action and dataset lists use since #40576.\n- `ObjectGrid.tsx`: one helper (`withHostCells` / `hostCellOf`) applies a host's `hostCells` by column field; the table keeps the same rule (refactor only), and `buildMobileCardRenderer` now applies it too, so the phone card's subtitle and amount parts draw through the host cell. A title column the host draws is drawn through its cell, as its table cell is. Grids without `hostCells` are unchanged.\n\n## Why\n\nThe card face read `generateColumns()` directly and never saw `hostCells`, so every metadata list (action, dataset, sharing rule…) printed raw machine names at 390 px.\n\n## Verification\n\nAt head `7cde173b05` (single commit on main `149c4cb7`):\n\n- New pins: `plugin-grid/src/__tests__/mobileCardHostCells-40579.test.tsx` (390 px card title + subtitle draw the host cells; CONTROL without `hostCells` reads raw values) and one case in `app-shell/.../metadata-admin/objectNameCell.test.tsx` (`sharing_rule` registers the same `object` cell as dataset, keeps `sharedWith`). With #40576's suite and the #36149 card-face suite: `Test Files 3 passed (3) · Tests 12 passed (12)`.\n- Ablation: `ObjectGrid.tsx` and `anchors.ts` restored to `origin/main`, same two files run: `Tests 2 failed | 7 passed (9)` (both new pins RED); restored, `git status` clean.\n- `pnpm exec vitest run --maxWorkers=3 packages/plugin-grid/`: `Test Files 327 passed (327) · Tests 2893 passed (2893)`.\n- `pnpm --filter @object-ui/plugin-grid type-check`: exit 0. `pnpm --filter @object-ui/app-shell type-check`: exit 0.\n- `pnpm exec vitest run --maxWorkers=3 packages/app-shell/src/views/metadata-admin/`: `Test Files 837 passed (837) · Tests 9103 passed | 1 skipped (9104)`.\n\n## Screenshots\n\nReal showcase app (`objectstack dev --seed-admin`, Console HMR proxied to it), Playwright Chromium, deviceScaleFactor 2, light, en. Files in the project's files: `card-40579/screenshots/sharing-rule-390-en-light.png`, `card-40579/screenshots/sharing-rule-1280-en-light.png`, `card-40579/screenshots/action-390-en-light.png`.\n\n- **Sharing rules, 390 px:** each card titled by the rule's label with its API name beneath, subtitle `Contact · position: showcase_manager`, `Inquiry · unit_and_subordinates: bu_field_ops`, `Task · field: assignee_id` (object labels, not `showcase_contact` etc.).\n- **Sharing rules, 1280 px:** Object column reads `Contact`, `Inquiry`, `Task`; the other columns unchanged.\n- **Neighbour page, actions, 390 px:** cards titled `Action Param Gallery` / `showcase_action_param_gallery`, subtitle the type chip and the object label (`Script · Field Zoo`, `Form · Task`), matching the desktop table since #40576.\n- Note for L1: on the card the API name line inherits the title's semibold weight (it is the table's first cell drawn whole); readable, left as is.\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6Ca94pq4szpCcKu7cEt -->\n"
+}

@@ -1,0 +1,31 @@
+{
+  "number": 40798,
+  "kind": "issue",
+  "title": "automation: the resume 'advancing' mark is per process, so a reconciler in another process still reads a resuming run as stopped",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T06:59:53Z",
+  "updated_at": "2026-12-11T07:13:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40798",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① behaviour defect with a named location. The deviation is stated by PR #40760 (#38708) and accepted at seat ACCEPT 7612755853. Grade: p3. It needs a multi-process deployment and a reconcile that lands during a resume.\n\n## 维护者速读\n- 是什么：#40760 让「正在恢复的运行」报运行中，但这个标记只在本进程有效；另一个进程里的审批清理仍会把它看成已停(`pause_gone` 或查不到行)。\n- 为什么：多进程部署时，审批可能被误清理。\n- 风险：把标记持久化会改动 #14333 的比较并设置(CAS),进程在恢复途中崩溃会留下「幽灵运行中」的行，所以要先定设计。\n- 要你做什么：无。\n\n## Defect\nPR #40760 adds an in-process advancing mark (`packages/services/service-automation/src/engine-collaborators.ts`, `run-history.ts`, `run-resume.ts`), so `getRun` reports `running` while that process resumes the run. A reconciler running in another process, such as the approvals reconciler (#37767), does not see the mark. It still reads `pause_gone` or no row, and can treat a resuming run as stopped.\n\n## Design questions\n- Where would a durable mark live, given the #14333 compare-and-set on the run row?\n- How does a ghost `running` row get cleared after a process dies mid-resume (lease, heartbeat or expiry)?\n\n## Done when\nA reconciler in any process reads a run that is mid-resume as running, a dead resumer's mark expires, and both are pinned by tests."
+}

@@ -2,8 +2,8 @@
   "number": 40579,
   "kind": "issue",
   "title": "Studio metadata lists: the sharing-rule Object column and the 390 px card face still show object machine names",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,21 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-09T12:31:54Z",
-  "updated_at": "2026-12-09T13:14:42Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T05:39:34Z",
+  "closed_at": "2026-12-11T05:38:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40579",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzj2wNBj5dAxhdxTkUa\n\nFiling gate: ① product bug · Source: fleet (L1 review 7551001682 on PR #40576, seat repo:objectstack@os-support-ai; both found by the build of #39768 sweep run 3 and recorded in that PR's Acceptance notes)\nGrading: area:ux · Bug · Suggested-grade: p3 · reach: admins reading the Studio sharing-rule list, and anyone opening a Studio metadata list on a phone — left for triage to grade.\nIf-never-done: customer-visible\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open sharing rule object column label` (no hit); words: 'machine name card face', 'listCells sharing_rule'\n\n## 维护者速读\n- 是什么：Studio 元数据列表里还有两处直接显示对象的机器名（如 `crm_account`），而不是对象的显示名：共享规则列表的「对象」列，以及手机宽度（390 px）下的列表卡片。\n- 为什么现在提：PR #40576 刚让动作列表和数据集列表的对象列显示对象名称，这两处是同类问题，但不在那张卡（#39840 F2）的范围里。\n- 要你做什么：无。\n\n## What happens\n- `ui/packages/app-shell/src/views/metadata-admin/anchors.ts` registers `listCells` for `action` (`objectName`) and `dataset` (`object`) since PR #40576, using `objectNameCell.tsx`. The `sharing_rule` registration has no such cell, so its Object column prints the raw machine name.\n- On a narrow screen (390 px) the metadata list renders a card face that does not read `listCells`, so every list, including action and dataset, shows machine names there (the L1 review read `action-390-en` on PR #40576 and saw it).\n\n## Expected\n- [ ] The sharing-rule list's Object column shows the object's label, with the machine name on the tooltip, the same way as the action and dataset lists (one `listCells` entry in `anchors.ts` reusing `objectNameCell.tsx`), with a pinned test.\n- [ ] At 390 px the metadata list card face shows the same label cells as the table (or the card says why it cannot), with a 390 px light-theme screenshot.\n\n## Business reason\nAdmins pick and check sharing rules by the object they protect; a machine name is harder to read than the label they see everywhere else in Setup.\n\n## Who acts\nWhichever lane triage routes area:ux Studio work to."

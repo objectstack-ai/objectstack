@@ -1,0 +1,33 @@
+{
+  "number": 40780,
+  "kind": "pull_request",
+  "title": "fix(messaging): an in-app message reaches members of its own organization only",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T05:56:23Z",
+  "updated_at": "2026-12-11T07:47:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40780",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DFjYFvFDusb6pdPLccUKHsL)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户可见:流程直接点名发站内消息时,只送达本组织成员;点名到别的组织的人会被跳过并记日志。\n- 风险:可直接撤回。\n\n## What changes\n\nRule: an in-app message reaches members of its own organization only. A recipient an emit names directly (id, user:, or email) is resolved in the organization that owns the notification; a user who is not a member is dropped with a warn line, the way role: and unknown org: selectors already are. An email of an outsider is kept as a plain address. With no owning organization, behaviour is unchanged. Fixtures that named recipients without a membership row now seed one.\n\n## Tests\n\nnamed-recipient-organization integration test: 3 red before, green after. service-messaging 1249 passed; affected approvals, audit, automation, auth, security, runtime files pass. Two ablations turn the rule pins red.\n\nSecurity: the hardening rule is the whole public description; details are with the security seat.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1DXhGadTHLAPDLAHW\n\n<!-- signed: security@os-elon-musk · os-elon-musk · session_016WV4d1DXhGadTHLAPDLAHW -->"
+}

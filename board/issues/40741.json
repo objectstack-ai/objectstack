@@ -1,0 +1,37 @@
+{
+  "number": 40741,
+  "kind": "issue",
+  "title": "sharing: the rule_grants \"Source ID\" column header should read as the rule now that the cell shows the rule's name",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "documentation",
+    "domain:server",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-11T03:43:59Z",
+  "updated_at": "2026-12-11T07:31:48Z",
+  "closed_at": "2026-12-11T07:22:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40741",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① follow-up with a named location (L2 7608824098 N2 on PR #40720, #39706). Grade: p3 — label wording; the cell already shows the right value.\n\n## 维护者速读\n- 是什么：#39706 之后，共享明细里那一列显示的是共享规则名，列头还写着「Source ID / 来源 ID」。\n- 为什么：列头和内容对不上，管理员会困惑。\n- 要你做什么：无。\n\n## Task\n- [ ] Relabel the `source_id` field on `sys_record_share` (plugin-sharing `sys-record-share.object.ts`) so the column header names what it shows (for example \"Granted by\" / 「授予来源」), and regenerate its translation bundles in every shipped locale.\n- [ ] Pin the label in the existing object-column test.\n\nThis is outside #39706's surface (the field label and its generated bundles), so it is its own card.\n\nBlocked-by: #40720\n\nRe-check: `grep -n \"source_id\" packages/plugins/plugin-sharing/src/objects/sys-record-share.object.ts`"
+}

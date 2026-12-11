@@ -1,0 +1,37 @@
+{
+  "number": 40810,
+  "kind": "pull_request",
+  "title": "test(lint, metadata-protocol): pin the tool-record publish read; phrase the unread-base hint for both doors",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T07:28:57Z",
+  "updated_at": "2026-12-11T08:20:20Z",
+  "closed_at": "2026-12-11T08:20:17Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T08:20:17Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40810",
+  "body": "Part of #40471\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在环境里发布工具记录、且定制包的基础应用未安装时，警告里的提示语不再说“制品没有携带基础应用”，而是两种情形都说清；其余用户无感。\n- 为什么做：工具记录作者期检查（ADR-0109 M2 行）上一轮审核留下的四条小项：补三处钉子测试、改一句提示语、纠正两处说过头或说不清的注释。\n- 出错会怎样：只改提示文字、测试和注释，任何判定都不变；出问题可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nFour review nits from the seat note on the card's remaining scope (L2 items N2, N3, N4, N6). Pins and wording only: no verdict moves at either door.\n\n- **N2, pin.** A non-tool write lists no actions and no flows for tool targets. The existing case only checked that the unjudged advisory was absent. The new case counts the registry and stored listings of `action` and `flow` on a `permission` write (zero), and checks as a control that the same harness lists both collections, both halves, on a `tool` write.\n- **N3, pin.** A stored action or flow bound to no package is in no package's reach. A record in an app that binds one is refused with `ai-tool-binding-target-unknown`. Control: the same row stored under the record's package resolves clean. There is one case for the flow drop and one for the action drop.\n- **N4, wording.** The unread-base hint of `ai-tool-binding-target-unknown` (flow and action variants) said \"the artifact does not carry the base app\". At the publish door, where the base app is simply not installed, there is no artifact. Both variants now share one phrase that holds at both doors: \"the base app is not there to read (the artifact does not carry it, or the environment has not installed it)\". Severity, rule and path are unchanged. `@objectstack/lint` gets a patch changeset.\n- **N6, comments.**\n  - `protocol-publish-batch.ts`: the flow-draft comment said nothing but an object write reads `pending.flows`. A tool write reads it too, and the comment now says so.\n  - `doorStack`'s own-package entry (`validate-ai-tool-records.ts`): **the premise did not hold, so this item is a pin plus a clarified comment, not a downgrade.** The note called the entry inert because the publish-verdict fixtures' manifests carry no `tools`. In production, the installed manifest the host hands over is the package body as the registry records it (`toRecordManifest` keeps every plain-data key). So a code package that ships tool records carries them as `tools` there. Without the entry, the door's stack reads as the union pass, and a pair's record named like one its base app ships goes unjudged. A new lint case pins this, and dropping the entry turns it red (see Tests). The comment now gives that reason.\n\n**Read first**\n1. `packages/lint/src/validate-ai-tool-records.ts`: the `doorStack` comment and the `BASE_UNREAD` phrase. These are the only non-test, non-comment hunks: hint text.\n2. `packages/lint/src/validate-ai-tool-records.test.ts`: the new describe \"the publish door judges the written record in its own package's pass\".\n3. `packages/metadata-protocol/src/protocol.tool-record-publish-verdict.test.ts`: the harness listing counters and the N2 and N3 cases.\n\n**Two-minute verification:** `pnpm --filter @objectstack/lint exec vitest run src/validate-ai-tool-records.test.ts`. Expect 46 passed. Then replace `packages: [{ manifest: ownBody }, ...others]` with `packages: [...others]` in `doorStack` and run it again. Expect exactly one failure: \"a pair record named like a record its base app ships is still judged\".\n\n## Tests\n\nAll runs were at head `a30e0a9a`, after merging `origin/main` (`ae81901a`) and rebuilding the closure.\n\n<details><summary>Touched files and packages</summary>\n\n- `pnpm --filter @objectstack/metadata-protocol exec vitest run --maxWorkers=2 src/protocol.tool-record-publish-verdict.test.ts`: 21 passed (21).\n- `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-ai-tool-records.test.ts`: 46 passed (46).\n- `pnpm --filter @objectstack/lint test`: 266 files, 10569 passed. `typecheck` (tsc plus `check:test-typecheck`) OK. Run at `f96013d6`, before the merge. The merge touched no lint source.\n- `pnpm --filter @objectstack/metadata-protocol test`: 403 files passed and 10 skipped, 24205 tests passed and 51 skipped. `typecheck` OK, and `--listFiles` includes the test file. Run at `f96013d6`.\n\n</details>\n\n<details><summary>Ablations, one per pin, each on a committed tree and restored with git restore</summary>\n\n- N2: `readsToolTargets = true` in `protocol-authoring-gate.ts` gives 1 failed / 18 passed, the new listing case only.\n- N3 flow: bucketing a holder-less flow into the written package gives 1 failed / 20 passed, the package-less flow case only.\n- N3 action: the same for a holder-less action gives 1 failed / 20 passed, the package-less action case only.\n- N6: dropping the own-package entry in `doorStack` gives 1 failed / 45 passed, the new door case only.\n\n</details>\n\n## Acceptance notes\n\n- `os explain ai-tool-binding-target-unknown` (`packages/lint/src/rule-explanations/ai-tool-records.ts`) and `content/docs/ai/tools.mdx` still say \"when the artifact does not carry the base app\" about the warning. Both are outside this PR's file surface and are left unchanged. The docs page already describes the publish-door case separately.\n- The two lenient-publish observations stay as the seat recorded. There is no code for them here.\n- No verdict, rule id, severity or path changed. The only change that ships is hint text.\n\n## Verification\n\n72 derived local gate families were run at `a30e0a9a`, and `dispatch-gates --ran` reconciles 72 of 72. 68 exited 0. Four are NOT MEASURED and left to CI:\n- `check:dual-build-cjs-loads` and `check:lean-entry-closure`: PREREQUISITE NOT MET, they need a full build (exit 3).\n- `check:query-options-erasure` and `check:type-check-debt`: they timed out after 240 s on the shared box (exit 124).\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CZG21KFNcfPQ2Es5Tc)_\n"
+}

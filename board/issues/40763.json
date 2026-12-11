@@ -1,0 +1,31 @@
+{
+  "number": 40763,
+  "kind": "issue",
+  "title": "approvals: recalling a request does not notify the approver, and their bell item for it stays",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T05:20:17Z",
+  "updated_at": "2026-12-11T06:14:09Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40763",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① behaviour defect with a named location (#40303 card thread, owner walkthrough). The seat checked the code on `main` f2814909. Grade: p3. The approver opens a stale item and finds the request already recalled. Nothing is lost.\n\n## 维护者速读\n- 是什么：提交人撤回审批后，审批人收不到任何通知，铃铛里那条「待你审批」也不消失。\n- 为什么：审批人点进去才发现已经撤回，白跑一趟。\n- 要你做什么：无。\n\n## Defect\n`ApprovalService.recall()` (`packages/plugins/plugin-approvals/src/approval-service.ts:4674`) does three things: it sets the request to `recalled`, mirrors the status field and cancels the run. It never calls the notifier. By contrast, reassign (`:5403`) and the decide path (`:4562`) both notify. So:\n1. the pending approvers get no \"request recalled\" notification, and\n2. the bell / inbox notification they already received for that request stays unread and points at a request that is no longer pending.\n\n## Done when\n- A recall notifies every approver who was pending, with a sentence naming the request and the submitter.\n- The approvers' earlier \"awaiting your approval\" bell items are marked read or dismissed, so they no longer count in the badge.\n- Both behaviours are pinned by a test."
+}

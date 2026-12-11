@@ -1,0 +1,33 @@
+{
+  "number": 40776,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a preview test request carries credentials to this server alone",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T05:55:32Z",
+  "updated_at": "2026-12-11T08:23:38Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40776",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DFjYFvFDusb6pdPLccUKHsL)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户可见:Studio 预览接口按钮的测试请求只向本服务器携带登录凭据(本页地址或已配置的服务器地址),发往其它网站的请求不带身份令牌。\n- 为什么做:安全加固,让预览测试请求与正式应用里点按钮时遵守同一条规则。\n- 出错会怎样:若规则判断有误,预览里发往本服务器的测试请求会因缺少凭据而失败;只改一处前端调用,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nRule: a preview test request carries credentials to this server alone. The Studio action preview test request now goes through the shared authenticated fetch with same-origin-only credentials (the same builder the running app uses); a request to another origin carries no Authorization header. Its row on the bearer ratchet allow-list is removed.\n\n## Tests\n\nSuite \"an api action preview test request carries credentials to this server alone\", 5 cases: 2 negative (another origin; scheme-relative target on another host) carry no Authorization header; 3 controls (relative target; absolute on the page origin; absolute on the configured server origin, which differs from the page origin) carry the stored bearer. 5 passed at `de9621fb1f`.\n\nAblation: with the call site's configured-server option removed, the configured-server control turns red (1 failed, 4 passed); restored, 5 passed.\n\napp-shell type-check exit 0. Derived gates: 37 of 38 run, exit 0; 1 NOT MEASURED locally (per-gate timeout on a shared box), CI runs it.\n\nSecurity: the hardening rule is the whole public description; details are with the security seat.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1DXhGadTHLAPDLAHW\n\n<!-- signed: security@os-elon-musk · os-elon-musk · session_016WV4d1DXhGadTHLAPDLAHW -->\n"
+}

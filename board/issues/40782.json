@@ -1,0 +1,31 @@
+{
+  "number": 40782,
+  "kind": "issue",
+  "title": "ui(setup): the en headings of the two Setup assignment pages still say Position holders and Permission set assignment",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T05:58:03Z",
+  "updated_at": "2026-12-11T06:23:33Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40782",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① copy defect with a named location. Found by the #39047 card thread on PR #40767; the seat re-read it on `main` f2814909. Grade: p3. The English page heading disagrees with the Setup entry that opens it.\n\n## 维护者速读\n- 是什么：英文界面下，两个 Setup 分配页面的标题还是旧名「Position holders」「Permission set assignment」,和改名后的导航入口(Position Members / Permission Set Grants)对不上；中文已经一致。\n- 为什么：点进去标题和入口名字不同，用户会以为进错了页面。\n- 要你做什么：无。\n\n## Defect\n`ui/packages/i18n/src/locales/en.ts:7067` `setupAssignments.positionsTitle: 'Position holders'` and `:7075` `setsTitle: 'Permission set assignment'` keep the old names. The renamed Setup entries (#39204) say Position Members and Permission Set Grants, and zh already matches them. The old names also live in the components' `defaultValue`s and registry labels, and about 10 tests pin them.\n\n## Done when\nThe en headings, `defaultValue`s and registry labels of both pages use the renamed entry names, and the tests follow."
+}

@@ -1,0 +1,34 @@
+{
+  "number": 40749,
+  "kind": "issue",
+  "title": "ux: list pages show two overflow menus; merge them into one",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T04:23:04Z",
+  "updated_at": "2026-12-11T08:09:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40749",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① product defect with a named location, split out of #39047 per claim amendment 7609712429. Grade: p3 — two \"more\" menus on one list toolbar confuse admins; nothing is unreachable.\n\n## 维护者速读\n- 是什么：列表页工具栏上有两个「更多」菜单，各放一部分操作。\n- 为什么：管理员要在两个菜单里找操作，容易漏。\n- 要你做什么：无。\n\n## Defect\nMeasured in #39047's first-run Setup walk (zh): list pages draw two overflow menus, one from the host page and one from the action bar.\n\n## Options (the builder picks one and states it in the PR)\n- **A (card thread's pick):** the action bar takes the host's menu items through context and draws the only overflow menu. About 8 test files migrate.\n- **B:** the reverse; the host menu absorbs the action bar's overflow items.\n\n## Expected\n- [ ] One overflow menu per list toolbar on desktop and phone, holding both sets of items in a stable order.\n- [ ] Pins for a page with host items only, action-bar items only, and both.\n\nSource: #39047 (parent), amendment 7609712429.\n\nRe-check: open any Setup list page and count the overflow (⋯) buttons in the toolbar."
+}

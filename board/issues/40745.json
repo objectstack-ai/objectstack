@@ -1,0 +1,36 @@
+{
+  "number": 40745,
+  "kind": "issue",
+  "title": "fix(lint): ai-tool binding targetsOf reads objectName only; the door keys a standalone action by objectName, then object",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:server",
+    "lean-close",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T03:58:04Z",
+  "updated_at": "2026-12-11T04:12:46Z",
+  "closed_at": "2026-12-11T04:12:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40745",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZG21KFNcfPQ2Es5Tc\n\nFiling gate: ① product defect with a named location (lint and the call-time door disagree on one owner-key rung). Grade: p3 — not reachable from an authored stack today (the strict `ActionSchema` refuses `object`), and the door still refuses at call time.\n\n## 维护者速读\n- 是什么：AI 工具记录的 lint 认动作归属时只看 `objectName`，运行时门还会看 `object`。一个只带 `object: 'x'` 的独立动作，lint 现在会按 `global` 接受，门会拒。\n- 为什么：lint 和门说法不一致；现在作者写不出这种动作，影响很小。\n- 要你做什么：无。\n\n## Defect\nSource: TIER_DEFAULT contract review 7609248978 on PR #40732 (#40680), finding S1. `packages/lint/src/validate-ai-tool-records.ts` `targetsOf` keys a standalone action by its `objectName` only, and since PR #40732 an undeclared owner defaults to `'global'`. `packages/runtime/src/tool-record-door.ts` keys it by `objectName`, then `object`, then `'global'`. So `binding.objectName: 'global'` resolves, in lint, a standalone action carrying `object: 'x'` and no `objectName`, which the door keys `'x'` and refuses. Before PR #40732, lint refused it.\n\n## Expected\n- [ ] `targetsOf` reads the owner key on the door's ladder (`objectName`, then `object`, then `'global'`), from one place.\n- [ ] Pin: a standalone action with `object: 'x'` is not named by `binding.objectName: 'global'`, and is named by `'x'`.\n\nRe-check: `grep -n \"targetsOf\\|bindingNamesOwner\" packages/lint/src/validate-ai-tool-records.ts`"
+}

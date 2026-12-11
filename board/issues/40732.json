@@ -1,0 +1,37 @@
+{
+  "number": 40732,
+  "kind": "pull_request",
+  "title": "fix(lint): resolve tool-record bindings to global and * actions as the door does",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T03:05:31Z",
+  "updated_at": "2026-12-11T06:39:02Z",
+  "closed_at": "2026-12-11T06:39:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T06:38:59Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40732",
+  "body": "Fixes #40680\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：AI 工具记录绑定到全局动作（写成 global 或星号）时，本地校验和发布不再误报「目标不存在」；运行时本来就能执行它。\n- 为什么做：AI 工具记录这一块的校验要和运行时一致，作者不再被错误地挡住。\n- 出错会怎样：只放宽了校验，最坏是本该拦下的绑定被放行，到运行时仍会被拒绝；可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`ai-tool-binding-target-unknown` in `packages/lint/src/validate-ai-tool-records.ts` now matches an action binding's owner key the way the tool-record door's `forwardAction` (`packages/runtime/src/tool-record-door.ts`) matches its declaration rows. One rule serves `os validate` / `os lint` / `os build` and the publish verdict, so both doors move together.\n\n- A binding with no `objectName` names any action under an object-less owner key: none, `'global'`, or the legacy `'*'` (the door's `isObjectLessActionKey`). Before, only an action with no `objectName` resolved.\n- A binding with `objectName` names exactly that owner key, where a top-level action that declares no `objectName` is keyed `'global'` (the door's `standaloneActionOwnerKey`). So `binding.objectName: 'global'` now resolves such an action, as the door does.\n- Not widened beyond the door: `binding.objectName: 'global'` still does not name an action declared under `'*'` (the door matches a named key exactly), and an object-bound action still needs its `objectName` (A8).\n- The not-found hints and the did-you-mean list read the same matcher, so a `'global'` / `'*'` action counts as top-level there too.\n\nFiles: the rule file, its same-name test file, and one changeset (`@objectstack/lint` patch). Inside the claim's file surface.\n\n**Read first** (by risk):\n1. `packages/lint/src/validate-ai-tool-records.ts`: the new `bindingNamesOwner` and its use in `actionsNamed`. This is the only behaviour hunk.\n2. `packages/lint/src/validate-ai-tool-records.test.ts`: the new describe block under `ai-tool-binding-target-unknown`.\n\n## Tests\n\n<details><summary>New pins, red before the fix and green after (lint, at e72fd5a1)</summary>\n\n- Before the fix (pins committed first, f627839a): 6 failed / 39 passed. The 5 resolution pins and the control's did-you-mean assertion were red.\n- After: `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-ai-tool-records.test.ts src/runtime-gate.tool-record-writes.test.ts`: 2 files, 60 passed.\n- Pins: a binding with no objectName resolves a `'global'` action and a `'*'` action. `binding.objectName: 'global'` resolves an action with no objectName. The resolved object-less action still refuses `recordId`, for both spellings. The publish door (`validateAiToolRecords(input, door)`) gives the same verdict for both spellings. Controls: a name no action has is still refused, with did-you-mean. `'global'` does not name a `'*'` row, and the hint says to remove `binding.objectName`. An object-bound action is not resolved without its objectName.\n</details>\n\n<details><summary>Ablation (on-disk mutation, restored byte-identical: hash-object 0e7306c6 before and after)</summary>\n\n- `actionsNamed` put back to exact `objectName` equality: 5 failed / 40 passed (all five resolution pins).\n- `bindingNamesOwner` without the `'global'` default for an undeclared owner: 1 failed / 44 passed (the `binding.objectName: 'global'` pin).\n</details>\n\n<details><summary>Package suite and typecheck (at e72fd5a1)</summary>\n\n- `pnpm --filter @objectstack/lint test`: 266 files passed, 10563 tests passed, 5 skipped.\n- `pnpm --filter @objectstack/lint typecheck`: exit 0. The test layer reports `check:test-typecheck: OK`, with 2 files / 6 errors / 2 signatures held in the existing ledger, unchanged.\n</details>\n\n<details><summary>Derived gate families (dispatch-gates --commands, at e72fd5a1)</summary>\n\n- 65 derived. 62 ran, all exit 0. `--ran` reconciliation: 65 accounted for, 62 run, 3 NOT-MEASURED, 0 UNRUN.\n- NOT MEASURED: `check:dual-build-cjs-loads` and `check:lean-entry-closure` (exit 3, prerequisite: they read every package's dist, which needs a full build). `check-plugin-teardown-shape --self-test` (exit 3: its pinned positive control is unreachable from a shallow clone; it only checks the checker). CI runs all three.\n- `check:docs-transcript-drift` first exited 3 (lint dist absent). After a lint build it ran with exit 0.\n</details>\n\n## Acceptance notes\n\n- `'*'` is not authorable on `ActionSchema` (the `objectName` regex refuses it). That spelling reaches this rule through a legacy stored row the publish door's host reads, or through a raw stack. The pins cover both doors.\n- Not changed here, and noted on the source PR's review: lint's `targetsOf` does not read a standalone action's `object` key, which the door's owner-key ladder reads second. For an embedded action with an explicit `objectName`, lint uses that name, while the door uses the object's name. Neither is reproduced through a public entry, so no card is filed.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-ai-tool-records.test.ts`. Expected: 45 passed, including the `an action declared under the object-less owner key resolves as the door resolves it` block.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CZG21KFNcfPQ2Es5Tc)_\n"
+}

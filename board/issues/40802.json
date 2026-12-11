@@ -1,0 +1,33 @@
+{
+  "number": 40802,
+  "kind": "pull_request",
+  "title": "fix(runtime): a declared flow endpoint judges an AI service account's start by the confirmation an action declares",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T07:07:22Z",
+  "updated_at": "2026-12-11T07:09:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40802",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DFjYFvFDusb6pdPLccUKHsL)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：普通用户与代人操作的智能体在声明式流程接口上的行为不变。\n- 为 AI 服务账号治理（ADR-0151）补齐规则：需要人确认的动作，服务账号不能自己确认。\n- 只影响 AI 服务账号经声明式流程接口启动受确认约束的流程，会被明确拒绝；可直接撤回。\n- 无\n\n## What changes\n\nRule: an AI service account (`principalKind: 'agent'`, no `onBehalfOf`) does not confirm an action for itself (ADR-0151 D3 rule 3), and the confirmation an action declares travels with the flow it starts (flow start admission, rule 2b). A declared `type: 'flow'` endpoint asks rule 2b with the same action declarations the trigger routes read, and answers the action door's own refusal: `428 ACTION_CONFIRMATION_REQUIRED` with `details.actionName` and `details.reason: 'service_account'`, whatever the request carries.\n\n- `packages/runtime/src/endpoint-executor.ts`: `EndpointExecutorDeps.actionDeclarations` (optional), passed to `flowStartRefusal`; the refusal's `details` ride the envelope.\n- `packages/runtime/src/http-dispatcher.ts`: `flowStartActionDeclarations(context)`, the trigger routes' declaration read (`servedActionDeclarations`, now exported from `domains/automation.ts`).\n- `packages/runtime/src/dispatcher-plugin.ts`: the declared-endpoint step is handed that read.\n- Doc comments in `flow-start-admission.ts` and the rule 2b test header name the endpoint door among the doors that ask the rule.\n\nNo new refusal shape, no contract change. A person, a delegated agent, and a flow no confirmation-gated action targets are answered as before.\n\nFiles to read first, by risk:\n1. `packages/runtime/src/endpoint-executor.ts` — the `flowStartRefusal` call in `executeFlow` and its answer.\n2. `packages/runtime/src/dispatcher-plugin.ts` — the one wiring line in the fallback's `deps`.\n3. `packages/runtime/src/endpoint-policy.auth-gate.pin.test.ts` — the new describe and the harness rows it adds.\n\n## Tests\n\nReal boot, real socket (`endpoint-policy.auth-gate.pin.test.ts`), rule-level names:\n- the account is refused 428 naming the action, `reason: service_account`, with and without `confirm`, and the flow never runs;\n- CONTROL: the account starts a flow no confirmation-gated action targets;\n- CONTROL: a person's key and a person's session start the gated flow, and the declarations are not read for one.\n\n<details><summary>Red before, green after, ablation (counts only)</summary>\n\n- Before the fix (test commit on `origin/main` 23997bad9): 1 failed, 22 passed in the file.\n- After the fix: `endpoint-policy.auth-gate.pin.test.ts`, `flow-start-confirmation-gated-target.test.ts`, `endpoint-executor.test.ts`: 3 files, 131 passed.\n- Ablation: the wiring line in `dispatcher-plugin.ts` deleted through `scripts/ablation-replace.mjs` (anchor 1 to 0, blob moved): 1 failed, 22 passed; restored, blob equal to HEAD, `git diff HEAD` empty.\n- Related runtime suites at 81da495bf (endpoint step, dispatcher endpoint integration, endpoint, flow start, tool-record door, confirmation gate, automation domain): 66 files, 1553 passed.\n- `pnpm --filter @objectstack/runtime typecheck`: exit 0 at 81da495bf.\n\n</details>\n\n## Acceptance notes\n\n- `check:dual-build-cjs-loads` NOT MEASURED locally (PREREQUISITE NOT MET: it reads every package's built output); CI's Lint & Repo Gates runs it.\n- The `delete_record` / `delete_records` MCP tools' own `confirm` gate is a tool-level confirmation and is not changed here.\n\n## Verification\n\n`pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/endpoint-policy.auth-gate.pin.test.ts` — expect 23 passed, among them the three cases under the ADR-0151 D3 rule 3 describe.\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1DXhGadTHLAPDLAHW\n\n<!-- signed: security@os-elon-musk · os-elon-musk · session_016WV4d1DXhGadTHLAPDLAHW -->\n"
+}

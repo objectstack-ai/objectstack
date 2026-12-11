@@ -1,0 +1,33 @@
+{
+  "number": 40777,
+  "kind": "pull_request",
+  "title": "fix(spec): the owner-row helper judges the row a write leaves",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T05:55:38Z",
+  "updated_at": "2026-12-11T07:50:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40777",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DFjYFvFDusb6pdPLccUKHsL)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户可见:用平台「本人行」规则写的权限,成员只能改自己的记录,不能把记录转给别人;平台自带对象原本已守住,本次逐一核对并加测试钉住。\n- 需注意:用旧版规则生成并已存储的权限集,要重新构建发布后才生效。\n- 风险:可直接撤回。\n\n## What changes\n\nRule: a caller cannot hand a row they own to another user. RLS.ownerPolicy now declares a check equal to its using; RLS.allowAllPolicy declares an always-true check so a position it names keeps its write access beside an owner policy. A census describe in default-permission-sets.test.ts names what holds each member-editable platform object and goes red when a member baseline gains an unnamed create/edit line. No platform permission set or object changed. A policy spread from the owner helper and narrowed to select/delete must drop its check (the parse refusal names the path).\n\n## Tests\n\nReal-stack rig owner-policy-helper-write-check: 3 rule tests red on the shipped helper, green after; the allow-all control proves the second helper change. spec security 426 passed; plugin-security 7909 passed. Census ablation turns the census describe red.\n\nSecurity: the hardening rule is the whole public description; details are with the security seat.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1DXhGadTHLAPDLAHW\n\n<!-- signed: security@os-elon-musk · os-elon-musk · session_016WV4d1DXhGadTHLAPDLAHW -->"
+}
