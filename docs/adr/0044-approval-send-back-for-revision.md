@@ -183,8 +183,9 @@ record started the approval's run, and its node has not switched the
 restore off, a recall inside the revise window, and a reject of any
 round, including the automatic reject past `maxRevisions`, put the
 record back to its values from before the submission. Fields first
-changed by a revision join what is put back. Nothing in D1–D6 changes:
-the statuses, the edges, the lock and `cancelRun` are as written here.
+changed inside the revise window join what is put back, whoever changed
+them there. Nothing in D1–D6 changes: the statuses, the edges, the lock
+and `cancelRun` are as written here.
 
 ## Why not the alternatives
 
