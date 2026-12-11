@@ -22,9 +22,9 @@ export const entry: SemanticMigration = {
     + 'MCP) now refuse it with form-required-in-gated-section (422 INVALID_METADATA at the publish door)',
   replacement:
     'Pick one: move the field to a section with no predicate on the user; drop the section\'s visibleWhen '
-    + '(withhold data by role with field-level security on a permission set); or stop the object requiring the '
-    + 'field (remove required, give it a defaultValue, or state the condition as its own requiredWhen over the '
-    + 'record). os explain form-required-in-gated-section prints the rule.',
+    + '(withhold data by role with field-level security on a permission set); give the field a value every '
+    + 'submission carries (a defaultValue, or an entry in the form\'s defaults); or remove required from the field. '
+    + 'A requiredWhen is no fix: it cannot read the user. os explain form-required-in-gated-section prints the rule.',
   reason:
     'The record save reads no form, so a signed-in user the predicate hides the section from could never submit '
     + 'the form: the save was refused naming a field not on their screen. The Studio check that used to catch '

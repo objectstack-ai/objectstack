@@ -343,20 +343,27 @@ on a cold link, to the record being edited, else to the app's home.
 
 A section's `visibleWhen` can read who the signed-in user is (`current_user`, or its
 aliases `user`, `ctx.user` and `os.user`). The record save never reads the form, so a
-section like that must not hold a field the object requires and fills in for nobody:
+section like that must not hold a field the object requires with no default:
 a user the predicate hides the section from could never submit the form, and the save
 would be refused naming a field that is not on their screen.
 
 `os validate`, `os build` and `os lint` fail with `form-required-in-gated-section`,
 and publishing the form through Studio, REST `/meta` or MCP answers
-`422 INVALID_METADATA` naming the field's entry. A predicate over the record
-(`record.stage == 'won'`) is not refused. To clear it, pick one:
+`422 INVALID_METADATA` naming the field's entry. A field the form fills through its
+`defaults`, or also places in a section that is not gated on the user, is not refused.
+To clear it, pick one:
 
 - move the field to a section with no predicate on the user;
 - drop the predicate (to withhold data by role, declare field-level security on a
   permission set, which the server enforces);
-- stop the object requiring the field: remove `required`, give it a `defaultValue`,
-  or state the condition as the field's own `requiredWhen` over the record.
+- give the field a value every submission carries: a `defaultValue` on the field, or
+  an entry in the form's `defaults`;
+- remove `required` from the field. A `requiredWhen` is no fix here: it cannot read
+  the user, so a record it matches is still refused for a user the section hides from.
+
+A predicate over the record (`record.stage == 'won'`) is not refused by this rule, but
+a plain `required` field inside it fails the same way for a record the predicate hides:
+state that requirement as the field's own `requiredWhen` over the same condition instead.
 
 `os explain form-required-in-gated-section` prints the full reasoning.
 

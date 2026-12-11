@@ -93,21 +93,24 @@ export const FORM_REQUIRED_IN_GATED_SECTION_EXPLANATION: RuleExplanation = {
   paragraphs: [
     'The record save judges the object\'s own field definitions and never reads a form. A form section ' +
       'can carry a `visibleWhen` predicate, and on a signed-in form route that predicate can read who the ' +
-      'user is. When such a section holds a field the object requires and fills in for nobody, every user ' +
+      'user is. When such a section holds a field the object requires with no default, every user ' +
       'the predicate hides it from gets a form they cannot submit: the hidden section is skipped, the save ' +
       'goes out without the field, and the server refuses it naming a field that is not on their screen.',
     'The rule does not decide whether the section really hides for someone: that depends on who opens the ' +
       'form. It refuses the combination of a required field and a predicate the object\'s own field rule ' +
       'cannot restate. A predicate over the record (`record`, `previous`, `parent`, a bare field) can be ' +
-      'restated as the field\'s own `requiredWhen`, which the server enforces, so it is not refused. ' +
+      'restated as the field\'s own `requiredWhen` over the same condition, which the server enforces, so it is not refused here; write it that way rather than as a plain `required`, which fails the same way for a record the predicate hides. ' +
       'Roots fenced: current_user, user, ctx, os. `app` and `page` are not bound on a form route, so a ' +
       'predicate reading them fails open and shows the section; `features` is refused on every form ' +
       'predicate at parse.',
-    'A field counts as required when it declares `required: true`, no non-empty `defaultValue`, and no ' +
-      'choice option marked `default: true`. A section that takes its members from a field group ' +
+    'A field counts as required when it declares `required: true`, no non-empty `defaultValue`, no ' +
+      'choice option marked `default: true`, and is not `readonly`, `system` or computed (`formula`, ' +
+      '`summary`, `autonumber`). A field the form fills through its `defaults`, or also places in a section ' +
+      'not gated on the user, is not refused. A section that takes its members from a field group ' +
       '(`group`) is not read. To clear it, pick one: move the field to a section with no predicate on the ' +
       'user; drop the predicate (to withhold data by role, declare field-level security on a permission ' +
-      'set, which the server enforces); or stop the object requiring the field, by removing `required`, ' +
-      'giving it a `defaultValue`, or stating the condition as its own `requiredWhen` over the record.',
+      'set, which the server enforces); give the field a value every submission carries (a `defaultValue`, or ' +
+      'an entry in the form\'s `defaults`); or remove `required` from the field. A `requiredWhen` is no fix: ' +
+      'it cannot read the user, so a record it matches is still refused for a user the section hides from.',
   ],
 };

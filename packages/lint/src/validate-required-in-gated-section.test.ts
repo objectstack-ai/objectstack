@@ -32,6 +32,9 @@ const lead = {
       options: [{ value: 'new', label: 'New', default: true }, { value: 'won', label: 'Won' }],
     },
     tier: { type: 'select', label: 'Tier', required: true, options: [{ value: 'a', label: 'A' }] },
+    locked: { type: 'text', label: 'Locked', required: true, readonly: true },
+    stamp: { type: 'text', label: 'Stamp', required: true, system: true },
+    code: { type: 'autonumber', label: 'Code', required: true },
   },
 };
 
@@ -98,7 +101,27 @@ describe('validateRequiredInGatedSections — the stack rule the CLI commands ru
   it('reads the `{ dialect: cel, source }` envelope, and no other dialect', () => {
     expect(rules(stackOf(formOf(['budget'], { dialect: 'cel', source: MANAGER })))).toHaveLength(1);
     expect(rules(stackOf(formOf(['budget'], { source: MANAGER })))).toHaveLength(1);
-    expect(rules(stackOf(formOf(['budget'], { dialect: 'js', source: MANAGER })))).toEqual([]);
+    expect(rules(stackOf(formOf(['budget'], { dialect: 'template', source: MANAGER })))).toEqual([]);
+  });
+
+  it('skips fields the save never requires: readonly, system and computed', () => {
+    expect(rules(stackOf(formOf(['locked', 'stamp', 'code'])))).toEqual([]);
+  });
+
+  it('skips a field the form fills through its defaults', () => {
+    expect(rules(stackOf({ ...formOf(['budget']), defaults: { budget: 100 } }))).toEqual([]);
+    expect(rules(stackOf({ ...formOf(['budget']), defaults: { budget: '' } }))).toHaveLength(1);
+  });
+
+  it('skips a field the form also places in a section nobody loses', () => {
+    const form = formOf(['budget']);
+    (form.sections as Array<Record<string, unknown>>)[0].fields = ['email', 'budget'];
+    expect(rules(stackOf(form))).toEqual([]);
+  });
+
+  it('reads `groups` only when `sections` is absent, as the spec fold does', () => {
+    const both = { ...formOf(['email']), groups: [{ name: 'g', visibleWhen: MANAGER, fields: ['budget'] }] };
+    expect(rules(stackOf(both))).toEqual([]);
   });
 
   it('reads the legacy `groups` alias, and a map-shaped `forms` collection', () => {
@@ -129,8 +152,8 @@ describe('validateRequiredInGatedSections — the stack rule the CLI commands ru
   it('judges the field as served: an objectExtensions entry that makes a field required counts', () => {
     const stack = {
       objects: [lead],
-      objectExtensions: [{ extend: 'lead', fields: { email: { type: 'email', label: 'Email', required: true } } }],
-      forms: [formOf(['email'])],
+      objectExtensions: [{ extend: 'lead', fields: { phone: { type: 'phone', label: 'Phone', required: true } } }],
+      forms: [formOf(['phone'])],
     };
     expect(rules(stack).map((f) => f.path)).toEqual(['forms[0].sections[1].fields[0]']);
   });

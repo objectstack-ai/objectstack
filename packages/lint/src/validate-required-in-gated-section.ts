@@ -11,7 +11,7 @@
  * ADR-0113 "Not in scope"). A form section can carry a `visibleWhen`
  * predicate, and on a signed-in form route that predicate binds the acting
  * user (`current_user` and its ADR-0068 aliases). So a section gated on who
- * the user is, holding a field the object requires and fills in for nobody,
+ * the user is, holding a field the object requires with no default,
  * gives every user the predicate hides it from a form they cannot submit: the
  * console skips the hidden section, the save goes out without the field, and
  * the server refuses it naming a field that is not on their screen.
@@ -25,9 +25,13 @@
  * `previous`, `parent`, a bare field) can be restated as the field's own
  * `requiredWhen`, which the server enforces, so it draws nothing here. A
  * predicate over the acting user cannot, so it is refused with three remedies:
- * move the field out of the gated section, drop the predicate, or stop the
- * object requiring the field (no `required`, or a `defaultValue`). The one
- * over-refusal is a predicate true for everyone who can open the form.
+ * move the field out of the gated section, drop the predicate, give the field
+ * a value every submission carries, or stop the object requiring it.
+ * `requiredWhen` is not offered: it cannot read the acting user, so a record
+ * the condition matches is still refused for a user the section hides from.
+ * Known over-refusals: a predicate true for everyone who can open the form,
+ * and an identity name bound as a comprehension variable
+ * (`record.lines.exists(user, …)`), which the root reader reports as a root.
  *
  * ## Which roots are fenced: the ones that bind on a form route
  *
@@ -49,15 +53,17 @@
  *
  * The field is one the record save would refuse a write without:
  * `required: true`, no non-empty `defaultValue`, and no choice option marked
- * `default: true` (the write path falls back to both). That is the reading the
- * Studio form designer's own Save gate uses (`isRequiredWithoutDefault`). A
+ * `default: true` (the write path falls back to both), and not `readonly`,
+ * `system`, `formula`, `summary` or `autonumber`, which the save's required
+ * check never reaches. A field the form fills itself (its `defaults`), or also
+ * places in a section that is not gated on the user, is not refused. A
  * field resolves on the object as served, every `objectExtensions` field of
  * the same artifact folded in; a field two packages tie on is left unjudged.
  *
  * ## The spellings read
  *
- * `sections[]` and the legacy `groups[]` alias (`os lint` hands the rule the
- * unparsed stack); a `visibleWhen` as a bare CEL string or a `{ source }`
+ * `sections[]`, or the legacy `groups[]` alias when `sections` is absent (the
+ * spec's fold; `os lint` hands the rule the unparsed stack); a `visibleWhen` as a bare CEL string or a `{ source }`
  * envelope whose `dialect`, when declared, is `cel`; a member as a field name
  * or a `{ field }` entry. A `{ group }` section takes its predicate from the
  * object's `fieldGroups`, not from the form, and is not read. A form whose
@@ -111,12 +117,28 @@ function strName(v: unknown): string | undefined {
   return typeof v === 'string' && v.length > 0 ? v : undefined;
 }
 
-/** A record written without the field is refused: required, and nothing fills it in. */
+/** Field types nobody filling a form in gives a value to; the save computes or skips them. */
+const COMPUTED_FIELD_TYPES: ReadonlySet<string> = new Set(['formula', 'summary', 'autonumber']);
+
+/**
+ * A record written without the field is refused: required, nothing fills it
+ * in, and the record save's required check reaches it at all (it skips
+ * `readonly` and `system` fields and the computed types).
+ */
 function isRequiredWithoutDefault(field: AnyRec): boolean {
   if (field.required !== true) return false;
+  if (field.readonly === true || field.system === true) return false;
+  if (typeof field.type === 'string' && COMPUTED_FIELD_TYPES.has(field.type)) return false;
   const d = field.defaultValue;
   if (d !== undefined && d !== null && d !== '') return false;
   return !recordsOf(field.options).some((o) => o.default === true);
+}
+
+/** The form's own `defaults` fills the field on create, hidden section or not. */
+function formFills(form: AnyRec, name: string): boolean {
+  const defaults = isRec(form.defaults) ? form.defaults : undefined;
+  const v = defaults?.[name];
+  return v !== undefined && v !== null && v !== '';
 }
 
 /**
@@ -177,42 +199,53 @@ export function validateRequiredInGatedSections(stack: AnyRec): RequiredInGatedS
     const objectName = strName(form.object);
     const required = objectName ? requiredByObject.get(objectName) : undefined;
     if (!required || required.size === 0) continue;
-    for (const bucket of ['sections', 'groups'] as const) {
-      const sections = Array.isArray(form[bucket]) ? (form[bucket] as unknown[]) : [];
-      for (let s = 0; s < sections.length; s++) {
-        const section = sections[s];
-        if (!isRec(section) || !Array.isArray(section.fields)) continue;
-        const entries = section.fields as unknown[];
-        const hits = entries
-          .map((entry, f) => ({ f, name: fieldNameOf(entry) }))
-          .filter((m): m is { f: number; name: string } => !!m.name && required.has(m.name));
-        if (hits.length === 0) continue;
-        const source = predicateSource(section.visibleWhen);
-        const roots = source ? gatedRoots(source) : [];
-        if (roots.length === 0) continue;
-        const sectionName = strName(section.label) ?? strName(section.name) ?? `#${s + 1}`;
-        const rootList = roots.map((r) => `\`${r}\``).join(', ');
-        const seen = new Set<string>();
-        for (const { f, name } of hits) {
-          if (seen.has(name)) continue;
-          seen.add(name);
-          findings.push({
-            severity: 'error',
-            rule: FORM_REQUIRED_IN_GATED_SECTION,
-            where: `form "${formName}"`,
-            path: `${formPath}.${bucket}[${s}].fields[${f}]`,
-            message:
-              `${formName}: "${name}" is required on object "${objectName}" with no default, but section ` +
-              `"${sectionName}" is shown only when \`${source}\` holds, which reads the acting user ` +
-              `(${rootList}): a signed-in user it is false for cannot submit this form.`,
-            hint:
-              `Choose one: move "${name}" to a section with no predicate on the user; drop the section's ` +
-              `visibleWhen (to withhold the data by role, declare field-level security on a permission set); or ` +
-              `stop object "${objectName}" requiring "${name}" (remove \`required\`, give it a \`defaultValue\`, ` +
-              `or state the condition as the field's own \`requiredWhen\` over the record).`,
-          });
-        }
+    // `sections` wins when present, an empty array included: the spec's own
+    // fold of the legacy `groups` alias (`os lint` hands the unparsed stack).
+    const bucket = form.sections !== undefined ? 'sections' : 'groups';
+    const sections = Array.isArray(form[bucket]) ? (form[bucket] as unknown[]) : [];
+    const gatedBy = sections.map((section) => {
+      if (!isRec(section)) return null;
+      const source = predicateSource(section.visibleWhen);
+      const roots = source ? gatedRoots(source) : [];
+      return source && roots.length > 0 ? { source, roots } : null;
+    });
+    // A field the form also places in a section nobody loses can be filled there.
+    const shownSomewhere = new Set<string>();
+    sections.forEach((section, s) => {
+      if (gatedBy[s] || !isRec(section) || !Array.isArray(section.fields)) return;
+      for (const entry of section.fields as unknown[]) {
+        const name = fieldNameOf(entry);
+        if (name) shownSomewhere.add(name);
       }
+    });
+    for (let s = 0; s < sections.length; s++) {
+      const section = sections[s];
+      const gate = gatedBy[s];
+      if (!gate || !isRec(section) || !Array.isArray(section.fields)) continue;
+      const sectionName = strName(section.label) ?? strName(section.name) ?? `#${s + 1}`;
+      const rootList = gate.roots.map((r) => `\`${r}\``).join(', ');
+      const seen = new Set<string>();
+      (section.fields as unknown[]).forEach((entry, f) => {
+        const name = fieldNameOf(entry);
+        if (!name || seen.has(name) || !required.has(name)) return;
+        seen.add(name);
+        if (shownSomewhere.has(name) || formFills(form, name)) return;
+        findings.push({
+          severity: 'error',
+          rule: FORM_REQUIRED_IN_GATED_SECTION,
+          where: `form "${formName}"`,
+          path: `${formPath}.${bucket}[${s}].fields[${f}]`,
+          message:
+            `${formName}: "${name}" is required on object "${objectName}" with no default, but section ` +
+            `"${sectionName}" is shown only when \`${gate.source}\` holds, which reads the acting user ` +
+            `(${rootList}): a signed-in user it is false for cannot submit this form.`,
+          hint:
+            `Choose one: move "${name}" to a section with no predicate on the user; drop the section's ` +
+            `visibleWhen (to withhold the data by role, declare field-level security on a permission set); ` +
+            `give it a value every submission carries (a \`defaultValue\` on the field, or an entry in the ` +
+            `form's \`defaults\`); or remove \`required\` from the field on object "${objectName}".`,
+        });
+      });
     }
   }
 
