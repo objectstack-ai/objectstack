@@ -755,10 +755,26 @@ export function AuthProvider({
     [client],
   );
 
+  // objectstack#39255 — bumped by `refreshAuthConfig` once the re-read is in,
+  // so `getAuthConfig` gets a new identity and the effects keyed on it read
+  // the new answer (the client already holds it: no second request).
+  const [authConfigGeneration, setAuthConfigGeneration] = useState(0);
   const getAuthConfig = useCallback(
-    (): Promise<AuthPublicConfig> => client.getConfig(),
-    [client],
+    (): Promise<AuthPublicConfig> => {
+      // Read so the generation is a real dependency of this callback.
+      void authConfigGeneration;
+      return client.getConfig();
+    },
+    [client, authConfigGeneration],
   );
+
+  const refreshAuthConfig = useCallback(async (): Promise<AuthPublicConfig> => {
+    const config = typeof client.refreshConfig === 'function'
+      ? await client.refreshConfig()
+      : await client.getConfig();
+    setAuthConfigGeneration((n) => n + 1);
+    return config;
+  }, [client]);
 
   const signInWithProvider = useCallback(
     async (providerId: string, options?: SignInWithProviderOptions) => {
@@ -1264,6 +1280,7 @@ export function AuthProvider({
       setInitialPassword,
       hasLocalPassword,
       getAuthConfig,
+      refreshAuthConfig,
       signInWithProvider,
       organizations,
       activeOrganization,
@@ -1294,7 +1311,7 @@ export function AuthProvider({
     }),
     [
       user, session, isAuthenticated, sessionEndedBySignOut, isAuthEnabled, isLoading, error, isPreviewMode, previewMode,
-      signIn, twoFactorChallenge, verifySignInTwoFactor, cancelTwoFactorChallenge, signUp, signOut, refreshSession, updateUser, forgotPassword, sendVerificationEmail, resetPassword, changePassword, setInitialPassword, hasLocalPassword, getAuthConfig, signInWithProvider,
+      signIn, twoFactorChallenge, verifySignInTwoFactor, cancelTwoFactorChallenge, signUp, signOut, refreshSession, updateUser, forgotPassword, sendVerificationEmail, resetPassword, changePassword, setInitialPassword, hasLocalPassword, getAuthConfig, refreshAuthConfig, signInWithProvider,
       sendPhoneOtp, signInWithPhoneOtp, signInWithPhonePassword, requestPhonePasswordReset, resetPasswordWithPhoneOtp,
       remediationRequired, enrollTotp, verifyTotp,
       organizations, activeOrganization, activeMember, isOrganizationsLoading, adoptionPending, isMembershipResolved, switchOrganization, createOrganization, refreshOrganizations,

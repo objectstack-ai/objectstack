@@ -59,7 +59,10 @@ export const SysRecordShare = ObjectSchema.create({
   // API name and the id half as a raw id; the Details tab is where
   // `record_id` draws as the labelled pointer card
   // (`sharing-pointer-pairs.test.ts`).
-  highlightFields: ['recipient_id', 'access_level', 'source'],
+  // [#39706] `source_id` follows `source`: a phone-width list draws each row
+  // as a card of these fields, and its `sharing-rule-ref` face names the rule
+  // behind a rule grant there too, as the Source ID column does on a desktop.
+  highlightFields: ['recipient_id', 'access_level', 'source', 'source_id'],
 
   // A list names the shared record with the pointer's id half, `record_id`:
   // the console draws it as the target record and fetches the type half
@@ -79,7 +82,9 @@ export const SysRecordShare = ObjectSchema.create({
       name: 'all_shares',
       label: 'All',
       data: { provider: 'object', object: 'sys_record_share' },
-      columns: ['record_id', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'source', 'created_at'],
+      // [#39706] `source_id` beside `source`: on a rule grant it names the
+      // rule (its `sharing-rule-ref` face), so the list says WHICH rule.
+      columns: ['record_id', 'object_name', 'recipient_type', 'recipient_id', 'access_level', 'source', 'source_id', 'created_at'],
       sort: [{ field: 'created_at', order: 'desc' }],
       pagination: { pageSize: 100 },
     },
@@ -294,6 +299,18 @@ export const SysRecordShare = ObjectSchema.create({
       maxLength: 200,
       description: 'Rule name / team id when source != manual',
       group: 'Provenance',
+      // [#39706] Drawn as the rule it names on a rule grant: the console's
+      // `sharing-rule-ref` face reads a DECLARED rule by name (it has no row)
+      // and an organization's rule by its `sys_sharing_rule` row id, and draws
+      // the rule's label; a rule neither holds draws as deleted, in words. A
+      // display hint only: the column stays this text column (no pointer pair,
+      // `sharing-pointer-pairs.test.ts`; no stored label copy, a second source
+      // of truth), and a row whose `source` is not `rule` draws the text.
+      // The face reads the row's `source`, so a list fetches it even where no
+      // Source column is shown (`rule_grants`), as `recipient_id` declares
+      // `recipient_type`.
+      widget: 'sharing-rule-ref',
+      dependsOn: ['source'],
     }),
 
     granted_by: Field.lookup('sys_user', {

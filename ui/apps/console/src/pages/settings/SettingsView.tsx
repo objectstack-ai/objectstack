@@ -478,7 +478,7 @@ export function SettingsView() {
    * sign-in already read, so this asks no new request. The read goes through a
    * ref so the effect keys on the namespace alone (AGENTS.md #10).
    */
-  const { getAuthConfig } = useAuth();
+  const { getAuthConfig, refreshAuthConfig } = useAuth();
   const getAuthConfigRef = useRef(getAuthConfig);
   useEffect(() => {
     getAuthConfigRef.current = getAuthConfig;
@@ -640,8 +640,17 @@ export function SettingsView() {
    * decides those. `loading` is not flipped, so the form does not flash its
    * placeholder. A failed re-read keeps what is on screen: the save or action
    * itself succeeded, so the page must not turn into an error.
+   *
+   * objectstack#39255 — the served auth config is read again too. A save can
+   * move what it serves (`features.emailDelivery` once mail is set up, the
+   * sign-in doors), and the console reads it once per signed-in stretch, so
+   * without this the invite dialogs kept saying no email goes out until a
+   * reload. A failed re-read keeps the old answer, as above.
    */
   const reread = async (ns: string) => {
+    void Promise.resolve(refreshAuthConfig?.()).catch(() => {
+      // Keep the answer the console holds; the next sign-in reads again.
+    });
     const seq = ++readSeqRef.current;
     try {
       const fresh = await getSettingsNamespace(ns);
