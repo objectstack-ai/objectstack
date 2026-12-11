@@ -130,7 +130,7 @@ export const MAIL_DELIVERY_COPY: Record<MailDeliveryCopyLocale, MailDeliveryCopy
     testFailed: (via, error) => `测试发送失败${via ? `（经由 ${via}）` : ''}：${error}`,
     testLoggedLive: '当前没有可用的投递方式：测试邮件只记入了日志，并保存在邮件日志中。'
       + '请先配置 SMTP 主机（或 API 服务商）并保存，再进行测试。',
-    testLoggedForm: (liveLabel) => '没有投递任何邮件：表单上的服务商是「不发送(仅记录日志,不真正投递)」，'
+    testLoggedForm: (liveLabel) => '没有投递任何邮件：表单上的服务商是「不发送（仅记录日志，不真正投递）」，'
       + '测试邮件只记入了日志并保存在邮件日志中，没有邮件发出本机。'
       + `本次测试没有使用当前的投递方式（${liveLabel}）；保存表单后将停止投递。`,
   },
