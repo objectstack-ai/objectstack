@@ -24,8 +24,9 @@
  *   the publish door judges the same target against the closure, which holds
  *   that package's objects. These are the `validateKnowledgeSource` ladder,
  *   kept to the arms an agent target needs; one arm is deliberately dropped:
- *   a platform-prefixed name no known package registers is an `error` here,
- *   not that rule's warning, because an answer written to an object nobody
+ *   a platform-prefixed name no known package registers is an `error` here
+ *   (a `warning` only on the unseen-dependency arm above, like any other
+ *   name), not that rule's warning, because an answer written to an object nobody
  *   provides is lost either way, and the hint names the remedy. Under a
  *   closure an absent system object is worded apart: the closure keeps every
  *   system object the host serves, so no dependency brings one in.
@@ -33,7 +34,7 @@
  *   Objects are judged with every extension of the artifact folded in,
  *   including one a package adds to a sibling package's object.
  * - `agent-write-back-field-unknown` (`error`): `writeBack.field` is no field
- *   the object declares (its own stack's extensions folded in,
+ *   the object declares (every extension of the artifact folded in,
  *   `objectsAsServed`). A system column the platform injects is no target
  *   either; it is reported by the next verdict, which names it.
  * - `agent-write-back-field-not-text` (`error`): the field is declared with a
@@ -101,8 +102,8 @@ function unseenDeclaredDependencies(stack: AnyRec): string[] {
 /**
  * Report every agent of `stack` whose `writeBack` names an object the stack
  * does not have, a field that object does not declare, or a field that is not
- * plain long text. Reads `stack.agents`, `stack.objects` (with the stack's own
- * `objectExtensions` folded in), the objects of `stack.packages[]` and
+ * plain long text. Reads `stack.agents`, `stack.objects` and the objects of
+ * `stack.packages[]` (with every extension of the artifact folded in) and
  * `stack.manifest.dependencies`; safe on any shape.
  *
  * @param options.packageScope The package closure the runtime publish gate
