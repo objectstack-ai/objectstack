@@ -36,8 +36,10 @@
  * narrowed config.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@object-ui/auth';
+import { SchemaRendererContext } from '@object-ui/react';
+import type { ApiFetch } from '@object-ui/react';
 import type { DelegableScope } from '@object-ui/auth';
 import type { ActionParamDef } from '@object-ui/core';
 import { canPlaceFrom } from '../console/organizations/manage/delegablePlacement.js';
@@ -64,6 +66,7 @@ export function hasPlacementParams(params: readonly ActionParamDef[]): boolean {
 export function applyDelegableScope(
   params: ActionParamDef[],
   scope: DelegableScope | null | undefined,
+  positionLabels: Readonly<Record<string, string>> = {},
 ): ActionParamDef[] {
   if (!hasPlacementParams(params)) return params;
   if (!canPlaceFrom(scope)) return params.filter((p) => !isPlacementParam(p));
@@ -86,7 +89,7 @@ export function applyDelegableScope(
       const { widget: _hint, ...rest } = param;
       return {
         ...rest,
-        options: scope.assignablePositions.map((name) => ({ label: name, value: name })),
+        options: scope.assignablePositions.map((name) => ({ label: positionLabels[name] || name, value: name })),
       };
     }
     return param;
@@ -124,8 +127,10 @@ export function halfPlacementParam(
  */
 export function useDelegablePlacement(open: boolean, params: ActionParamDef[]): ActionParamDef[] {
   const { describeDelegableScope } = useAuth();
+  const doFetch: ApiFetch = useContext(SchemaRendererContext)?.apiFetch ?? fetch;
   const wanted = open && hasPlacementParams(params);
   const [scope, setScope] = useState<DelegableScope | null>(null);
+  const [positionLabels, setPositionLabels] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!wanted) {
@@ -141,12 +146,36 @@ export function useDelegablePlacement(open: boolean, params: ActionParamDef[]): 
         // An absent surface: placement stays hidden.
         if (!cancelled) setScope(null);
       });
+    // The positions' display labels, from the position registry the
+    // `position-ref` picker lists. A failed read leaves the machine names.
+    readPositionLabels(doFetch).then((labels) => {
+      if (!cancelled) setPositionLabels(labels);
+    });
     return () => {
       cancelled = true;
     };
-    // Keyed on the boolean question, not on the auth client's identity.
+    // Keyed on the boolean question, not on the auth client's or fetch's identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted]);
 
-  return useMemo(() => applyDelegableScope(params, scope), [params, scope]);
+  return useMemo(() => applyDelegableScope(params, scope, positionLabels), [params, scope, positionLabels]);
+}
+
+/** `GET /api/v1/meta/position` → name → label; `{}` on any failure. */
+export async function readPositionLabels(doFetch: ApiFetch): Promise<Record<string, string>> {
+  try {
+    const response = await doFetch('/api/v1/meta/position', { method: 'GET' });
+    if (!response.ok) return {};
+    const body = (await response.json()) as { items?: unknown };
+    const items = Array.isArray(body?.items) ? body.items : [];
+    const labels: Record<string, string> = {};
+    for (const item of items as Array<{ name?: unknown; label?: unknown }>) {
+      if (typeof item?.name === 'string' && typeof item.label === 'string' && item.label.trim() !== '') {
+        labels[item.name] = item.label;
+      }
+    }
+    return labels;
+  } catch {
+    return {};
+  }
 }

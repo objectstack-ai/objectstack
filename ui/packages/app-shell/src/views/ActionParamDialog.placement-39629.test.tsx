@@ -50,6 +50,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   useAuth: () => ({ describeDelegableScope }),
 }));
 
+import { SchemaRendererContext } from '@object-ui/react';
 import { ActionParamDialog } from './ActionParamDialog';
 import {
   applyDelegableScope,
@@ -78,13 +79,22 @@ const PLANT_ADMIN: DelegableScope = {
   assignablePositions: ['line_operator', 'shift_lead'],
 };
 
+// The host fetch: the position registry answers one label, so the other
+// position falls back to its machine name.
+const apiFetch = vi.fn(async (input: RequestInfo | URL) =>
+  String(input) === '/api/v1/meta/position'
+    ? new Response(JSON.stringify({ type: 'position', items: [{ name: 'shift_lead', label: 'Shift Lead' }] }), { status: 200 })
+    : new Response('{}', { status: 404 }));
+
 function mount(run = vi.fn(async (_values: Record<string, unknown>) => ({ success: true }))) {
   const resolve = vi.fn();
   render(
-    <ActionParamDialog
-      state={{ open: true, params: PARAMS, title: 'Invite User', resolve, run }}
-      onOpenChange={() => {}}
-    />,
+    <SchemaRendererContext.Provider value={{ apiFetch } as any}>
+      <ActionParamDialog
+        state={{ open: true, params: PARAMS, title: 'Invite User', resolve, run }}
+        onOpenChange={() => {}}
+      />
+    </SchemaRendererContext.Provider>,
   );
   return { run, resolve };
 }
@@ -105,10 +115,11 @@ describe('Invite User placement params (objectstack#39629)', () => {
     expect(unit.type).toBe('lookup');
     expect(unit.reference).toBe('sys_business_unit');
     expect(unit.lookupFilters).toEqual([{ field: 'id', operator: 'in', value: ['bu_plant_a', 'bu_plant_a_line_1'] }]);
-    expect(meta('positions').options).toEqual([
+    // Each position reads its registry label; one without a label keeps its name.
+    await waitFor(() => expect(meta('positions').options).toEqual([
       { label: 'line_operator', value: 'line_operator' },
-      { label: 'shift_lead', value: 'shift_lead' },
-    ]);
+      { label: 'Shift Lead', value: 'shift_lead' },
+    ]));
   });
 
   it('a tenant admin gets the whole unit table, unnarrowed', async () => {
