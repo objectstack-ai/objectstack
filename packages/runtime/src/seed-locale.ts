@@ -46,16 +46,23 @@ import { readOrganizationLocaleSetting } from '@objectstack/core';
  * data pays no extra read and meets no new failure.
  */
 
-/**
- * Which rung answered. `host-override` is the boot seed's own rung
- * ({@link resolveBootSeedLocale}), never one of the three above.
- */
-export type SeedLocaleSource = 'organization-setting' | 'user' | 'app-default' | 'host-override';
+/** Which rung answered. */
+export type SeedLocaleSource = 'organization-setting' | 'user' | 'app-default';
 
 /** A resolved seed locale and where it came from (for the caller's log line). */
 export interface ResolvedSeedLocale {
     locale: string;
     source: SeedLocaleSource;
+}
+
+/**
+ * [#39021] The boot seed's answer: the host override, or the app default.
+ * Its own type, so `host-override` never reaches a consumer of
+ * {@link resolveSeedLocaleForLoad}, whose three rungs do not include it.
+ */
+export interface ResolvedBootSeedLocale {
+    locale: string;
+    source: 'host-override' | 'app-default';
 }
 
 /** What {@link resolveSeedLocaleForLoad} is asked. Every field is optional. */
@@ -160,7 +167,7 @@ export async function resolveSeedLocaleForLoad(
 }
 
 /** `zh-CN (the organization's Localization setting)` — for a log line. */
-export function describeSeedLocale(resolved: ResolvedSeedLocale | undefined): string {
+export function describeSeedLocale(resolved: ResolvedSeedLocale | ResolvedBootSeedLocale | undefined): string {
     if (!resolved) return 'none (every dataset loads)';
     const from =
         resolved.source === 'host-override'
@@ -202,7 +209,7 @@ export function hostSeedLocaleOverride(env: Record<string, string | undefined> =
 export function resolveBootSeedLocale(
     appDefaultLocale: string | undefined,
     env: Record<string, string | undefined> = process.env,
-): ResolvedSeedLocale | undefined {
+): ResolvedBootSeedLocale | undefined {
     const override = hostSeedLocaleOverride(env);
     if (override) return { locale: override, source: 'host-override' };
     const appDefault = localeText(appDefaultLocale);
@@ -235,7 +242,7 @@ export type BootSeedLocaleCheck =
  * the loader's long-standing posture.
  */
 export function checkBootSeedLocale(
-    resolved: ResolvedSeedLocale | undefined,
+    resolved: ResolvedBootSeedLocale | undefined,
     seeds: readonly unknown[] | undefined,
 ): BootSeedLocaleCheck {
     if (!resolved || resolved.source !== 'host-override') return { kind: 'load' };
