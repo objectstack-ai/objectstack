@@ -732,8 +732,13 @@ describe('the waiver ledger', () => {
  *
  * 7 -> 6. `search.placeholder` gains components and docs in `en` and all ten
  * translations in the same change, so its waiver expired and was deleted.
+ *
+ * 6 -> 7 (objectstack#39204). `console.studio.accessRequired` follows the Setup
+ * entry's new English name, Permission Set Grants, in `en`; all ten packs
+ * already named that entry by its translated grants label (权限集授权,
+ * 権限セットの付与, …), so none had anything to follow.
  */
-const WAIVER_CEILING = 6;
+const WAIVER_CEILING = 7;
 
 describe('the shipped ledger', () => {
   const ledger = readLedger(repoRoot);
