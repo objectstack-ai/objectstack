@@ -89,7 +89,7 @@ export const FORM_OVERRIDE_BASE_SHIPS_NO_FORM_EXPLANATION: RuleExplanation = {
 
 export const FORM_REQUIRED_IN_GATED_SECTION_EXPLANATION: RuleExplanation = {
   rule: 'form-required-in-gated-section',
-  covers: 'why a required field cannot sit in a section shown only to some users',
+  covers: 'why a required field cannot be hidden from some users',
   paragraphs: [
     'The record save judges the object\'s own field definitions and never reads a form. A form section ' +
       'can carry a `visibleWhen` predicate, and on a signed-in form route that predicate can read who the ' +
