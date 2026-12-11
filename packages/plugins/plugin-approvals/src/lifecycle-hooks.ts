@@ -282,7 +282,7 @@ function isWithheldTitleField(schema: unknown, field: string): boolean {
  *   - the derivation tier "first title-eligible field by declaration order"
  *     will happily land on a `text` primary key, so a title pointer spelled
  *     `id` is refused outright — the same `declared !== 'id'` line
- *     `ApprovalService.resolveDisplayField` already draws;
+ *     `ApprovalDisplay.resolveDisplayField` already draws;
  *   - a title whose VALUE is the record id is refused too, so "no id in the
  *     toast" holds structurally rather than by trusting the pointer.
  *

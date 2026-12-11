@@ -71,8 +71,8 @@ function makeService(
   // the whole request lifecycle in: `resolveLookupFields`' sole consumer is
   // `enrichRows`, whose every failure is swallowed by design.
   const resolve = (object: string) =>
-    (service as unknown as { resolveLookupFields(o: string): Array<{ key: string; reference: string }> })
-      .resolveLookupFields(object);
+    (service as unknown as { display: { resolveLookupFields(o: string): Array<{ key: string; reference: string }> } })
+      .display.resolveLookupFields(object);
   // [#23594 / #23618] No security service wired, so no field-visibility answer
   // for any object, subject or target: the reader's served fields narrow
   // nothing here.

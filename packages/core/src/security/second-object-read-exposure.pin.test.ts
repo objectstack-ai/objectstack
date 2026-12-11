@@ -179,7 +179,7 @@ const CALLERS: Record<string, Classification> = {
     wiring: { file: 'packages/metadata-protocol/src/protocol-query-validation.ts', call: 'this.refuseUnservedRelationTarget(' },
     pin: 'packages/metadata-protocol/src/protocol.relation-condition-target-exposure.test.ts',
   },
-  'packages/plugins/plugin-approvals/src/approval-service.ts': {
+  'packages/plugins/plugin-approvals/src/approval-service/approval-display.ts': {
     kind: 'decided',
     read: "the approvals inbox's `payload_display` (`ApprovalService.enrichRows` reads referenced records' titles under a system context)",
     operation: 'get',
