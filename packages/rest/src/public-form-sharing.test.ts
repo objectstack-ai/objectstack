@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The anonymous form doors serve allow-listed body keys and enforce the
- * declared sharing restrictions they can judge (`public-form-sharing.ts`).
+ * The anonymous form doors serve allow-listed body keys and close a form at
+ * its declared expiry (`public-form-sharing.ts`).
  *
  * Every pin runs on both carriers of a form's `sharing`: a form view in the
  * old `view` shape, read through the spec's projection, and an authored
@@ -22,7 +22,7 @@ import { PUBLIC_FORM_SERVED_BODY_KEYS } from './public-form-sharing';
 import '@objectstack/objectql';
 
 const SLUG = 'ticket-intake';
-const SECRET = 'not-for-visitors-7f3a';
+const EXPIRY = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 const SECTIONS = [{ fields: ['subject', 'email'] }];
 
 const sharingWith = (extra: Record<string, unknown> = {}) => ({
@@ -138,11 +138,11 @@ const DAY = 24 * 60 * 60 * 1000;
 
 describe.each(CARRIERS)('an anonymous form door, on %s', (_carrier, carry) => {
   it('serves no sharing configuration in the anonymous answer', async () => {
-    const b = buildServer(carry(sharingWith({ password: SECRET, allowedDomains: ['example.test'] })));
+    const b = buildServer(carry(sharingWith({ expiresAt: EXPIRY })));
     const res = await b.get();
     expect(res.statusCode, JSON.stringify(res.body)).toBe(200);
     expect(Object.keys(res.body.form)).not.toContain('sharing');
-    expect(JSON.stringify(res.body)).not.toContain(SECRET);
+    expect(JSON.stringify(res.body)).not.toContain(EXPIRY);
   });
 
   it('serves only allow-listed form body keys, and still serves the form', async () => {
