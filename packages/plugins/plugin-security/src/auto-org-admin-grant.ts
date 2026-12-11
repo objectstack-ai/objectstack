@@ -632,8 +632,11 @@ function yieldToEventLoop(): Promise<void> {
  * twice. A page that throws ends the walk the way {@link tryFind} answers any
  * other failed read in this module — as no further rows ([#15840], option A:
  * only the per-pair read that feeds a revoke separates "failed" from "empty").
- * A page that does not advance the key is refused: the driver ignored the
- * bound or the order, and walking on would loop or skip rows.
+ * A page that hands back an id this walk has already read is refused: the
+ * driver ignored the bound, and walking on would loop. The check assumes no
+ * order of its own — the database compares `id` in its column's collation
+ * (a mixed-case id sorts differently there than by code unit), and both the
+ * bound and the order are its to evaluate.
  */
 async function readAllPages(
   ql: any,
@@ -644,6 +647,7 @@ async function readAllPages(
   onPage: (rows: any[]) => void,
 ): Promise<void> {
   let after: string | number | undefined;
+  const seen = new Set<string | number>();
   for (;;) {
     const page = await tryFind(
       ql,
@@ -656,16 +660,14 @@ async function readAllPages(
     );
     for (const row of page) {
       const id = row?.id;
-      const advances =
-        (typeof id === 'string' || typeof id === 'number') &&
-        (after === undefined || (typeof id === typeof after && id > after));
-      if (!advances) {
+      if ((typeof id !== 'string' && typeof id !== 'number') || seen.has(id)) {
         throw new Error(
-          `[security] org-admin grant backfill: the ${object} read returned rows out of id order ` +
-            '(or without an id), so a keyset walk would loop or skip rows. Use a driver whose find ' +
+          `[security] org-admin grant backfill: the ${object} read returned a row it had already ` +
+            'returned (or one without an id), so a keyset walk would loop. Use a driver whose find ' +
             'honours where, orderBy and limit.',
         );
       }
+      seen.add(id);
       after = id;
     }
     onPage(page);

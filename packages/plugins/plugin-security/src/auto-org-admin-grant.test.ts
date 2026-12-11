@@ -497,9 +497,41 @@ describe('backfillOrgAdminGrants walks every row in keyset pages', () => {
     };
 
     await expect(backfillOrgAdminGrants(ignoresBound, { ...WALLED, limit: 2 })).rejects.toThrow(
-      /out of id order/,
+      /already returned/,
     );
     expect(stub.tables.sys_user_permission_set).toEqual([]);
+  });
+
+  it('pages in the database collation, not in code-unit order: mixed-case ids are all read', async () => {
+    // Platform ids are mixed-case; a database on a linguistic collation
+    // (Postgres `en_US.utf8`, MySQL `utf8mb4_0900_ai_ci`) orders `aZ3k` before
+    // `Bq9x`, the reverse of JavaScript's `<`. The double below orders AND
+    // bounds by that collation, as such a database does.
+    const collator = new Intl.Collator('en');
+    const ids = ['Bq9x', 'aZ3k', '_x1', '-y2', '9ab', 'Cc', 'bb'];
+    const stub = makeStub({
+      sys_permission_set: catalogFor('o1'),
+      sys_member: ids.map((id, n) => ({ id, user_id: `u${n}`, organization_id: 'o1', role: 'owner' })),
+    });
+    const collated = {
+      ...stub,
+      async find(object: string, query: any, options: any) {
+        const { id: bound, ...rest } = query?.where ?? {};
+        const all = await stub.find(object, { where: rest }, options);
+        const after = bound?.$gt;
+        return all
+          .filter((r: any) => after === undefined || collator.compare(r.id, after) > 0)
+          .sort((a: any, b: any) => collator.compare(a.id, b.id))
+          .slice(0, query?.limit);
+      },
+    };
+
+    const summary = await backfillOrgAdminGrants(collated, { ...WALLED, limit: 2 });
+
+    expect(summary).toMatchObject({ scanned: ids.length, granted: ids.length });
+    expect(stub.tables.sys_user_permission_set.map((g) => g.user_id).sort()).toEqual(
+      ids.map((_, n) => `u${n}`).sort(),
+    );
   });
 });
 
