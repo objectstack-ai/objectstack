@@ -2244,7 +2244,17 @@ export const CEILINGS = new Map([
   // 4578 tokens, no headroom to absorb any of it, ceiling +416, the measured remainder, pinned
   // AT the measurement. Raise path 「A:先削重复,余额按实测提高」 (ruling record 6513306068).
   //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(18311 / 4)
-  ['skills/objectstack-data/rules/validation.md', 4578],
+  // 4578 -> 4610 (the same PR's contract review, should-fix S1 of record 7621966264): the
+  // "system context still writes" bullet of § Closing a Record says the script action's body
+  // skips the caller's rights and that `requiredPermissions` declares who may run it; without
+  // it the taught Reopen button reopens a closed document for every user. With it, § Rule
+  // Names says the two CLI commands fail rather than answer a status, and § Uniqueness's
+  // opening names its subject again. 18311 -> 18437 bytes (+126) -> 4610 tokens, ceiling +32,
+  // pinned AT the measurement; nothing further in the file restates this clause, so the
+  // remainder is the whole delta. Raise path 「A:先削重复,余额按实测提高」 (ruling record
+  // 6513306068), the deletions being this PR's earlier commits to the same file.
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(18437 / 4)
+  ['skills/objectstack-data/rules/validation.md', 4610],
 
   // objectstack-platform
   ['skills/objectstack-platform/references/plugin-hooks.md', 2413], // -215 to the measurement (was 2628)

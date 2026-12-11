@@ -84,7 +84,7 @@ condition: P`record.status == 'approved' && isBlank(record.approver_id)`
 
 ## Uniqueness — Use Unique Indexes
 
-Declared on the object, composite included:
+A unique **index** on the object, composite included:
 
 ```typescript
 indexes: [
@@ -307,8 +307,9 @@ priority: 1000   // User validations (run last)
 
 A rule a `.custom` package adds to an installed package's object ends in
 `__c`, like its fields (`require_reason__c`), and never takes a package rule's
-name: pick another `NAME__c`, and the package's rule keeps running. Save,
-publish, `os validate` and `os build` refuse either (`400 VALIDATION_ERROR`).
+name: pick another `NAME__c`, and the package's rule keeps running. Save and
+publish refuse either (`400 VALIDATION_ERROR`); `os validate` and `os build`
+fail on it.
 The pair: [Object Extension Model](../references/examples-objects.md#object-extension-model).
 
 ## Conditional Field Rules
@@ -442,7 +443,9 @@ to show is the error's `userMessage`.
 - No tie to a `state_machine`: that rule says which moves are legal,
   `closedStates` when a caller's writes stop.
 - **A system context still writes**, and is the way to reopen: a
-  `type: 'script'` action, or a flow or hook declared `runAs: 'system'`. A
+  `type: 'script'` action, or a flow or hook declared `runAs: 'system'`. The
+  action's body skips the caller's rights: declare who may run it in its
+  `requiredPermissions`. A
   declarative `operation: 'update'` action, and a flow or hook acting as the
   caller (their default), are refused: set the field in the closing write (a
   `beforeUpdate` hook), or run as system.

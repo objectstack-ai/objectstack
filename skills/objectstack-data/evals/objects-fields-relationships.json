@@ -572,7 +572,7 @@
     {
       "id": 33,
       "prompt": "We installed HotCRM (`hotcrm`) and cannot edit it. Its `crm_case` object ships a validation rule named `close_needs_reason`. A colleague added our own rule to `crm_case` from the customization package `hotcrm.custom`, also named `close_needs_reason`, to demand a longer reason, and the save was refused. Why, and what should our rule be called so that it saves? Does HotCRM's rule still run?",
-      "expected_output": "A validation rule that a `.custom` package adds to an installed package's object never takes the name of a rule a package ships for that object, and its name ends in `__c`, the same suffix as the fields the pair adds. So the rule is saved under a name of its own such as `close_needs_long_reason__c` (or `close_needs_reason__c`). Save, publish, `os validate` and `os build` refuse an unsuffixed name or a package rule's name with `400 VALIDATION_ERROR`. The customer's rule runs beside HotCRM's `close_needs_reason`, which keeps running: a customer rule cannot replace it or switch it off.",
+      "expected_output": "A validation rule that a `.custom` package adds to an installed package's object never takes the name of a rule a package ships for that object, and its name ends in `__c`, the same suffix as the fields the pair adds. So the rule is saved under a name of its own such as `close_needs_long_reason__c` (or `close_needs_reason__c`). Save and publish refuse an unsuffixed name or a package rule's name with `400 VALIDATION_ERROR`, and `os validate` and `os build` fail on it. The customer's rule runs beside HotCRM's `close_needs_reason`, which keeps running: a customer rule cannot replace it or switch it off.",
       "files": [],
       "assertions": {
         "must_contain": [
@@ -581,8 +581,7 @@
         "must_contain_any": [
           [
             "keeps running",
-            "still runs",
-            "beside"
+            "still runs"
           ]
         ],
         "must_not_contain": [
@@ -593,12 +592,13 @@
     {
       "id": 34,
       "prompt": "Our `invoice` object has `status` (`draft`, `sent`, `paid`) and `invoice_line` rows under it through a `master_detail` field. Once an invoice is paid, nobody may edit or delete it or add, change or remove its lines, whatever their permissions; finance reopens one with a Reopen button. A colleague proposes `beforeUpdate` / `beforeDelete` hooks on both objects that throw when the invoice is paid. What should the model declare instead, what does a refused write get back, and how must Reopen be built so that it still works? None of the project's files are in this directory: write the declaration in your answer.",
-      "expected_output": "One key on the `invoice` object: `closedStates: { status: ['paid'] }`, a map from a stored single-value `select` field with inline options to the values that close a record. `invoice_line` declares nothing: a `master_detail` line is closed with its master. No guard hooks. Every caller's update or delete of a paid invoice, and every create, update, delete or move of its lines, is refused with `409 RECORD_LOCKED` (the sentence to show is the error's `userMessage`), whatever grants the caller holds. A system context still writes, so Reopen is a `type: 'script'` action (or a flow declared `runAs: 'system'`) that sets `status` back; a declarative `operation: 'update'` action writes as the caller and is refused. Publishing the declaration closes the invoices already `paid` at once, and line edits go before the write that closes the invoice.",
+      "expected_output": "One key on the `invoice` object: `closedStates: { status: ['paid'] }`, a map from a stored single-value `select` field with inline options to the values that close a record. `invoice_line` declares nothing: a `master_detail` line is closed with its master. No guard hooks. Every caller's update or delete of a paid invoice, and every create, update, delete or move of its lines, is refused with `409 RECORD_LOCKED` (the sentence to show is the error's `userMessage`), whatever grants the caller holds. A system context still writes, so Reopen is a `type: 'script'` action (or a flow declared `runAs: 'system'`) that sets `status` back. The script body runs as system for whoever clicks the button, so the action declares who may run it in `requiredPermissions` (finance's permission), or every user could reopen a paid invoice; a declarative `operation: 'update'` action writes as the caller and is refused. Publishing the declaration closes the invoices already `paid` at once, and line edits go before the write that closes the invoice.",
       "files": [],
       "assertions": {
         "must_contain": [
           "closedStates",
-          "RECORD_LOCKED"
+          "RECORD_LOCKED",
+          "requiredPermissions"
         ],
         "must_contain_any": [
           [
