@@ -126,13 +126,13 @@ const SESSION_OBJECT = 'sys_session';
 /** The `sys_session.revoke_reason` of a session ended because the provider it was signed in through was deleted. */
 export const SSO_PROVIDER_DELETED_REVOKE_REASON = 'sso_provider_deleted';
 
-const text = (v: unknown): string => (typeof v === 'string' ? v : v == null ? '' : String(v));
+export const text = (v: unknown): string => (typeof v === 'string' ? v : v == null ? '' : String(v));
 
-function rowsOf(result: unknown): Record<string, unknown>[] {
+export function rowsOf(result: unknown): Record<string, unknown>[] {
   return Array.isArray(result) ? (result as Record<string, unknown>[]) : [];
 }
 
-function registered(engine: IDataEngine, object: string): boolean {
+export function registered(engine: IDataEngine, object: string): boolean {
   const getSchema = (engine as unknown as { getSchema?: (name: string) => unknown }).getSchema;
   return typeof getSchema !== 'function' || Boolean(getSchema.call(engine, object));
 }
@@ -511,7 +511,7 @@ export const SSO_PROVIDER_WRITE_BATCH = 500;
  * before reading the next. A row the page's own write removed or revoked does not
  * stall the walk: the cursor, not the filter, moves it on.
  */
-async function eachPage(
+export async function eachPage(
   reader: IDataEngine,
   object: string,
   where: Record<string, unknown>,
@@ -536,7 +536,7 @@ async function eachPage(
 }
 
 /** A session row a request could still authenticate with: not revoked, not past its expiry. */
-function isLiveSession(row: Record<string, unknown>, now: number): boolean {
+export function isLiveSession(row: Record<string, unknown>, now: number): boolean {
   if (row.revoked_at) return false;
   const expires = row.expires_at;
   if (expires && new Date(expires as string | number | Date).getTime() <= now) return false;
@@ -552,14 +552,20 @@ const SESSION_ROW_FIELDS = ['id', 'expires_at', 'revoked_at', SESSION_SSO_PROVID
  * `session-tombstone.ts` hides from better-auth's session reads. The write
  * matches only rows still unrevoked, so a session another writer revoked first
  * (a second sweep on another node) is not matched and keeps its own reason.
+ * `reason` is the `revoke_reason` written: a deleted provider's by default.
  * Answers how many rows the write matched. Throws when the write fails.
  */
-async function revokeSessions(engine: IDataEngine, sessions: Record<string, unknown>[], now: number): Promise<number> {
+export async function revokeSessions(
+  engine: IDataEngine,
+  sessions: Record<string, unknown>[],
+  now: number,
+  reason: string = SSO_PROVIDER_DELETED_REVOKE_REASON,
+): Promise<number> {
   const ids = [...new Set(sessions.filter((row) => isLiveSession(row, now)).map((row) => text(row.id)).filter(Boolean))];
   if (ids.length === 0) return 0;
   const result: unknown = await withSystemContext(engine).update(
     SESSION_OBJECT,
-    { expires_at: new Date(now - 1000), revoked_at: new Date(now), revoke_reason: SSO_PROVIDER_DELETED_REVOKE_REASON },
+    { expires_at: new Date(now - 1000), revoked_at: new Date(now), revoke_reason: reason },
     { where: { id: { $in: ids }, revoked_at: null }, multi: true, context: { isSystem: true } },
   );
   return countOf(result, ids.length);

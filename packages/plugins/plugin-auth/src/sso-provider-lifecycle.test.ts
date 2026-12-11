@@ -48,7 +48,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { ADMIN_FULL_ACCESS } from '@objectstack/spec/identity';
 import { ADMIN_FULL_ACCESS_CAPABILITIES } from '@objectstack/spec';
 import { MAX_BULK_PER_ROW_HOOK_ROWS } from '@objectstack/spec/data';
-import { SysSecret } from '@objectstack/platform-objects';
+import { SysMigration, SysSecret } from '@objectstack/platform-objects';
 import { SysSsoProvider } from '@objectstack/platform-objects/identity';
 import type { PluginContext } from '@objectstack/core';
 import type { CryptoHandle, ICryptoProvider } from '@objectstack/spec/contracts';
@@ -63,6 +63,7 @@ import { ssoGroupProjectionReason } from './scim-group-projection.js';
 import { createEngineSsoProviderConfigReader } from './register-sso-provider.js';
 import { providerDomains, reportSsoProviderAccessSweep, sweepDeletedSsoProviderAccess } from './sso-provider-lifecycle.js';
 import { registerIdentityWriteGuard } from './identity-write-guard.js';
+import { SSO_SIGN_IN_RENEWAL_MIGRATION_ID, SSO_SIGN_IN_RENEWAL_REVOKE_REASON, runSsoSignInRenewalOnce } from './sso-sign-in-renewal.js';
 
 const BASE = 'http://localhost:3000';
 const AUTH = `${BASE}/api/v1/auth`;
@@ -321,6 +322,28 @@ async function rows(s: Stage, object: string, where: Record<string, unknown> = {
   return (await s.engine.find(object, { where }, SYSTEM as never)) as Record<string, unknown>[];
 }
 
+/** Run every `kernel:ready` hook `AuthPlugin.start()` registers, over `engine`, each on its own. */
+async function boot(engine: ObjectQL): Promise<ReturnType<typeof vi.fn>> {
+  const handlers = new Map<string, Array<() => Promise<void>>>();
+  const error = vi.fn();
+  const ctx = {
+    ...mockCtx(),
+    getService: vi.fn((name: string) => (name === 'manifest' ? { register: vi.fn() } : name === 'objectql' ? engine : undefined)),
+    hook: vi.fn((name: string, handler: () => Promise<void>) => {
+      if (!handlers.has(name)) handlers.set(name, []);
+      handlers.get(name)!.push(handler);
+    }),
+    logger: { info: vi.fn(), error, warn: vi.fn(), debug: vi.fn() },
+  } as unknown as PluginContext;
+  const plugin = new AuthPlugin({ secret: SECRET, baseUrl: BASE, registerRoutes: false });
+  await plugin.init(ctx);
+  await plugin.start(ctx);
+  for (const handler of handlers.get('kernel:ready') ?? []) {
+    try { await handler(); } catch { /* a sibling hook this harness cannot serve */ }
+  }
+  return error;
+}
+
 // ── 1. Deleting a provider ──────────────────────────────────────────────────
 
 const PROVIDER = 'acme-okta';
@@ -519,28 +542,6 @@ describe('deleting an SSO provider ends the live sessions signed in through it',
 // ── 1b. A projected grant whose provider no longer exists ──────────────────
 
 describe('a projected grant whose provider no longer exists is removed at boot', () => {
-  /** Run every `kernel:ready` hook `AuthPlugin.start()` registers, over `engine`, each on its own. */
-  async function boot(engine: ObjectQL): Promise<ReturnType<typeof vi.fn>> {
-    const handlers = new Map<string, Array<() => Promise<void>>>();
-    const error = vi.fn();
-    const ctx = {
-      ...mockCtx(),
-      getService: vi.fn((name: string) => (name === 'manifest' ? { register: vi.fn() } : name === 'objectql' ? engine : undefined)),
-      hook: vi.fn((name: string, handler: () => Promise<void>) => {
-        if (!handlers.has(name)) handlers.set(name, []);
-        handlers.get(name)!.push(handler);
-      }),
-      logger: { info: vi.fn(), error, warn: vi.fn(), debug: vi.fn() },
-    } as unknown as PluginContext;
-    const plugin = new AuthPlugin({ secret: SECRET, baseUrl: BASE, registerRoutes: false });
-    await plugin.init(ctx);
-    await plugin.start(ctx);
-    for (const handler of handlers.get('kernel:ready') ?? []) {
-      try { await handler(); } catch { /* a sibling hook this harness cannot serve */ }
-    }
-    return error;
-  }
-
   it("removes the grants of a provider deleted earlier; a live provider's, one by hand and SCIM's stay", async () => {
     const s = await stage();
     await storeProvider(s, { providerId: OTHER, domain: 'globex.example' });
@@ -705,6 +706,145 @@ describe('a projected grant whose provider no longer exists is removed at boot',
     await boot(s.engine);
 
     expect(await rows(s, 'sys_user_permission_set', { id: 'ups_mia' })).toEqual([]);
+  });
+});
+
+// ── 1c′. Sessions opened before this release ───────────────────────────────
+
+describe('every session a single sign-on provider vouched for ends when the provider is deleted, including sessions opened before this release', () => {
+  const DAY = 86_400_000;
+  /** The deployment ledger the one-time boot step records itself in, as `PlatformObjectsPlugin` provisions it. */
+  async function withLedger(s: Stage): Promise<void> {
+    s.engine.registry.registerObject(SysMigration as never, '@objectstack/platform-objects');
+    await s.engine.syncSchemas();
+  }
+  /** A session row as an earlier release wrote it: no provider recorded. */
+  const earlierSession = (s: Stage, id: string, userId: string, extra: Record<string, unknown> = {}) =>
+    residue(s.engine, 'sys_session', {
+      id, user_id: userId, token: `tok_${id}`, expires_at: new Date(Date.now() + 3 * DAY), created_at: new Date(Date.now() - DAY), ...extra,
+    });
+  const live = async (s: Stage, userId: string) => (await rows(s, 'sys_session', { user_id: userId })).filter((r) => !r.revoked_at).map((r) => r.id).sort();
+  const ledgerRow = async (s: Stage) => (await rows(s, 'sys_migration', { id: SSO_SIGN_IN_RENEWAL_MIGRATION_ID }))[0];
+
+  it('a session opened through single sign-on before this release ends when its provider is deleted; a password session stays', async () => {
+    const s = await stage();
+    await withLedger(s);
+    await storeProvider(s, { providerId: PROVIDER, domain: 'acme.example' });
+    const mia = await ssoOnlyUser(s, 'mia@acme.example');
+    await link(s, mia, PROVIDER, 'idp-sub-mia');
+    await earlierSession(s, 'ses_mia_earlier', mia);
+    await s.signUp('bob@example.com');
+    const bob = await s.userIdOf('bob@example.com');
+    const bobSessions = await live(s, bob);
+    expect(bobSessions.length).toBe(1);
+
+    await boot(s.engine);
+    const res = await postJson(s, '/sso/delete-provider', { providerId: PROVIDER });
+    expect(res.status, await res.clone().text()).toBe(200);
+
+    expect(await live(s, mia)).toEqual([]);
+    expect(await live(s, bob)).toEqual(bobSessions);
+    expect((await live(s, s.adminId)).length).toBe(1);
+  });
+
+  it('runs once: a later boot leaves a session opened since alone, and the ledger records the run', async () => {
+    const s = await stage();
+    await withLedger(s);
+    await storeProvider(s, { providerId: PROVIDER, domain: 'acme.example' });
+    const mia = await ssoOnlyUser(s, 'mia@acme.example');
+    await link(s, mia, PROVIDER, 'idp-sub-mia');
+    await earlierSession(s, 'ses_mia_earlier', mia);
+
+    await boot(s.engine);
+    const ended = (await rows(s, 'sys_session', { id: 'ses_mia_earlier' }))[0];
+    expect(ended?.revoke_reason).toBe(SSO_SIGN_IN_RENEWAL_REVOKE_REASON);
+    expect(JSON.parse(String((await ledgerRow(s))?.details))).toEqual({ outcome: 'renewed', revokedSessions: 1 });
+
+    await earlierSession(s, 'ses_mia_since', mia, { created_at: new Date() });
+    await boot(s.engine);
+    expect(await live(s, mia)).toEqual(['ses_mia_since']);
+  });
+
+  it('reaches a person whose provider is already gone; a password user and a session already ended stay as they are', async () => {
+    const s = await stage();
+    await withLedger(s);
+    await storeProvider(s, { providerId: OTHER, domain: 'globex.example' });
+    // No account row left: the delete of their provider removed it.
+    const ann = await ssoOnlyUser(s, 'ann@acme.example');
+    await earlierSession(s, 'ses_ann', ann);
+    await earlierSession(s, 'ses_ann_ended', ann, { revoked_at: new Date(0), revoke_reason: 'user_revoked' });
+    // A federated identity with no local password, still linked elsewhere.
+    const cara = await ssoOnlyUser(s, 'cara@acme.example');
+    await link(s, cara, 'google', 'google-sub-cara');
+    await (s.engine as any).getDriver('sys_user').update('sys_user', cara, { source: 'idp_provisioned' });
+    await earlierSession(s, 'ses_cara', cara);
+    // Signed in through a provider since sessions record it, now holding a password session too.
+    await s.signUp('dan@example.com');
+    const dan = await s.userIdOf('dan@example.com');
+    await earlierSession(s, 'ses_dan_sso_ended', dan, { sso_provider_id: PROVIDER, revoked_at: new Date(0), revoke_reason: 'sso_provider_deleted' });
+    await s.signUp('eve@example.com');
+    const eve = await s.userIdOf('eve@example.com');
+
+    await boot(s.engine);
+
+    expect(await live(s, ann)).toEqual([]);
+    expect((await rows(s, 'sys_session', { id: 'ses_ann_ended' }))[0]?.revoke_reason).toBe('user_revoked');
+    expect(await live(s, cara)).toEqual([]);
+    expect(await live(s, dan)).toEqual([]);
+    expect((await live(s, eve)).length).toBe(1);
+  });
+
+  it('a deployment that never had single sign-on ends nothing, and records that it ran', async () => {
+    const s = await stage();
+    await withLedger(s);
+    const ann = await ssoOnlyUser(s, 'ann@example.com');
+    await earlierSession(s, 'ses_ann', ann);
+
+    await boot(s.engine);
+
+    expect(await live(s, ann)).toEqual(['ses_ann']);
+    expect(JSON.parse(String((await ledgerRow(s))?.details))).toEqual({ outcome: 'no-sso-sign-ins', revokedSessions: 0 });
+  });
+
+  it('a run that fails is said at error, is not recorded, and runs again at the next boot', async () => {
+    const s = await stage();
+    await withLedger(s);
+    await storeProvider(s, { providerId: PROVIDER, domain: 'acme.example' });
+    const mia = await ssoOnlyUser(s, 'mia@acme.example');
+    await link(s, mia, PROVIDER, 'idp-sub-mia');
+    await earlierSession(s, 'ses_mia_earlier', mia);
+    const engine = s.engine as any;
+    const realFind = engine.find.bind(engine);
+    const spy = vi.spyOn(engine, 'find').mockImplementation(async (object: unknown, ...rest: unknown[]) => {
+      if (object === 'sys_account') throw new Error('driver unavailable');
+      return realFind(object, ...rest);
+    });
+    const error = vi.fn();
+    const warn = vi.fn();
+    try {
+      expect((await runSsoSignInRenewalOnce(s.engine as never, { warn, error })).status).toBe('failed');
+    } finally {
+      spy.mockRestore();
+    }
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0]![0]).toContain('driver unavailable');
+    expect(await ledgerRow(s)).toBeUndefined();
+    expect(await live(s, mia)).toEqual(['ses_mia_earlier']);
+
+    expect((await runSsoSignInRenewalOnce(s.engine as never, { warn, error })).status).toBe('ran');
+    expect(await live(s, mia)).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('with no ledger on the kernel it does not run, and says so at warn', async () => {
+    const s = await stage();
+    await storeProvider(s, { providerId: PROVIDER, domain: 'acme.example' });
+    const mia = await ssoOnlyUser(s, 'mia@acme.example');
+    await earlierSession(s, 'ses_mia_earlier', mia);
+    const warn = vi.fn();
+    expect((await runSsoSignInRenewalOnce(s.engine as never, { warn })).status).toBe('ledger-unavailable');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(await live(s, mia)).toEqual(['ses_mia_earlier']);
   });
 });
 
