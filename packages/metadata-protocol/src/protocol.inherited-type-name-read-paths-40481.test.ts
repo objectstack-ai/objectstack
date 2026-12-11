@@ -1,0 +1,96 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#40481] The metadata READ paths fold a `/meta` type segment by OWN key.
+ *
+ * `PLURAL_TO_SINGULAR` / `SINGULAR_TO_PLURAL` are plain objects, so indexing
+ * them with a segment spelled like an inherited object property
+ * (`constructor`, `toString`, `__proto__`) answers a function, not
+ * `undefined`. The read paths handed that function to the store as a `type`
+ * filter value; the engine refuses a function comparand
+ * (`normalizeFilterComparandTypes`, `@objectstack/spec/data`), and the read
+ * answered 503 SERVICE_UNAVAILABLE where an unknown word (`fieldz`) answers
+ * an empty list or no refusal.
+ *
+ * Every case reads what `fieldz` answers at the same entry point first, then
+ * reads the inherited name against it.
+ *
+ *   entry point                                     | `fieldz`        | inherited, before | inherited, after
+ *   ----------------------------------------------- | --------------- | ----------------- | ----------------
+ *   `packagelessLayeredReadRefusal` (layered 1c)    | no refusal      | 503               | no refusal
+ *   `getMetaItems` (`previewDrafts`)                | `items: []`     | 503               | `items: []`
+ *   `getMetaItemsPerPackage` (`previewDrafts`)      | `items: []`     | 503               | `items: []`
+ *   `getMetaItemsForExecution` (`previewDrafts`)    | `items: []`     | 503               | `items: []`
+ *
+ * Not pinned here: `getMetaItemLayered` itself still answers 503 for an
+ * inherited name, from a raw index outside this slice (the overlay lock layer,
+ * `protocol-stored-row-bindings.ts`); the card carries that site.
+ *
+ * Harness: the real protocol over a read-only fake engine whose `find` /
+ * `findOne` run the real engine's comparand verdict on `where` first, so a
+ * filter the real store refuses is refused here too. It has no write verb.
+ */
+import { describe, expect, it } from 'vitest';
+import { normalizeFilterComparandTypes } from '@objectstack/spec/data';
+import { ObjectStackProtocolImplementation } from './protocol.js';
+
+/** The control: a word in no spelling map, no registry and no store. */
+const CONTROL = 'fieldz';
+/** Names every plain object inherits, the card's class. */
+const INHERITED = ['constructor', 'toString', '__proto__'];
+const NAME = 'probe_item';
+
+function makeProtocol() {
+    const engine: any = {
+        async find(objectName: string, opts?: { where?: Record<string, unknown> }) {
+            // The real engine's verdict on a filter comparand, run before any row is read.
+            normalizeFilterComparandTypes(opts?.where ?? {}, `find('${objectName}')`);
+            return [];
+        },
+        async findOne(objectName: string, opts?: { where?: Record<string, unknown> }) {
+            normalizeFilterComparandTypes(opts?.where ?? {}, `findOne('${objectName}')`);
+            return null;
+        },
+        async count() { return 0; },
+        async getObjectSchema() { return undefined; },
+        registry: {
+            listItems: () => [],
+            getItem: () => undefined,
+            getArtifactItem: () => undefined,
+            getPackage: () => undefined,
+        },
+    };
+    return new ObjectStackProtocolImplementation(engine, () => new Map(), undefined) as any;
+}
+
+/** What an entry point answers: its value, or the refusal's ADR-0112 `code` and `status`. */
+async function answerOf(read: () => Promise<unknown>): Promise<{ value?: unknown; code?: unknown; status?: unknown }> {
+    try {
+        return { value: await read() };
+    } catch (error) {
+        return { code: (error as { code?: unknown }).code, status: (error as { status?: unknown }).status };
+    }
+}
+
+describe('[#40481] the read paths answer an inherited type name as they answer `fieldz`', () => {
+    it.each(INHERITED)('packagelessLayeredReadRefusal({ type: %s }) refuses nothing, as for `fieldz`', async (type) => {
+        const protocol = makeProtocol();
+        const control = await answerOf(() => protocol.packagelessLayeredReadRefusal({ type: CONTROL, name: NAME }));
+        expect(control).toEqual({ value: undefined });
+
+        expect(await answerOf(() => protocol.packagelessLayeredReadRefusal({ type, name: NAME }))).toEqual(control);
+    });
+
+    for (const method of ['getMetaItems', 'getMetaItemsPerPackage', 'getMetaItemsForExecution'] as const) {
+        it.each(INHERITED)(`${method}({ type: %s, previewDrafts }) lists nothing, as for \`fieldz\``, async (type) => {
+            const protocol = makeProtocol();
+            const control = await answerOf(() => protocol[method]({ type: CONTROL, previewDrafts: true }));
+            expect(control.code).toBeUndefined();
+            expect((control.value as { items?: unknown[] }).items).toEqual([]);
+
+            const answer = await answerOf(() => protocol[method]({ type, previewDrafts: true }));
+            expect(answer.code).toBeUndefined();
+            expect((answer.value as { items?: unknown[] }).items).toEqual([]);
+        });
+    }
+});
