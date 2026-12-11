@@ -1,5 +1,6 @@
 ---
 '@objectstack/lint': minor
+'@objectstack/spec': patch
 ---
 
 fix(lint)!: refuse a record read in a `beforeFind` / `afterFind` hook condition
@@ -14,3 +15,5 @@ Skills-docs: none — the refusal names the event and the fix, and no shipped sk
 - **Not judged.** A condition on a write event, a read-event condition that reads no record, and a source that does not parse (the syntax check refuses it).
 
 Fix: drop the condition and decide inside the hook body, which reads the request (`ctx.input`) and the reader (`ctx.user`); for a hook on a read event and a write event, move the read event into a hook of its own and keep the condition on the write event.
+
+<!-- adr-0087: registered hook-read-event-condition-record-read-refused -->
