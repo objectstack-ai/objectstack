@@ -682,9 +682,12 @@ describe('resolveDocAudiences — union over claiming books (§6.7)', () => {
     expect(audiences.get('crm_unclaimed')).toEqual(['org']);
     // … and an unstamped doc outside its namespace keeps the org fallback.
     expect(audiences.get('loose_note')).toEqual(['org']);
-    // Control: a catch-all `'*'` in the same scope WOULD claim the unstamped doc.
+    // Control: a catch-all `'*'` in the same scope claims the unstamped doc
+    // (the tree places it) but does not judge it: a doc's audience is judged
+    // by the books of its own package and the environment's.
     const catchAll = { ...setupBook, groups: [{ key: 'all', label: 'All', include: '*' }] };
-    expect(resolveDocAudiences([catchAll], docs).get('loose_note')).toEqual([{ systemPermission: 'setup.access' }]);
+    expect(resolveBookClaimedDocs(catchAll, docs, catchAll.packageId).has('loose_note')).toBe(true);
+    expect(resolveDocAudiences([catchAll], docs).get('loose_note')).toEqual(['org']);
     const holder = { authenticated: true, systemPermissions: ['setup.access'] };
     const member = { authenticated: true, permissionSets: ['member_default'], systemPermissions: [] };
     expect(docAudienceAllows(audiences.get('setup_overview'), holder)).toBe(true);
