@@ -152,6 +152,7 @@ import {
   referenceCarrierOf,
   referenceTargetOf,
   REFERENCE_VALUE_TYPES,
+  SYNC_PROVENANCE_COLUMNS,
 } from '@objectstack/spec/data';
 import {
   isStoredMetadataBodyObject,
@@ -661,6 +662,19 @@ interface FlowBareNames {
 const PLATFORM_STAMPED_COLUMNS: ReadonlySet<string> = new Set(['created_at', 'updated_at']);
 
 /**
+ * [#34196] The injected columns the validation-rule and `requiredWhen` sites
+ * leave out of {@link buildInjectedNullableIndex}: the five `_sync_`
+ * provenance columns of a `managedBy: 'synced'` object (ADR-0153 D4). The
+ * measurement behind those two sites covered `organization_id`, `owner_id`
+ * and `created_by`, never these, and the code argues against judging three of
+ * them unmeasured: the pull stamps `_sync_source`, `_sync_external_id` and
+ * `_sync_pulled_at` on every row before the import runner writes it, and no
+ * member write reaches the bucket, so a rule over one of them may never read
+ * `null`. Left out until measured; the flow and hook sites keep judging them.
+ */
+const RULE_SITE_UNMEASURED_COLUMNS: ReadonlySet<string> = new Set(SYNC_PROVENANCE_COLUMNS);
+
+/**
  * [#33246] Is this served field a platform-stamped column that is never `null`
  * on a stored row? Only the platform's own definition counts
  * (`isInjectedColumnDefinition` against the object's injection plan): a
@@ -746,8 +760,10 @@ function hookReadsStampedRow(hookEvents: unknown): boolean {
  * door the served ones, the injected system columns among them. [#33435] The
  * flow and hook condition sites add the injected columns the objects as read
  * do not carry ({@link buildInjectedNullableIndex}, {@link buildPreStampIndex}),
- * so the build gives the door's verdict there; every other site judges this
- * index alone.
+ * so the build gives the door's verdict there; [#34196] the validation-rule
+ * and `requiredWhen` sites add them too, bar the `_sync_` columns
+ * ({@link RULE_SITE_UNMEASURED_COLUMNS}). Every null-guard site passes its
+ * joined index; none judges this one alone.
  */
 function buildNullableFieldIndex(objects: AnyRec[]): Map<string, Set<string>> {
   const idx = new Map<string, Set<string>>();
@@ -795,14 +811,20 @@ function injectedColumnsNotCarried(obj: AnyRec): string[] {
  * `null` on a system write (an `isSystem` data-API write, a flow running as
  * system), on create and on the update of such a row. `created_at` /
  * `updated_at` are stamped before the rules run on every path, so they stay
- * out, as {@link PLATFORM_STAMPED_COLUMNS} says.
+ * out, as {@link PLATFORM_STAMPED_COLUMNS} says. Those two sites pass
+ * {@link RULE_SITE_UNMEASURED_COLUMNS} as `leftOut`: the `_sync_` columns were
+ * not measured there.
  */
-function buildInjectedNullableIndex(objects: AnyRec[]): Map<string, Set<string>> {
+function buildInjectedNullableIndex(
+  objects: AnyRec[],
+  leftOut: ReadonlySet<string> = new Set(),
+): Map<string, Set<string>> {
   const idx = new Map<string, Set<string>>();
   for (const obj of objects) {
     const name = typeof obj.name === 'string' ? obj.name : undefined;
     if (!name) continue;
-    const nullable = injectedColumnsNotCarried(obj).filter((fname) => !PLATFORM_STAMPED_COLUMNS.has(fname));
+    const nullable = injectedColumnsNotCarried(obj)
+      .filter((fname) => !PLATFORM_STAMPED_COLUMNS.has(fname) && !leftOut.has(fname));
     if (nullable.length > 0) idx.set(name, new Set(nullable));
   }
   return idx;
@@ -2710,7 +2732,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   const multiValueFieldIndex = buildMultiValueFieldIndex(typedObjects);
   const nullableIndex = buildNullableFieldIndex(typedObjects);
   // [#33435] The flow and hook condition sites (and, #34196, the
-  // validation-rule and `requiredWhen` sites) also judge the injected
+  // validation-rule and `requiredWhen` sites, see `ruleSiteNullableIndex`) also judge the injected
   // columns a stored row can hold `null` in, and a `beforeInsert` hook the two
   // stamped timestamps, wherever the objects as read do not carry them as
   // fields: at `os build`, so it gives the verdict a runtime door gives over
@@ -2721,6 +2743,13 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // (the pending-draft door: the draft body replaces the served object). Read off the objects as served, a tied field included: a column
   // two packages tie on is carried, so it gets no verdict, as above.
   const flowHookNullableIndex = joinNullableIndexes(nullableIndex, buildInjectedNullableIndex(servedObjects));
+  // [#34196] The validation-rule and `requiredWhen` sites judge the same
+  // columns bar the `_sync_` ones, which were not measured there
+  // ({@link RULE_SITE_UNMEASURED_COLUMNS}).
+  const ruleSiteNullableIndex = joinNullableIndexes(
+    nullableIndex,
+    buildInjectedNullableIndex(servedObjects, RULE_SITE_UNMEASURED_COLUMNS),
+  );
   const preStampIndex = buildPreStampIndex(servedObjects);
   // [#33246] Read at a runtime publish door only: the build passes no write
   // type, so its null-guard verdicts are what they were.
@@ -2975,7 +3004,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // platform-stamped column ({@link isStampedComparisonFinding}). A caller
     // whose predicate can run before the stamp passes `false`.
     // [#33435] `nullable`: the index the site judges against; a flow or hook
-    // condition passes `flowHookNullableIndex`. `beforeStamp`: a hook that can
+    // condition passes `flowHookNullableIndex`, [#34196] a validation rule or
+    // `requiredWhen` passes `ruleSiteNullableIndex`. `beforeStamp`: a hook that can
     // run before the stamp also judges the stamped columns the objects as read
     // do not carry ({@link buildPreStampIndex}).
     {
@@ -4142,10 +4172,10 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // injected columns a write can hold `null` in too
     // ({@link buildInjectedNullableIndex}): the rule runs before the driver
     // fills `organization_id` on every create, and a system write carries no
-    // `owner_id` / `created_by`.
+    // `owner_id` / `created_by`. The `_sync_` columns are left out, unmeasured.
     for (const p of predicates) {
       first = issues.length;
-      checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome, {}, { nullable: flowHookNullableIndex });
+      checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome, {}, { nullable: ruleSiteNullableIndex });
       atSlot(p.key, first);
     }
     // [#37909, ruling P3] The rule's `message` — and each nested branch's —
@@ -4534,7 +4564,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       // `validate-null-guards.ts`.
       //
       // [#34196] `requiredWhen` is evaluated inside the validation-rule pass,
-      // so it judges the same injected columns a validation rule does.
+      // so it judges the same injected columns a validation rule does
+      // (`ruleSiteNullableIndex`, the `_sync_` columns left out).
       checkNullGuards(
         `object '${objectName}' · field '${fname}' requiredWhen`,
         `field '${fname}' requiredWhen`,
@@ -4542,7 +4573,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
         objectName,
         'fail-closed',
         {},
-        { nullable: flowHookNullableIndex },
+        { nullable: ruleSiteNullableIndex },
       );
       // [#20078] The two field-rule slots the server evaluates on a write are
       // never hydrated, so a read THROUGH a reference field faults there on

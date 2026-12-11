@@ -14,7 +14,9 @@ export const entry: SemanticMigration = {
     + 'an objectExtensions entry) and the requiredWhen of a field an object declares: an ordering or arithmetic operator applied, with no '
     + '!= null guard, to an injected system column the object does not declare itself (organization_id, owner_id, '
     + 'created_by, updated_by, owning_business_unit_id, queue). Refused as expression-invalid by os validate / lint / '
-    + 'compile / build and by the runtime publish gate on an object write. created_at and updated_at are not judged',
+    + 'compile / build, by the runtime publish gate on an object write and on an object_extension write (a rule the '
+    + 'extension adds, judged against its target\'s injected columns), and by the MCP validate_expression tool at a '
+    + 'validation site. created_at and updated_at are not judged, nor the _sync_ provenance columns of a synced object',
   replacement:
     'Guard the column in the same branch: record.owner_id != null && record.owner_id > \'a\'. has() is no guard.',
   reason:

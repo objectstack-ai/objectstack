@@ -102,7 +102,10 @@
  * the declared fields: the flow and hook rows since #33435, the validation-rule
  * and `requiredWhen` rows since #34196, which measured `organization_id` null
  * when the rules run on every create (the driver fills it afterwards) and
- * `owner_id` / `created_by` null on a system write.
+ * `owner_id` / `created_by` null on a system write. The five `_sync_`
+ * provenance columns of a `managedBy: 'synced'` object are judged at the flow
+ * and hook rows only: the validation-rule and `requiredWhen` rows leave them
+ * out, unmeasured there (`RULE_SITE_UNMEASURED_COLUMNS`).
  *
  * The three exclusions that are *not* self-evident, and the one covered row
  * whose wiring is not either, spelled out because a surface excluded without
