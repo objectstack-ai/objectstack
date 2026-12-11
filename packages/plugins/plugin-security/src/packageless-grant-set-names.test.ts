@@ -201,10 +201,12 @@ describe('the boot read on a real engine over a SQL store', () => {
     await engine.syncSchemas();
     engines.push(engine);
     const ctx = { context: { isSystem: true } } as any;
-    for (let i = 0; i < 12; i += 1) await engine.insert(GRANTS, { permission_set: 'crm_member' }, ctx);
-    await engine.insert(GRANTS, { permission_set: 'crm_member', permission_set_package: 'com.acme.crm' }, ctx);
-    await engine.insert(GRANTS, { permission_set: 'crm_viewer', permission_set_package: '' }, ctx);
-    await engine.insert(GRANTS, { permission_set: 'crm_admin', permission_set_package: 'com.acme.crm' }, ctx);
+    // The tenant column the engine adds to every object is NOT NULL.
+    const grant = (row: Record<string, unknown>) => engine.insert(GRANTS, { organization_id: 'org_qa', ...row }, ctx);
+    for (let i = 0; i < 12; i += 1) await grant({ permission_set: 'crm_member' });
+    await grant({ permission_set: 'crm_member', permission_set_package: 'com.acme.crm' });
+    await grant({ permission_set: 'crm_viewer', permission_set_package: '' });
+    await grant({ permission_set: 'crm_admin', permission_set_package: 'com.acme.crm' });
 
     expect(await bindPackagelessGrantSetNamesAtBoot(engine as any)).toBe(13);
     expect(packagelessGrantRowCount(engine.registry, 'crm_member')).toBe(12);
