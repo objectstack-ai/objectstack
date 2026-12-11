@@ -223,6 +223,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "Conjunto de permisos",
             helpText: "Opcional. Concede este conjunto de permisos al nuevo usuario para que pueda abrir sus aplicaciones desde el primer inicio de sesión."
+          },
+          position: {
+            label: "Puesto",
+            helpText: "Opcional. El puesto que este usuario ocupa desde el principio. Los pasos de aprobación y las reglas de uso compartido que nombran un puesto solo llegan a quienes lo ocupan."
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "Correo electrónico",
             "user.phoneNumber": "Número de teléfono",
             permissionSetLabel: "Conjunto de permisos",
+            positionLabel: "Puesto",
             temporaryPassword: "Contraseña temporal: cópiela ahora, se muestra una sola vez y no se almacena"
           }
         }

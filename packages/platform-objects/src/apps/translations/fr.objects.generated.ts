@@ -223,6 +223,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "Ensemble d’autorisations",
             helpText: "Facultatif. Accorde cet ensemble d’autorisations au nouvel utilisateur, afin qu’il puisse ouvrir ses applications dès sa première connexion."
+          },
+          position: {
+            label: "Poste",
+            helpText: "Facultatif. Le poste que cet utilisateur occupe dès le départ. Les étapes d’approbation et les règles de partage qui nomment un poste n’atteignent que ses titulaires."
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "E-mail",
             "user.phoneNumber": "Numéro de téléphone",
             permissionSetLabel: "Ensemble d’autorisations",
+            positionLabel: "Poste",
             temporaryPassword: "Mot de passe temporaire : copiez-le maintenant, il n’est affiché qu’une seule fois et n’est jamais stocké"
           }
         }

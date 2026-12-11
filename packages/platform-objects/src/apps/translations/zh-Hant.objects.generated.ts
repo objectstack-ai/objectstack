@@ -223,6 +223,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "權限集",
             helpText: "可選。將該權限集授予新使用者，使其首次登入即可開啟自己的應用程式。"
+          },
+          position: {
+            label: "職位",
+            helpText: "可選。該使用者從建立起就擔任的職位。指定職位的審核步驟和共用規則只會找到該職位的任職者。"
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "電子郵件",
             "user.phoneNumber": "手機號",
             permissionSetLabel: "權限集",
+            positionLabel: "職位",
             temporaryPassword: "臨時密碼：請立即複製，它只顯示一次，不會被儲存"
           }
         }

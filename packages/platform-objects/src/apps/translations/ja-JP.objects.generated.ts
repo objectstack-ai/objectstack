@@ -223,6 +223,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "権限セット",
             helpText: "任意。この権限セットを新しいユーザーに付与し、初回サインインから自分のアプリを開けるようにします。"
+          },
+          position: {
+            label: "役職",
+            helpText: "任意。このユーザーが作成時から就く役職です。役職を指定した承認ステップや共有ルールは、その役職の担当者にしか届きません。"
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "メールアドレス",
             "user.phoneNumber": "電話番号",
             permissionSetLabel: "権限セット",
+            positionLabel: "役職",
             temporaryPassword: "一時パスワード：今すぐコピーしてください。表示は一度きりで、保存されません"
           }
         }

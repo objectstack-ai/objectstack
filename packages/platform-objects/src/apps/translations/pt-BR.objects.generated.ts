@@ -223,6 +223,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "Conjunto de permissões",
             helpText: "Opcional. Concede este conjunto de permissões ao novo usuário, para que ele possa abrir seus apps no primeiro login."
+          },
+          position: {
+            label: "Cargo",
+            helpText: "Opcional. O cargo que este usuário ocupa desde o início. Etapas de aprovação e regras de compartilhamento que citam um cargo alcançam apenas quem o ocupa."
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "E-mail",
             "user.phoneNumber": "Número de telefone",
             permissionSetLabel: "Conjunto de permissões",
+            positionLabel: "Cargo",
             temporaryPassword: "Senha temporária: copie-a agora, ela é mostrada apenas uma vez e nunca é armazenada"
           }
         }

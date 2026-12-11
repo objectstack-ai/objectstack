@@ -382,6 +382,8 @@ export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_unit.label": "f93104f23789c9b0",
   "objects.sys_unit.pluralLabel": "b52fcf82e54fdb7e",
   "objects.sys_user._actions.add_sso_user.params.positions.label": "9a24c02e441eb0b4",
+  "objects.sys_user._actions.create_user.params.position.label": "9a24c02e441eb0b4",
+  "objects.sys_user._actions.create_user.resultDialog.fields.positionLabel": "9a24c02e441eb0b4",
   "objects.sys_user._actions.import_sso_users.params.csv.label": "bfb77802b66a9222",
   "objects.sys_user._actions.register_service_account.params.name.label": "5274417ff1ccaf01",
   "objects.sys_user._actions.remove_sso_user.confirmText": "843b7846781ae0eb",
