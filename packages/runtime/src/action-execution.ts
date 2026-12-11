@@ -6537,11 +6537,12 @@ const PLANE_AUTHORED_HANDLER_PACKAGE = 'metadata-service';
  * by `domains/action-handler-owner-gates.test.ts` and
  * `action-package-addressing.test.ts`:
  *
- *  - a declaration is one identity — its holder (its package, or none), its
- *    owning object key and its name — so the same declaration reaching the
- *    population twice (object-embedded and as a standalone copy) is the
- *    invoked one, not a second owner, while another holder's declaration
- *    under the same object key and name is a second owner;
+ *  - a declaration is one identity — its owning object key and its name, and
+ *    for a package's declaration its package — so the same declaration
+ *    reaching the population twice (object-embedded and as a standalone copy)
+ *    is the invoked one, not a second owner, while a package's declaration
+ *    under the same object key and name as a declaration of another holder
+ *    is a second owner of a handler both reach;
  *  - two objects that each declare a same-named action are not coupled while
  *    each has its own entry: each declaration's dispatch stops at its own
  *    object's key before the object-less one;
@@ -6632,12 +6633,20 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
     const invokedOwnerKey = typeof ownerKey === 'string'
         ? (isObjectLessActionKey(ownerKey) ? GLOBAL_ACTION_OBJECT_KEY : ownerKey)
         : (embeddedInRouted ? objectName : standaloneActionOwnerKey(action));
-    // The holder is part of the identity (ADR-0150 D4: the key is `(package,
-    // objectName, name)`): another holder's declaration under the same owner
-    // key and name is a different declaration, never "the invoked one", so a
-    // handler it owns is judged by its gates too.
-    const invokedHolder = handlerOwnerHolder(actionDeclaringPackage(action, obj));
     const invokedIdentity = `${invokedOwnerKey}:${action?.name}`;
+    // The holder is part of the identity (ADR-0150 D4: the key is `(package,
+    // objectName, name)`): a package's declaration under the same owner key
+    // and name as the invoked one is never "the invoked one" unless the
+    // invoked declaration is that package's, so a handler it owns is judged by
+    // its gates too. A package-less declaration under a package's key and
+    // name is read as that package's customization (ADR-0150 D4), the same
+    // item for that package's call, as before.
+    const invokedHolder = handlerOwnerHolder(actionDeclaringPackage(action, obj));
+    const isInvoked = (identity: string, row: HandlerOwnerCandidate): boolean => {
+        if (identity !== invokedIdentity) return false;
+        const holder = handlerOwnerHolder(row.declaringPackage);
+        return holder === invokedHolder || holder === '';
+    };
 
     const { rows: population, planeError } = await collectHandlerOwnerCandidates(deps, requestContext, {
         ql, entryObjectKey: entry.slice(0, entry.indexOf(':')), routedObjectName: objectName, routedObject: obj, envId,
@@ -6720,7 +6729,7 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
     const owners = new Map<string, HandlerOwnerCandidate[]>();
     for (const row of population) {
         const identity = `${row.objectName}:${row.action.name}`;
-        if (identity === invokedIdentity && handlerOwnerHolder(row.declaringPackage) === invokedHolder) continue;
+        if (isInvoked(identity, row)) continue;
         if (!ownsDispatched(row)) continue;
         if (!dispatchesThroughHandlerRegistry(row.action)) continue;
         if (!ownDispatchReaches(row)) continue;

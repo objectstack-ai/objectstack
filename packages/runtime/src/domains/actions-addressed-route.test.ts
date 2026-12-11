@@ -325,8 +325,17 @@ describe('a package\'s standalone action bound to another package\'s object that
     // carries no stamp of its own), and hr ships a standalone `convert` bound
     // to `lead`. The collector keeps both: the key is (package, object, name).
     const lead = () => ({ name: 'lead', _packageId: CRM, fields: { name: { type: 'text' } }, actions: [act('convert', undefined)] });
-    const pair = (hrExtra: Record<string, unknown> = {}) =>
-        dispatcherWith([lead()], [act('convert', HR, { objectName: 'lead', ...hrExtra })]);
+    // Each package binds its own handler for its own declaration: a call
+    // naming a package reaches that package's handler (`app:<id>`), as the
+    // engine's package-scoped listing reports it.
+    const pair = (hrExtra: Record<string, unknown> = {}) => {
+        const fixture = dispatcherWith([lead()], [act('convert', HR, { objectName: 'lead', ...hrExtra })]);
+        const unqualified = fixture.ql.listRegisteredActions;
+        fixture.ql.listRegisteredActions = (options?: { packageId?: string }) => (options?.packageId === undefined
+            ? unqualified()
+            : [{ objectName: 'lead', actionName: 'convert', package: `app:${options.packageId}`, coordinate: options.packageId }]);
+        return fixture;
+    };
 
     it('REST: /actions/crm/lead/convert runs crm\'s, /actions/hr/lead/convert runs hr\'s', async () => {
         const { post, ran } = pair();
