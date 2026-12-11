@@ -200,7 +200,9 @@ An `include` rule takes one of two forms:
   membership that cuts across naming; prefer a name convention when one exists.
 
 `group.package` scopes a rule to one package id (default: the book's own), so a group can
-deliberately gather docs another package ships.
+deliberately gather docs another package ships. Gathering places those docs in the tree; it
+does not decide who reads them: a doc's audience is judged by its own books (see the access
+rules below).
 
 ### The three per-doc keys the spine reads
 
@@ -366,8 +368,8 @@ the resolved groups and entries. Two behaviours follow from that:
   and that is what renders the flat case.
 - **Access is filtered twice.** The book's `audience` gates the whole tree (401 anonymous,
   403 for a missing permission set), and then each entry is filtered by its doc's own
-  effective audience — the union over every book claiming it, defaulting to `'org'` for a
-  doc no book claims. An anonymous reader of a public book therefore never sees a nav
+  effective audience — the union over the doc's own books that claim it, defaulting to
+  `'org'` for a doc no book claims. An anonymous reader of a public book therefore never sees a nav
   entry that would fail on fetch. Orphans in the *Uncategorized* group are deliberately
   excluded from what a book "claims", so an unclaimed doc can never ride a public book out
   of the tenant.
@@ -381,6 +383,17 @@ the resolved groups and entries. Two behaviours follow from that:
   group keyed `uncategorized`, the implicit per-package book) — and a book claims exactly the
   docs its tree places outside every group keyed `uncategorized`. A list narrowed by
   `?package=` or `?names=` lists exactly the docs its by-name reads serve.
+- **A doc's audience is judged by its own books.** A doc's own books are the books of the
+  package that ships it and the environment's own books (bound to no package). Wherever one
+  of them claims the doc, a book of another package does not count toward its audience, even
+  when it places the doc in its tree (a pinned page, a group scoped to that package, an
+  explicit `doc.group`). Where none does, a book of another package may still gate the doc
+  but never makes it `public`: its claim reads as `'org'`, the default the doc already has.
+  A doc bound to no package that a package's book reaches (by pinned page, name or tag rule,
+  or `doc.group`) is judged by the environment's books, so under a package's `public`
+  manual it reads as `'org'`. To change who reads a doc, claim it from a book of its own
+  package or from an environment book; to change a package manual's audience, override that
+  package's own book.
 
 ## Next Steps
 
