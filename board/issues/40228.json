@@ -2,8 +2,8 @@
   "number": 40228,
   "kind": "issue",
   "title": "控制台地址直接打开页面上的声明动作（托管 /organizations?create=1 打开创建组织弹窗）",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ux",
     "domain:cloud",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-07T22:57:48Z",
-  "updated_at": "2026-12-08T20:24:59Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T17:46:41Z",
+  "closed_at": "2026-12-11T17:45:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 12,
+  "comments": 14,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40228",
   "body": "repo:cloud@os-warren · os-warren · session_01JQwxbW36TXLwwAEByLUJLJ\n\nFiling gate: **scope split from a card in flight** · Source: objectstack#40181 card thread (zone rc-5533), maintainer's pick list — not dispatched\nDedupe: objectstack `open action from url`, `?action= page`, `create=1 dialog` — none on a console address that opens a page's declared action.\nTopic: objectstack-ai/cloud#5533\n\nRefs #40181\n\n## Problem\nOn a hosted console the legacy `/organizations?create=1` now goes to Cloud's 「我的组织」 page (objectstack#40181), but the create dialog is not open when the person arrives: they have to press 「创建组织」 themselves. #40181's acceptance asks for \"ends with the new create dialog open\".\n\nThe console has no address that opens one of a page's declared actions. The legacy page read its own `?create=1`; the Cloud page is metadata (an `api` action with `params` on a button, cloud `organization-switch.page.ts` `CREATE_ORGANIZATION_ACTION`), and nothing in the console turns a URL into \"open that action's dialog\". The action also carries no `name` an address could point at.\n\n## What is needed (to decide)\n- A console contract: an address on a page route that opens a declared, named action of that page once it has drawn (its param dialog, its confirmation), and nothing when the name is unknown or the action is hidden or not permitted for the person.\n- Its spelling (a reserved query key such as `?action=NAME`, in `urlParams.ts`), whether the key is removed from the address after it opens, and whether only page actions or also object/record actions are reachable.\n- Cloud then names its create action and the hosted organizations row (or #40181's redirect) carries the key for `?create=1`.\n\nThis is a new public console behaviour (an address shape other products will author against), so it is its own card, not a patch on #40181.\n\n## Acceptance criteria\n- [ ] Opening a page address with the key draws the page and opens the named action's dialog once; Back does not reopen it.\n- [ ] An unknown, hidden or not-permitted action name opens nothing and says nothing more than the page.\n- [ ] Hosted: `/organizations?create=1` ends with Cloud's create-organization dialog open.\n\n## Out of scope\n- The redirect itself (objectstack#40181).\n"

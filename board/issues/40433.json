@@ -2,8 +2,8 @@
   "number": 40433,
   "kind": "issue",
   "title": "Skills docs: teach the app navigation url address set (objectstack#40251 follow-up)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ai",
     "documentation",
     "domain:skills",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-08T13:34:37Z",
-  "updated_at": "2026-12-11T13:59:14Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T14:49:56Z",
+  "closed_at": "2026-12-11T14:24:13Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40433",
   "body": "security#2 · os-justin · session_01QSeKYnqnAU5Tga1zHGFhtN\n\n## Skills-docs follow-up\n\nOwed by PR #40251 (`Clause-②: yes (narrowing)`, `Metadata-protocol: narrowed`): its PR body and changeset line read `Skills-docs: follow-up owed — skills/objectstack-ui/rules/navigation.md, skills/objectstack-ui/SKILL.md (Navigation Item Types), skills/objectui/guides/app-composition.md`. Area of the follow-up: domain:skills (`skills/**` is governed).\n\n**What the authoring surface narrowed:** the `url` of a `type: 'url'` navigation item (an app's `navigation`, an area's, a package's `navigationContributions[].items`, nested `children`) accepts only an `http://` or `https://` URL, a `mailto:` address, or an in-app path that starts with a single `/`. Anything else is refused at publish with the admitted set in the message; a stored value outside the set is drawn as no link in every console menu. Upgrade-guide entry: `19.ui-app-nav-url-scheme-set-closed`.\n\n**Owed:**\n- `skills/objectstack-ui/rules/navigation.md`: state the admitted set where url items are taught.\n- `skills/objectstack-ui/SKILL.md` (Navigation Item Types, today \"internal route or external URL\"): name the set.\n- `skills/objectui/guides/app-composition.md` (today calls url \"external\"): say a rooted in-app path is also admitted, and nothing outside the set.\n- Evals that exercise it, per the skills lane's rules.\n\nLands after #40251 merges."

@@ -1,0 +1,31 @@
+{
+  "number": 40933,
+  "kind": "issue",
+  "title": "approval delegation record shows raw user ids as its title (header, toast, activity, phone card) on every member's Out of Office list",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T15:49:47Z",
+  "updated_at": "2026-12-11T16:18:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40933",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\n**What a user hits.** A member opens Account → Out of Office (shipped by #39417, PR #40924) and creates a delegation. The record's header, the create toast, the activity line and the phone card title all read two raw user ids joined by an arrow instead of the two people's names. Every member who sets an out-of-office delegate sees it.\n\n**Where.** `sys_approval_delegation`'s `display_title` is a formula `delegator_id + ' -> ' + delegate_id` (packages/plugins/plugin-approvals/src/sys-approval-delegation.object.ts), which concatenates the lookup ids, not their display names. Screens: /mnt/project-files/card-39417/screenshots-36f082889b/ (05-after-create.png, 09, 11-mine-mobile.png, 17), taken as a stock member at PR #40924 head 36f082889b.\n\n**Ask.** The record title names the two people (the delegator's and delegate's names), in every surface that reads the title; pin it with a test that creates a delegation and reads the served title.\n\n**Re-check.** `grep -n \"display_title\\|delegator_id +\" packages/plugins/plugin-approvals/src/sys-approval-delegation.object.ts`.\n\nFound by: #39417 card thread (os-dev report 7625249359), L1-b ACCEPT 7626073729 on PR #40924.\n\nDedupe words: delegation display_title raw id, approval delegation record title."
+}

@@ -1,0 +1,37 @@
+{
+  "number": 40963,
+  "kind": "pull_request",
+  "title": "fix(console): list deep link opens a dialog or confirmation, like the page address",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ui",
+    "size/xl",
+    "tooling"
+  ],
+  "assignees": [
+    "os-warren"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T16:41:18Z",
+  "updated_at": "2026-12-11T17:45:34Z",
+  "closed_at": "2026-12-11T17:45:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T17:45:32Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40963",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-warren\"} -->\n_Requested by **Warren** · [project thread](https://claude.ai/code/project/chan_01U5RdnAAmkSQmZbqh6FtqZ8?thread=cmsg_01U5RdnAAmkSQmZbqh6FtqZ8EVx2doeYAQq8rkkt329VBs)_\n\nRelated: #40228\n\nClause-②: yes (widening)\nMetadata-protocol: semantic\nSkills-docs: none — skills/** never describe what `runAction` does on arrival; the one mention (skills/objectui/guides/app-composition.md) covers only which targets it combines with, which this PR leaves as it is\n\n## 维护者速读\n\n- 用户能看到什么变化:从导航进入对象列表时,链接点名的操作会打开它的填写框或确认框;不需要填写也不需要确认的操作不再直接执行,列表照常显示。\n- 为什么做:让列表链接与页面地址遵循同一条规则,即地址只负责打开填写框或确认框,不直接执行操作。\n- 出错会怎样:最坏情况是某个导航入口到达后没有自动弹出框,用户需要自己点按钮;撤回本改动即可恢复。\n- 要你做什么:与页面地址那张合并请求(#40345,同一条规则的页面部分)一起合入。\n\n## What changes\n\nThe list deep link (`?runAction=NAME`, which a nav entry's `runAction` writes) now follows the page-address rule: an address opens a dialog or a confirmation, it never runs an action directly.\n\n- **`@object-ui/components`**: the `autoTrigger` flag that `action:button`, `action:icon` and `action:menu` consume opens only. Each renderer builds the payload a click would hand to `execute` and executes it only when `addressOpens` (new, `renderers/action/auto-trigger.ts`) answers true for that exact payload. `addressOpens` asks core's `asksBeforeRunning`, and counts the param dialog only when the runner has a param collection handler to show it; without one `execute` dispatches the action with what it carries, so only a confirmation counts there. A host `onClick` callback is never called from the flag. A disabled or hidden action opens nothing. When a link names an action that opens nothing, a development build writes one `console.warn` (`runAction \"NAME\" opens nothing: ...`). A click is unchanged.\n- **`@object-ui/core`**: `asksBeforeRunning(action)` and the two `ActionRunner.ts` hunks that use it are byte-identical to #40345, so the two PRs share them. This PR adds one more, separate hunk: `ActionRunner.hasParamCollectionHandler()`, a read-only accessor beside `setParamCollectionHandler`. `git merge-tree --write-tree` of this head with #40345's head is clean.\n- **`@object-ui/app-shell`**: the list toolbar and `useNavRunAction` docs say the address opens; the environment list's create link is unchanged in what a person sees (the create action asks for a name, so its dialog opens as before).\n- **`@objectstack/spec`, `@object-ui/types`, docs**: the nav `runAction` TSDoc and `.describe` now say it opens the action's dialog or confirmation on arrival (`packages/spec/src/ui/app.zod.ts`, `ui/packages/types/src/zod/app.zod.ts`, `ui/packages/types/src/app.ts`, `content/docs/ui/apps.mdx`, `content/docs/ui/actions.mdx`); `content/docs/references/ui/app.mdx` is regenerated with `gen:docs`.\n- Changeset: `minor` on core, components, app-shell, types and spec (a `semantic` kind takes at least `minor`).\n\nThis lands together with #40345 (the page half of the same rule).\n\nRead first:\n1. `ui/packages/components/src/renderers/action/auto-trigger.ts`: `addressOpens`, the one test all three renderers use.\n2. `ui/packages/components/src/renderers/action/action-menu.tsx`: `handleExecute` in its `fromAddress` mode, and the disabled verdict handed to `useAutoTriggerOnce`.\n3. `ui/packages/core/src/actions/ActionRunner.ts`: the shared hunks with #40345, plus `hasParamCollectionHandler`.\n\nTwo-minute check: `cd ui && pnpm exec vitest run packages/components/src/renderers/action/__tests__/auto-trigger-opens-only.test.tsx` shows 34 passed across `action:button`, `action:icon` and `action:menu`.\n\n## Tests\n\nAll at head `a844eb8972a`.\n\n<details><summary>Affected ui suites</summary>\n\n`cd ui && pnpm exec vitest run --maxWorkers=2 packages/components/src/renderers/action packages/core/src/actions packages/app-shell/src/hooks packages/app-shell/src/environment packages/app-shell/src/views/ObjectView.headerFold-12705.test.tsx`: `Test Files 219 passed (219)`, `Tests 2669 passed (2669)`.\n\nNew rows in `auto-trigger-opens-only.test.tsx`, each on all three renderers: with no param collection handler, an action with params opens nothing and is not run; with no handler, params plus `confirmText` opens the confirmation; an action that asks nothing writes the development `console.warn`.\n\nReverse check: with the handler test in `addressOpens` replaced by `true`, the file reports `Tests 3 failed | 31 passed (34)` (the no-handler row on each renderer); restored, 34 passed.\n</details>\n\n<details><summary>Type-check and lint</summary>\n\n`pnpm --filter @object-ui/core --filter @object-ui/components --filter @object-ui/app-shell --filter @object-ui/types run type-check`: exit 0 (each package `type-check: Done`, including the test tsconfigs).\n\n`cd ui && pnpm exec eslint` over the 27 changed ui `.ts`/`.tsx` files: `0 errors, 106 warnings` (warnings are existing `no-explicit-any`).\n</details>\n\n<details><summary>Spec</summary>\n\n`pnpm --filter @objectstack/spec build` (with declarations), then `check:generated`: `All 14 generated artifacts are up to date`. `pnpm --filter @objectstack/spec exec vitest run src/ui/`: `Test Files 202 passed (202)`, `Tests 7110 passed (7110)`.\n</details>\n\n<details><summary>Derived gate families</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 119 commands for this change set; all 119 exited 0. `--ran` reconciliation: `119 derived famil(ies) accounted for — 119 run, 0 NOT-MEASURED (a DERIVED zero — all 119 recorded an exit code and none of them is 3)`.\n</details>\n\n## Acceptance notes\n\n- Wording left as it is, outside this PR's listed scope: the `runAction` plus `recordId` refusal message in `packages/spec/src/ui/app.zod.ts` still says \"the auto-run fires on the object's LIST surface\" (a published error message), a code comment in `packages/spec/src/stack.zod.ts` says \"Deep-link auto-run\", and the liveness note in `packages/spec/liveness/app.json` quotes the original \"navigate = run action\" name.\n- The page half (#40345) counts the param dialog as asking without checking for a handler; its comment says the console's page route provides one. This PR's accessor lets either half check it.\n- An author who relied on a nav entry running an action that asks nothing now gets the list with nothing opened; giving the action a `confirmText` or its `params` restores a link that lands on it. The changeset says so.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01JQwxbaECoSjckwkB1YXMTu\n"
+}

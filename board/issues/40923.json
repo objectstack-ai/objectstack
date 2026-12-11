@@ -1,0 +1,37 @@
+{
+  "number": 40923,
+  "kind": "issue",
+  "title": "API key policy anchor follow-ups after PR #40866: docs note, real-driver race pin, reserved-prefix check",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "enhancement",
+    "priority:p3"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T15:20:17Z",
+  "updated_at": "2026-12-11T19:26:21Z",
+  "closed_at": "2026-12-11T19:25:04Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40923",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ② review follow-up with a named location (L2 7623844292 N2 and N4, and delta 7625024043 on PR #40866). Grade: p3.\n\n## 维护者速读\n- 是什么：PR #40866（API 密钥策略起始日）的几条小尾巴：文档和注释没同步，并发测试只跑在替身存储上，保留前缀的检查补一处。\n- 要你做什么：无。\n\n## Items\n1. N2: ADR-0131 D7 and three code comments still describe the old anchor behaviour. Add a note plus one ADR revisions row, then update the comments.\n2. N4 (rest):\n   - Pin two concurrent first-boot writers through a real SQL driver, not only the store double.\n   - Pin the declared-date arm: the served default equals the recorded date.\n3. The reserved `internal:` namespace check in `registerManifest` should compare the prefix case-insensitively, with a pin. Hardening only: manifests come from in-process code."
+}

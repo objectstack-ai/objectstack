@@ -1,0 +1,36 @@
+{
+  "number": 40965,
+  "kind": "pull_request",
+  "title": "ci: retire the v18 to v19 upgrade-source gate at 19.0.0 GA",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "ci/cd",
+    "dependencies",
+    "documentation",
+    "pm:awaiting-merge",
+    "size/xl",
+    "skip-changeset",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T16:48:07Z",
+  "updated_at": "2026-12-11T19:03:38Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40965",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DBkY3tdfWJFBebem11ZWgJ8)_\nCloses #39245\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：这是内部 CI 的清理，撤掉每天跑的「从 18.6 升级到 19」检查流程及其测试数据。\n- 为什么做：按你在 PR 39150 上的原话「19 正式版后撤掉」，19.0.0 已于 12 月 10 日正式发布。\n- 出错会怎样：最坏是少了一道 18 到 19 的升级回归检查；18.0 旧库升级检查（upgrade-harness-optin）和新项目脚手架检查（scaffold-e2e）保留不动，但此后 CI 不再走 18→19 的源码迁移，整个改动可直接回退。\n- 要你做什么：需要你批准后合并（工作流改动，人合档）。\n\n## What changes\n\nRetires the v18 to v19 upgrade-source gate, as ruled at 19.0.0 GA:\n\n- deletes `.github/workflows/upgrade-source-gate.yml` (workflow name \"Upgrade Source Gate\", daily schedule plus paths-filtered PR/push trigger);\n- deletes `packages/qa/upgrade-source/` whole (41 tracked files: `run.mjs`, `generate-fixture-db.mjs`, `README.md`, `fixture-18.6.0/`, `fixture-db-18.6.0/`, `helper-wiring/`). The directory has no `package.json` at its root, so it was never a pnpm workspace member and the lockfile does not change;\n- `scripts/pm/dispatch-gates.self-test.mjs`: drops the workflow's `no-check-families` row (and its \"Twelfth row\" comment) from the live marker census, and moves the census's two count pins with it (the \"twelve declarations\" title and `liveMarkerCensus.length === 12`, now eleven / 11).\n\nNot touched, per the ruling: `upgrade-harness-optin.yml` and `scaffold-e2e.yml`, and everything else that boots an 18.x database.\n\nRuling (maintainer, PR #39150 comment 7365109203), verbatim:\n\n> 现在每天跑，19 正式版后撤掉\n\n## Why\n\nThe gate existed to prove an 18.6.0 project and database upgrade cleanly to the 19 line until 19.0.0 shipped. 19.0.0 is npm `latest` since 2026-12-10, so the ruled retirement point has passed.\n\n## Tests\n\n<details><summary>Reader census at base f740ce09 (outside the deleted directory)</summary>\n\n`git grep -n -I` for `upgrade-source`, `Upgrade Source Gate`, `fixture-18.6.0`, `fixture-db-18.6.0`, `qa/upgrade-source`, and case-insensitive `upgrade[-_ ]?source`: the only readers were the workflow itself and the one self-test row. The one other case-insensitive hit, `docs/qa/platform-checklist/areas/cli.json`, is prose about an unrelated fixture (the 18.0.0-next.5 upgrade-harness database) using the words \"upgrade source\", not a reader of this gate. No mention in `pnpm-workspace.yaml` beyond the generic `packages/qa/*` glob, `pnpm-lock.yaml`, `turbo.json`, `eslint.config.mjs`, `.gitattributes` or `.github/CODEOWNERS`. `scripts/check-required-contexts.mjs` does not name the check (it was never a required context). After the change, `git grep -l -i \"upgrade.source\"` returns only that `cli.json` prose.\n\n</details>\n\n<details><summary>dispatch-gates self-test, full battery (both tiers), at 8d8031b8</summary>\n\n`node scripts/pm/dispatch-gates.mjs --self-test` under the shared verify lock:\n\n```\n✓ the live tree carries the eleven declarations measured for this census, and no others (...)\n✓ every live reason on those markers ENDS on its own marker line (cut: none)\ndispatch-gates self-test tiers: fast 3084 case(s) in 394.3s · slow 315 case(s) in 1044.6s.\n✓ dispatch-gates self-test: 3399 cases pass.\nos-verify-lock: VERDICT command-exit 0\n```\n\n</details>\n\n<details><summary>Derived local gates at 8d8031b8</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 122 families for this diff; all 122 were run, each exit code captured before any pipe. 116 exited 0. Six are NOT MEASURED locally and left to CI: `check:dts-closure`, `check:dual-build-cjs-loads`, `check:i18n-coverage`, `check:lean-entry-closure`, `check:sourcemap-no-sources-content` (each exit 3, its own \"build first, nothing was measured\" refusal; this diff touches no package), and `check:pm-dispatch-gates` (killed by a 400 s per-command cap, no verdict). `--ran` reconciliation: \"122 derived famil(ies) accounted for — 116 run, 6 NOT-MEASURED\". `check-plugin-teardown-shape --self-test` first refused on the shallow clone and passed (48 cases) after fetching its pinned fixture commit.\n\n</details>\n\nNo ablation: workflow, script and deletion only. No changeset: nothing published moves (the deleted directory is not a package, the rest is CI and `scripts/pm/`), so this carries `skip-changeset`.\n\n## Acceptance notes\n\n- The diff is about 3,100 deleted lines, almost all fixture files; the only hand-written edit is the 9-line self-test change.\n- Removing the workflow also removes its check run name; no ruleset or required-context list referenced it.\n\n## Verification\n\nRead first: `scripts/pm/dispatch-gates.self-test.mjs` (the census row and both count pins, around line 9655), then the deleted workflow for its trigger list.\n\nTwo-minute check: `git grep -n -i \"upgrade-source\"` on this branch prints nothing.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cwLexx45tzcm43Pde7\n\n<!-- signed: domain:devx#39245 · os-elon-musk · session_016WV4cwLexx45tzcm43Pde7 -->\n"
+}

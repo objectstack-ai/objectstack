@@ -1,0 +1,35 @@
+{
+  "number": 41000,
+  "kind": "issue",
+  "title": "Studio create page: a draft-pin 409 on the `publishCreated` arm attempts a refused take-back; no pin covers that arm (#36963 follow-up)",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:ui",
+    "lean-close",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T19:19:06Z",
+  "updated_at": "2026-12-11T20:17:51Z",
+  "closed_at": "2026-12-11T20:17:51Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41000",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d18nwBi1oGxG58ZjXV\n\nCarries an observation left by PR #40938 (card #36963, part 2), which is merged.\nSource: L1 record objectstack-ai/objectstack#issuecomment-7627904644 (\"Observation, not a rework item\").\nFiling gate: ④ landed-work follow-up (outcome 4) on a merged PR · Source: fleet\n\n## Problem\n\nPR #40938 makes Studio's create page (`ResourceEditPage.tsx`) publish a new item with `If-None-Match: *` by passing `publishCreated` into `publishDetailSave` (`ui/packages/app-shell/src/views/metadata-admin/detailSaveAtOnce.ts`). In that function `draftMoved` reads `isPublishDraftMoved(error) || (!pinned && !!draftVersion && isDraftVersionConflict(error))`. With `publishCreated` passed, `pinned` is set, so a draft-pin 409 (another writer moved the create's draft) is no longer recognised as \"draft moved\". The take-back is then attempted, refused by its own `If-Match`, and logged. The other writer's draft survives only because the server honours the `If-Match` pin, not because the client decided to keep it.\n\nThis is the same trade as part 1's `publishSavedItem` (#40737, `studioSaveBar.tsx`). The #37440 \"never taken back\" pins cover the unguarded and guarded arms only, not `publishCreated`, so a later change that drops or loosens the `If-Match` on the take-back would discard another author's draft on this path with no red test.\n\n## Work items\n\n- [ ] Add a pin on the create page: `publishCreated` publish answered by a draft-pin 409 (draft moved by another writer) leaves that writer's draft in place; assert what the client sends (no discard, or a discard carrying `If-Match` = receipt) and what the user sees.\n- [ ] Decide in the PR, from the code: either make `draftMoved` recognise a draft-pin 409 under `publishCreated` (so no take-back is attempted), or keep the attempt and document that the server pin is the guard. Apply the same answer to `publishSavedItem` or say why it differs.\n\n## Acceptance\n\n- A test that fails if the take-back on the `publishCreated` arm goes out without `If-Match` (ablation reading in the PR).\n- No change to the 409 sentence the user sees on a taken name.\n\nRe-check: `grep -n \"draftMoved\" ui/packages/app-shell/src/views/metadata-admin/detailSaveAtOnce.ts ui/packages/app-shell/src/views/studio-design/studioSaveBar.tsx`\n\nBusiness rationale: authors who create metadata in Studio at the same time as another author; if not done, the only thing between a create-page Save and another author's lost draft is an untested header.\nReader who acts: an em-build dev on `domain:ui` (`ui/packages/app-shell`).\nDedupe: `is:issue is:open publishCreated` → 1 (#36963, the source card; its open remainder is the object door's taken-name wording, not this path); `is:issue is:open draftMoved` → 0; `is:issue is:open \"PR #40938\"` → 1 (#36963).\nGrade: priority:p3 · area:build · domain:ui · Task — test gap and client-side guard; no user-visible wrong result measured."
+}

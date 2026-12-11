@@ -1,0 +1,33 @@
+{
+  "number": 40960,
+  "kind": "issue",
+  "title": "A record action whose outcome is a failure still shows a green success toast (outcomeMessages have no tone)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T16:39:59Z",
+  "updated_at": "2026-12-11T19:37:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40960",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFound while building #40711 (webhook \"Send test\", PR #40931), recorded in its Acceptance notes and L1-b ACCEPT 7627343310.\n\n## What a user meets\nAn action that answers a named outcome gets its text from `outcomeMessages`, and ActionRunner always renders that text in the SUCCESS toast (`ui/packages/core/src/actions/ActionRunner.ts`, `composeSuccessMessage` ~:2149, read by `handlePostExecution`). So the webhook test's \"Test not delivered … Reason: HTTP 500\" and \"… EGRESS_REFUSED\" show green with a check mark. Shots: `/mnt/project-files/card-40711/screenshots/` desktop-http500-toast, desktop-refused-toast, mobile-refused-toast (on PR #40931's head).\n\nThe action schema declares no tone per outcome, so the runner cannot tell a failure outcome from a success one.\n\n## Owed\nThe dev reads the outcome contract first (the action schema's `outcomeMessages` in `packages/spec` and every action on main that declares one) and reports which shape fits: the outcome result carrying its own tone, or a tone declared beside each outcome message. A new authorable key is a public surface: if that is the only fit, the card comes back to the seat for a decision before any build.\n\nAcceptance: a failure outcome renders as a failure toast (not green, no check mark); success outcomes unchanged; the webhook test's not-delivered outcome is the live example.\n\nRe-check: `git grep -n \"outcomeMessages\" -- packages/spec/src ui/packages/core/src`\nResponsibility: platform code in objectstack (ActionRunner, action schema) · no platform path covers it · every user who presses an action whose outcome can fail; first live case is the webhook test (#40711)\nDedupe: searched open issues for `outcomeMessages`, `composeSuccessMessage`, `success toast tone` — none."
+}

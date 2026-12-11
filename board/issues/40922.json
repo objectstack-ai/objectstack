@@ -1,0 +1,32 @@
+{
+  "number": 40922,
+  "kind": "issue",
+  "title": "Account: let a user see and end their own sessions (session id in the request context)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "enhancement",
+    "needs-user-decision",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T15:18:25Z",
+  "updated_at": "2026-12-11T17:17:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40922",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ② review follow-up with a named location (#40303 item 2, zone ux round-3 measure `card-40303-pr2/measure.md`). Grade: p3, design card split out of #40303.\n\n## 维护者速读\n- 是什么：用户看不到、也不能结束自己的登录会话。现在请求上下文里没有会话 id，没法标出\"当前这台设备\"。\n- 要你做什么：无（动手前先定方案）。\n\n## What\n#40303 item 2 asks for a user's own sessions view, with the current session marked. That is not a small fix. `ExecutionContext` carries no session id, and there is no `{current_session_id}` token, so neither a list view nor a filter can mark or exclude the current session.\n\nTwo shapes to choose between before code:\n1. Add the session id to the read context, plus a plugin-auth marker on the user's session rows (\"this device\"), so the existing record views can show it.\n2. Build a dedicated Account → Sessions page backed by plugin-auth, outside the generic record views.\n\n## Done when\n1. A recorded choice of shape.\n2. A signed-in user can see their sessions with the current one marked, and can end any other session.\n3. Pins show that a user sees only their own sessions."
+}

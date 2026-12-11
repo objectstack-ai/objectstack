@@ -1,0 +1,31 @@
+{
+  "number": 40887,
+  "kind": "issue",
+  "title": "Readers of a task's or note's primary record can read the task or note",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-11T14:45:24Z",
+  "updated_at": "2026-12-11T17:24:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40887",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjPQeypjbtkCCsLNdRY\n\nFiling gate: ③ maintainer direct order · Source: topic #35947 — the maintainer, 2026-12-11, asked 「能看客户的人,要不要也能看挂在这个客户上的任务和备忘? 这个是不是不合理？」 and chose 「能看，不设私有开关」 on 「挂了记录的任务和备忘，能看这条记录的人能不能看？」; on a creation-time hint: 「新建时界面上会提示一句。 不需要吧」.\n\nDedupe: `ADR-0139 sys_task` 1 hit (#35947), `relatedLists referenceVia` 2 hits (#35947, #6015); no open card derives task or note read access.\nGrading: `area:data` · Feature · p2 (the topic's grade) · evidence: read from code at `256e4107`, not run.\nParent: #35947. Blocked-by: #40885 (the ADR-0139 amendment), #40886 (the primary record).\n\n## Today\nBoth objects are `sharingModel: 'private'`: a task is read by its creator and its assignee, a note by its creator (`packages/platform-objects/src/work/sharing-rules.ts`; `member_default` in `packages/plugins/plugin-security/src/objects/default-permission-sets.ts`, whose comment states the premise \"Another member reads neither\"). A manager who reads an account would not see the tasks on it.\n\n## Asked\n- In the private read scope of `sys_task` and `sys_note` (`SharingService.buildReadFilter`, `packages/plugins/plugin-sharing/src/sharing-service.ts:831-929`), one more disjunct per parent object P: `object_name = P AND record_id IN ReadableIds(P)`, exactly as the amendment settles it. Read only: edit, delete and the assignee share are unchanged.\n- No row is lost: list, `total`, count and aggregate each stay one statement (no bounded pre-scan like `sys_mail_message`'s). Conformance tests on a large table, and a comment list read through a task (the nested leaf).\n- The parent enumeration and the D5 classification move from `packages/plugins/plugin-audit/src/parent-record-read-gate.ts` to core so plugin-sharing can use them; cycle and D5 exclusions are checked at boot.\n- A deleted or unreadable target makes the disjunct false, so the row falls back to creator and assignee.\n- MCP, AI, search and analytics read through the same filter (`packages/plugins/plugin-security/src/security-plugin-read-filter.ts:94`); one test per surface.\n- First step, before the rest: prove a cycle cannot turn every task read into an error (a task pointing at a note, a note at a task, an app's `controlled_by_parent` detail mastered by `sys_task`).\n- Update the `member_default` comment and `task-note-objects-36942.test.ts`, whose premise this changes.\n\n## Business reason\n「能看，不设私有开关」 — follow-ups on a customer are team knowledge; a manager who opens the account sees them, as in every CRM the topic compared.\n\nReader: the `domain:server` lane seat (plugin-sharing, core), after the amendment merges."
+}

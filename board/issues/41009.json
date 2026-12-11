@@ -1,0 +1,31 @@
+{
+  "number": 41009,
+  "kind": "issue",
+  "title": "docs/releases-maintenance: name the first-shipped census in the post-publish refresh step (#38277 follow-up, L2 N6)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:devx",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T19:24:14Z",
+  "updated_at": "2026-12-11T19:24:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41009",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d18nwBi1oGxG58ZjXV\n\nCarries a nit PR #40926 (card #38277, PR 1 of 2) routed to the seat.\nSource: contract review objectstack-ai/objectstack#issuecomment-7628065926 on PR #40926 (N6, escalated to the seat); dev report objectstack-ai/objectstack#issuecomment-7631468849 on #38277 (`out_of_scope_findings[1]`: \"the new first-shipped census has no release-step carrier … One sentence there, or a card\").\nFiling gate: ④ landed-work follow-up (outcome 4) · Source: fleet\n\nBlocked-by: #40926\n\n## Problem\n\nPR #40926 adds a second hand-run census, `packages/spec/src/migrations/first-shipped.census.json`, built by `build-first-shipped-census.ts` and meant to be re-run after each stable `@objectstack/spec` publish, like the retired-after census. The release runbook names only the retired-after census for that step (`docs/releases-maintenance.md:334`), so nobody doing a release is told to refresh the new one. The PR's reading: a stale census errs toward replaying more upgrade notes, never fewer, so the cost is noisier `os migrate meta --from N.m` output, not missed notes.\n\n## Work items\n\n- [ ] In `docs/releases-maintenance.md` (the \"After a stable `@objectstack/spec` publish\" paragraph), name the first-shipped census beside the retired-after one: the command (`pnpm --filter @objectstack/spec exec tsx scripts/build-first-shipped-census.ts`, `NODE_USE_ENV_PROXY=1` behind a proxy), its `--check` mode, the file it rewrites, and the consequence of skipping it.\n- [ ] Use the command and path as merged from PR #40926 (read at head `d2f44d91fe`).\n\n## Acceptance\n\n- The post-publish step names both censuses and both commands, and each is true of `main`.\n\nRe-check: `grep -n \"first-shipped\" docs/releases-maintenance.md` (zero hits today).\n\nBusiness rationale: release operators; without the line, the new census goes stale after the next publish and upgrades from an early minor are shown notes they already had.\nReader who acts: the release lane or an em-build dev after PR #40926 merges.\nDedupe: `is:issue is:open first-shipped census` → 6 (#38277 source card; #40945 governed half, which covers ADR-0087 and the upgrade skill, not the runbook; #33529 unrelated; seat posts); `is:issue is:open \"PR #40926\"` → 3.\nGrade: priority:p3 · area:build · domain:devx · Task — runbook text."
+}

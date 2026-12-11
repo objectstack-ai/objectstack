@@ -1,0 +1,36 @@
+{
+  "number": 40938,
+  "kind": "pull_request",
+  "title": "fix(app-shell): Studio's create page publishes with If-None-Match, so a same-name item published in the window is not replaced (#36963)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T15:59:20Z",
+  "updated_at": "2026-12-11T18:41:17Z",
+  "closed_at": "2026-12-11T18:41:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T18:41:15Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40938",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DLS8kenVtyT1k78PHDZ7B44)_\n\nPart of #36963 — this PR covers the metadata area's generic create page (`ResourceEditPage.tsx`), where a new permission set is now created, and every other type created there. The object door's taken-name wording (`MetadataListCreateDialog.tsx`, which already publishes with `publishCreated` but shows a publish refusal as the door's wire text) stays on the card: it is outside this claim's file surface.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在元数据创建页新建权限集等条目时：如果别人刚好抢先在同一软件包里发布了同名条目，现在会提示名称已被占用并停在创建表单上，不再悄悄用新条目覆盖对方的条目。\n- 属于 Studio 各创建入口的同名保护收尾：应用入口上一轮已补上，这一轮补通用创建页。\n- 如果改错了，最坏情况是没人争用时新建也被拒，作者会看到“名称已被占用”的提示；本改动可以直接撤回。\n- 无。\n\n## What changes\n\n- `ResourceEditPage.tsx`, `doSave`: a create's publish now passes `publishCreated` instead of no pin, so it sends `If-None-Match: *` beside the existing draft pin (`draftVersion`, the create's draft-write receipt). An item another writer published under the same name in the same package, between the create's draft write and its publish, is refused `409 METADATA_CONFLICT` instead of replaced. `publishDetailSave` takes back the create's own draft, with the discard pinned to the same receipt (`If-Match`).\n- The same function: a create's publish refused `409 METADATA_CONFLICT` (classified by code through `isDraftVersionConflict`, never by prose) is said in the translated taken-name sentence (`createTakenSentence`), naming the holder's label as `findTakenIdentifier` reads it in that package, the same sentence the draft write's own refusal shows. Any other publish refusal goes to the refusal strip as before.\n- Edits (not creates) are unchanged: they still pass `publishPinned`.\n\nThis line serves every type created through the generic create page, not only permission sets.\n\n<details><summary>Read first (risk order)</summary>\n\n1. `ui/packages/app-shell/src/views/metadata-admin/ResourceEditPage.tsx`: the `createMode ? publishCreated : publishPinned` argument, and the new `createMode && isDraftVersionConflict(live.error)` branch in the refused-publish path. The risky hunk is the second one: a draft-pin refusal (another writer changed the create's draft) is also told as a taken name, as part 1 does.\n2. `ui/packages/app-shell/src/views/metadata-admin/ResourceEditPage.createFirstWritePin-11773.test.tsx`: the publish and draft-discard doubles added to the shared harness, and the new top-level describe.\n\n</details>\n\n## Tests\n\n<details><summary>Targeted suites: 19 files, 105 tests, pass</summary>\n\nEvery `ResourceEditPage.*.test.tsx` that exercises `createMode`, plus `ResourceEditPage.publishPackageBinding.test.tsx` and `detailSaveAtOnce-37440.test.ts`, run from `ui/` with `vitest run --maxWorkers=2`: `Test Files 19 passed (19)`, `Tests 105 passed (105)`. Ten more suites that render the create page from elsewhere (Studio area, console routes, schema forms): `Test Files 10 passed (10)`, `Tests 242 passed (242)`.\n\nNew pins (shared harness `ResourceEditPage.createFirstWritePin-11773.test.tsx`, new top-level describe):\n- PIN: another writer publishes `new_guide` in the same package after the create's draft write. The create is refused with the taken-name sentence naming their label, their item stays live, the publish carried `If-None-Match: *` and `draftVersion` set to the receipt and was answered 409, the create's draft was taken back with `If-Match` set to the receipt, and the page stays on the create form.\n- CONTROL: with no write in the window the publish carries both pins and the item lands live.\n\nUpdated pin: `ResourceEditPage.saveAtOnce-36902.test.tsx`'s create happy path now expects the publish's `If-None-Match` to be `*` (it was `null`). Its existing 422 case stays green: a non-conflict publish refusal still reaches the refusal strip.\n\n</details>\n\n<details><summary>Ablation (ablation-replace, anchor 1 to 0, restored blob equal to HEAD)</summary>\n\n- `createMode ? publishCreated : publishPinned` replaced by the old `createMode ? undefined : publishPinned`: `2 failed | 6 passed`. The PIN failed because the create published over the other writer's item and navigated to it; the CONTROL failed because the header was missing.\n- The taken-name branch disabled: `1 failed | 7 passed`, the PIN failed (no taken-name sentence).\n\n</details>\n\n## Acceptance notes\n\n- The object door (`MetadataListCreateDialog.tsx`) already sends `If-None-Match: *` on its publish, but shows a publish refusal through `plainRefusal`, the door's wire text, not the taken-name sentence the card asks for. Outside this claim's file surface; it stays on #36963.\n\n## Verification\n\nTwo-minute check: run `pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/ResourceEditPage.createFirstWritePin-11773.test.tsx` from the repository root; expect `Tests 8 passed (8)`, including the two cases under \"a create's publish sends If-None-Match\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1abisz9NvuRwKqwRc\n\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1abisz9NvuRwKqwRc\n"
+}

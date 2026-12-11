@@ -1,0 +1,31 @@
+{
+  "number": 40961,
+  "kind": "issue",
+  "title": "webhooks redeliver: the 500 answer carries a fixed message, never the thrown error text (align with the test-send door)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T16:40:38Z",
+  "updated_at": "2026-12-11T19:27:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40961",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nRule: a webhook door's 500 answer carries a fixed `INTERNAL_ERROR` sentence; the cause goes only to the server log. The test-send door in PR #40931 (#40711) follows this rule; the existing redeliver door answers its 500 with the thrown error's own text. The hosted dispatcher domain already answers a fixed message, so only the self-hosted raw mount differs.\n\nOwed: redeliver's catch answers the fixed message and keeps `ctx.logger.error` as is; a test pins the rule (a thrown error whose message holds a marker string → the 500 body does not contain it). No other behaviour changes.\n\nRe-check: `git grep -n \"err?.message\" -- packages/plugins/plugin-webhooks/src`\nResponsibility: platform code in objectstack (plugin-webhooks) · the hosted domain already sanitises; the self-hosted mount does not · webhook administrators on self-hosted installs\nBlocked-by: #40931 (reuse the test door's helper rather than a second copy)"
+}

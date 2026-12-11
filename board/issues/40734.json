@@ -14,18 +14,20 @@
     "area:workflow",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-11T03:08:47Z",
-  "updated_at": "2026-12-11T06:50:36Z",
+  "updated_at": "2026-12-11T16:55:31Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40734",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① message text out of step with the runtime, named locations (L2 7608370552 N1, N3, N4 on PR #40699, #40542). Grade: p3 — the refusals are right; only the explanatory sentence is inaccurate at some sites.\n\n## 维护者速读\n- 是什么：#40542 之后的几条报错说明，在部分位置描述的运行时后果不准(比如显示位置其实走回退值，不是「变成 null」)。\n- 为什么：作者照说明理解后果会理解错，不影响拒绝本身。\n- 要你做什么：无。\n\n## Defect\nAfter PR #40699 (`date-number-ordering` / date-arithmetic record arms in `packages/formula/src/validate.ts` and the ADR-0087 entry):\n- N1: at display sites (visibility, readonly, cell formatting) the message says the source \"silently evaluates to null\", but the renderer takes its fallback there.\n- N3: date arithmetic with a number field at a sharing rule says \"the field evaluates to null\"; at a filter-compiled site that is not what happens.\n- N4: the ADR-0087 entry's \"already refused there\" means `os validate` only (the sharing-rule lint is CLI_ONLY), not the publish door.\n\n## Expected\n- [ ] Each message names the per-site consequence truthfully (fallback at display sites; filter-compiled wording at sharing rules), with the pins updated.\n- [ ] The entry sentence says `os validate` explicitly.\n\nBlocked-by: #40699\n\nRe-check: `grep -n \"silently evaluates to null\\|evaluates to null\" packages/formula/src/validate.ts`"

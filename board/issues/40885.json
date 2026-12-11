@@ -1,0 +1,33 @@
+{
+  "number": 40885,
+  "kind": "issue",
+  "title": "ADR-0139 amendment: a task's or note's read access derived from its primary record",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:spec",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-11T14:42:41Z",
+  "updated_at": "2026-12-11T17:15:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40885",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjPQeypjbtkCCsLNdRY\n\nFiling gate: ③ maintainer direct order · Source: topic #35947 — the maintainer, 2026-12-11, asked 「能看客户的人,要不要也能看挂在这个客户上的任务和备忘? 这个是不是不合理？」 and chose 「能看，不设私有开关」 on 「挂了记录的任务和备忘，能看这条记录的人能不能看？」; on a creation-time hint: 「新建时界面上会提示一句。 不需要吧」.\n\nDedupe: `ADR-0139 sys_task` 1 hit (#35947, the parent), `relatedLists referenceVia` 2 hits (#35947, #6015 seat card); no open card amends ADR-0139 for tasks or notes.\nGrading: `area:data` · Feature · p2 (the topic's grade) · evidence: read from code at `256e4107`, not run.\nParent: #35947. Blocks: the read-derivation card filed with it.\n\n## Ruling this records\nA task or note whose primary record (`object_name` + `record_id`, the pointer card filed with this one) names a record is READABLE by anyone who can read that record. Edit stays where it is today: a task's creator (`owner_id`) and assignee (`sys_task_assignee` share), a note's creator. A task or note with no primary record stays private. There is no per-row private switch and no creation-time hint.\n\nThe 2026-11-24 ruling 「任务和备忘并不应该影响原始记录的权限。」 stands literally: attaching changes nobody's access to the record. Its restatement on #35947 (\"linking neither grants nor derives access\") is narrowed: no grant, derived READ allowed.\n\n## Why an ADR amendment\n- No `sharingModel` value covers it: the enum is `private | public_read | public_read_write | controlled_by_parent` (`packages/spec/src/data/object.zod.ts:5289`); `controlled_by_parent` needs exactly one `master_detail`, derives write too, and has no \"creator or assignee OR parent\" union.\n- No sharing rule can express it: recipients are `user | team | position | unit_and_subordinates | business_unit | queue | field` (`packages/spec/src/security/sharing.zod.ts:138-146`); \"whoever can read record R\" is none of them.\n- The fit is ADR-0139's `ReadableIds` leaf as one more disjunct in the private read scope (`SharingService.buildReadFilter`, `packages/plugins/plugin-sharing/src/sharing-service.ts:831-929`), with an existing precedent of a leaf inside an `$or` (`packages/plugins/plugin-security/src/security-plugin-cbp-read-filter.ts:167`). It would be the eighth consumer and the first that WIDENS a private scope; the seven before narrow.\n\n## Asked\nAn add-only amendment note to ADR-0139 that registers this consumer and settles:\n1. where the disjunct lives (the sharing layer, never an object read middleware: a middleware would make `sys_task` a narrowed parent under D5 and send comments, attachments and activity on tasks to the bounded probe);\n2. cycle exclusion: `sys_task`, `sys_note`, and any object whose read scope returns to them, are never enumerated as parents (`composeReadableIdsChain` refuses a parent already on the chain, `packages/objectql/src/engine-readable-ids-permission-formula.ts`), checked at boot;\n3. the two D5 parent classes (federated/external, middleware-narrowed) derive nothing: a task on such a record is read by its creator and assignee only;\n4. drivers that declare no `readableIdsLeaf` (MongoDB, OData): the disjunct is omitted and the object stays private there;\n5. branch bounding: enumerate only parent objects that pointers actually name (or that opt in), not every registered object.\n\nGoverned text: the maintainer merges it. The read-derivation card waits on it.\n\n## Business reason\n「能看客户的人,要不要也能看挂在这个客户上的任务和备忘? 这个是不是不合理？」 — a manager who opens an account must see the follow-ups on it; Salesforce (tasks under \"Controlled by Parent\" or \"Private\"), ContentNote (\"Visible to Anyone With Record Access\"), HubSpot and Dynamics all derive read from the related record.\n\nReader: the `domain:spec` lane seat writes the amendment PR; the maintainer merges."
+}

@@ -1,0 +1,32 @@
+{
+  "number": 40896,
+  "kind": "issue",
+  "title": "label-write: a paused topic epic cannot be restarted — the stateless-write refusal blocks pm:on-hold → active on pm:epic / tracking parents",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "bug",
+    "pm:queue",
+    "priority:p3",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T14:51:55Z",
+  "updated_at": "2026-12-11T15:21:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40896",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ③ maintainer-directed. Ruling-ref: the maintainer in the triage session, 2026-12-11, verbatim: 「开卡修掉」, on triage's report that no door can move a paused topic epic back to active.\nGrading: area:fleet · Bug · p3 · reach: every topic restart (paused epic → active), in both repositories.\nDedupe: `label-write stateless epic on-hold` → none open.\nIf-never-done: nothing customer-visible — but every restart leaves a held label the maintainer must take off by hand, and the board keeps showing the topic as 暂停 until then.\nkept: maintainer-directed — 「开卡修掉」.\n\n## 维护者速读\n- 是什么：暂停的专题卡重开时，写入工具拒绝去掉 `pm:on-hold`。工具要求开着的卡去掉一个状态时必须换上另一个，但进行中的专题卡本来就不带状态。\n- 影响：每次重开专题都要你手动去标签，否则看板一直显示「暂停」。\n- 修法：专题卡和跟踪父单（`pm:epic` / `tracking`）本来就不带状态，这条检查对它们放行。\n- 要你做什么：无。\n\n## What happens (measured 2026-12-11)\nRestarting cloud#3826 on the maintainer's word:\n\n```\nnode scripts/pm/label-write.mjs --repo objectstack-ai/cloud --issue 3826 --add pm:epic --remove pm:on-hold --comment-file …\n② REFUSED — the write takes `pm:on-hold` off an OPEN card and leaves it with NO state — state-machine.md: 「开着的卡离手恒落一态」\n```\n\n`refuseStatelessWrite` (`scripts/pm/label-write.mjs`) is the one predicate behind label-write, `fleet-write/dispatch.mjs` and `close-cards.mjs`. \"No flag lets it through\".\n\nThe rule clashes with the parent-card rule:\n- `seat-lifecycle.md` says 「父单挂 `tracking`+`area:*`,无 pm 状态标签,永不派发」.\n- Every open active epic carries no state. A search on 2026-12-11 found 0 open `pm:epic` cards with `pm:queue`, `pm:blocked` or `pm:dispatched` in either repository.\n- So a held epic (`pm:on-hold` + `Restart-when:`) has no legal exit back to active. The exits the refusal offers (queue, blocked, hold, decision, close) are all wrong for a parent.\n\n## Ask\n1. Exempt a target that carries a parent label (`PARENT_LABELS` in `scripts/pm/card-pick.mjs`: `pm:epic`, `tracking`) from the strip half of `refuseStatelessWrite`. The exemption also applies when the same write adds that label.\n2. Keep the assignee half unchanged.\n3. State the exemption in `state-machine.md` beside 「开着的卡离手恒落一态」: a parent leaves `pm:on-hold` with no state.\n4. Pin the change with self-test rows:\n   - `pm:epic` + `pm:on-hold` → `pm:epic` passes.\n   - A plain card losing its last state is still refused.\n   - A `tracking` parent passes.\n\n## Done when\ncloud#3826's `pm:on-hold` comes off through `label-write.mjs`, and the self-tests above pass.\n\nRelated: cloud#3826 (the restart that measured it; its `pm:on-hold` is still on).\n"
+}

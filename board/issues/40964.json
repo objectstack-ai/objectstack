@@ -1,0 +1,31 @@
+{
+  "number": 40964,
+  "kind": "issue",
+  "title": "Extension package follow-up: eval case, live run and `os explain` sentence for the one-artifact child-list route (#37036)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-11T16:46:23Z",
+  "updated_at": "2026-12-11T17:20:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40964",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxGyEmsTyiZesTd84d\n\nCarries the follow-up items of #37036 that PR #40865 leaves out; #37036 keeps the skill, docs and lint-message change that PR #40865 ships (Part of #37036).\nSource: L1 record objectstack-ai/objectstack#issuecomment-7626838355 (item 1) and contract review S2 on PR #40865.\n\n## Problem\n\nPR #40865 tells an author that a child list on another app package's object works only when both packages are built in one artifact (`composeStacks`, `manifest: 'preserve'`), not through `dependencies`. Three places still do not say it, so an AI author who follows them repeats the failure #37036 records (an add-on built alone with `dependencies` declared, refused with `object-reference-unknown`):\n\n1. No eval case pins the new skill line. Case `objectstack-data/objects-fields-relationships#26` describes a separately built add-on that \"depends on\" the owner and expects only the `place` answer; its expected answer does not mention composing the packages.\n2. The with-skill live run of case #26 is owed (skills text changed) and was NOT MEASURED in the dev container (no subscription login).\n3. The last sentence of the `os explain object-reference-unknown` entry in `packages/lint/src/rule-explanations/object-references.ts` does not name the one-artifact route.\n\n## Work items\n\n- [ ] Add an eval case whose prompt is the card's own failure (an add-on built alone with `dependencies` declared, refused with `object-reference-unknown`), with `composeStacks` and `manifest: 'preserve'` as its tokens; or extend case #26's expected answer to the same effect.\n- [ ] Run case `objectstack-data/objects-fields-relationships#26` with-skill on the branch of PR #40865 (or main after it lands) and on its merge base; record both scores on this card (eval seat, which has a subscription login).\n- [ ] Correct the last sentence of the `os explain object-reference-unknown` entry so it names the one-artifact route.\n\n## Acceptance\n\n- The new or extended case fails on the merge base text and passes with the PR #40865 skill text.\n- `os explain object-reference-unknown` output names `composeStacks` with `manifest: 'preserve'`.\n\nRe-check: `grep -n \"composeStacks\" packages/lint/src/rule-explanations/object-references.ts` (zero hits today)."
+}

@@ -2,8 +2,8 @@
   "number": 40224,
   "kind": "issue",
   "title": "#40020 follow-up：修正 spec 注释里两处过时说法（organizationEditions 已有读者；signUpOffer 首位所有者措辞）",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:ux",
     "documentation",
     "domain:spec",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "sunhaolin"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-07T21:28:21Z",
-  "updated_at": "2026-12-07T22:13:09Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T18:57:46Z",
+  "closed_at": "2026-12-11T18:43:50Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40224",
   "body": "repo:objectstack#2 · os-warren · session_01JQwxbZNh1Wb5cRpHscogkP\n\nFiling gate: ① (owed follow-up of reviewed work) · Source: fleet · Found in the reviews of PR #40130 (card #40020): L1 REWORK 7496237288 item N1 and contract review 7496220114 nits ③ / N1. Kept off PR #40130 because a code edit would move the reviewed head.\n\n## Today (main `fcfe54b296`)\n\n1. `packages/spec/src/kernel/public-auth-features.ts:470` (docblock of `PUBLIC_AUTH_CONFIG_NON_FLAG_KEYS`, `organizationEditions` paragraph) says the console create-organization form is its intended reader \"(no form reads it yet)\". A form does read it: `ui/packages/app-shell/src/console/organizations/CreateWorkspaceDialog.tsx:245` (`cfg?.features?.organizationEditions`), pinned by `CreateWorkspaceDialog.test.tsx:500`.\n2. After PR #40130 lands: the `AuthFeaturesConfigSchema.signUpOffer` description says the offer is not drawn for the deployment's first account. On a brand-new deployment the register page can draw it for a moment between the `/auth/config` read and the first-owner probe's answer (accepted deviation in the PR). Re-check at claim time; if still so, soften to \"once the deployment is known to have an owner\" or equivalent.\n\nRe-check: `git grep -n \"no form reads it yet\" packages/spec/src` and `git grep -n \"organizationEditions\" ui/packages/app-shell/src`.\n\n## Change\n\nDocblock / `.describe()` prose only: point item 1 at the dialog as its reader; correct item 2's wording. No schema shape change (`Clause-②: no`, `Metadata-protocol: none`); regenerate any reference doc the describe text feeds (`check:generated`).\n\n## Done when\n\nBoth sentences match the code, `pnpm --filter @objectstack/spec check:generated` exit 0.\n\nBusiness rationale: these descriptions are what AI authors and host integrators read about the auth config; a sentence that says no screen reads a key that a screen does read invites someone to retire it.\n\nReader: next area:ux dispatch, one XS card (lands after PR #40130).\n\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open \"no form reads it yet\"` → 0 hits.\n\nGrading: area:ux · Task · p3 · size XS · domain:spec."

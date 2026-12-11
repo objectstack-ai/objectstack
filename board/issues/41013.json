@@ -1,0 +1,33 @@
+{
+  "number": 41013,
+  "kind": "pull_request",
+  "title": "feat(rest): the anonymous form doors carry a per-form, per-address limit",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T19:37:02Z",
+  "updated_at": "2026-12-11T20:20:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41013",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs18J1geoumET2FJdyJJ7Pta)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:公开表单的打开与提交两个匿名入口,同一地址对同一张表单在一分钟内超过二十次请求会收到「请求过多」答复并被告知多久后重试;正常填写的访客无感。\n- 为什么做:落实维护者已同意的匿名入口按地址限流规则,替公开表单的拥有者守住匿名入口。\n- 出错会怎样:同一共享出口地址后的大量真实访客可能被暂时挡住一分钟内的多余请求;本改动只加规则,撤回即恢复原状。\n- 要你做什么:无。\n\n## What changes\n\nBoth anonymous form doors (`GET {basePath}/forms/SLUG` and `POST {basePath}/forms/SLUG/submit`, unscoped and `/environments/ENV` bases) carry a built-in, always-on limit for each form and each client address: 20 requests per door per 60-second fixed window (`PUBLIC_FORM_RATE_LIMIT`). Over the limit a door answers `429`, `code: RATE_LIMIT_EXCEEDED`, with `Retry-After` in whole seconds. There is no authorable key and no setting.\n\n- **Where a request counts.** After the slug resolves to an open form, before the door reads, validates or writes anything the caller sent. So a submission the door refuses spends the budget an accepted one does, and a slug that names no open form answers `404` as before without counting.\n- **Whose address.** The platform's one client-address trust rule (`credentialUseClientFor` over the auth service's `resolveClientAddress`), applied by the auth service the request reaches the way `computeExecCtx` reaches it: the environment's kernel, then the single-kernel provider. Forwarded headers count only where the deployment declares a trusted proxy. A request whose address cannot be established counts under one shared key.\n- **Keyed by** door, environment, form slug and address; each door counts on its own.\n\nFiles:\n- `packages/rest/src/public-form-rate-limit.ts`: the counter, the numbers and the `429` answer (a bounded per-process store).\n- `packages/rest/src/form-routes.ts`: one counter per mounted base, consulted by both doors right after the form resolves.\n- `packages/rest/src/rest-server.ts`: one `FormRouteHost` member plus one private method, `resolveFormClientAddress`, and the `credentialUseClientFor` import it needs. Nothing else in the file changes.\n\n**Read first (by risk):**\n1. `packages/rest/src/form-routes.ts`, the `refusedOverLimit` helper and its two call sites (the order relative to body reads).\n2. `packages/rest/src/rest-server.ts`, `resolveFormClientAddress` (which auth service applies the trust rule).\n3. `packages/rest/src/public-form-rate-limit.ts`, `take()` and `makeRoom()` (window reset and store bound).\n\n## Tests\n\nAll at head `81aa779dfe`.\n\n- New: `packages/rest/src/public-form-rate-limit-doors.test.ts`, 7 rule tests through the real `RestServer` routes: each door answers 429 + Retry-After past the limit; a refused submission spends the budget; per-form isolation; per-address isolation; forwarded headers count only where the trust rule believes them; behind a trusted proxy each forwarded client counts on its own.\n- Existing: `packages/rest/src/public-form-rate-limit.test.ts` (the counter on its own).\n\n<details><summary>Reverse verification and ablation (each mutation landed on disk via ablation-replace, then restored to HEAD with an empty diff)</summary>\n\n| Leg | Mutation | Door tests |\n|:--|:--|:--|\n| Limit off (red-before) | the verdict always admits | 7 of 7 red |\n| No address | every request counted under one shared key | 2 red: per-address, trusted proxy; 5 green |\n| Header without the rule | the forwarded header read as the address directly | 1 red: forwarded headers count only where the trust rule believes them; 6 green |\n| Restored | HEAD | 7 of 7 green |\n\n</details>\n\n<details><summary>Package runs</summary>\n\n- `pnpm --filter '@objectstack/rest^...' build` (dependency closure, via os-verify-lock): exit 0\n- `pnpm --filter @objectstack/rest exec vitest run --maxWorkers=2 src/public-form-rate-limit-doors.test.ts src/public-form-rate-limit.test.ts`: 2 files, 16 tests passed\n- `pnpm --filter @objectstack/rest typecheck` (tsc plus `check:test-typecheck`): exit 0\n- `pnpm --filter @objectstack/rest test`: 457 files passed; 9646 tests passed, 351 skipped\n\n</details>\n\n<details><summary>Derived gates</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` at `81aa779dfe`: 78 families. 77 run locally, all exit 0. 1 NOT MEASURED: `check:dual-build-cjs-loads`, which exits 3 with PREREQUISITE NOT MET because it reads every workspace package's `dist/` and only the rest closure was built here. CI runs it. `--ran` reconciliation: 78 derived, 77 run, 1 NOT-MEASURED, 0 UNRUN.\n\n</details>\n\n## Acceptance notes\n\n- The counter is per process. Several server processes behind one balancer each count on their own, the same stated limit as the other per-process counters (ADR-0069 D2).\n- On the unscoped base the key's environment part is the URL's (`undefined`), not the hostname-resolved one. Two environments served on one unscoped base that each publish a form under the same slug share one counter per address there.\n- `test:repo` (the vitest `repo` project) was not run locally. The diff does not edit that project's tests, and CI's `Test Core` runs it.\n\n## Verification\n\n`pnpm --filter @objectstack/rest exec vitest run --maxWorkers=2 src/public-form-rate-limit-doors.test.ts`: expect `Tests  7 passed (7)`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcVL8jMGPyveB9X896v\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcVL8jMGPyveB9X896v -->\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 40900,
+  "kind": "issue",
+  "title": "Marketplace listing and detail text are English-only in a zh-CN console",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "enhancement",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T14:56:23Z",
+  "updated_at": "2026-12-11T15:33:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40900",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ② review follow-up with a named location (PR #40878 for #39802, Acceptance notes item 3). Grade: p3.\n\n## 维护者速读\n- 是什么：中文界面下，应用市场的列表和详情文字只有英文。\n- 要你做什么：无。\n\n## What\nThe marketplace listing and detail text show English in a zh-CN UI. This is catalog content (registry i18n), not console copy. Related: before install, a suggested set shows the package's default-language label (\"CRM User\"); after install, the runtime serves the translated one (「CRM 用户」).\n\n## Done when\n1. The catalog serves listing, detail and suggested-set labels in the viewer's locale when the package ships a translation.\n2. Otherwise it falls back to the default language as today."
+}

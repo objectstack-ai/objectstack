@@ -1,0 +1,37 @@
+{
+  "number": 40897,
+  "kind": "pull_request",
+  "title": "test(service-knowledge): pin the reap guard against the lifecycle timer first reap",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T14:53:59Z",
+  "updated_at": "2026-12-11T17:39:51Z",
+  "closed_at": "2026-12-11T17:39:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T17:39:49Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40897",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D4WjikWeYBL6tkRWpFzpGt7)_\nFixes #39421\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:启动失败前已被取走的知识库同步消息,今后退回队列稍后重试,而不是当作已完成悄悄丢掉。\n- 属于知识库启动窗口的收尾,补上启动失败时消息静默丢失的缺口,并钉住定时清理前已挂好的保护。\n- 只有启动在读取知识库启用状态之前就失败时才会碰到;最坏是该消息重试八次后进入可见、可重放的死信,可直接撤回。\n- 无\n\n## What changes\n\nThis PR carries both halves of the card: N3 (a test pin) and N4 (messages claimed before a failed boot).\n\n**N4: release, not complete.** A knowledge service the runtime composed is read as enabled or held at `kernel:bootstrapped`, and the record-sync worker can take messages before that reading. When the boot fails first, the plugin's teardown calls `stopBuilds`, which wakes the waiting messages with `false`. Before this PR the worker then completed each one as `not-synced`, so it left `sys_job_queue`, and the record was indexed again only at the next reconcile (daily, or never with `reconcile: false`). That contradicts `KnowledgeRecordSyncOutcome`'s own docblock: completed outcomes are the ones a retry cannot change.\n\n- `knowledge-service-record-sync.ts`: when `enablementSettled` resolves `false`, `syncOneMessage` throws a coded ADR-0112 `SERVICE_UNAVAILABLE` (503) refusal, and `syncBatch` answers `{ ok: false, error }` with that refusal for each message. The plugin's existing `failed()` path then hands the queue a failed attempt, so the queue retries the message on its backoff. After `maxAttempts` (8 by default) the message is a dead letter that is visible and can be replayed. `processRecordSync` settles only an answer and `processRecordSyncBatch` settles only `ok` results, so no released message leaves its source's backlog, and nothing counts twice. A normal shutdown is untouched: by then the reading has been taken, so `enablementSettled` returns `undefined`. Inline waiters have no queue to release to, so they keep their current behaviour.\n- Docblocks rewritten to match, with no code change: `KnowledgeService.stopBuilds` and the `enablementWaiters` field in `knowledge-service.ts` (1758 lines, at its facade ceiling of 1758), `enablementSettled` in `knowledge-service-record-sync.ts`, and the comment in the `stopBuilds` body in `knowledge-service-indexing.ts`.\n- `.changeset/39421-knowledge-release-sync-before-failed-boot.md`: a patch for `@objectstack/service-knowledge`.\n\n**N3: test pin (unchanged from the first round).** `boot-window-38479.test.ts` drives a real `LifecycleService` armed in a `start()` registered before the knowledge plugin, with the default `initialDelayMs` (60 s), under fake timers. It pins that nothing reaps before the delay, and that the first scheduled sweep de-indexes `kb:k1` before it deletes row `k1`. `scripts/engine-double-contract.pinned.json` gains one row for that case's delete double. The earlier `kernel:bootstrapped` hook case stays, described as the earliest sweep a host could run.\n\n## Tests\n\n<details><summary>Patch round (head 573e013c): service-knowledge test + typecheck</summary>\n\n- `pnpm --filter @objectstack/service-knowledge test`: Test Files 36 passed (36), Tests 988 passed (988).\n- `pnpm --filter @objectstack/service-knowledge typecheck`: tsc clean; `check:test-typecheck: OK`, 0 errors.\n- The stopped-before-the-reading case in `boot-window-38479.test.ts` now pins three things: `processRecordSync` rejects with `{ code: 'SERVICE_UNAVAILABLE', status: 503 }`, including for a message taken after the stop; a two-message batch answers `ok: false` for each item with that refusal; and an `applyBacklog` spy sees no settle after `flushSyncBacklog`. The held case is the spy's control: its answered messages reach `applyBacklog` with `settled: [undefined, undefined]`.\n</details>\n\n<details><summary>Patch round: ablation of the release (three legs, each restored)</summary>\n\nEach leg ran through `scripts/ablation-replace.mjs` (anchor hit 1 to 0), and each was restored to the HEAD blob `ef8f2857` with `git diff HEAD` empty. The test imports `src/` directly, so no `dist/` leg applies.\n\n1. Per-message path back to `return 'not-synced'`: `AssertionError: promise resolved \"'not-synced'\" instead of rejecting`, Tests 1 failed / 5 passed.\n2. Batch path back to `{ ok: true, outcome: 'not-synced' }`: `AssertionError: expected [ true, true ] to deeply equal [ false, false ]`, Tests 1 failed / 5 passed.\n3. Batch settle filter widened from `result?.ok` to `result`: `expected \"vi.fn()\" to not be called at all, but actually been called 1 times` (`settled: [1, undefined]`), Tests 1 failed / 5 passed.\n</details>\n\n<details><summary>First round (head 7665b8f5): N3</summary>\n\n- Test Files 36 passed (36), Tests 988 passed (988); typecheck clean.\n- Mutation: removing the guard registration from the enablement reading turned the N3 case red (`expected [] to deeply equal [ 'guard kb_article' ]`), restored with `git diff HEAD` empty.\n</details>\n\n## Acceptance notes\n\n- A message released this way costs one attempt per failed boot. Only one that survives 8 consecutive failed boots becomes a dead letter. On its last attempt the plugin's `failed()` also writes the failure to the source's sync state.\n- The N3 pin covers a boot that reaches `kernel:bootstrapped` inside the initial delay. A boot whose start phase to `kernel:bootstrapped` takes longer than 60 s would let the timer's first sweep run before the reading registers the guard. This is an inference from the code, not reproduced on a host, and is left as a note.\n\n## Verification\n\nRead first:\n1. `knowledge-service-record-sync.ts`, the two `enablementSettled(this)) === false` branches in `syncOneMessage` and `syncBatch` (the risk hunk: what the queue is told).\n2. The stopped-before-the-reading case in `boot-window-38479.test.ts`.\n3. `knowledge-service.ts`, the `stopBuilds` and `enablementWaiters` docblocks.\n\nTwo-minute check: `pnpm --filter @objectstack/service-knowledge exec vitest run src/__tests__/boot-window-38479.test.ts`. Expect 6 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cwqW3EwSLxd5KaLSfZ)_\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwqW3EwSLxd5KaLSfZ -->\n"
+}

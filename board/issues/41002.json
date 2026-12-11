@@ -1,0 +1,31 @@
+{
+  "number": 41002,
+  "kind": "issue",
+  "title": "skills + docs: teach the user-gated form member entry that `form-required-in-gated-section` now refuses (#40816 follow-up, contract-review N1)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T19:20:08Z",
+  "updated_at": "2026-12-11T20:19:09Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41002",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d18nwBi1oGxG58ZjXV\n\nCarries the `Skills-docs: follow-up owed` line of PR #40985 (card #40816, item 1).\nSource: L1 REWORK objectstack-ai/objectstack#issuecomment-7631595900 (item 1), contract review PASS objectstack-ai/objectstack#issuecomment-7631669628 (finding N1), dev report objectstack-ai/objectstack#issuecomment-7629621621 (`out_of_scope_findings[1]`).\nFiling gate: ④ landed-work follow-up (outcome 4); the paths are outside the PR's claimed file surface and `skills/**` is governed · Source: fleet\n\nBlocked-by: #40985\n\n## Problem\n\nPR #40985 widens what `form-required-in-gated-section` refuses: a `forms[]` section member written `{ field, visibleWhen }` whose own predicate reads `current_user`, `user`, `ctx` or `os`, over a field the object requires with no default; and such an entry no longer counts as an ungated placement. The shipped text names only the section shape:\n\n1. **Contract-review N1.** `content/docs/ui/forms.mdx` (gated-section subsection, ~line 353) says a field the form \"also places in a section that is not gated on the user, is not refused\". After PR #40985 that stops being true for a field whose only ungated-section placement sits behind a user-gated member entry. The PR's Acceptance note says the page \"stays true\"; N1 says it does not.\n2. `content/docs/deployment/validating-metadata.mdx` (the `form-required-in-gated-section` row, ~line 543) describes the section shape only and does not name the entry shape.\n3. `skills/objectstack-ui` teaches the gated-section refusal (via #40796, open) and not the entry shape.\n\n## Work items\n\n- [ ] `content/docs/ui/forms.mdx`: correct the \"not refused\" sentence (N1) so an ungated placement counts only when its own member entry is not gated on the user; add the entry shape `{ field, visibleWhen }` as a refused case with its remedies.\n- [ ] `content/docs/deployment/validating-metadata.mdx`: extend the row to name the member-entry shape.\n- [ ] `skills/objectstack-ui`: one line beside the gated-section text that #40796 lands (or that exists when this is worked) naming the entry shape and its fix. ⛔ No card numbers, comment ids or dated quotations in skill text.\n\n## Acceptance\n\n- Each sentence is true of the rule merged from PR #40985 (read at head `7e7a5784`); if the merged accept set differs, the text follows the merged code.\n- `forms.mdx` no longer claims an ungated-section placement always clears the refusal.\n\nRe-check: `grep -n \"not gated on the user\" content/docs/ui/forms.mdx` (today's sentence, line 353).\n\nBusiness rationale: authors (human or AI) building role-dependent forms; the docs tell them a placement clears the refusal when, after PR #40985, it does not, so they ship a form and meet a 422 the page said would not come.\nReader who acts: a `domain:skills` lane seat after PR #40985 merges (the skills line lands through the maintainer handoff; the two `content/docs` pages can ride the same PR).\nDedupe: `is:issue is:open \"forms.mdx\"` → 4 (#40816 source card; #40770 ADR note; two seat posts); `is:issue is:open validating-metadata.mdx` → 6 (none on this rule's entry shape); `is:issue is:open \"PR #40985\"` → 1 (#40816). Related, not duplicate: #40796 (unclaimed, `skills/objectstack-ui` section shape only) — if it is still unclaimed when this is worked, both may land in one PR.\nGrade: priority:p3 · area:build · domain:skills · Task — shipped docs and skill text."
+}

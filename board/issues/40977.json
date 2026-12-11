@@ -1,0 +1,31 @@
+{
+  "number": 40977,
+  "kind": "issue",
+  "title": "Approvals: a decision or reassignment leaves the other approvers' \"awaiting your approval\" bell notices unread",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T17:15:28Z",
+  "updated_at": "2026-12-11T19:15:58Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40977",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nSame family as #40763 (recall now clears the approvers' bell, PR #40920; L1-b ACCEPT 7628344809). Named in that PR's Acceptance notes under \"Left as they were\".\n\n## What a user meets\nRequest R asks approvers A and B. A decides it (first_response), or an admin reassigns it away from B. B's bell still shows \"awaiting your approval\" for R, a request B can no longer act on.\n\n## Owed\nOn decide (first_response ending the step) and on reassign, mark read the act-on notices (`approval.requested`, `.reassigned`, `.ooo_substituted`, `.reminder`, `.escalated` on that request) of every approver who can no longer act, through the same target-user `markRead(userId, ids)` path `ApprovalNotifier.notifyRecall` uses after #40920. The deciding approver's own notices follow the existing caller path. Acceptance: B's bell item for R reads as read after A decides and after a reassignment away from B; a control where B still has a pending step keeps B's item unread.\n\nRe-check: `git grep -n \"markActNoticesRead\" -- packages/services` (present once #40920 merges)\nBlocked-by: #40920 (reuse its notifier helper)\nResponsibility: platform code in objectstack (approval service) · no path covers it · every approver on a multi-approver step\nDedupe: searched open issues for `bell`, `act-on notice`, `awaiting your approval` — none besides #40763."
+}

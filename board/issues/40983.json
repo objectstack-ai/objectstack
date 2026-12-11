@@ -1,0 +1,33 @@
+{
+  "number": 40983,
+  "kind": "pull_request",
+  "title": "fix(storage,approvals): a file keeps the holder that took it first; approval action rows act in the request's organization",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T17:38:54Z",
+  "updated_at": "2026-12-11T19:44:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40983",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs18J1geoumET2FJdyJJ7Pta)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:记录的文件字段引用一份已挂在别处的附件时,该字段得到自己的副本,附件原件仍归附件;审批意见与决定附带的文件副本归属请求所在的组织。\n- 为什么做:恢复“一个文件只归最先占有它的一方”这条平台不变式,并让审批动作写入的文件副本带上组织归属。\n- 出错会怎样:文件字段引用附件时多存一份副本(与引用另一字段的文件时一样),可随本次改动整体撤回。\n- 要你做什么:无\n\n## What changes\n\n- **A file keeps the holder that took it first.** A record write that names, in a file field, a file an attachment holds now gives that field its own copy, exactly as it already does for a file another field owns; the attached file stays the attachment's, and the field's claim never takes it (`file-reference-lifecycle.ts`: copy-on-claim and `claimFile`). The copy is a field file: it does not inherit the `attachments` scope.\n- `IFieldFileService.claimFiles` refuses such a file with `409 RESOURCE_CONFLICT`, the answer it already gives for a file another field owns (`field-file-service.ts`).\n- The one-limb question (\"does a `sys_attachment` row name this file?\") lives in a new sibling module, `attachment-held-file.ts`.\n- **Approval action rows act in the request's organization.** A decision or a comment carrying attachments is inserted with the request's organization on its context, so a file copy made for its `attachments` field is stamped with that organization, as the row is (`approval-service.ts`, the two inserts that can carry files).\n\n## Tests\n\n<details><summary>Rule pins, red before and green after</summary>\n\n- `file-reference-read-verdict.integration.test.ts` (real ObjectQL + StorageServicePlugin), new block \"a file keeps the holder that took it first: a field never takes a file an attachment holds\": insert, update, and system write each get a copy; the attached file stays unowned by any field and its parent's readers are still served.\n- `field-file-service.test.ts`: \"never takes a file an attachment holds: refused as a file another slot owns is\" (409 `RESOURCE_CONFLICT`, owner stays empty; control: a file nothing holds is claimed).\n- `decision-attachments-uploaded-by-caller.integration.test.ts`: \"a comment and a decision act in the request's organization, so a file copy made for either carries it\".\n- Reverse verification (fix committed, the three source files restored from the merge base, tests run, restored from HEAD, `git diff HEAD` empty, blob hashes equal): storage 4 failed / 31 passed; approvals 1 failed / 5 passed. Green on the fix.\n\n</details>\n\n<details><summary>Package suites and typecheck</summary>\n\n- `@objectstack/service-storage`: 89 files, 1760 passed, 1 skipped.\n- `@objectstack/plugin-approvals`: 159 files, 2782 passed.\n- `pnpm --filter @objectstack/service-storage --filter @objectstack/plugin-approvals typecheck`: exit 0.\n\n</details>\n\n## Acceptance notes\n\n- Derived gate families: 78 derived, 75 run green locally; NOT MEASURED locally (prerequisite refusals, exit 3): `check:i18n` (CLI build closure), `check:dual-build-cjs-loads` (whole workspace build), `check-plugin-teardown-shape --self-test` (shallow clone). CI runs all three.\n- No spec, contract or export change; the `claimFiles` refusal reuses its existing envelope.\n\n## Verification\n\nRead first: `file-reference-lifecycle.ts` (copy-on-claim's unclaimed branch and `claimFile`), `field-file-service.ts` (`claimFiles`), `approval-service.ts` (the two action-row inserts).\n\nTwo-minute check: `pnpm --filter @objectstack/service-storage exec vitest run src/file-reference-read-verdict.integration.test.ts` — the new block passes, and every earlier pin in that file still passes.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcVL8jMGPyveB9X896v\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcVL8jMGPyveB9X896v -->\n"
+}

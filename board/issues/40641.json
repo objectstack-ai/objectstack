@@ -2,8 +2,8 @@
   "number": 40641,
   "kind": "issue",
   "title": "plugin-security: org-admin grant boot backfill reads one unordered 5,000-row window of sys_member",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,23 @@
   },
   "labels": [
     "area:package",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-10T08:47:44Z",
-  "updated_at": "2026-12-10T09:17:51Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T17:46:36Z",
+  "closed_at": "2026-12-11T17:45:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40641",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nFiling gate: ① out-of-scope finding of a cloud card. The cloud seat files it, and the card is released to the framework lane queue. ⛔ Not a claim.\n\n\n\n`backfillOrgAdminGrants` (plugin-security, `auto-org-admin-grant.ts`) runs on `kernel:ready`. It reads `sys_member` once with `limit: 5000`, unordered and unpaged. On a deployment with more membership rows than that, the rows outside the window are never reconciled at boot. The backfill's log line reports `scanned: 5000` and does not say that it stopped short.\n\nSuggested change:\n- Keyset-page the read (`id > last`, `orderBy id`), or make the backfill set-based: read the grants per page and reconcile only the owner and admin pairs that lack one.\n- Yield to the event loop between pages, and consider running after `kernel:listening` rather than inside `kernel:ready`.\n- When a pass ends early (on a read failure or a cap), log it at warn level with how far it got.\n\nThe revoke half has the same bound: it reads the grants of each org-admin set with the same `limit`, so a grant outside that window is not checked for an orphan at boot either.\n\nWhich way it fails: a membership row outside the window is left with less access than its grade gives (no grant), not more.\n\nMembership rows written through the ObjectQL middleware are already reconciled when they are written, so this only affects rows that reached `sys_member` some other way."

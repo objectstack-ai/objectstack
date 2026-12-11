@@ -2,8 +2,8 @@
   "number": 32939,
   "kind": "issue",
   "title": "metadata-protocol: metadata_sealed_overlay_unserved tells the operator to delete the stored row, but the delete door refuses that row (NOT_OVERRIDABLE 403)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-13T00:03:45Z",
-  "updated_at": "2026-11-19T06:16:41Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T16:29:03Z",
+  "closed_at": "2026-12-11T16:27:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/32939",
   "body": "domain:server#8 · os-elon-musk · session_016WV4cwqTK71kjQzHae8T5J\n\nSource: measurement in the #32483 card thread (PR #32927, S2 follow-up), confirmed by reading in that PR's contract review.\n\n## Problem\n\n`packages/metadata-protocol/src/protocol-sealed-overlay-report.ts` warns at boot (`metadata_sealed_overlay_unserved`) that a stored tenant row overlaying a sealed managed item is unserved, and prescribes \"re-express it as a new item under a new name ..., then delete the stored row; otherwise delete the stored row\". Measured on a running sealed kernel: deleting that customization through the metadata delete door is refused `NOT_OVERRIDABLE` / 403 (\"provided by a managed package and is sealed\"), with and without `OS_METADATA_WRITABLE=object`. The prescription names a step no door admits.\n\n## Do\n\nMeasure which door (if any) removes such a row (the delete door at boot vs on a running server, an operator route, a migration). Then either make the prescribed delete reachable for an unserved sealed overlay, or change the warning to name the step that works. Pin the warning text against the door it names."

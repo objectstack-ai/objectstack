@@ -1,0 +1,36 @@
+{
+  "number": 40957,
+  "kind": "issue",
+  "title": "plugin-auth / plugin-security: other installation-wide reads still take one unordered 5,000-row window (close-out of the #40641 family)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T16:32:16Z",
+  "updated_at": "2026-12-11T19:49:11Z",
+  "closed_at": "2026-12-11T19:48:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40957",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nClose-out card for the family #40641 opened: an installation-wide read that takes ONE `find` with `limit: 5000` and no sort, so past 5,000 rows it silently stops and which rows it saw is not defined. #40641 (PR #40939) fixes the org-admin grant boot backfill with a keyset page over `sys_member`. Found by the #40641 thread (relayed by zone ot-package 2026-12-11T16:31Z); not in that PR's diff.\n\n## Enumerated sites (main @ origin/main, read 2026-12-11)\n| # | Site | Read |\n|---|---|---|\n| 1 | `packages/plugins/plugin-auth/src/member-role-canonical.ts:366` (`canonicalizeStoredMemberRoles`, `limit = options.limit ?? 5000`, find at :380) | `sys_member`, no sort |\n| 2 | `packages/plugins/plugin-auth/src/organization-access-policy-binding.ts:148` | `limit: 5000` |\n| 3 | `packages/plugins/plugin-security/src/delegated-admin-gate.ts:1491` | `limit: 5000` |\n| 4 | `packages/plugins/plugin-security/src/delegated-admin-gate.ts:2103` | `limit: 5000` |\n| 5 | `docs/adr/0093…:449` says the membership backfill uses \"same pattern and limits as backfillOrgAdminGrants\" | stale once PR #40939 merges |\n\nRe-check: `git grep -nE 'limit:? ?(=|\\?\\?)? ?5_?000' -- packages/plugins/plugin-auth/src packages/plugins/plugin-security/src`\n\n## What the dev settles first\nSort each site into (a) a boot or backfill sweep that must see every row — page it with the same keyset loop #40939 lands; or (b) a bounded per-request read whose 5,000 cap is the real bound — keep the cap, add a deterministic sort, and say in a comment why the cap is safe. A site that is (b) but can exceed the cap in a real installation is (a). Row 5 follows whatever #40939 merges.\n\nAcceptance: each site is (a) paged with a test past one page, or (b) sorted with its bound named; the ADR-0093 line matches the merged backfill.\n\nBlocked-by: #40939 (reuse its keyset helper rather than a second copy)\nResponsibility: platform code in objectstack (plugin-auth, plugin-security) · no platform path covers it today · reached by any installation with more than 5,000 members or grants; no report of it biting yet\nDedupe: searched open issues for `5000`, `5,000-row`, `unordered window`, `keyset page`, `canonicalizeStoredMemberRoles`, `delegated-admin-gate`, `sys_member backfill` — only #40641."
+}

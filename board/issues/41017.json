@@ -1,0 +1,33 @@
+{
+  "number": 41017,
+  "kind": "pull_request",
+  "title": "fix(metadata): history drained-keys count walks through keysetWalk, not a code-unit order check",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T20:00:46Z",
+  "updated_at": "2026-12-11T20:02:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41017",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoBR59GLMUVpYA5eqSdcAEcQ)_\n\nFixes #40982\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:自托管装在官方 Postgres 镜像(或 MySQL 默认排序规则)上的部署,统计元数据历史里残留连接器密钥的清点不会再在第一页边界误报“行顺序错乱”而中断。\n- 为什么做:属于“包与权限”专题,是 #40641 上 L1 发现的同一缺陷(用 JS 字符顺序判断数据库分页)在另一处的修复。\n- 出错会怎样:最坏是清点在异常驱动上报错停下(和今天一样会报错),只读不写,不改数据,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n`scrubHistoryDrainedKeys` (`packages/metadata/src/migrations/history-drained-keys.ts`, count mode) read `sys_metadata_history` in keyset pages with the database ordering and bounding `id`, then threw unless each row's `id > after` held in JavaScript code-unit order. On a linguistic collation (Postgres `en_US.utf8`, the official image's default; MySQL's defaults) mixed-case platform ids order differently, so a correct page threw \"rows out of primary-key order\" at the first page boundary.\n\n- The loop now goes through the shared `keysetWalk` (`@objectstack/types`, already a dependency), the same fold #40995 made for #40939's loop. Order and bound stay the database's; nothing compares ids by order.\n- Refused, each because it would make the count wrong: a row without a string id (checked per row: `keysetWalk` only looks at the last), a row the walk has already read (a `Set` of seen ids, so a reader that ignores the bound or shuffles cannot double-count, per L1-a's N1 on #40995), and a walk that ends `truncated`.\n- The projection, page size, count mode and the result's shape are unchanged.\n\n## Why\n\nCard #40982 (claim 7632017692): the one other site of the defect L1-a found on #40939 (REWORK 7627316705 R1). `git grep -n \"id > after\" -- packages` now returns only a test double in `organization-mfa-enrollment-guard.test.ts` (#40995), which orders and bounds by the same code-unit comparison, so it is self-consistent.\n\n## Tests\n\n`history-drained-keys.test.ts`, new describe `[#40982] the count walks keyset pages in the database collation`, with one reader double that orders and bounds `id` through `Intl.Collator('en')` (ids `Bq9x aZ3k _x1 -y2 9ab Cc bb`, `pageSize: 2`), applies the bound after the filter, and refuses combinators it does not implement:\n- every row is read across page boundaries, and the four connector snapshots with an undeclared key are counted once each;\n- a reader that ignores the bound is still refused (`already returned … so the count would be wrong`), never looping or double-counting.\n\nReverse check: with the source restored to `origin/main` and the new tests kept, the collation case fails with \"rows out of primary-key order\". Restored, both pass.\n\n<details><summary>Local runs (a7aff146, rebased to 0545d768 on main 7d1970f0)</summary>\n\n- `pnpm --filter '@objectstack/metadata^...' build`: exit 0\n- `pnpm --filter @objectstack/metadata test`: 88 files, 3010 passed (os-verify-lock VERDICT); `tsc --noEmit` exit 0 after typing the driver query as `DriverQuery`; `eslint --no-inline-config` on the two files exit 0. After the rebase, `history-drained-keys.test.ts` 11 passed.\n- `check:objectql-double-limit`, `check:where-matcher`, `check:test-source-alias`: exit 0.\n- `dispatch-gates --ran`: 67 derived, 64 run with exit 0, 3 NOT-MEASURED (exit 3, prerequisite not met: `check-plugin-teardown-shape --self-test` shallow clone, `check:dual-build-cjs-loads` and `check:lean-entry-closure` no full build). CI runs all three.\n- `overlap-check.mjs --branch=HEAD`: VERDICT clean exit 0; `check-handover --inflight` clear for this path.\n\n</details>\n\n## Acceptance notes\n\n- None beyond the claim. The scrub stays count-only (ruling 6677709817 (b), first half).\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/metadata exec vitest run src/migrations/history-drained-keys.test.ts`. Expect 11 passed, including the 2 `[#40982]` cases.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibySByR6yuv4w8zzZhW\n\n<!-- signed: repo:objectstack@os-tesla · os-tesla · session_01L9qibySByR6yuv4w8zzZhW -->\n"
+}

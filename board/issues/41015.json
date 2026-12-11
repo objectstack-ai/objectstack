@@ -1,0 +1,31 @@
+{
+  "number": 41015,
+  "kind": "issue",
+  "title": "内存驱动的读操作会建空表，全新库被启动守卫当作旧库拒绝（FORM_TYPE_SWITCH_REQUIRED）",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T19:51:41Z",
+  "updated_at": "2026-12-11T19:51:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41015",
+  "body": "repo:cloud@os-warren · os-warren · session_01JQwxbaECoSjckwkB1YXMTu\n\nCategory: ① reproducible defect. Business reason: the cloud pin move to framework main (cloud#5709, PR cloud#5714) cannot land, because cloud's dev rig and its pin-smoke `console-boots` job refuse to boot the runtime on a fresh workdir. That blocks topic child objectstack#40181 (p2), so this card inherits p2. Reader: whoever owns `packages/drivers/driver-memory` and `packages/runtime/src/form-type-switch-boot-guard.ts`. Dedupe: `FORM_TYPE_SWITCH_REQUIRED` (1 hit, #40602 an unrelated QA run), `InMemoryDriver getSchemaSyncStats`, `form-type-switch InMemoryDriver`: 0 hits.\nSeam: `runtime:FormTypeSwitchBootGuardPlugin.init → driver-memory:find/getTable`.\n\n## What happens\n\nAt objectstack 1c9fff1a, a kernel whose only driver is `InMemoryDriver` and that composes `FormTypeSwitchBootGuardPlugin` refuses to start on a fresh store:\n`FORM_TYPE_SWITCH_REQUIRED: This database has not been switched to protocol 19: it carries no switch record (sys_migration 'adr-0159-form-type-switch'), so an earlier release created it.`\nAt 4d2b4702 the same fresh boot writes the birth marker and starts.\n\n## Cause (read and measured by the cloud seat's dev, 2026-12-11)\n\n- cacbc0f0 (#40785) added an early half in `FormTypeSwitchBootGuardPlugin.init()` that, on `objectql:drivers-ready` and before schema sync, runs `ledger.findOne('sys_migration', {where:{id}})`.\n- `InMemoryDriver.find()` calls `getTable(object)`, which allocates `this.db[object] = []` for a missing table without recording it in `tablesCreatedHere` (`packages/drivers/driver-memory/src/memory-driver.ts`, `getTable` ~2644, `find` ~734).\n- The following schema sync then counts `sys_migration` as existing (`syncSchema` ~2253): `getSchemaSyncStats()` reads `{created: 1, existing: 1}` instead of `{created: 2, existing: 0}`, so `storesCreatedFromEmpty` is false and the absent row means refuse.\n- Isolated against the pin's driver-memory dist: with no early read, `{\"created\":2,\"existing\":0}`; with the early `findOne`, `{\"created\":1,\"existing\":1}`.\n- Framework `os serve` refuses `memory://`, so no framework test composes the guard over `InMemoryDriver`. Cloud's objectos host registers a lone `InMemoryDriver` (cloud `packages/objectos-runtime/src/objectos-stack.ts:294`) and boots through `objectstack dev`.\n\n## Expected\n\nA read on an unsynced object must not allocate a table in `InMemoryDriver` (`this.db[object] ?? []` on read paths: find, count, aggregate). Alternatively or additionally, the guard's early probe should skip a store that has synced nothing yet. Add a regression test: a kernel with `InMemoryDriver` as the only driver plus the guard writes the birth marker on a fresh boot; and a driver pin that `findOne` on an unsynced object leaves `getSchemaSyncStats()` at `existing: 0`.\n\n## Impact\n\nHit: dev boots and CLI `serve` over an in-memory host (cloud run-stack default mode, pin-smoke `console-boots`, the commented rollback CMD in cloud's objectos Dockerfile). Not hit: cloud production/staging host (`serve-node.js` does not compose the guard; measured with `run-stack --prod-like`) and tenant kernels (birth-marker plugin only; 13/13 tests).\n\n## Re-check\n\nA fresh cloud `scripts/dev-local/run-stack.sh --workdir NEW --keep` at a cloud pin carrying the fix prints \"Server is ready\" with no FORM_TYPE_SWITCH line.\n\nFile surface: `packages/drivers/driver-memory/src/memory-driver.ts` and its tests, optionally `packages/runtime/src/form-type-switch-boot-guard.ts` and its tests."
+}

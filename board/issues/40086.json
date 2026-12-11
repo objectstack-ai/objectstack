@@ -2,8 +2,8 @@
   "number": 40086,
   "kind": "issue",
   "title": "Workbench home: the tasks column and activity feed flash a \"Loading…\" line for 40-130 ms under the drawn greeting",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:ux",
     "domain:ui",
     "finding",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "sunhaolin"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-07T03:44:15Z",
-  "updated_at": "2026-12-07T03:47:13Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T18:57:12Z",
+  "closed_at": "2026-12-11T18:55:51Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40086",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPqHQJLNEWxkgJNhYn\n\n## 维护者速读\n- 工作台首页画出问候语后，任务栏和动态栏各自会闪一下「Loading…」文字（40–130 毫秒）。\n- 不在 #39927 的验收范围内（那张卡管路由落地的骨架形状，已经满足）。\n\nParent: objectstack-ai/objectstack#39925 (found on #39927, dev report comment 7470644650, PR #40080)\n\n## Reading\n20 ms + animation-frame sampling (method in PR #40014's body), `examples/app-crm`, fresh member, rows W1-W3: after the home skeleton and the page's first draw, a `Loading…` text shows in `workbench-tasks-notice` (the tasks column notice) then `home-activity-unanswered` (the activity feed line), both in `ui/packages/app-shell/src/console/home/HomeRail.tsx`, for 40-130 ms, before and after PR #40080.\n\n## Possible change (not ruled)\nWhile a column's read is loading, draw skeleton rows of the row height instead of the text line.\n\n## Re-check\n`grep -n \"Loading\" ui/packages/app-shell/src/console/home/HomeRail.tsx`"

@@ -1,0 +1,31 @@
+{
+  "number": 40892,
+  "kind": "issue",
+  "title": "AI can read sys_task and sys_note under the caller's own access",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:ai",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-11T14:48:11Z",
+  "updated_at": "2026-12-11T17:24:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40892",
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjPQeypjbtkCCsLNdRY\n\nFiling gate: ③ maintainer direct order · Source: topic #35947 — the maintainer, 2026-12-11, asked whether AI may read tasks and notes and whether members may delete the ones they created, answered 「能」.\n\nDedupe: `aiReadable sys_task` 1 hit (#35947); no open card opens tasks or notes to the AI read tools.\nGrading: `area:ai` · Feature · p2 (the topic's grade) · evidence: read from code at `256e4107`, not run.\nParent: #35947.\n\n## Today\nThe MCP read tools refuse every `sys_*` object unless it declares `enable.aiReadable: true` (`readGuard`, `packages/mcp/src/mcp-http-tools.ts:4148-4152`; `isSystemObject` at 946). Neither `sys_task` nor `sys_note` declares it, so an agent cannot read them, while the workbench offers the suggestion \"Which of my tasks are overdue?\" (`ui/packages/app-shell/src/console/workbench/workbenchAskSuggestions.ts`).\n\n## Asked\n- `enable.aiReadable: true` on both objects: the AI read tools (list, describe, query, get, aggregate) serve them under the caller's own access, the same rows the caller's list shows. Read only: writing stays with actions declared `ai.exposed` (ADR-0011), not in this card.\n- An eval or scenario case: \"Which of my tasks are overdue?\" answers from `sys_task` and does not return another member's private task.\n- The skill catalog (`skills/objectstack-project/references/platform-catalog.md`) and `objectstack-ask` say tasks and notes are readable.\n- The hosted assistant applies its own exclusion of system objects in the cloud repository; that half is followed there once this lands.\n\n## Business reason\n「能」 — \"my overdue tasks\" is one of the first questions a person asks the assistant from the workbench, and it is offered to them today.\n\nReader: the `domain:ai` lane seat."
+}

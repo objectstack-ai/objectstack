@@ -1,0 +1,31 @@
+{
+  "number": 40925,
+  "kind": "issue",
+  "title": "os validate refuses a translation for a section an object extension places (place[].group), though the runtime serves it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T15:34:10Z",
+  "updated_at": "2026-12-11T16:18:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40925",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\n**What a user hits.** An app author whose package extends another package's object and places a new field group onto it (`objectExtensions` → `place: [{ group: { key: 'placed_g' } }]`) cannot translate that group's heading: `os validate` refuses `objects.OBJECT._sections.placed_g` with \"Translations are keyed to section placed_g, which nothing on object OBJECT declares\". The runtime does serve the group and the console does read that key, so the author either drops the translation (the heading stays in the source language for every other locale) or ships with a red validate.\n\n**Measured.** At main ca04ff3a, by the os-dev of #40815 with an in-package vitest probe (removed after): `validateTranslationReferences` reports `_sections.placed_g` as unread when the only declaration is an extension's `place[].group`. Report: objectstack-ai/objectstack#40769 comment 7624581904 (open question + out-of-scope finding).\n\n**Where the two sides disagree.**\n- Runtime reads it: `packages/objectql/src/registry-extension-placement.ts` splices placed groups into the served `fieldGroups`; `ui/packages/i18n/src/useObjectLabel.ts` `sectionLabel` resolves `_sections.KEY.label`.\n- Validator does not: `packages/lint/src/validate-translation-references.ts` (around the extension branch) reads `extension.fieldGroups` only, not `place[].group.key`.\n- Seam: `spec:ObjectExtensionGroupPlacementSchema` (`place[].group.key`) → `runtime:registry-extension-placement.ts` | `renderer:useObjectLabel.sectionLabel`.\n\n**Proposed fix (dev's recommendation A, not yet ruled).** The validator reads `place[].group.key` as a `_sections` anchor beside `extension.fieldGroups`, the same reasoning the `_relatedLists` rung already applies to a place entry's key; and the v19 forms move's `declaredSections` adds the same key in the same PR (the N6 note of #40815). One small PR with pins. The alternative (B: keep the refusal, document that a placed group's heading is not translatable) leaves a live heading untranslatable.\n\n**Re-check.** `grep -n \"fieldGroups\" packages/lint/src/validate-translation-references.ts` — the extension branch still reads only `fieldGroups` and no `place` key.\n\nDedupe words: placed group _sections, place[].group translation, objectExtensions place section anchor, translation-target-unknown placed group.\n\nFound by: PR #40910 (#40815 N6), L1-a ACCEPT 7625536057."
+}

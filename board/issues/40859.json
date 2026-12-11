@@ -14,20 +14,18 @@
     "area:ux",
     "domain:ui",
     "enhancement",
-    "pm:dispatched",
+    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [
-    "os-bill"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-11T11:53:58Z",
-  "updated_at": "2026-12-11T12:15:52Z",
+  "updated_at": "2026-12-11T15:24:38Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40859",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ③ maintainer ruling on #39047 item 12. Bill chose 「全部按建议」 on the seat's decision card at 2026-12-11T11:06Z, and the seat's ruling record is on #39047. Grade: p3, area:ux, split out of #39047 at zone ux's request.\n\n## 维护者速读\n- 是什么：空实例(invite_only、还没有任何用户)登录页仍写\"欢迎回来\",第一位管理员无路可走;改为引到已有的首位管理员向导。\n- 要你做什么：无(你已裁定)。\n\n## What\nOn an empty instance (zero users) under `invite_only`, the sign-in page should offer and route to the existing first-run owner wizard at `/_account/setup`, not only change its copy. The wizard and the zero-user sign-up path already exist in plugin-auth. The sign-in page just never sends people there.\n\n## Done when\n1. The sign-in page offers the first-administrator path only while zero users exist.\n2. It never applies under walled tenancy postures, where the first registrant is deliberately not promoted.\n3. Both conditions are pinned by tests: one with users present, one under a walled posture.\n4. The copy matches the state: no \"welcome back\" on an instance nobody has signed in to.\n\n## Notes\n- Touches the sign-in surface, so it goes to the seat for review before landing.\n- Measure first whether `/_account/setup` is still wired in the console."

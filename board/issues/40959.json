@@ -1,0 +1,31 @@
+{
+  "number": 40959,
+  "kind": "issue",
+  "title": "Disabled package: editing a dataset, report or dashboard bound to its field is refused as a typo (422 dataset-field-unknown), and the tile shows a raw INVALID_FIELD",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T16:38:56Z",
+  "updated_at": "2026-12-11T17:20:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40959",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nRemainder of #35010 (folded into #34989 on 2026-11-20). #34989's PR #40958 fixes the view kinds on the reader side and read this row; the fix it needs is server-side and outside that PR. Reading: os-dev report 7627354874 on #34989 (measured through the real protocol + ObjectQL + memory driver; reader side code-read).\n\n## What a user meets\nAn admin with package P disabled:\n1. Edits a dataset (or a report runtimeFilter, or a dashboard widget filter) that was saved while P was on and names P's extension field. Any edit, even a label rename, is refused 422 `dataset-field-unknown`, worded as if the field name were a typo. The dataset/report/dashboard metadata doors judge against the served objects, with no storage fold — unlike the view door, which #34901 gave one.\n2. Opens a dashboard with a tile on that dataset. The dataset query is refused 400 `INVALID_FIELD` (service-analytics `assertDimensionFields`), and the tile shows the raw server message (`ui/packages/plugin-dashboard/src/DatasetWidget.tsx`, catch → error branch). Only that tile fails, not the page.\n\n## Fix shape\n- Server: the dataset, report and dashboard write doors judge field references with the same storage fold the view door uses (#34901), so a reference to a withheld field is kept, not refused as unknown. A truly unknown field is still refused.\n- Analytics + tile: a query naming a withheld field says which disabled package withholds it, and the tile shows that sentence instead of the raw `INVALID_FIELD` text.\n\nAcceptance: with P off, a label rename of a dataset bound to P's field saves; a misspelt field is still refused 422; the tile names the disabled package; with P on, everything works as before (control).\n\nRe-check: `git grep -n \"dataset-field-unknown\" -- packages` and `git grep -n \"assertDimensionFields\" -- packages/services`\nResponsibility: platform code in objectstack (metadata doors, service-analytics, plugin-dashboard) · no platform path covers it (the view door's fold does not reach these doors) · any admin who disables a package whose fields a dataset uses\nDedupe: searched open issues for `dataset-field-unknown`, `dataset withheld field`, `dashboard tile disabled package field` — none besides #34989."
+}

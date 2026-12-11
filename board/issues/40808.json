@@ -2,8 +2,8 @@
   "number": 40808,
   "kind": "issue",
   "title": "settings: Setup's API key policy page shows 已修改 (modified) on a fresh install, because first boot writes api_key_policy_started_at into the global layer",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,21 @@
   "labels": [
     "area:ux",
     "domain:server",
-    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [
-    "os-bill"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-11T07:27:29Z",
-  "updated_at": "2026-12-11T13:27:59Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T15:41:10Z",
+  "closed_at": "2026-12-11T15:40:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40808",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① display defect with a named location (#40303 item 16; the #40303 card thread measured it on `main` f26ff113). Grade: p3. A fresh install looks as if a person has already changed the policy.\n\n## 维护者速读\n- 是什么：全新安装后，Setup 的 API 密钥策略页就显示「已修改」,其实没人改过。\n- 为什么：首次启动时服务器把 `api_key_policy_started_at` 写进了全局设置层，控制台把任何落在该层的值都当成「人改过」。\n- 要你做什么：无(修法要定设计，见下)。\n\n## Defect\nOn first boot the server writes `api_key_policy_started_at` into the global settings layer. The console's `sourceBadgeOf` badges any effective value whose `writeScope` is that layer as \"modified\", and the console cannot tell a system-written value from a person's edit.\n\n## Design choice (needs a call before code)\n- (a) a manifest or settings-layer marker for system-written values. This is `Metadata-protocol: added`, so it needs a contract L2.\n- (b) write that value to the default layer instead. This changes the settings service's semantics.\n\nBoth go beyond a copy fix. The zone that picks this up should run the fable analysis and raise needs-user-decision if the choice is not same-family.\n\n## Done when\nA fresh install shows no \"modified\" badge on the API key policy page, a person's edit still shows it, and both are pinned."

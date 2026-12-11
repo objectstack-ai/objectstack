@@ -1,0 +1,37 @@
+{
+  "number": 40911,
+  "kind": "pull_request",
+  "title": "fix(plugin-approvals): an approval step in a child run opens no request once its parent or root run has ended",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T15:03:33Z",
+  "updated_at": "2026-12-11T17:28:59Z",
+  "closed_at": "2026-12-11T17:28:57Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T17:28:57Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40911",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoJLsehNx1cNPN1F1qMxnLMm)_\n\nFixes #39121\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：父流程已因某个分支失败而结束后，子流程里的审批步骤不再给审批人发审批通知、不再开出审批单；改前审批人会先收到一条随即作废的通知。\n- 为什么做：属于审批流程收尾的跟进修复，替审批人挡掉无法处理的通知（上一张修复\"已结束流程的审批步骤不再开单\"的延伸）。\n- 出错会怎样：误判时，子流程里本该开出的审批步骤会失败、不发通知；只影响父流程已结束或读不到暂停状态的少见情形，回滚本改动即可恢复。\n- 要你做什么：确认本改动给审批插件的引擎接口新增一个可选读取项是否可以接受（派发时认领写的是\"不改接口\"）。\n\n## What changes\n\nAn approval step already refused to open a request on **its own** run once that run had ended while another branch went on (#38985, PR #39064). Seat ruling 7338495013 on #38985 routed the child-run case here: \"**Follow-ups the record escalates** (the failed parent's child run, which has no carrier, and N1, the multi-replica restored strand): the zone files them as cards once this PR is green, citing 7338436183.\" Contract review 7338436183 ③ names the case: \"an approval step inside a child run of a parent that already failed: accepted as fail-open. The step reads `$runId`, the child's own run, which is live or has no entry, so it opens as before the diff. … **escalated to the seat** for a follow-up card.\" This PR extends #39064's rule to the run tree; it does not replace it.\n\n`packages/plugins/plugin-approvals/src/approval-node.ts`:\n\n- `treeEndedAt` reads the step's own run as before (`runEndedAs`, unchanged), then its parent (`$parentRunId` on the run context) and its root run (`rootRunOf(context)`, already read by the node). Both ids are on the context the node receives today, so **no engine change** was needed.\n- A run above the step counts as ended when its log reads a terminal status and either it logged a step after that end (#39064's test) **or it holds no pause** (`hasSuspendedRun` answers `false`). The second arm is needed because a parent that a failing sibling ended has logged nothing past its end yet when the child reaches the step: the parent's `subflow` / `map` step is still in flight. The pause check keeps a parent that reads an old terminal row but is parked on this child (a restored strand, read on another replica or after a restart) opening the step.\n- The refusal and the put-back are #39064's: a failed step, no request, no notice, and `abandonAtRefusedStep` with the run that ended (`runId` is now the ended ancestor's id, so the audit row names it).\n- `ApprovalAutomationSurface` gains `hasSuspendedRun?: ApprovalResumeSurface['hasSuspendedRun']` (optional; absent, a run above is judged by its log alone, i.e. as before for the fan-out case). This is the widening `Clause-②: yes (widening)` declares, by the same precedent as #39064's `getRun` member.\n\n## Tests\n\nNew `approval-node-child-run-39121.test.ts` (real kernel, ObjectQL, automation engine, approval node, driver-sql `:memory:`), on head `7e20eccfe4`:\n\n- Step 0, measured on `main` (before the fix, same harness): parent `fork` fans out, `note` fails at 30 ms, `mid` (a `subflow`, and a `map` variant) reaches the child's `second` at about 120 ms. Both shapes: `REQUESTS [second:recalled]`, `NOTICES [approval.requested -> approver2]`, child run `cancelled`. So a request did open and its approver was told; the engine's child cancel then closed it at once (the card's \"pending until the dead-run sweep\" did not hold on this head, the notice did).\n- After the fix: `subflow`, `map`, and a two-level `subflow` (parent live, root failed) each assert the child's `second` step is `failure`, no request row, `approver2` not told, the root keeps `failed` / `note failed`, the sweep finds nothing. The card's flow (the parent decides `first`, then fails) ends `recalled` with one `recall` row naming the root run.\n- Controls: a child under a parent parked on it opens `second`; a parent whose log reads `failed` but that holds its pause opens it; an engine with no `hasSuspendedRun` opens it as on `main`.\n\n<details><summary>Runs</summary>\n\n- `vitest run src/approval-node-child-run-39121.test.ts src/approval-node-ended-run-38985.test.ts`: `Tests 21 passed (21)`.\n- Whole package, `vitest run --maxWorkers=2`: `Test Files 159 passed (159)`, `Tests 2783 passed (2783)`.\n- `pnpm --filter @objectstack/plugin-approvals typecheck`: exit 0 (`check:test-typecheck: OK`).\n- Ablation 1 (`scripts/ablation-replace.mjs`, ancestor loop emptied): `4 failed | 3 passed` (the three fan-out shapes and the card's flow red); restored, `git diff HEAD` empty.\n- Ablation 2 (`holdsNoPause` forced `true`): `2 failed | 5 passed` (the parked-parent and no-`hasSuspendedRun` controls red); restored, `git diff HEAD` empty.\n\n</details>\n\n## Acceptance notes\n\n- Depth: the step reads its own run, its parent and its root. A run between the parent and the root (a tree three or more levels deep) is not read; such a middle run ending while the root goes on (a `fault` edge routing the child's failure, N7 in 7342528286) still opens the step, fail-open as on `main`.\n- Dispatch conflicts, named not resolved silently: the claim pasted `Clause-②: no`; the diff adds an optional member to an exported interface, so the body and changeset say `Clause-②: yes (widening)` (the #39064 precedent). The PR assignee is the claim's `Account:` per the dev contract, where the dispatch said not to set assignees.\n- The per-card test is a new file as the dispatch's file surface names, rather than a top-level `describe` in the #38985 harness file.\n- `approval-service.ts` and its leaf modules are untouched; `abandonAtRefusedStep` is reused as is.\n\n## Verification\n\nRead first: `approval-node.ts` `treeEndedAt` / `holdsNoPause` (the refusal predicate for a run above the step; risk is a wrong refusal on a live parent), then the `execute` hunk that passes the ended run's id to `abandonAtRefusedStep`.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run src/approval-node-child-run-39121.test.ts` — expect `Tests 7 passed (7)`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibyQu5dNnLBbpivJpnL\n\n\n<!-- signed: repo:objectstack@os-tesla · os-tesla · session_01L9qibyQu5dNnLBbpivJpnL -->\n"
+}

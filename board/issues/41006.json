@@ -1,0 +1,31 @@
+{
+  "number": 41006,
+  "kind": "issue",
+  "title": "skills + docs: say a `beforeFind` / `afterFind` hook condition reads only the request (`record.ast` / `record.options`) (#33529 follow-up)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:skills",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T19:22:43Z",
+  "updated_at": "2026-12-11T19:22:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41006",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d18nwBi1oGxG58ZjXV\n\nCarries the `Skills-docs: follow-up owed` line of PR #40849 (card #33529).\nSource: PR #40849 body (`Skills-docs:` line); L1 REWORK objectstack-ai/objectstack#issuecomment-7627876697 (item 1: \"both files teach `condition` over `record` and `previous` with no event limit\"); contract review objectstack-ai/objectstack#issuecomment-7628011946 (§② on `Skills-docs:`).\nFiling gate: ④ landed-work follow-up (outcome 4); `skills/**` is governed · Source: fleet\n\nBlocked-by: #40849\n\n## Problem\n\nPR #40849 refuses, at `os validate` / build / lint and at the `hook` publish door, a `beforeFind` / `afterFind` hook `condition` that reads a record member (`record.FIELD`) or `previous`, because a read event binds the find request as `record` and has no prior row. Only `record.ast` and `record.options` evaluate there. The shipped text teaches otherwise:\n\n- `skills/objectstack-data/references/data-hooks.md` (`#### condition — Declarative Filtering`, ~line 116) says to author `condition` as \"a CEL predicate over `record` and `previous`\" for any declarative hook, and its event table offers `beforeFind` for \"Filter queries by user context\".\n- `content/docs/automation/hooks.mdx` (`## The condition gate`, ~line 105) names no event limit.\n\nNo example hits the refusal, but an AI author who follows the prose writes `record.status == 'x'` on a `beforeFind` hook and is refused.\n\n## Work items\n\n- [ ] `data-hooks.md`: in the `condition` section, say that on `beforeFind` / `afterFind` `record` is the read's request, only `record.ast` (the query) and `record.options` (the caller's options) are readable, `previous` is unbound, and a record-field decision belongs in the handler (`ctx.input`, `ctx.user`) or in a hook split off the read event.\n- [ ] `hooks.mdx` § The `condition` gate: the same limit, one short paragraph.\n- [ ] If the named-target `record.options` card (filed beside this one) has not landed, do not promise that `record.ast` / `record.options` pass on a named target: today they pass on `object: '*'` and are read as unknown fields on a named target.\n- [ ] ⛔ No card numbers, comment ids or dated quotations in skill text.\n\n## Acceptance\n\n- Every sentence is true of the code merged from PR #40849 (read at head `1b3ad296`).\n\nRe-check: `grep -n \"record.options\" skills/objectstack-data/references/data-hooks.md content/docs/automation/hooks.mdx` (zero hits today)\n\nBusiness rationale: authors (human or AI) writing row-filtering or access-logging hooks on reads; the skill teaches a condition shape that the build now refuses, so they meet a refusal the skill never mentioned.\nReader who acts: a `domain:skills` lane seat after PR #40849 merges; `skills/**` lands through the maintainer handoff, `hooks.mdx` in the same PR.\nDedupe: `is:issue is:open data-hooks.md` → 5 (#35605 dropped-field update; #31112 one-home sweep; #33529 source card; two seat posts); `is:issue is:open hooks.mdx` → 2 (#33529; #32062 unrelated); `is:issue is:open \"PR #40849\"` → 14 (none on hook docs).\nGrade: priority:p3 · area:build · domain:skills · Task — shipped skill and docs text."
+}

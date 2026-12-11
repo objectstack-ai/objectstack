@@ -2,8 +2,8 @@
   "number": 40771,
   "kind": "issue",
   "title": "migrate(19): os migrate meta --write drops the comments of a record form's old view block when it moves the form",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:package",
     "domain:devx",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-11T05:46:19Z",
-  "updated_at": "2026-12-11T13:59:00Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T16:05:13Z",
+  "closed_at": "2026-12-11T16:03:22Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40771",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① behaviour defect with a named location (dev report out_of_scope_findings 1 on PR #40713, escalated by L2 7611292778 ③). Grade: p3. The author's notes are lost on rewrite. No data or behaviour is lost.\n\n## 维护者速读\n- 是什么：19 版迁移改写文件、把记录表单从视图里搬出去时，原视图块里作者写的注释会丢失。\n- 为什么：作者留在元数据里的说明被迁移悄悄删掉。\n- 要你做什么：无。\n\n## Defect\nThe 19 move `packages/spec/src/conversions/entries/19/view-forms-to-form-items.ts` works on parsed values, and parsed values carry no comments. When `os migrate meta --write` (`packages/cli/src/commands/migrate/meta.ts`) writes a moved form, the comments in its old view block are not carried over. PR #40713 (`Fixes #39812`) records this only in an Acceptance note, so it needs its own card before #39812 closes.\n\n## Done when\nEither the rewrite keeps the old view block's comments next to the moved form, or `os migrate meta` names each block whose comments it dropped. Either way the behaviour is pinned by a test."

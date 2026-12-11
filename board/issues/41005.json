@@ -1,0 +1,31 @@
+{
+  "number": 41005,
+  "kind": "issue",
+  "title": "lint: measure the `_sync_` provenance columns at the flow and hook null-guard sites before judging them null",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:spec",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T19:22:15Z",
+  "updated_at": "2026-12-11T19:22:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41005",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d18nwBi1oGxG58ZjXV\n\nFound during PR #40953 (card #34196): the PR leaves the `_sync_` columns out at the validation-rule and `requiredWhen` sites until measured; the flow and hook sites on `main` still judge them.\nSource: L1 REWORK objectstack-ai/objectstack#issuecomment-7631592603 (\"`flowHookNullableIndex` is unchanged … So the flow and hook sites still judge the `_sync_` columns\"); contract review objectstack-ai/objectstack#issuecomment-7628060303 (M1, \"The flow/hook entry on `main` has the same gap; that is not this PR's\").\nFiling gate: ① possible over-refusal with a named location, unmeasured · Source: fleet\n\n## Problem\n\nOn a `managedBy: 'synced'` object the injection plan carries `_sync_source`, `_sync_external_id`, `_sync_pulled_at`, `_sync_run_id` and `_sync_deleted_at`. `flowHookNullableIndex` (`packages/lint/src/validate-expressions.ts` ~line 2713, `buildInjectedNullableIndex`) treats every injected column the object does not carry as nullable, bar `created_at` / `updated_at`. So a record-triggered flow condition or a hook `condition` that orders one of them without `!= null` (for example a freshness check over `record._sync_pulled_at`) is refused at `os build` and at the door. The contract review reads the tree against three of them: `sync-provenance-stamp.ts` stamps `_sync_source`, `_sync_external_id` and `_sync_pulled_at` on every row before the import runner writes it, so such a read may never see null — an honest shape refused, with no declared-field escape since the prefix is reserved. Nothing has measured it.\n\n## Work items\n\n- [ ] Measure each of the five columns at a flow and a hook site: on a synced object, on create and update through the import runner and through an ordinary write (if one is allowed), record whether the column can be null when the flow condition / hook condition evaluates.\n- [ ] Keep judging the columns that can be null; leave out the ones that cannot (PR #40953 introduces a `leftOut` parameter on `buildInjectedNullableIndex` for this; reuse it if merged).\n- [ ] Name the columns kept in the null-guard ledger paragraph of `packages/lint/src/validate-null-guards.ts` and in the flow/hook ADR-0087 entry; one LIT case on a synced object plus a CONTROL for each column left out.\n\n## Acceptance\n\n- Each `_sync_` column's verdict at the flow and hook sites matches a recorded measurement.\n\nRe-check: `grep -n \"flowHookNullableIndex = \" packages/lint/src/validate-expressions.ts`\n\nBusiness rationale: teams syncing records in from an external system (ADR-0153 sync-in) who write a flow or hook on sync freshness; if the columns are never null, the build refuses a correct condition and pushes authors to add a dead guard or drop the check.\nReader who acts: an em-build dev on `packages/lint` (`domain:spec`), with read access to the sync-in engine (`sync-provenance-stamp.ts`, `sync-provenance-write.ts`).\nDedupe: `is:issue is:open _sync_ columns` → 2 (#32062 sync-in engine epic; #34196 source card); `is:issue is:open sync provenance null guard` → 8 (#32062, #34196, #34869 and seat posts; none on the flow/hook null-guard sites).\nGrade: priority:p3 · area:build · domain:spec · Task — measurement first; a defect only if it shows a column that is never null."
+}

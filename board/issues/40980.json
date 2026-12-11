@@ -1,0 +1,36 @@
+{
+  "number": 40980,
+  "kind": "pull_request",
+  "title": "docs(spec): two auth-config descriptions match the console again",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T17:25:17Z",
+  "updated_at": "2026-12-11T18:43:51Z",
+  "closed_at": "2026-12-11T18:43:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T18:43:49Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40980",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsSAkunTZNYqtguadyPWhnp3)_\nFixes #40224\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:只改了开发者与 AI 读到的两段认证配置说明,界面与接口都不变。\n- 为什么做:一段说明称「建组织表单还不读版本选项」,其实早已在读,容易让人误把它当成没用的键删掉;另一段把注册页「首位所有者看不到注册优惠」说得太绝对。\n- 出错会怎样:只是说明文字,不影响任何行为,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n- `packages/spec/src/kernel/public-auth-features.ts`: the `PUBLIC_AUTH_CONFIG_NON_FLAG_KEYS` docblock no longer says no form reads `organizationEditions`; it names its reader, `CreateWorkspaceDialog` in app-shell (it reads `cfg?.features?.organizationEditions`). The `developerEditionCreate` registry `notes` had the same stale \"No form reads it yet\" sentence; it now says the dialog draws the list and does not read the boolean (verified: no UI reads `developerEditionCreate`).\n- `packages/spec/src/api/auth-endpoints.zod.ts`: `signUpOffer`'s describe softened. The register page withholds the offer only once its owner probe has answered `hasOwner: false` (`ownerProbe.noOwner`, which stays false while the probe is pending and when it fails), so the description now says that.\n- Regenerated `packages/spec/docs/references/api/auth-endpoints.md` (`gen:docs`, the one file `check:generated` named).\n- Changeset `40224-auth-config-stale-prose.md` (spec patch).\n\nProse only: no key, value, shape or enum change. `auth-endpoints.test.ts:423` still matches `/first account/`, so it is unchanged.\n\n## Tests\n<details><summary>local readings at head abd631cc</summary>\n\n- `pnpm --filter @objectstack/spec check:generated`: exit 0 (after `gen:docs`; exit 1 before, naming only `gen:docs`).\n- `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/api/auth-endpoints.test.ts src/kernel/public-auth-features.test.ts`: 2 files, 158 tests passed.\n- `pnpm --filter @objectstack/spec build`: exit 0.\n- `dispatch-gates --commands` derived list run locally: every family exit 0 except four that exit 3 on a prerequisite (shallow clone / no built closure: `check-plugin-teardown-shape --self-test`, `check:doc-formula-expressions`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`). Those read NOT MEASURED locally and are left to CI.\n</details>\n\n## Acceptance notes\n- Read first: the `signUpOffer` describe line in `auth-endpoints.zod.ts` (the only wording that carries a behaviour claim), then the two hunks in `public-auth-features.ts`.\n\n## Verification\n- `git grep -n \"no form reads it yet\\|No form reads\" packages/spec/src`: expect zero hits.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcUw6th2PdUPGZ4PWrG\n"
+}

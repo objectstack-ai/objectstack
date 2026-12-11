@@ -2,9 +2,9 @@
   "number": 40881,
   "kind": "pull_request",
   "title": "docs(qa): name the Studio control Save as new in checklist steps",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -19,12 +19,16 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-11T14:06:04Z",
-  "updated_at": "2026-12-11T14:07:06Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 0,
+  "updated_at": "2026-12-11T16:18:04Z",
+  "closed_at": "2026-12-11T16:18:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T16:18:02Z",
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/40881",
-  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao4Ri9T3L5WxkzmE1vmu5rQ2)_\n\nFixes #40436\n\n## 维护者速读\n- 用户无感:只改内部测试清单里的措辞。\n- 控件已改名为通用的“另存为新…”(Save as new),清单步骤跟着对齐。\n- 只是文字,可直接撤回。\n- 无。\n\n## What changes\nRenames the Studio control `New similar` to `Save as new` in the platform checklist steps, clauses, titles and FOLLOW-UPS pointers (automation.json 24 lines, studio-authoring.json 9 lines, FOLLOW-UPS.md 2 lines). Ids and acceptance meaning unchanged. All steps are written in English; the Chinese label 新建类似 had zero hits, so no Chinese step needed a change.\n\n## Tests\n`pnpm check:platform-checklist` exit 0; `pnpm check:doc-authoring` exit 0; `pnpm check:nul-bytes` exit 0; `overlap-check` exit 0.\n\n## Acceptance notes\nKept on purpose (history, rewriting would falsify it): 14 `history[].change` lines in automation.json (10) and studio-authoring.json (4) that narrate what an earlier revision did; and two lowercase quotes of the ADR-0146 term 'new similar' (automation.json refs). Test ids such as auto-item-new-similar are ids and stay.\n\n🤖 Generated with [Claude Code](https://claude.ai/code)\n\nhttps://claude.ai/code/session_01L9qibwYWBmooYvRWocVyrY\n"
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao4Ri9T3L5WxkzmE1vmu5rQ2)_\n\nFixes #40436\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:只改内部测试清单里的措辞。\n- 控件已改名为通用的“另存为新…”(Save as new),清单步骤跟着对齐。\n- 只是文字,可直接撤回。\n- 无。\n\n## What changes\nRenames the Studio control `New similar` to `Save as new` in the platform checklist steps, clauses, titles and FOLLOW-UPS pointers. Ids, quoted test describe titles and quoted retired UI strings are kept verbatim. All steps are written in English; the Chinese label 新建类似 had zero hits, so no Chinese step needed a change.\n\n## Tests\n`pnpm check:platform-checklist` exit 0 at head 64801182; `pnpm check:nul-bytes` exit 0; `overlap-check --branch` exit 0 (clean).\n\n## Acceptance notes\nKept on purpose (history, rewriting would falsify it): 14 `history[].change` lines in automation.json (10) and studio-authoring.json (4) that narrate what an earlier revision did; and two lowercase quotes of the ADR-0146 term 'new similar' (automation.json refs). Test ids such as auto-item-new-similar are ids and stay.\nQuoted test describe titles that still read \"New similar\" on main and are kept verbatim: studio-authoring.json items[38].automated.ref quotes the title at ui/packages/app-shell/src/views/studio-design/StudioPermissionSetPage.fullScreen-36905.test.tsx:355; automation.json quotes the title at packages/runtime/src/domains/automation-flow-clone-custom-package.test.ts:359.\nstudio-authoring.json items[25].steps[0] quotes the key engine.studio.org.none and its sentence, which no longer exist in ui/** source on main (retired string, stale step, outside this card): for the seat to card.\n\n🤖 Generated with [Claude Code](https://claude.ai/code)\n\nhttps://claude.ai/code/session_01L9qibwYWBmooYvRWocVyrY\n\n<!-- signed: repo:objectstack@os-tesla · os-tesla · session_01L9qibwYWBmooYvRWocVyrY -->\n"
 }

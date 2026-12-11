@@ -1,0 +1,37 @@
+{
+  "number": 40930,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): an object save judges the object with its own package's extension of it folded on, as os build does",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T15:45:37Z",
+  "updated_at": "2026-12-11T17:03:55Z",
+  "closed_at": "2026-12-11T17:03:52Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T17:03:52Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40930",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoNWgYyHjJ6jgCbCsTFTR6fv)_\n\nFixes #33378\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n\n- 应用作者在 Studio 或接口里保存自己包里的对象时,公式可以读本包扩展给这个对象加的字段了;以前保存被拒,说字段不存在,而本地构建却放行。\n- 让保存时的校验和本地构建给出同一个结论(元数据发布门与构建一致这条线上的一处遗漏)。\n- 出错的后果是该拒的公式被放行或该放的被拒;改动只影响保存时的判断,存下的对象内容不变,可以直接撤回。\n- 无\n\n## What changes\n\nThe card measured three defects; on `origin/main` db1cb3ff one still reproduces and two do not (`Premise corrected` 7624987924):\n\n- **Fixed here** — `PUT /api/v1/meta/object/NAME` (and Studio, the MCP draft door, `publishPackageDrafts`) refused an object whose own formula reads a field its **own package's** published extension of that object adds: 422 `INVALID_METADATA`, `unknown field tier__c on crm_custom_lead`. `os build` folds the package's `objectExtensions` onto its objects (`objectsAsServed`) and accepts the same stack. Cause: the object write's candidate snapshot replaces the served object by name with the written body, and the host handed the gate no extension of the written object on an `object` write.\n- Not reproduced: the destructive-change guard reading an extension field as removed — an unchanged `PUT` answers 200, already pinned by `packages/runtime/src/domains/meta-object-extension-item.test.ts` (\"an unchanged owner object re-saved at the public door while an extension adds a column\").\n- Not reproduced: the batch accepting a hop through an extension-added lookup into a missing field — the card's exact body is refused 422 naming `tier__c`, at the batch and per-item doors (the #33216 suite in the same file).\n\nThe fix, judging only (the stored body is the body as written):\n\n- `packages/metadata-protocol/src/object-write-own-extensions.ts` (new): `ownPackageExtensionFieldsOf` reads the written package's own `extend` contribution of the object from the registry (a disabled package lends nothing); `objectBodyAsJudged` folds those fields onto the written body, the body's own fields winning a name clash. In a package publish the batch's own `object_extension` draft of the object replaces the published entry (one extension per target per package).\n- `protocol-authoring-gate.ts`: on an `object` write, reads the fields and hands them to the gate as `ownObjectExtensionFields`.\n- `runtime-authoring-gate.ts`: the shared rules judge `objectBodyAsJudged(...)` instead of the raw body.\n- Bound: a field only ANOTHER package's extension adds is still refused — the build of the owning package cannot see it either, so door and build already agree there.\n\n## Tests\n\n- `packages/runtime/src/domains/meta-object-own-extension-fields.test.ts` (real store, protocol and `HttpDispatcher`): LIT door save with a formula over the own extension's field → 200, stored row holds only `title` + `tier_label`; CONTROL misspelt field → 422 `INVALID_METADATA` naming it, nothing written; LIT batch (object draft + its own extension draft) publishes in one batch; CONTROL (bound) another package's extension field → 422 naming it. 4/4 pass.\n- `packages/metadata-protocol/src/object-write-own-extensions.test.ts`: the fold (published, draft replaces, body wins, other types untouched) and the registry read (own package only, disabled / package-less / no registry lend nothing). 6/6 pass.\n- Ablation: with `objectBodyAsJudged` forced to return the body, the two LIT door cases go red (2 failed | 2 passed), the controls stay green; restored.\n- `pnpm --filter @objectstack/metadata-protocol test`: 405 files, 24,225 passed, 51 skipped. `typecheck` green for `@objectstack/metadata-protocol` and `@objectstack/runtime` (incl. `check:test-typecheck`).\n\n## Acceptance notes\n\n- The card's items 1b and 2 are closed by readings, not code (see What changes); probe and readings: `33378-probe.test.ts` and `33378-probe-readings-db1cb3ff.txt` in the project files, not in this PR.\n- `Clause-②: yes` is the claim's line (the door now accepts a write it refused); no published text was found that already denies the refusal, so it is not restated as `no`.\n\n## Verification\n\nRead first: `object-write-own-extensions.ts` (`objectBodyAsJudged` — the clash rule and draft-replaces-published), then the one call in `runtime-authoring-gate.ts`.\n\nTwo minutes: `pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/meta-object-own-extension-fields.test.ts` — expect 4 passed.\n"
+}

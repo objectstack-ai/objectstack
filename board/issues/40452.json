@@ -2,8 +2,8 @@
   "number": 40452,
   "kind": "issue",
   "title": "ADR-0157 anchors approval-service.ts#slaDueAt, which now lives in approval-service/sla-due.ts: re-anchor and drop the bridging re-export",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,22 @@
     "area:workflow",
     "documentation",
     "domain:skills",
-    "pm:queue",
+    "lean-close",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-08T15:34:17Z",
-  "updated_at": "2026-12-08T20:00:13Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T14:55:53Z",
+  "closed_at": "2026-12-11T14:55:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40452",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYpY47UcZwoVs6SDq5T\n\nFollow-up from PR #40448 (#38665 step 0a-5). The move put `slaDueAt` in `packages/plugins/plugin-approvals/src/approval-service/sla-due.ts`. ADR-0157 anchors `approval-service.ts#slaDueAt` at its lines 29 and 153. To keep `check:adr-symbol-anchors` green without touching a governed file, `approval-service.ts` re-exports `slaDueAt` (around lines 379–382). The re-export is module-level only and is not part of the package entry.\n\n## Done when\n\n- ADR-0157's two anchors name `approval-service/sla-due.ts#slaDueAt`.\n- The bridging re-export in `approval-service.ts` is removed in the same PR.\n- `check:adr-symbol-anchors` passes.\n- Ride-along (docs prose, no anchor): `docs/qa/platform-checklist/areas/approvals.json:1578` names \"`approval-service.ts rowFromRequest`\", which now lives in `approval-service/rows.ts`.\n\nTier H: `docs/adr/**` is governed, so the maintainer merges it after L1.\n\nRe-check: `grep -n \"slaDueAt\" docs/adr/0157*.md packages/plugins/plugin-approvals/src/approval-service.ts`\n\nFile surface: `docs/adr/0157*.md`, `packages/plugins/plugin-approvals/src/approval-service.ts`, `docs/qa/platform-checklist/areas/approvals.json`"

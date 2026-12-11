@@ -12,6 +12,7 @@
   },
   "labels": [
     "area:ux",
+    "domain:ui",
     "pm:queue",
     "priority:p3"
   ],
@@ -19,11 +20,11 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-08T05:24:46Z",
-  "updated_at": "2026-12-11T13:31:52Z",
+  "updated_at": "2026-12-11T15:25:57Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40331",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **③ maintainer direct order** · Source: maintainer — the maintainer, 2026-12-08, in the desktop session that ran the owner daily-operations walkthrough, on the seven held design items and their analysis, verbatim: 「其他同意」 (F14 and F21 held back for re-assessment).\nDedupe: `work calendar default hours empty state` 47 hits — none open on this; #35340 (closed, calendars are runtime data, holidays entered or imported by the org) and #39429 (closed, time-zone hint) are the neighbours. The detail page's raw id on its first line is already in #40303.\n\nGrading: `area:ux` · Feature · p3 · evidence: measured.\n\n## Problem\nWalkthrough: owner daily operations on a project made by `npm create objectstack` (blank template) from the next.5 tarballs of objectstack 36e2766b5c, `pnpm run dev --no-seed-admin`, empty SQLite, no mail transport configured.\nCreating the first work calendar presents a long empty form (code, time zone, seven days of hours, range) with no defaults; 「节假日与调休」 with no calendar offers only \"pick an existing record\"; dates in hints show as ISO strings and the list title reads 「日历例外」.\n\n## Asked\n- Defaults: Monday–Friday 09:00–18:00, time zone from the organization settings, code generated from the name, range the current year.\n- Empty state: 节假日与调休 with no calendar says to create one first and can create it in place; adding an exception from a calendar's detail creates it directly instead of opening a picker.\n- Localized date display in hints; a business title for the exceptions list.\n\n## Business reason\nDone once a year, but today the first attempt is abandoned; approvals' working-time clock and the calendar formula functions read it once they are used. Lowest priority of this batch. Reader: `platform-objects/system` plus its views."

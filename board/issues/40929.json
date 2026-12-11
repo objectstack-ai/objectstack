@@ -1,0 +1,36 @@
+{
+  "number": 40929,
+  "kind": "pull_request",
+  "title": "docs: the sealed-overlay census remedy names no delete the door refuses",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T15:44:47Z",
+  "updated_at": "2026-12-11T16:27:35Z",
+  "closed_at": "2026-12-11T16:27:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T16:27:33Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40929",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao9Zbezr2gRYdx74AMJ5UhXQ)_\n\nFixes #32939\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 运维在两页文档里读到的处理办法变了:删除会被拒的那类存量行,文档不再让人去删,改说“留着不用删,要保留改动就另存为新名称或放进定制包”。\n- 启动时的警告上周已改成这个说法,文档还停在旧说法,这次对齐。\n- 只改文档文字,用户界面和系统行为都不变,有误随时可撤回。\n- 无\n\n## What changes\n\nThe boot line `metadata_sealed_overlay_unserved` was fixed in code by #39648 (a row beside one enabled read-only holder names the paired `X.custom` package) and #40262 (the line asks `refusesPackagelessRemoval`, the predicate `deleteMetaItem` decides by, so a row the door refuses `403 NOT_OVERRIDABLE` is told no delete is needed). Two docs passages still taught the retired remedy, \"re-express it under a new name, or delete the stored row\", for exactly the rows whose delete the door refuses (premise correction on the card: 7625621373). They now say what the line says:\n\n- `content/docs/concepts/metadata-lifecycle.mdx` (section *Packaged flows, actions and permission sets*): the three remedies by row class: a declared override in the paired customization package; no delete for a row the door refuses (which types, on an environment kernel and on a host-config kernel), with a new name or a new package version to keep the change; the delete only for a row the delete removes.\n- `content/docs/deployment/environment-variables.mdx` (`OS_METADATA_WRITABLE` row): the same three remedies in one sentence, linking the section above.\n\nRead first: the metadata-lifecycle paragraph (it carries the kernel split, taken from `packages/metadata-protocol/src/protocol-packageless-removal-verdict.ts` and the census docblock in `protocol-sealed-overlay-report.ts`).\n\n## Tests\n\nDocs prose only; no behaviour changes, so no test or ablation. The census text it describes is pinned by `packages/metadata-protocol/src/protocol-sealed-overlay-report-39345.test.ts` and `packages/runtime/src/domains/meta-sealed-leftover-doc-39345.test.ts` (unchanged).\n\n<details><summary>Local gates at f6c68ee9 (derived by dispatch-gates --commands; the rest is CI's)</summary>\n\n- `node scripts/check-adr-links.mjs` exit 0\n- `node scripts/check-closing-keyword-parity.mjs` exit 0\n- `node scripts/check-doc-route-spelling.mjs --advisory` exit 0\n- `node scripts/check-docs-section-name.mjs` exit 0\n- `node scripts/check-section-landing-index.mjs` exit 0\n- `node scripts/check-comment-mask-corpus.mjs` exit 0\n- `pnpm check:doc-anchors` exit 0\n- `pnpm check:doc-authoring` exit 0\n- `pnpm check:doc-frontmatter` exit 0\n- `pnpm check:docs-audit-scope` exit 0\n- `pnpm check:docs-redirects` exit 0\n- `pnpm check:closed-ceremony-text` exit 0\n- `pnpm check:corpus-claim-drift` exit 0\n- `pnpm check:adr-anchors` exit 0\n- `pnpm check:cross-package-test-inputs` exit 0\n- `pnpm check:ci-filter-parity` exit 0\n\n</details>\n\n`skip-changeset`: the diff touches only `content/docs/**`, served by the private `@objectstack/docs` app; no released package's `files[]` ships it.\n\n## Acceptance notes\n\n- `git grep` on main for the retired remedy (\"or delete the stored row\" / \"or delete the row\" beside the census) finds no other docs, skills or README hit; release notes (`content/docs/releases/**`) and CHANGELOGs keep what shipped.\n- The same `OS_METADATA_WRITABLE` row still says \"disable, or clone under a new name, for a flow\" as the route for a shipped flow; untouched here (not this card's sentence).\n\n## Verification\n\nOpen `/docs/concepts/metadata-lifecycle#packaged-flows-actions-and-permission-sets-adr-0126` on the docs preview: the last paragraph names three remedies and gives the delete only to a row the delete removes.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibwcr7spkUZ65oE8LzU\n"
+}

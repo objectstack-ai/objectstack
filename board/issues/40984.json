@@ -1,0 +1,31 @@
+{
+  "number": 40984,
+  "kind": "issue",
+  "title": "package-scoped heal: a residual second holder and an uninstall leave the package-less row in the wrong holder slot until the next full hydration",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T17:38:59Z",
+  "updated_at": "2026-12-11T19:16:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40984",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nClose-out card for the notice doors the holder-slot heals do not hear. Found by the contract review of PR #40948 (#38754), record 7628288330, \"Outside this diff, for the seat to card\"; also in #40948's Acceptance notes.\n\n| # | Door | What stays wrong until the next unscoped hydration |\n|---|---|---|\n| 1 | A second holder arriving as a stack's residual: `registerUnclaimedTopLevelItems` registers residual items straight through `registerItem` under the residual's id, after every body's announcement, so neither the overlay heal (#40948) nor the `doc` heal (#40387) runs | the first holder keeps the package-less row in its slot |\n| 2 | Uninstall of the second holder: the overlay heal listens to enables and installs only (the `doc` heal also listens to uninstalls) | the row binds back at call time in `getPackageScopedItem`, but its `_packageId` stamp and the stamp-keyed lists stay stale; with #40948 an install followed by an uninstall reaches this too |\n\nOwed: announce the residual registration (or run the heal after it), and give the overlay heal the uninstall notice the `doc` heal already has. Pins: each door red before, green after; the package-body install path unchanged (control).\n\nRe-check: `git grep -n \"registerUnclaimedTopLevelItems\" -- packages` and `git grep -n \"HEALED_OVERLAY_TYPES\" -- packages`\nBlocked-by: #40948\nResponsibility: platform code in objectstack (objectql registry, metadata-protocol hydration) · the next unscoped hydration repairs it · an environment installing a stack residual that shares an overlay name, or uninstalling a second holder\nDedupe: searched open issues for `registerUnclaimedTopLevelItems`, `heal uninstall overlay` — none."
+}

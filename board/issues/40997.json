@@ -1,0 +1,34 @@
+{
+  "number": 40997,
+  "kind": "pull_request",
+  "title": "fix(book)!: a public book reaches only the docs it owns, or names",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:system",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T18:45:39Z",
+  "updated_at": "2026-12-11T18:47:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40997",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs18J1geoumET2FJdyJJ7Pta)_\n\nClause-②: no (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: follow-up owed — skills/objectstack-ui/SKILL.md\n\n## 维护者速读\n\n- 用户能看到什么变化:公开文档册只收录本包自己的文档,或册子按名字点名的文档;其他文档不再因匹配规则或文档自己填写的分组而进入公开册,登录用户照常可读;用通配符全收的公开册在保存时被拒绝。\n- 为什么做:文档即元数据的访问设计要求公开册收录的每一页都是册子作者的明确决定。\n- 出错会怎样:原本靠规则收录别的包或环境内文档的公开册会少掉这些页(改为仅登录可读),服务端日志逐页说明原因和改法;本改动可整体撤回。\n- 要你做什么:无\n\nLands after #40928; includes its commits until then (same files, same family).\n\n## What changes\n\nA public book reaches only the docs it owns, or names (ADR-0046 §6.7, as ruled by the maintainer on 2026-12-11, option B).\n\n- `resolveBookPlacement` / `resolveBookTree` (`@objectstack/spec/system`): for a book with `audience: 'public'`, every claim path that is not an exact name (a name glob, the catch-all, a tag include, a `...` rest) and a doc's own `group` placement reach only a doc owned as the book is owned: the book's own package's doc, or, for a book bound to no package, a doc bound to none. A group's `package` scope does not widen it. A pinned name (`pages`) still brings in any doc. Because the audience union reads the same claim pass, a doc that is no longer reached keeps the audience the other books give it (`org` when none claims it), so signed-in members still read it.\n- `BookPlacement` gains `unreached`: each doc a public book's rule or a doc's placement names but does not reach, with the group and how it was named (`include` or `group`). Empty for every other audience.\n- `GET /meta/book/:name/tree` logs one warning per such doc (once per process), naming the book, the doc, the group and the fix (pin the name). New sibling module `packages/rest/src/book-unreached-docs.ts`; the read gate only adds the call.\n- `@objectstack/lint`: new error `book-public-catch-all-include` refuses a public book whose group claims with a pattern made of `*` alone, on `os validate` / `lint` / `build` and at the runtime save door. It reuses the gated rule's catch-all predicate from #40928.\n- `'org'` and gated books are unchanged, explicit placement included (see Acceptance notes).\n- ADR-0087: semantic entry `book-public-reaches-own-docs-or-names` (registered in the changeset; relevance question `books`), changeset `minor` with the BREAKING banner and the fix.\n- Docs: `content/docs/ui/doc-pages.mdx` and the rule table in `content/docs/deployment/validating-metadata.mdx` state the rule.\n\n## Tests\n\n<details><summary>Rule pins: red before, green after (ablation)</summary>\n\nThe two predicates were switched off on disk (`reachesOwnedOnly = false`, lint `isPublic = false`), spec rebuilt, the suites re-run, then restored from the commit:\n\n- `packages/spec/src/system/book.test.ts`, describe \"a public book reaches only the docs it owns, or names\": 5 of 7 red under ablation, 7 of 7 green restored. The other two (a pinned doc is not listed, and the other-audience control) are controls.\n- `packages/lint/src/validate-book-audience-claims.test.ts`, describe \"book-public-catch-all-include\": 4 of 5 red under ablation (the named-claim control stays green), all green restored.\n- `packages/rest/src/meta-doc-audience-claim-identity.test.ts`, describe \"a public book reaches only the docs it owns, or names, on every docs door\": 2 of 4 red under ablation (the signed-in read and the pin control stay green), all green restored.\n</details>\n\n<details><summary>Package suites and typecheck</summary>\n\n- `@objectstack/lint` full suite: 268 files, 10641 passed.\n- `@objectstack/rest` full suite: 461 files, 9949 passed, 377 skipped.\n- `@objectstack/spec` local project: 943 files, 29899 passed; the 2 files that failed were the migration relevance tables, which now list the new entry (re-run: 65 passed, 8 todo).\n- `turbo run typecheck` for spec, lint, rest and their dependencies: 35 of 35 tasks green.\n- On the final head after merging main: book, relevance, lint rule, barrel and the REST docs-door suites re-run, 271 passed.\n</details>\n\n<details><summary>Gates</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` on the final head: 124 derived families, 124 run, 0 NOT-MEASURED, 0 UNRUN (`--ran` reconciliation). `check:generated` is up to date after regenerating `api-surface/system.json` and `export-origins/system.json`.\n</details>\n\n## Acceptance notes\n\n- Gated and `org` books: rules keep their behaviour, and a doc's own `group` placement still joins such a book's group across packages. The ruling scopes public books. A placement into an `org` or gated book narrows who reads that doc and never widens it, so it remains the doc author's choice.\n- Pin sweep: the one public book in this repository, `showcase_manual` (examples/app-showcase), claims only its own package's docs (two pinned groups, one `showcase_*_guide` glob, no doc sets `group`), so it is unchanged. No public book in examples, apps or docs content claims by the catch-all or relies on another package's placement.\n- The console's local port of the resolver (`ui/apps/console/src/pages/book-nav.ts`) does not apply the public-book scope yet. The docs list it resolves over is the server's, already filtered by the audience gate, so this affects only where a signed-in member sees such a doc in the sidebar. A follow-up for the seat.\n- The ADR-0046 amendment sentence ships in a separate docs PR.\n\n## Verification\n\nFirst read (by risk):\n1. `packages/spec/src/system/book.zod.ts`, the `matchedBy` / `reaches` / `memberOf` hunk in `resolveBookPlacement` and the `unreached` pass after the claim map.\n2. `packages/lint/src/validate-book-audience-claims.ts`, the public branch.\n3. `packages/rest/src/book-unreached-docs.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/spec exec vitest run src/system/book.test.ts -t \"a public book reaches only\"`, expect 7 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_017xRBcVL8jMGPyveB9X896v)_\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcVL8jMGPyveB9X896v -->\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 40908,
+  "kind": "issue",
+  "title": "Package install shows only 「处理中…」 for 20–40 s",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "enhancement",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-11T14:56:51Z",
+  "updated_at": "2026-12-11T15:33:38Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40908",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ② review follow-up with a named location (PR #40878 for #39802, Acceptance notes item 4). Grade: p3.\n\n## 维护者速读\n- 是什么：安装应用要 20–40 秒，界面只显示「处理中…」，没有进度。\n- 要你做什么：无。\n\n## What\nInstalling a package takes 20–40 s with only a generic busy label. Real progress needs the server to report install phases.\n\n## Done when\n1. The server reports install phases (for example resolve, migrate, seed, register).\n2. The console shows the current phase while installing."
+}

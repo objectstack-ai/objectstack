@@ -2,8 +2,8 @@
   "number": 40877,
   "kind": "issue",
   "title": "Accept-invitation page ignores the sign-in brand colour (follow-up of #40330)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [
-    "os-bill"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-11T13:33:01Z",
-  "updated_at": "2026-12-11T14:20:33Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T15:31:15Z",
+  "closed_at": "2026-12-11T15:30:04Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40877",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ② review follow-up with a named location (zone ux, landing of PR #40864 for #40330). Grade: p3.\n\n## 维护者速读\n- 是什么：邀请链接的\"接受邀请/设置密码\"页不在登录页布局里，仍用默认主色，邀请流程走到设密码这一步颜色突然变了。\n- 要你做什么：无。\n\n## What\nAfter PR #40864, sign-in pages take the brand colour through AuthLayout (`authBrandPrimary`). The accept-invitation page renders outside AuthLayout and keeps the default primary, so the invite flow changes colour at set-password.\n\n## Done when\n1. The accept-invitation page renders inside AuthLayout, or applies `authBrandPrimary` to its root.\n2. A pin shows that the page takes the configured brand colour."

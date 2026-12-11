@@ -1,0 +1,30 @@
+{
+  "number": 40967,
+  "kind": "issue",
+  "title": "objectstack-ai skill: teach customer-built agents — description, writeBack and the optional role (cloud#5023 slice 1)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-11T16:52:37Z",
+  "updated_at": "2026-12-11T17:20:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40967",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czQh8t3NqTWNQZEuoe\n\nFiling gate: ③ maintainer-directed topic task — Jack 2026-12-11 14:49Z 「第 1 片 用fable 分解任务，交给 elon 开发」 (cloud#5023 slice 1; scope record objectstack-ai/objectstack#issuecomment-7625271484). Source: topic objectstack-ai/cloud#5023.\nGrading: area:ai · Task · p2 (same grade as #40902, whose PR owes this follow-up).\nIf-never-done: customer-visible — AI that builds a customer's app keeps teaching \"agents are platform-internal, never author `*.agent.ts`\", so it never writes the description, writeBack or role-less agent the platform now accepts.\n\n## 维护者速读\n- 是什么：给 AI 用的 objectstack-ai 技能补上「客户可以在自己的软件包里建 agent」：说明（description）、写回字段（writeBack）、角色可不填。\n- 为什么：#40902 的 PR #40966 改了 agent 的元数据契约（Metadata-protocol: added），技能还写着 agent 只在平台内部、第三方不写 `*.agent.ts`，AI 照旧会写错或不写。\n- 要你做什么：无（p2，本区接着做）。\n\n## Business reason\nWho benefits: customer admins who have an AI build an agent for them (triage a ticket, write a summary back to a field). Without this, the AI building their app follows the skill's old rule and refuses or mis-writes the new keys, while the platform's publish check (validateAgentWriteBack) refuses a write-back to a non-text field.\n\n## Scope\n1. `skills/objectstack-ai/SKILL.md` (front-matter description and body lines 8–10, 53 at main 3018e1d8): agents are no longer platform-internal only — per ADR-0164 (PR #40941) an admin may author an agent in their own package; keep what the ADR keeps closed (no org override; runs from the Studio test panel as the current user in slice 1).\n2. Teach `description`, `writeBack: { object, field }` (target must be an existing text / textarea / markdown field, else publish refuses with a reason) and that `role` may be omitted (defaults).\n3. Evals in `skills/objectstack-ai/evals/skills-tools-knowledge.json`: one case that exercises writeBack and the refusal.\nWording follows the merged ADR-0164 and PR #40966; if either changes before merge, this card follows them.\n\n## Dependencies\nBlocked-by: #40966\n(ADR-0164 itself lands in PR #40941, which #40966 waits on.)\n\n## Reader\nem-agent1 zone of `repo:objectstack@os-elon-musk` claims it after PR #40966 merges; `skills/**` is governed (Tier H, MANDATORY fable build), the seat hands it to the maintainer.\n\n## Acceptance\n- [ ] The skill no longer says third parties do not author agents; it teaches the three keys above with the writeBack refusal.\n- [ ] An eval case exercises writeBack; skill gates (token ratchet, links, examples parse) green.\n\nDedupe: `objectstack-ai skill agent writeBack` 9 hits (#40901–#40903, #40906 open: the slice cards, none touches skills/**; #31763 open, unrelated sync topic; #25854, #22240, #31780, #18341 closed) · `agent description writeBack skill` 3 hits (#40902 open, the source; #31780, #22240 closed) — none covers the skill text.\nRe-check: `grep -n \"platform-internal\" skills/objectstack-ai/SKILL.md`"
+}

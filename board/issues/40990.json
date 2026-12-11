@@ -1,0 +1,35 @@
+{
+  "number": 40990,
+  "kind": "issue",
+  "title": "ADR-0093: the membership backfill note still says \"same pattern and limits as backfillOrgAdminGrants\", which now pages every row",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:skills",
+    "lean-close",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-11T18:00:53Z",
+  "updated_at": "2026-12-11T20:16:36Z",
+  "closed_at": "2026-12-11T20:16:36Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/40990",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nSplit out of #40957 (row 5) so the code half can go code-only and this governed line gets its own carrier.\n\n`docs/adr/0093-tenancy-mode-and-membership-lifecycle.md:447-448` says the single-mode membership backfill finds users \"(bounded scan, same pattern and limits as `backfillOrgAdminGrants`)\". Since PR #40939 (merged 1c9fff1a5f, #40641) the org-admin grant backfill no longer takes one bounded window: it keyset-pages every member row. The sentence now points at a pattern that no longer exists.\n\nOwed: a dated note (or in-place correction, per the ADR revision rules in AGENTS.md) that states what the membership backfill actually does on main at the time of the edit — read `canonicalizeStoredMemberRoles` / the membership backfill first; if #40957 has merged, it pages like #40939, else it still takes one 5,000-row window and the note says so. ADR text only.\n\nRe-check: `git grep -n \"same pattern and\" -- docs/adr/0093-tenancy-mode-and-membership-lifecycle.md`\nResponsibility: rule text in objectstack (`docs/adr/**`, governed ⇒ Tier H) · n/a — not a defect card"
+}

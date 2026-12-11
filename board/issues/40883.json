@@ -1,0 +1,35 @@
+{
+  "number": 40883,
+  "kind": "pull_request",
+  "title": "fix(runtime): flow toggle refusal of a non-boolean enabled names the expected type",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T14:25:35Z",
+  "updated_at": "2026-12-11T17:30:11Z",
+  "closed_at": "2026-12-11T17:30:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T17:30:09Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/40883",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoJLsehNx1cNPN1F1qMxnLMm)_\n\nFixes #40504\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:给流程开关接口传数字等非布尔值时,错误文字不再说\"不是字符串\",而是说明应为布尔并指出实际类型。\n- 为什么做:原提示让调用者去找一个他们根本没发的字符串。\n- 出错会怎样:只改提示文字,拒绝本身(400、错误码、字段)不变,可直接撤回。\n- 要你做什么:无\n\n## What changes\nBoth toggle-body type refusals (`automation.ts` and `activation-gate.ts`) now share `toggleEnabledTypeMessage`: \"`enabled` must be a boolean (JSON true or false), not a number|a string|null|an array\". Status 400, code `VALIDATION_FAILED`, field `enabled` / `invalid_type` unchanged.\n\nThe sentence comes from the shared activation body reader (`readActivationBody`, `activation-gate.ts`), so it also changes on the `_activation` on/off doors (`catalog-activation.ts:939`, `actions.ts:223`), not only the flow toggle. An object value (`{\"enabled\":{}}`) reads \"not an object\".\n\n## Tests\n- `pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/automation-body-validation.test.ts src/domains/activation-toggle-enabled-message-40504.test.ts`: 30 passed (exit 0). New cases assert code, status 400, field and the full message for number, string, null, array bodies on both sites.\n- `pnpm --filter @objectstack/runtime typecheck`: exit 0.\n- Repo grep for the old sentence found no other pin (docs checklist line says \"a JSON boolean, not a string\" descriptively, still true for strings).\n\n## Acceptance notes\nNone.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibyQu5dNnLBbpivJpnL\n\n\n<!-- signed: repo:objectstack@os-tesla · os-tesla · session_01L9qibyQu5dNnLBbpivJpnL -->\n\n"
+}
