@@ -47,7 +47,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SharingService, buildSharingMiddleware, SysRecordShare } from '@objectstack/plugin-sharing';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
-import { PermissionSetSchema, RLS } from '@objectstack/spec/security';
+import { PermissionSetSchema, RLS, type RowLevelSecurityPolicy } from '@objectstack/spec/security';
 import { mapDataError } from '@objectstack/types';
 import { SecurityPlugin } from './security-plugin.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
@@ -107,7 +107,7 @@ const pinnedRead = (object: string) => ({
   using: `value == '${PINNED}'`,
 });
 
-type Policy = (typeof OWNER_SET.rowLevelSecurity)[number];
+type Policy = RowLevelSecurityPolicy;
 /** The helper's earlier shape: no `check`, as a set stored from the earlier helper keeps it until rebuilt. */
 const earlierShape = (p: Policy): Policy => {
   const { check: _check, ...rest } = p;
