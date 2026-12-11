@@ -61,7 +61,7 @@ export const SysRecordShare = ObjectSchema.create({
   // (`sharing-pointer-pairs.test.ts`).
   // [#39706] `source_id` follows `source`: a phone-width list draws each row
   // as a card of these fields, and its `sharing-rule-ref` face names the rule
-  // behind a rule grant there too, as the Source ID column does on a desktop.
+  // behind a rule grant there too, as the Granted Via column does on a desktop.
   highlightFields: ['recipient_id', 'access_level', 'source', 'source_id'],
 
   // A list names the shared record with the pointer's id half, `record_id`:
@@ -294,7 +294,7 @@ export const SysRecordShare = ObjectSchema.create({
     ),
 
     source_id: Field.text({
-      label: 'Source ID',
+      label: 'Granted Via',
       required: false,
       maxLength: 200,
       description: 'Rule name / team id when source != manual',

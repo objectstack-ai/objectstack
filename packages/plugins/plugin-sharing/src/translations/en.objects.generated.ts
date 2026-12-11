@@ -64,7 +64,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "Source ID",
+        label: "Granted Via",
         help: "Rule name / team id when source != manual"
       },
       granted_by: {

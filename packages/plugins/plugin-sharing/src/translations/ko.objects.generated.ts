@@ -64,7 +64,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "출처 ID",
+        label: "부여 경로",
         help: "source != manual일 때의 규칙 이름/팀 ID"
       },
       granted_by: {

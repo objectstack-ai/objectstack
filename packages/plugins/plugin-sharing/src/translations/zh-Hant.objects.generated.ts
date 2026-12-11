@@ -64,7 +64,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "來源 ID",
+        label: "授予來源",
         help: "當 source != manual 時，為規則名稱／團隊 ID"
       },
       granted_by: {

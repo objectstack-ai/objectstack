@@ -64,7 +64,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "معرّف المصدر",
+        label: "مُنح عبر",
         help: "اسم القاعدة أو معرّف الفريق عندما يكون source != manual"
       },
       granted_by: {

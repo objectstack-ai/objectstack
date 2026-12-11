@@ -64,7 +64,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "ID de la source",
+        label: "Accordé via",
         help: "Nom de règle / ID d’équipe quand source != manual"
       },
       granted_by: {

@@ -64,7 +64,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "Quell-ID",
+        label: "Gewährt über",
         help: "Regelname / Team-ID, wenn source != manual"
       },
       granted_by: {

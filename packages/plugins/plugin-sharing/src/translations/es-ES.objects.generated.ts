@@ -64,7 +64,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "ID de origen",
+        label: "Concedido mediante",
         help: "Nombre de la regla / ID del equipo cuando source != manual."
       },
       granted_by: {
