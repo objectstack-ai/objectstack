@@ -268,14 +268,14 @@ registerAppComponent({
  */
 registerAppComponent({
   ref: POSITION_HOLDERS_REF,
-  label: 'Position Holders',
+  label: 'Position Members',
   source: '@object-ui/app-shell',
   component: PositionHoldersPage,
 });
 
 registerAppComponent({
   ref: PERMISSION_SET_ASSIGNMENT_REF,
-  label: 'Permission Set Assignment',
+  label: 'Permission Set Grants',
   source: '@object-ui/app-shell',
   component: PermissionSetAssignmentPage,
 });
