@@ -4928,6 +4928,10 @@ const fr = {
     cannotOpen: 'Ne peut pas ouvrir {{object}}',
     remedy: 'Cet utilisateur ne peut ouvrir aucun enregistrement {{object}} : aucun de ses ensembles d’autorisations n’accorde la lecture sur {{object}}, donc partager des enregistrements avec lui n’a aucun effet. Attribuez-lui un ensemble d’autorisations qui accorde la lecture sur {{object}}.',
   },
+  sharingRuleRef: {
+    deleted: 'Règle supprimée',
+    deletedHint: 'Aucune règle de partage ne correspond plus à cette valeur : la règle a été supprimée. Valeur enregistrée : {{value}}',
+  },
   cloudWorkspaceTimezoneNotice: {
     seeded: "Le fuseau horaire de l’environnement a été défini sur {{zone}} d’après votre navigateur lors de sa création. Vous pouvez le modifier dans Configuration → Paramètres de l’entreprise → Langue et région.",
   },
