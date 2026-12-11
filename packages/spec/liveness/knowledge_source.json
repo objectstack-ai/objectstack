@@ -137,6 +137,22 @@
             }
           }
         },
+        "expand": {
+          "status": "live",
+          "verifiedAt": "2026-12-11",
+          "evidenceScope": "in-repo",
+          "evidence": "packages/services/service-knowledge/src/knowledge-expand.ts#expandAnswer — each answered hit of the source is cut again from its record (one system read per source, projected to the fields assembly reads; `splitDocument` under the split the search was served under) and brings its neighbouring passages when the record's hash is the hit's `docHash` and the passage at the hit's `chunkId` is its `snippet`; packages/services/service-knowledge/src/knowledge-service-search.ts#searchByKey — the search hands its answer to it and carries the result as the report's `expansions`; packages/services/service-knowledge/src/knowledge-tools.ts#hitOf — the `search_knowledge` hit carries them as `neighbours`.",
+          "producer": "packages/metadata/src/plugin.ts — the stack's `knowledgeSources` collection reaches the metadata service as `knowledge_source` items; packages/services/service-knowledge/src/knowledge-service-plugin.ts#readPublishedSources reads the published items back and packages/services/service-knowledge/src/knowledge-source-loader.ts#KnowledgeSourceLoader registers each as a source (boot, a published change, a metadata reload).",
+          "note": "ADR-0161, the dated note of 2026-11-29 under K1. Strict, `expand: {}` allowed. Read by search alone: enters neither the index fingerprint nor the recipe hash, so adding it rebuilds nothing. A store without `capabilities.chunks` brings no neighbours (logged once).",
+          "children": {
+            "window": {
+              "status": "live",
+              "verifiedAt": "2026-12-11",
+              "evidenceScope": "in-repo",
+              "evidence": "packages/services/service-knowledge/src/knowledge-expand.ts#neighboursAround — the passages within `window` on each side of the hit's passage, in document order, a passage already answered or brought left out; refused at parse on a `whole` split and outside 1 to 9 (`refuseWindowOnWholeSplit`, `KNOWLEDGE_EXPAND_MAX_WINDOW`, packages/spec/src/ai/knowledge-source.zod.ts)."
+            }
+          }
+        },
         "where": {
           "status": "live",
           "verifiedAt": "2026-11-26",

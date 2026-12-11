@@ -4865,6 +4865,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Dernière erreur",
         help: "La phrase de la plateforme pour l'échec le plus récent : l'enregistrement, les tentatives et le type d'erreur. Jamais une valeur de champ d'un enregistrement, ni le texte propre du fournisseur."
       },
+      sync_backlog: {
+        label: "Synchronisations en attente",
+        help: "Synchronisations d'enregistrements publiées et pas encore terminées : le retard de la recherche de cette source pendant leur traitement. Vide quand aucune n'attend. Un rapprochement de la source qui se termine le remet à zéro."
+      },
+      sync_backlog_since: {
+        label: "En attente comptées depuis",
+        help: "Quand le décompte des attentes a recommencé à zéro pour la dernière fois, à la fin d'un rapprochement de la source. Les synchronisations publiées avant ne sont pas comptées. Vide tant qu'aucun rapprochement ne l'a remis à zéro."
+      },
       created_at: {
         label: "Créé le"
       },

@@ -4865,6 +4865,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "最近錯誤",
         help: "平台對最近一次失敗的說明:記錄、嘗試次數與錯誤類型。絕不包含記錄的欄位值,也絕不包含提供者自身的文字。"
       },
+      sync_backlog: {
+        label: "等待中的同步",
+        help: "已發布但尚未完成的記錄同步:它們排空期間該知識源的搜尋落後多少。沒有等待時為空。該知識源的一次對帳完成後,從零重新計數。"
+      },
+      sync_backlog_since: {
+        label: "等待計數起始時間",
+        help: "等待計數最近一次從零重新開始的時間,即該知識源一次對帳結束時。早於此時發布的同步不計入。對帳重新計數之前為空。"
+      },
       created_at: {
         label: "建立時間"
       },
