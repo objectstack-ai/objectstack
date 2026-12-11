@@ -53,16 +53,17 @@ const isPlainObject = (v: unknown): v is Record<string, unknown> =>
 
 /** Key-order-blind equality of two stored values (JSON-shaped). */
 function sameValue(a: unknown, b: unknown): boolean {
-  return stableJson(a ?? null) === stableJson(b ?? null);
+  return JSON.stringify(canonical(a ?? null)) === JSON.stringify(canonical(b ?? null));
 }
 
-function stableJson(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(stableJson).join(',')}]`;
-  if (isPlainObject(v)) {
-    return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stableJson(v[k])}`).join(',')}}`;
-  }
-  if (v instanceof Date) return JSON.stringify(v.toISOString());
-  return JSON.stringify(v ?? null) ?? 'null';
+/** `v` with every object's keys in sorted order, and a date as its ISO text. */
+function canonical(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(canonical);
+  if (v instanceof Date) return v.toISOString();
+  if (!isPlainObject(v)) return v === undefined ? null : v;
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(v).sort()) out[k] = canonical(v[k]);
+  return out;
 }
 
 /**
