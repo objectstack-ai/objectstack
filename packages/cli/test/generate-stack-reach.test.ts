@@ -261,7 +261,7 @@ describe('[#20215] refused: the write would stop a loading config from loading',
     expect(runs.flowControl.code, out(runs.flowControl)).toBe(0);
     expect(runs.actionControl.code, out(runs.actionControl)).toBe(0);
     expect(readFileSync(join(dirs.wired, 'src', 'actions', 'index.ts'), 'utf-8'))
-      .toContain("export { default as approve } from './approve.action';");
+      .toContain("export { default as approve } from './approve.action.js';");
     // The action's own name carries the namespace (ruling C on #30798).
     expect(runs.actionControl.stdout).toContain(`'${NS}_approve'`);
     // The bindings, named: the object passed, and the stack's only flow.
@@ -278,7 +278,7 @@ describe('[#20215] the barrel step asks which names the barrel exports, not what
   it('`os g dashboard port` into the empty `export {};` barrel exports `port`, and reaches', () => {
     expect(runs.dashboardPort.code, out(runs.dashboardPort)).toBe(0);
     expect(readFileSync(join(dirs.wired, 'src', 'dashboards', 'index.ts'), 'utf-8'))
-      .toContain("export { default as port } from './port.dashboard';");
+      .toContain("export { default as port } from './port.dashboard.js';");
     expect(runs.dashboardPort.stdout).not.toContain('import * as dashboards');
   });
 });

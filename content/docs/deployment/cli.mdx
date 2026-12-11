@@ -46,7 +46,7 @@ nothing written. The action runs the stack's only flow.
 ### Launch the dev server
 
 ```bash
-os dev --ui
+os dev
 ```
 
 Open [http://localhost:3000/_console/](http://localhost:3000/_console/) — you'll see the Console UI with a data browser, metadata explorer, and API documentation. Sign in with the seeded dev admin (`admin@objectos.ai` / `admin123`) — `os dev` provisions it automatically on an empty database. The boot banner also prints the app's MCP endpoint (`/api/v1/mcp`) so a coding agent can connect to the running app.
@@ -63,13 +63,13 @@ os compile           # Build production artifact → dist/objectstack.json
 <Callout type="tip">
 **These commands *are* the AI build loop.** In day-to-day work, Claude Code writes the
 metadata and runs two of them for you: `os validate` is **the gate** (it rejects
-predicate/schema/binding mistakes that fail silently at runtime), and `os dev --ui` is
+predicate/schema/binding mistakes that fail silently at runtime), and `os dev` is
 **the human verify surface** (the Console, where you confirm the app matches intent). See
 [Build with Claude Code](/docs/getting-started/build-with-claude-code) for the full loop.
 </Callout>
 
 <Callout type="tip">
-`os dev --ui` starts a dev server with the bundled Console UI, auto-loads ObjectQL, a SQLite database (a persistent project file by default, a throwaway one with `--fresh`), and the Hono HTTP server.
+`os dev` starts a dev server with the bundled Console UI (on by default; `--no-ui` serves the API alone), auto-loads ObjectQL, a SQLite database (a persistent project file by default, a throwaway one with `--fresh`), and the Hono HTTP server.
 </Callout>
 
 ## Commands
@@ -180,7 +180,7 @@ nothing. Saving a file never deploys.
 ```bash
 os dev                     # Auto-compile cwd config, then start
 os dev my-package          # Workspace package (monorepo orchestration mode)
-os dev --ui -v             # Dev server with Console UI + verbose
+os dev --no-ui -v          # Dev server without the Console UI, verbose
 
 # Boot a remote artifact in dev mode (no local config needed)
 os dev --artifact https://raw.githubusercontent.com/<org>/<repo>/main/dist/objectstack.json
@@ -202,7 +202,7 @@ os dev --database file:./data/test.db --auth-secret $(openssl rand -hex 32)
 | `-p, --port <n>` | `OS_PORT` / `PORT` | Listen port (default `3000`). In dev a busy port auto-hops to the next free one; the banner shows the actual port. |
 | `--cert <path>` | — | Path to a TLS certificate (PEM). With `--key`, terminate TLS in the dev process and serve `https://localhost:<port>`. Bring your own certificate — none is generated |
 | `--key <path>` | — | Path to the private key (PEM) for `--cert`. Required with `--cert` |
-| `--ui` | — | Force Console UI on (already on by default in dev) |
+| `--ui` / `--no-ui` | — | Serve the Console UI at `/_console/` — on by default; `--no-ui` turns it off |
 | `--compile` / `--no-compile` | — | Compile `objectstack.config.ts` → `dist/objectstack.json` before starting, under this boot's environment — default on, so a config value read from the environment (such as a self URL built from `OS_PORT`) is the same in the served metadata and in what runs. `--no-compile` boots the existing artifact as built (still compiled when it is missing). Ignored with `--artifact` |
 | `--fresh` | — | Ephemeral `OS_HOME` in the OS tempdir (clean DB, uploads root, and other `OS_HOME`-keyed state), auto-deleted on exit; implies `--seed-admin`. See the scope note below |
 | `--seed-admin` / `--no-seed-admin` | — | Seed a dev admin (`admin@objectos.ai` / `admin123`) on an empty DB — default on; override with `--admin-email` / `--admin-password` |
@@ -517,8 +517,8 @@ export until you are certain the sweep was right: it is the only copy.
 Launch the development server with the Console UI:
 
 ```bash
-os dev --ui                # Default: port 3000
-os serve --dev --ui -p 4000
+os dev                     # Default: port 3000
+os serve --dev -p 4000
 ```
 
 The Console UI is a metadata-driven admin interface that provides object
@@ -528,7 +528,7 @@ exploration, package management, and runtime metadata diagnostics.
 
 ```
 ┌─────────────────────────────────────────┐
-│          os dev --ui (:3000)            │
+│            os dev (:3000)               │
 ├─────────────────────────────────────────┤
 │  Hono Server                            │
 │  ├─ /api/v1/*     → ObjectStack API     │
@@ -4731,7 +4731,7 @@ os g flow opportunity_changed --object opportunity
 os validate
 
 # 5. Start development with Console UI
-os dev --ui
+os dev
 
 # 6. Build for production
 os compile
