@@ -1024,8 +1024,8 @@ function applyNavTemplate(
  * sited with `resolveHref` because that is the only thing that writes it.
  *
  * `ObjectNavItemSchema.runAction` (objectstack#7253) declares WHICH action an
- * object nav entry opens on arrival (an address opens an action, never runs
- * it); the URL is how that declaration
+ * object nav entry opens on arrival (an address opens an action's dialog,
+ * never runs it); the URL is how that declaration
  * survives the navigation, because the list surface mounts in a fresh render
  * tree with nothing but the location to read. Naming the param after the slot
  * is deliberate: the slot owns the name, so producer and consumer cannot drift.

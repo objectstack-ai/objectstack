@@ -163,7 +163,6 @@ const ko = {
       copied: '클립보드에 복사되었습니다',
     },
     notAvailableHere: '"{{action}}"은(는) 현재 페이지에서 사용할 수 없습니다.',
-    runFromAddressConfirm: "'{{action}}'을(를) 지금 실행할까요?",
     notAvailableForRecord: '이 레코드에서는 사용할 수 없습니다',
     completedSuccessfully: '작업이 완료되었습니다',
     completedNamed: '{{action}} 완료',

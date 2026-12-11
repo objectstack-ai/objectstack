@@ -39,7 +39,7 @@ import { actionRendersAt } from '@object-ui/types';
 import type { ActionBarSchema } from '@object-ui/types';
 import { NAV_RUN_ACTION_PARAM } from '@object-ui/layout';
 import type { ActionContext, ActionDef, ActionResult } from '@object-ui/core';
-import { useArmFromAddress, useOfferedNavRunAction } from '../useNavRunAction';
+import { useOfferedNavRunAction } from '../useNavRunAction';
 import { useObjectViewHeaderToolbar } from '../../views/objectViewHeaderToolbar';
 
 const ROUTE = '/apps/crm/account';
@@ -65,8 +65,7 @@ const paramNow = () => new URL(window.location.href).searchParams.get(NAV_RUN_AC
 /** What `ObjectView` does with the hook's answer, verbatim in shape. */
 function Toolbar({ actions, enabled = true }: { actions: any[]; enabled?: boolean }) {
   const armed = useOfferedNavRunAction(actions, (a: any) => actionRendersAt(a, 'list'), enabled);
-  const armFromAddress = useArmFromAddress();
-  const composed = armed === null ? actions : actions.map((a) => (a?.name === armed ? armFromAddress(a) : a));
+  const composed = armed === null ? actions : actions.map((a) => (a?.name === armed ? { ...a, autoTrigger: true } : a));
   // Typed as the `action:bar` node it is (objectui#11355), as `ObjectView` types its own.
   const bar: ActionBarSchema = { type: 'action:bar', location: 'list', actions: composed };
   return <SchemaRenderer schema={bar} />;
@@ -74,11 +73,9 @@ function Toolbar({ actions, enabled = true }: { actions: any[]; enabled?: boolea
 
 function mount(actions: any[], opts: { scope?: Record<string, unknown>; enabled?: boolean } = {}) {
   const run = vi.fn<(action: ActionDef, ctx: ActionContext) => Promise<ActionResult>>(async () => ({ success: true }));
-  // The user accepts the question an address puts before an action that has
-  // no dialog of its own (see the last block of this file).
   const view = render(
     <PredicateScopeProvider scope={opts.scope ?? {}}>
-      <ActionProvider onConfirm={accept} handlers={{ api: run }}>
+      <ActionProvider handlers={{ api: run }} onConfirm={async () => true}>
         <Toolbar actions={actions} enabled={opts.enabled} />
       </ActionProvider>
     </PredicateScopeProvider>,
@@ -87,7 +84,6 @@ function mount(actions: any[], opts: { scope?: Record<string, unknown>; enabled?
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
-const accept = async () => true;
 
 let notice: ReturnType<typeof vi.spyOn>;
 let diagnostic: ReturnType<typeof vi.spyOn>;
@@ -140,7 +136,7 @@ describe('the deep-link preparation step honours the declared visible gate (obje
     for (let i = 0; i < 3; i++) {
       view.rerender(
         <PredicateScopeProvider scope={{}}>
-          <ActionProvider onConfirm={accept} handlers={{ api: view.run }}>
+          <ActionProvider handlers={{ api: view.run }} onConfirm={async () => true}>
             <Toolbar actions={[{ ...CREATE, visible: false }]} />
           </ActionProvider>
         </PredicateScopeProvider>,
@@ -211,9 +207,8 @@ describe('parity: the preparation verdict IS the renderer verdict (objectui#4191
 });
 
 /**
- * An address opens an action, never runs it: an address may open the action's
- * own dialog, or put a question the user must accept, and nothing runs before
- * that answer — for every action kind.
+ * An address opens an action's own dialog, never runs it; an action with no
+ * dialog of its own is neither opened nor run — for every action kind.
  *
  * Driven through the list header's REAL toolbar hook
  * (`useObjectViewHeaderToolbar`) and the real `action:bar`, so the pin covers
@@ -238,69 +233,53 @@ describe('an address opens an action, never runs it', () => {
     return { asked, answer: (yes: boolean) => answer(yes) };
   }
 
+  /**
+   * Every route the runner could take is a spy: the write handlers, the modal
+   * host (`onModal`) and navigation to a form page (`onNavigate`), plus the
+   * confirmation and the param dialog.
+   */
   function mountHeader(actions: any[]) {
     const ran = vi.fn<(action: ActionDef, ctx: ActionContext) => Promise<ActionResult>>(async () => ({ success: true }));
+    const opened = vi.fn(async (..._args: unknown[]) => ({ success: true }));
     const { asked, answer } = deferredAnswer();
     const collect = vi.fn(async () => ({ note: 'typed by the user' }));
     render(
       <ActionProvider
         onConfirm={asked as any}
         onParamCollection={collect as any}
-        handlers={{ script: ran, api: ran, flow: ran, url: ran, modal: ran, form: ran }}
+        onModal={opened as any}
+        onNavigate={opened as any}
+        handlers={{ script: ran, api: ran, flow: ran, url: ran }}
       >
         <HeaderProbe actions={actions} />
       </ActionProvider>,
     );
-    return { ran, asked, answer, collect };
+    return { ran, opened, asked, answer, collect };
   }
 
-  const RUNS_STRAIGHT_AWAY = ['script', 'api', 'flow', 'url'] as const;
+  const NO_DIALOG_KINDS = ['script', 'api', 'flow', 'url', 'modal', 'form', undefined] as const;
 
-  it.each(RUNS_STRAIGHT_AWAY)('a %s action with no dialog of its own asks first, and runs only once accepted', async (kind) => {
-    const action = { name: 'sync_now', label: 'Sync Now', type: kind, target: 'sync', locations: ['list'] };
+  it.each(NO_DIALOG_KINDS)('an action of type %s with no dialog of its own is neither opened nor run', async (kind) => {
+    const action = {
+      name: 'sync_now',
+      label: 'Sync Now',
+      ...(kind === undefined ? {} : { type: kind }),
+      target: 'sync',
+      locations: ['list'],
+    };
     land(action.name);
-    const { ran, asked, answer } = mountHeader([action]);
+    const { ran, opened, asked, collect } = mountHeader([action]);
 
-    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
-    expect(String(asked.mock.calls[0][0])).toContain('Sync Now');
-    await flush();
-    expect(ran).not.toHaveBeenCalled();
-
-    answer(true);
-    await waitFor(() => expect(ran).toHaveBeenCalledTimes(1));
-    expect((ran.mock.calls[0][0] as any).name).toBe('sync_now');
-  });
-
-  it('an action that leaves its type to the spec default (script) asks first, and runs only once accepted', async () => {
-    // No `type`: the spec defaults it to `script`, which runs straight away, so
-    // the address must put the question first exactly as for a declared script.
-    const action = { name: 'sync_now', label: 'Sync Now', target: 'sync', locations: ['list'] };
-    land(action.name);
-    const { ran, asked, answer } = mountHeader([action]);
-
-    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
-    expect(String(asked.mock.calls[0][0])).toContain('Sync Now');
-    await flush();
-    expect(ran).not.toHaveBeenCalled();
-
-    answer(true);
-    await waitFor(() => expect(ran).toHaveBeenCalledTimes(1));
-    expect((ran.mock.calls[0][0] as any).name).toBe('sync_now');
-  });
-
-  it('declining the question runs nothing', async () => {
-    const action = { name: 'sync_now', label: 'Sync Now', type: 'api', target: 'sync', locations: ['list'] };
-    land(action.name);
-    const { ran, asked, answer } = mountHeader([action]);
-
-    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
-    answer(false);
     await flush();
     await flush();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(asked).not.toHaveBeenCalled();
+    expect(collect).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
     expect(ran).not.toHaveBeenCalled();
   });
 
-  it('an action with a param dialog still opens its dialog, with no extra question', async () => {
+  it('an action with a param dialog opens its dialog, and runs only with what the dialog sent back', async () => {
     const action = {
       name: 'log_call',
       label: 'Log Call',
@@ -314,12 +293,11 @@ describe('an address opens an action, never runs it', () => {
 
     await waitFor(() => expect(collect).toHaveBeenCalledTimes(1));
     expect(asked).not.toHaveBeenCalled();
-    // What runs is what the dialog sent back, i.e. after the user submitted it.
     await waitFor(() => expect(ran).toHaveBeenCalledTimes(1));
     expect((ran.mock.calls[0][0] as any).params).toMatchObject({ note: 'typed by the user' });
   });
 
-  it("an action that declares its own confirmation is asked that question, once", async () => {
+  it('an action that declares its own confirmation opens it, and runs only once accepted', async () => {
     const action = {
       name: 'archive_all',
       label: 'Archive All',
@@ -329,47 +307,34 @@ describe('an address opens an action, never runs it', () => {
       confirmText: 'Archive every record?',
     };
     land(action.name);
-    const { ran, asked } = mountHeader([action]);
+    const { ran, asked, answer } = mountHeader([action]);
 
     await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
     expect(asked.mock.calls[0][0]).toBe('Archive every record?');
     await flush();
     expect(ran).not.toHaveBeenCalled();
+
+    answer(true);
+    await waitFor(() => expect(ran).toHaveBeenCalledTimes(1));
+    expect((ran.mock.calls[0][0] as any).name).toBe('archive_all');
   });
 
-  /**
-   * A `modal` / `form` action is armed with no question only because its
-   * dispatch OPENS a surface and writes nothing. So this pin registers no
-   * stand-in for those two kinds: the runner's own dispatch runs, and every
-   * write route (`script` / `api` / `flow` / `url` handlers) is a spy that must
-   * stay silent. What may happen is an open: the modal host (`onModal`) or a
-   * navigation to the form page (`onNavigate`).
-   */
-  function mountOpenOnly(actions: any[]) {
-    const wrote = vi.fn<(action: ActionDef, ctx: ActionContext) => Promise<ActionResult>>(async () => ({ success: true }));
-    const opened = vi.fn(async (..._args: unknown[]) => ({ success: true }));
-    const { asked } = deferredAnswer();
-    render(
-      <ActionProvider
-        onConfirm={asked as any}
-        onModal={opened as any}
-        onNavigate={opened as any}
-        handlers={{ script: wrote, api: wrote, flow: wrote, url: wrote }}
-      >
-        <HeaderProbe actions={actions} />
-      </ActionProvider>,
-    );
-    return { wrote, opened, asked };
-  }
-
-  it.each(['modal', 'form'] as const)('a %s action opens its own surface, with no extra question and no write', async (kind) => {
-    const action = { name: 'open_wizard', label: 'Open Wizard', type: kind, target: 'wizard', locations: ['list'] };
+  it('declining the confirmation runs nothing', async () => {
+    const action = {
+      name: 'archive_all',
+      label: 'Archive All',
+      type: 'api',
+      target: 'archive',
+      locations: ['list'],
+      confirmText: 'Archive every record?',
+    };
     land(action.name);
-    const { wrote, opened, asked } = mountOpenOnly([action]);
+    const { ran, asked, answer } = mountHeader([action]);
 
-    await waitFor(() => expect(opened).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    answer(false);
     await flush();
-    expect(asked).not.toHaveBeenCalled();
-    expect(wrote).not.toHaveBeenCalled();
+    await flush();
+    expect(ran).not.toHaveBeenCalled();
   });
 });

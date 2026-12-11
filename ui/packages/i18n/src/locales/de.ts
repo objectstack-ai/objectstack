@@ -163,7 +163,6 @@ const de = {
       copied: 'In die Zwischenablage kopiert',
     },
     notAvailableHere: '„{{action}}“ ist auf der aktuellen Seite nicht verfügbar.',
-    runFromAddressConfirm: "„{{action}}“ jetzt ausführen?",
     notAvailableForRecord: 'Für diesen Datensatz nicht verfügbar',
     completedSuccessfully: 'Aktion erfolgreich abgeschlossen',
     completedNamed: 'Aktion abgeschlossen: {{action}}',

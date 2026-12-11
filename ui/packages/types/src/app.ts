@@ -192,11 +192,12 @@ export interface NavigationEntryItem {
 
   /**
    * Deep link that opens an action (for type: 'object') — the name of an
-   * action on the target object that the list surface opens ONCE on arrival.
-   * An address opens an action, never runs it: an action with a dialog of its
-   * own (declared confirmation, params, or a modal/form type) opens that
-   * dialog, and an action with no dialog of its own asks the user first and
-   * runs only once they accept; entitlement gates still apply. Use for "take me straight into create" entries: a
+   * action on the target object whose own dialog (params or a declared
+   * confirmation) the list surface opens on arrival, through the same execute
+   * path as a click (so param dialogs, confirms and entitlement gates all
+   * still apply). An address opens an action's dialog, never runs it: an
+   * action with no dialog of its own is neither opened nor run. Use for "take
+   * me straight into create" entries: a
    * welcome-page CTA that should land the user IN the create dialog rather than
    * on the list, hunting for a second button.
    *

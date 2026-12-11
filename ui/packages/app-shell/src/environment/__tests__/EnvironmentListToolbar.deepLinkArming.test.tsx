@@ -49,11 +49,10 @@ const CREATE = {
   // (`useAutoTriggerOnce`). The provider below fills the dialog in.
   params: [{ name: 'displayName', type: 'text', label: 'Name' }],
 };
-/**
- * The same create action with no dialog of its own (no params, no
- * `confirmText`): the case the address must ask about before anything runs.
- */
+/** The same create action with no dialog of its own (no params, no `confirmText`). */
 const CREATE_NO_DIALOG = { ...CREATE, params: undefined };
+/** The same create action declaring its own confirmation instead of params. */
+const CREATE_CONFIRM = { ...CREATE, params: undefined, confirmText: 'Create the production environment?' };
 /** A perfectly ordinary second toolbar action — the one the old predicate counted. */
 const REFRESH = {
   name: 'refresh_environments',
@@ -104,7 +103,7 @@ function mountStack(opts: {
   actions: any[];
   entitlements: EnvironmentEntitlementsState | null;
   held?: string[];
-  /** The user's answer to the question the address puts first; accepts by default. */
+  /** The user's answer to a declared confirmation; accepts by default. */
   onConfirm?: (message: string) => Promise<boolean>;
 }) {
   // The implementation spells out the `(action, ctx)` parameters `handlers`
@@ -120,10 +119,10 @@ function mountStack(opts: {
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
       <ActionProvider
         context={{ user: { id: 'u1', ...(opts.held ? { systemPermissions: opts.held } : {}) } } as any}
-        onConfirm={opts.onConfirm ?? (async () => {
+        onConfirm={async (message: string) => {
           events.push('runner:asked');
-          return true;
-        })}
+          return opts.onConfirm ? opts.onConfirm(message) : true;
+        }}
         handlers={{ api: execute as any }}
         onParamCollection={async () => {
           events.push('runner:params');
@@ -163,18 +162,6 @@ describe('EnvironmentListToolbar — deep-link arming keys on the create action 
     await waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(runActionParam()).toBeNull());
     expect(events).toEqual(['runner:params', 'parent:consumed+strip', 'runner:execute']);
-  });
-
-  it('keeps the #3803 ordering when the create action has no dialog of its own: the question comes first', async () => {
-    // The runner's consumption is then the question an address puts first (an
-    // address opens an action, never runs it): it is asked before the parent
-    // strips, and the action runs only after the user's answer.
-    deepLink();
-    const { execute } = mountStack({ actions: [CREATE_NO_DIALOG], entitlements: SETUP_PRODUCTION });
-
-    await waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(runActionParam()).toBeNull());
-    expect(events).toEqual(['runner:asked', 'parent:consumed+strip', 'runner:execute']);
   });
 
   it('toolbar has actions but NO create action → the param is not swallowed, nothing runs', async () => {
@@ -292,14 +279,24 @@ describe('EnvironmentListToolbar — the non-arming affordances read the same li
 });
 
 describe('EnvironmentListToolbar — an address opens an action, never runs it', () => {
-  it('the create action named by the address, with no dialog of its own, is asked first, and runs only once accepted', async () => {
+  it('the create action named by the address, with no dialog of its own, is neither opened nor run', async () => {
+    deepLink();
+    const { execute } = mountStack({ actions: [CREATE_NO_DIALOG], entitlements: SETUP_PRODUCTION });
+
+    await new Promise((r) => setTimeout(r, 50));
+    expect(execute).not.toHaveBeenCalled();
+    expect(events).not.toContain('runner:asked');
+    expect(events).not.toContain('runner:params');
+  });
+
+  it('the create action declaring its own confirmation opens it, and runs only once accepted', async () => {
     deepLink();
     let answer!: (yes: boolean) => void;
     const asked = vi.fn((_message: string) => new Promise<boolean>((resolve) => { answer = resolve; }));
-    const { execute } = mountStack({ actions: [CREATE_NO_DIALOG], entitlements: SETUP_PRODUCTION, onConfirm: asked });
+    const { execute } = mountStack({ actions: [CREATE_CONFIRM], entitlements: SETUP_PRODUCTION, onConfirm: asked });
 
     await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
-    expect(asked.mock.calls[0][0]).toContain('Set up your production environment');
+    expect(asked.mock.calls[0][0]).toBe('Create the production environment?');
     await new Promise((r) => setTimeout(r, 0));
     expect(execute).not.toHaveBeenCalled();
 
@@ -307,15 +304,12 @@ describe('EnvironmentListToolbar — an address opens an action, never runs it',
     await waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
   });
 
-  it('declined, nothing runs', async () => {
+  it('declining the declared confirmation runs nothing', async () => {
     deepLink();
-    const { execute } = mountStack({
-      actions: [CREATE_NO_DIALOG],
-      entitlements: SETUP_PRODUCTION,
-      onConfirm: async () => false,
-    });
+    const asked = vi.fn(async (_message: string) => false);
+    const { execute } = mountStack({ actions: [CREATE_CONFIRM], entitlements: SETUP_PRODUCTION, onConfirm: asked });
 
-    await waitFor(() => expect(runActionParam()).toBeNull());
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
     await new Promise((r) => setTimeout(r, 0));
     expect(execute).not.toHaveBeenCalled();
   });

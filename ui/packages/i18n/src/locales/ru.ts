@@ -170,7 +170,6 @@ const ru = {
       copied: 'Скопировано в буфер обмена',
     },
     notAvailableHere: '«{{action}}» недоступно на текущей странице.',
-    runFromAddressConfirm: "Выполнить «{{action}}» сейчас?",
     notAvailableForRecord: 'Недоступно для этой записи',
     completedSuccessfully: 'Действие успешно выполнено',
     completedNamed: 'Действие выполнено: {{action}}',

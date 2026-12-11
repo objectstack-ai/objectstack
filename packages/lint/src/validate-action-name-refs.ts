@@ -561,7 +561,7 @@ export function validateActionNameRefs(stack: AnyRec): ActionNameRefFinding[] {
         // form of the `?runAction=<name>` URL contract — an action name bound
         // by reference, dead in the same way as every other surface here when
         // it resolves to nothing (the entry navigates, the action silently
-        // never opens). An address opens an action, never runs it.
+        // never opens). An address opens an action's dialog, never runs it.
         const runAction = strName(nav.runAction);
         if (nav.type === 'object' && runAction) {
           check(

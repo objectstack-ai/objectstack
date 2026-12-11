@@ -27,11 +27,9 @@
  * same payload a click builds and hands it to `execute` only when
  * {@link addressOpens} answers true for THAT payload — the exact object
  * `execute` receives, not the action the renderer was handed. It asks the
- * runner's own test (`asksBeforeRunning`, `@object-ui/core`) plus the kinds
- * whose dispatch only opens a surface (`modal` / `form`, {@link opensASurface}),
- * and counts the param dialog only when the runner has a param collection
- * handler to show it. An action that asks nothing (no params, no
- * `confirmText`, not an opening kind), and a host
+ * runner's own test (`asksBeforeRunning`, `@object-ui/core`), and counts the
+ * param dialog only when the runner has a param collection handler to show it.
+ * An action that asks nothing (no params, no `confirmText`), and a host
  * `onClick` callback, are not run: nothing happens and the page stays as it
  * is, and a development build says so on the console. The person still confirms or fills in the
  * dialog, and cancelling it runs nothing. A disabled action does not open
@@ -122,37 +120,11 @@ export interface ParamCollectionProbe {
 }
 
 /**
- * Action kinds whose dispatch only OPENS something — a modal, or a form page —
- * and runs nothing by itself. Every other kind (and an undeclared one, which
- * the spec defaults to `script`) dispatches straight to its handler.
- *
- * The invariant this set rests on: a `modal` or `form` dispatch opens and
- * writes nothing — the runner's own executors hand the target to the modal
- * host or navigate to the form page, and the console's `modal` handler
- * (`useConsoleActionRuntime.modalActionHandler`) resolves the target and opens
- * it. A host that registers a `modal` / `form` handler that writes breaks it,
- * and such a kind must leave this set. Pinned in app-shell's
- * `useOfferedNavRunAction.test.tsx` with the runner's own dispatch.
- */
-const OPENING_KINDS: ReadonlySet<string> = new Set(['modal', 'form']);
-
-/**
- * Does dispatching this action only open a surface (a modal, a form page)?
- * Only for an opening kind that names no `operation` of its own. One
- * definition: the console's address arming (`armFromAddress`) and
- * {@link addressOpens} both ask it, so the two layers cannot disagree.
- */
-export function opensASurface(action: { type?: unknown; operation?: unknown }): boolean {
-  return action.operation === undefined && typeof action.type === 'string' && OPENING_KINDS.has(action.type);
-}
-
-/**
  * Does the address open `def`, the exact payload a click hands to `execute`?
- * Only when `execute` puts something in front of the person before anything
- * runs: a confirmation, the param dialog, or the surface an opening kind
- * dispatches to ({@link opensASurface}). The param dialog counts only when
- * `runner` can collect params (`hasParamCollectionHandler`); without a handler
- * `execute` skips the dialog and dispatches. A runner that does not answer
+ * Only when `execute` asks the person first: a confirmation, or the param
+ * dialog. The param dialog counts only when `runner` can collect params
+ * (`hasParamCollectionHandler`); without a handler `execute` skips the dialog
+ * and dispatches, so only a confirmation counts. A runner that does not answer
  * counts as one that cannot collect.
  *
  * When the answer is no, a development build says so on the console: the link
@@ -164,7 +136,7 @@ export function addressOpens(def: ActionDef, runner: ParamCollectionProbe | null
   const judged: ActionDef = canCollect
     ? def
     : { ...def, actionParams: undefined, params: Array.isArray(def.params) ? undefined : def.params };
-  if (asksBeforeRunning(judged) || opensASurface(def)) return true;
+  if (asksBeforeRunning(judged)) return true;
   if (process.env.NODE_ENV !== 'production') {
     const reason = asksBeforeRunning(def)
       ? 'it has params but this surface has no param dialog, and no confirmation'

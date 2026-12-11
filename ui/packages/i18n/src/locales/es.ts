@@ -165,7 +165,6 @@ const es = {
       copied: 'Copiado al portapapeles',
     },
     notAvailableHere: '«{{action}}» no está disponible en la página actual.',
-    runFromAddressConfirm: "¿Ejecutar «{{action}}» ahora?",
     notAvailableForRecord: 'No disponible para este registro',
     completedSuccessfully: 'La acción se completó correctamente',
     completedNamed: 'Acción completada: {{action}}',

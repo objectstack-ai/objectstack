@@ -165,7 +165,6 @@ const fr = {
       copied: 'Copié dans le presse-papiers',
     },
     notAvailableHere: '« {{action}} » n\'est pas disponible sur la page actuelle.',
-    runFromAddressConfirm: "Exécuter « {{action}} » maintenant ?",
     notAvailableForRecord: 'Non disponible pour cet enregistrement',
     completedSuccessfully: 'Action effectuée avec succès',
     completedNamed: 'Action effectuée : {{action}}',

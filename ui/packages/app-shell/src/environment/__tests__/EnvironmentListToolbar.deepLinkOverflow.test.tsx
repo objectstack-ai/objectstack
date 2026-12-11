@@ -67,11 +67,10 @@ const CREATE = {
   // (`useAutoTriggerOnce`). The provider below fills the dialog in.
   params: [{ name: 'displayName', type: 'text', label: 'Name' }],
 };
-/**
- * The same create action with no dialog of its own (no params, no
- * `confirmText`): the case the address must ask about before anything runs.
- */
+/** The same create action with no dialog of its own (no params, no `confirmText`). */
 const CREATE_NO_DIALOG = { ...CREATE, params: undefined };
+/** The same create action declaring its own confirmation instead of params. */
+const CREATE_CONFIRM = { ...CREATE, params: undefined, confirmText: 'Create the production environment?' };
 const FILLERS = [
   { name: 'a1', label: 'a1', type: 'api', order: -1, locations: ['list'] },
   { name: 'a2', label: 'a2', type: 'api', order: -1, locations: ['list'] },
@@ -115,7 +114,7 @@ function mountStack(actions: any[], onConfirm: (message: string) => Promise<bool
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
       <ActionProvider
         context={{ user: { id: 'u1' } } as any}
-        // The user's answer to the question the address puts first; accepts by default.
+        // The user's answer to a declared confirmation; accepts by default.
         onConfirm={onConfirm}
         handlers={{ api: execute as any }}
         onParamCollection={async () => ({ displayName: 'Production' })}
@@ -180,21 +179,29 @@ describe('the create deep link survives the create action overflowing (#4162)', 
 
 describe('an address opens an action, never runs it — whichever renderer receives it', () => {
   // Which renderer receives the armed action (the inline button or the overflow
-  // menu) is decided by viewport width; it must not change the outcome. Each
-  // row holds the answer open and asserts nothing ran before it.
-  const SHAPES: Array<[string, any[]]> = [
-    ['overflow menu (create action 4th)', [...FILLERS, CREATE_NO_DIALOG]],
-    ['inline button (create action 1st)', [CREATE_NO_DIALOG, ...FILLERS.slice(0, 2)]],
+  // menu) is decided by viewport width; it must not change the outcome.
+  const shapes = (create: any): Array<[string, any[]]> => [
+    ['overflow menu (create action 4th)', [...FILLERS, create]],
+    ['inline button (create action 1st)', [create, ...FILLERS.slice(0, 2)]],
   ];
 
-  it.each(SHAPES)('%s: asked first, nothing runs before the answer, runs once accepted', async (_label, actions) => {
+  it.each(shapes(CREATE_NO_DIALOG))('%s: with no dialog of its own, neither opened nor run', async (_label, actions) => {
+    deepLink();
+    const asked = vi.fn(async (_message: string) => true);
+    const { execute } = mountStack(actions, asked);
+
+    await new Promise((r) => setTimeout(r, 50));
+    expect(asked).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each(shapes(CREATE_CONFIRM))('%s: a declared confirmation opens, and it runs only once accepted', async (_label, actions) => {
     deepLink();
     let answer!: (yes: boolean) => void;
     const asked = vi.fn((_message: string) => new Promise<boolean>((resolve) => { answer = resolve; }));
     const { execute } = mountStack(actions, asked);
 
     await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
-    expect(asked.mock.calls[0][0]).toContain('Set up your production environment');
     await new Promise((r) => setTimeout(r, 0));
     await new Promise((r) => setTimeout(r, 0));
     expect(execute).not.toHaveBeenCalled();
@@ -204,13 +211,12 @@ describe('an address opens an action, never runs it — whichever renderer recei
     expect((execute.mock.calls[0][0] as any).name).toBe('create_environment');
   });
 
-  it.each(SHAPES)('%s: declined, nothing runs', async (_label, actions) => {
+  it.each(shapes(CREATE_CONFIRM))('%s: declined, nothing runs', async (_label, actions) => {
     deepLink();
     const asked = vi.fn(async (_message: string) => false);
     const { execute } = mountStack(actions, asked);
 
     await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(runActionParam()).toBeNull());
     await new Promise((r) => setTimeout(r, 0));
     expect(execute).not.toHaveBeenCalled();
   });

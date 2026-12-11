@@ -470,9 +470,8 @@ defineView({
 // App navigation — an action as a nav item
 { type: 'action', actionDef: { actionName: 'crm_convert_lead' } }
 
-// App navigation — deep-link open on an object entry: land on the object's
-// list surface, then open the declared action once (an action with no dialog
-// of its own asks the user before it runs)
+// App navigation — deep link on an object entry: land on the object's list
+// surface, then open the action's dialog or confirmation on arrival
 { type: 'object', objectName: 'sys_environment', runAction: 'create_environment' }
 ```
 

@@ -177,7 +177,6 @@ const ar = {
       copied: 'تم النسخ إلى الحافظة',
     },
     notAvailableHere: '"{{action}}" غير متاح في الصفحة الحالية.',
-    runFromAddressConfirm: "تشغيل «{{action}}» الآن؟",
     notAvailableForRecord: 'غير متاح لهذا السجل',
     completedSuccessfully: 'اكتمل الإجراء بنجاح',
     completedNamed: 'اكتمل الإجراء: {{action}}',

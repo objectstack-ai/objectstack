@@ -192,10 +192,6 @@ const en = {
     // `visible` gate outranks (objectui#4191) — the deep link or host asked
     // for it, but the author hid it on this surface.
     notAvailableHere: '"{{action}}" is not available on the current page.',
-    // The question a page address puts before an action it names that would
-    // otherwise run with nothing to accept: an address opens an action, never
-    // runs it.
-    runFromAddressConfirm: 'Run "{{action}}" now?',
     // The reason a record action greyed out by its declared `disabled`
     // predicate gives on hover, on focus and as its accessible description
     // (objectui#11811): the generic one, since the action spec carries no

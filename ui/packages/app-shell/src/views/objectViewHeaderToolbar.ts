@@ -10,7 +10,7 @@
 import { useMemo } from 'react';
 import { isRecordScopedAction } from '@object-ui/core';
 import { actionRendersAt, type ActionBarSchema } from '@object-ui/types';
-import { useArmFromAddress, useOfferedNavRunAction } from '../hooks/useNavRunAction.js';
+import { useOfferedNavRunAction } from '../hooks/useNavRunAction.js';
 import { bulkWiredActionNamesKey, type buildViewTabs } from './objectViewTabs.js';
 import type { useObjectViewToolbarAffordances } from './objectViewToolbarAffordances.js';
 
@@ -55,10 +55,8 @@ export function useObjectViewHeaderToolbar({
     // An object nav entry declaring `runAction: '<name>'` resolves (via
     // `resolveHref`) to this list's href carrying `?runAction=`; landing here
     // opens that action once, through the ordinary execute path: its param
-    // dialog, its own surface or a confirmation. An address opens an action,
-    // never runs it: one with no dialog of its own is armed with a question
-    // (`useArmFromAddress`), and the renderer judges the payload it would
-    // execute (`useAutoTriggerOnce`).
+    // dialog or confirmation. An action that asks nothing first is not run
+    // (the renderer judges the payload it would execute, `useAutoTriggerOnce`).
     //
     // Arm only on an action THIS toolbar actually renders — `list` is
     // the slot's surface, so a name that only exists at `record_page` cannot
@@ -80,17 +78,16 @@ export function useObjectViewHeaderToolbar({
         (a: any) => actionRendersAt(a, 'list'),
         !isEnvironmentList,
     );
-    // Arm exactly the requested action, leaving every other action's identity
-    // untouched so the bar's ordering/overflow is unchanged.
-    const armFromAddress = useArmFromAddress();
+    // Mark exactly the requested action `autoTrigger`, leaving every other
+    // action's identity untouched so the bar's ordering/overflow is unchanged.
     const toolbarActionsWithDeepLink = useMemo(
         () =>
             navRunAction === null
                 ? headerToolbarActions
                 : headerToolbarActions.map((a: any) =>
-                      a?.name === navRunAction ? armFromAddress(a) : a,
+                      a?.name === navRunAction ? { ...a, autoTrigger: true } : a,
                   ),
-        [headerToolbarActions, navRunAction, armFromAddress],
+        [headerToolbarActions, navRunAction],
     );
     // The schema-driven toolbar, typed as the `action:bar` node it is
     // (objectui#11355), not as the `BaseSchema` the `schema` prop accepts: a key

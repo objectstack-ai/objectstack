@@ -165,7 +165,6 @@ const pt = {
       copied: 'Copiado para a área de transferência',
     },
     notAvailableHere: '"{{action}}" não está disponível na página atual.',
-    runFromAddressConfirm: "Executar “{{action}}” agora?",
     notAvailableForRecord: 'Não disponível para este registro',
     completedSuccessfully: 'A ação foi concluída com sucesso',
     completedNamed: 'Ação concluída: {{action}}',

@@ -235,11 +235,10 @@ export const KEYBOARD_SHORTCUTS_PARAM = 'shortcuts';
 export const RECORD_TRAIL_PARAM = 'from';
 
 /**
- * Deep link that opens an action on an object list (`?runAction=<actionName>`) — the wire
+ * Action deep link on an object list (`?runAction=<actionName>`) — the wire
  * encoding of the spec-declared `ObjectNavItemSchema.runAction` nav slot. It
- * opens the named toolbar action's param dialog, its own surface or a
- * confirmation; an action with none of those is asked first (the address
- * opens an action, never runs it — the page-address rule).
+ * opens the named toolbar action's param dialog or confirmation; an action
+ * that asks nothing first is not run (the page-address rule).
  *
  * Re-exported, not restated: `@object-ui/layout`'s `resolveHref` is the only
  * writer and owns the definition. Listed in {@link RESERVED_URL_PARAMS} below

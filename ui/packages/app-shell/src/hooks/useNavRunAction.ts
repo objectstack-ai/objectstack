@@ -15,30 +15,21 @@
  * `NavigationRenderer.resolveHref` encodes an object nav entry's declared
  * `runAction` as {@link NAV_RUN_ACTION_PARAM} on the list href. When the shell
  * lands on that list, this hook reads the name back through the SAME constant
- * and hands it to the toolbar, which arms the matching action with
- * {@link useArmFromAddress} so it opens through the ordinary execute path —
- * param dialogs, confirms and entitlement gates all still apply.
+ * and hands it to the toolbar, which marks the matching action `autoTrigger` so
+ * it OPENS through the ordinary execute path — param dialogs, confirms and
+ * entitlement gates all still apply.
  *
- * ## An address opens an action, never runs it
+ * ## The address opens, it never runs
  *
- * The list deep link follows the same rule as a page address
- * (objectstack#40228). What an address may do is OPEN the action: its own
- * param dialog, its own surface (`modal` / `form`), or a question the user
- * must accept. Two layers hold it:
- *
- * - This module arms the action ({@link armFromAddress}). An action that
- *   would open none of those — a `script`, `api`, `flow` or `url` action with
- *   no params and no declared `confirmText` — is armed with a question, so it
- *   is asked first and nothing runs before the user says yes. Every consumer
- *   of the param arms through that one function, so no surface can arm an
- *   action the short way.
- * - The renderer that receives the `autoTrigger` judges the exact payload it
- *   would hand to `execute` with `addressOpens` in `@object-ui/components`
- *   (over `asksBeforeRunning` from `@object-ui/core`, plus the kinds that only
- *   open a surface; the param dialog counts only where a param collection
- *   handler can show it). A payload that would run unasked is not run, and
- *   the page stays as it is. Disabled, hidden and unknown actions open
- *   nothing either.
+ * The list deep link follows the page-address rule (objectstack#40228): an
+ * address opens a dialog or a confirmation, never runs an action directly.
+ * The renderer that receives the `autoTrigger` decides, on the exact payload
+ * it would hand to `execute`, with `addressOpens` in `@object-ui/components`
+ * (over `asksBeforeRunning` from `@object-ui/core`; the param dialog counts
+ * only where a param collection handler can show it): an action with no
+ * params and no `confirmText` is not run, and the page stays as it is. Disabled,
+ * hidden and unknown actions open nothing either. This hook only decides
+ * which action is offered the request and when the name leaves the address.
  *
  * ## Why this is a hook and not two `window.location` reads (#5216)
  *
@@ -69,10 +60,10 @@
  * the param is a one-shot signal rather than navigation state.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { NAV_RUN_ACTION_PARAM } from '@object-ui/layout';
-import { hasDeclaredVisibilityGate, opensASurface } from '@object-ui/components';
+import { hasDeclaredVisibilityGate } from '@object-ui/components';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
 import { useObjectTranslation } from '@object-ui/i18n';
 
@@ -124,65 +115,6 @@ export function useNavRunAction(armed: (requested: string) => boolean): string |
   // re-read an already-emptied search string and lose the name mid-flight.
   const [requested] = useState<string | null>(readRequested);
   return useConsumeOnce(requested, armed);
-}
-
-/** The fields of an action {@link armFromAddress} reads. */
-interface AddressArmable {
-  type?: unknown;
-  operation?: unknown;
-  confirmText?: unknown;
-  params?: unknown;
-  actionParams?: unknown;
-}
-
-/**
- * Does this action stop for the user before anything runs: a declared
- * confirmation, a param dialog to fill in, or a kind that only opens a
- * surface (`opensASurface`, `@object-ui/components`, the one definition the
- * renderers' `addressOpens` also asks)? The same three tests
- * `ActionRunner.execute` applies, in its order.
- */
-export function opensBeforeItRuns(action: AddressArmable): boolean {
-  if (action.confirmText) return true;
-  const defs = Array.isArray(action.actionParams) ? action.actionParams : action.params;
-  if (Array.isArray(defs) && defs.length > 0) return true;
-  return opensASurface(action);
-}
-
-/**
- * Arm `action` for the address that named it: `autoTrigger` so it starts once,
- * and — when it would otherwise run with nothing to accept — `question` as its
- * `confirmText`, so the runner asks first in its own confirm dialog and runs
- * nothing until the user accepts. An action that already opens something keeps
- * exactly that, with no second question.
- */
-export function armFromAddress<T extends AddressArmable>(action: T, question: string): T & { autoTrigger: true } {
-  return opensBeforeItRuns(action)
-    ? { ...action, autoTrigger: true }
-    : { ...action, autoTrigger: true, confirmText: question };
-}
-
-/**
- * {@link armFromAddress} with the question in the session's language. The ONE
- * way a consumer of {@link NAV_RUN_ACTION_PARAM} arms the action it names.
- */
-export function useArmFromAddress(): <T extends AddressArmable & { label?: unknown; name?: unknown }>(
-  action: T,
-) => T & { autoTrigger: true } {
-  const { t } = useObjectTranslation();
-  return useCallback(
-    (action) => {
-      const shown = typeof action.label === 'string' && action.label !== '' ? action.label : action.name;
-      return armFromAddress(
-        action,
-        t('actions.runFromAddressConfirm', {
-          defaultValue: 'Run "{{action}}" now?',
-          action: typeof shown === 'string' ? shown : '',
-        }),
-      );
-    },
-    [t],
-  );
 }
 
 /** The fields of a declared action the preparation step reads. */

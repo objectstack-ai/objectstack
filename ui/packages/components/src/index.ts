@@ -69,11 +69,6 @@ export type { InlineMarkdownOptions } from './lib/inline-markdown';
 // already depends on this package, so the direction costs nothing new.
 export { hasDeclaredVisibilityGate } from './renderers/action/visibility-gate';
 
-// The kinds whose dispatch only opens a surface (objectstack#40228's address
-// rule): app-shell's list deep link arms through it, and the renderers'
-// `addressOpens` judges with it, so the address rule has one definition.
-export { opensASurface } from './renderers/action/auto-trigger';
-
 // The page address that opens one of a page's own buttons (objectstack#40228):
 // the console's page route provides the context from its URL; `element:button`
 // answers it inside this package.

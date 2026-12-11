@@ -163,7 +163,6 @@ const ja = {
       copied: 'クリップボードにコピーしました',
     },
     notAvailableHere: '「{{action}}」は現在のページでは利用できません。',
-    runFromAddressConfirm: "「{{action}}」を今すぐ実行しますか？",
     notAvailableForRecord: 'このレコードでは利用できません',
     completedSuccessfully: '操作が正常に完了しました',
     completedNamed: '「{{action}}」が完了しました',
