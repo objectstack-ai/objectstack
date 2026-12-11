@@ -21,6 +21,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import type { DashboardComponentSchema } from '@object-ui/types';
+import { FilterScopeProvider } from '@object-ui/react';
 import { DashboardRenderer } from '../DashboardRenderer';
 
 afterEach(cleanup);
@@ -289,5 +290,122 @@ describe('DashboardRenderer — the not-filtered mark agrees with the query (obj
     render(<DashboardRenderer schema={schema} dataSource={{ queryDataset }} />);
     await waitFor(() => expect(queryDataset).toHaveBeenCalled());
     expect(screen.queryByTestId('dashboard-widget-filter-mark-w1')).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * objectstack#40873 — a non-date global filter whose default is a context
+ * token. The widgets' query resolves `{current_user_id}` against the session
+ * scope (`useFilterScope()`), so the filter box must show that same value,
+ * never the token. While the session is still resolving, the dashboard holds
+ * its filter variables instead of seeding the token (or nothing, which would
+ * drop the filter from the query), and seeds the resolved value once the
+ * session answers.
+ */
+describe('DashboardRenderer — a context-token filter default shows the session value (objectstack#40873)', () => {
+  const schema: DashboardComponentSchema = {
+    type: 'dashboard',
+    globalFilters: [
+      { name: 'owner', field: 'owner', type: 'text', label: 'Owner', defaultValue: '{current_user_id}' },
+      { name: 'org', field: 'org', type: 'text', label: 'Org', defaultValue: '{current_org_id}' },
+    ],
+    widgets: [
+      { id: 'w1', type: 'bar', dataset: 'invoices', values: ['count'], filterBindings: { org: false } },
+      { id: 'w2', type: 'bar', dataset: 'accounts', values: ['count'], filterBindings: { owner: false } },
+    ],
+  };
+
+  it('shows the signed-in user and organization in the box, the values the query filters on', async () => {
+    const queryDataset = makeQueryDataset();
+    render(
+      <FilterScopeProvider currentUserId="u_42" currentOrgId="org_7">
+        <DashboardRenderer schema={schema} dataSource={{ queryDataset }} />
+      </FilterScopeProvider>,
+    );
+
+    expect(screen.getByTestId('dashboard-filter-owner')).toHaveValue('u_42');
+    expect(screen.getByTestId('dashboard-filter-org')).toHaveValue('org_7');
+    // Seeded with the resolved defaults, so the bar is pristine: no Reset.
+    expect(screen.queryByRole('button', { name: /reset/i })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(lastRuntimeFilter(queryDataset, 'invoices')).toEqual({ owner: { $contains: 'u_42' } });
+      expect(lastRuntimeFilter(queryDataset, 'accounts')).toEqual({ org: { $contains: 'org_7' } });
+    });
+  });
+
+  it('holds the dashboard while the session resolves, then seeds the resolved value', async () => {
+    const queryDataset = makeQueryDataset();
+    const { rerender } = render(
+      <FilterScopeProvider currentUserId="u_42" currentOrgId={null} resolving>
+        <DashboardRenderer schema={schema} dataSource={{ queryDataset }} />
+      </FilterScopeProvider>,
+    );
+
+    // No raw token, and no query sent without the filter it declares.
+    expect(screen.getByTestId('dashboard-filter-session-pending')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByTestId('dashboard-filter-bar')).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue('{current_org_id}')).not.toBeInTheDocument();
+    expect(queryDataset).not.toHaveBeenCalled();
+
+    rerender(
+      <FilterScopeProvider currentUserId="u_42" currentOrgId="org_7">
+        <DashboardRenderer schema={schema} dataSource={{ queryDataset }} />
+      </FilterScopeProvider>,
+    );
+
+    expect(screen.queryByTestId('dashboard-filter-session-pending')).not.toBeInTheDocument();
+    expect(screen.getByTestId('dashboard-filter-owner')).toHaveValue('u_42');
+    expect(screen.getByTestId('dashboard-filter-org')).toHaveValue('org_7');
+    await waitFor(() => {
+      expect(lastRuntimeFilter(queryDataset, 'accounts')).toEqual({ org: { $contains: 'org_7' } });
+    });
+  });
+
+  it('does not hold for a token whose value the resolving session already knows', async () => {
+    const queryDataset = makeQueryDataset();
+    const ownerOnly: DashboardComponentSchema = {
+      type: 'dashboard',
+      globalFilters: [{ name: 'owner', field: 'owner', type: 'text', defaultValue: '{current_user_id}' }],
+      widgets: [{ id: 'w1', type: 'bar', dataset: 'invoices', values: ['count'] }],
+    };
+    render(
+      <FilterScopeProvider currentUserId="u_42" currentOrgId={null} resolving>
+        <DashboardRenderer schema={ownerOnly} dataSource={{ queryDataset }} />
+      </FilterScopeProvider>,
+    );
+
+    expect(screen.queryByTestId('dashboard-filter-session-pending')).not.toBeInTheDocument();
+    expect(screen.getByTestId('dashboard-filter-owner')).toHaveValue('u_42');
+    await waitFor(() => {
+      expect(lastRuntimeFilter(queryDataset, 'invoices')).toEqual({ owner: { $contains: 'u_42' } });
+    });
+  });
+
+  it('leaves a literal default as declared and still resolves a date macro, under the same scope', async () => {
+    const queryDataset = makeQueryDataset();
+    const controls: DashboardComponentSchema = {
+      type: 'dashboard',
+      globalFilters: [
+        { name: 'region', field: 'region', type: 'text', defaultValue: 'EMEA' },
+        { name: 'day', field: 'note', type: 'text', defaultValue: '{today}' },
+      ],
+      widgets: [
+        { id: 'w1', type: 'bar', dataset: 'invoices', values: ['count'], filterBindings: { day: false } },
+        { id: 'w2', type: 'bar', dataset: 'accounts', values: ['count'], filterBindings: { region: false } },
+      ],
+    };
+    render(
+      <FilterScopeProvider currentUserId="u_42" currentOrgId="org_7">
+        <DashboardRenderer schema={controls} dataSource={{ queryDataset }} />
+      </FilterScopeProvider>,
+    );
+
+    expect(screen.getByTestId('dashboard-filter-region')).toHaveValue('EMEA');
+    const day = (screen.getByTestId('dashboard-filter-day') as HTMLInputElement).value;
+    expect(day).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await waitFor(() => {
+      expect(lastRuntimeFilter(queryDataset, 'invoices')).toEqual({ region: { $contains: 'EMEA' } });
+      expect(lastRuntimeFilter(queryDataset, 'accounts')).toEqual({ note: { $contains: day } });
+    });
   });
 });
