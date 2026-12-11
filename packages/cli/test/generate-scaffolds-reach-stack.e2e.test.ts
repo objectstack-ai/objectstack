@@ -136,7 +136,7 @@ beforeAll(async () => {
   appsBarrelBefore = readFileSync(appsBarrel, 'utf-8');
   appBesideStarter = await runCli(['g', 'app', 'extra', '--object', `${NS}_item`], project);
   rmSync(join(project, 'src', 'apps', 'main.app.ts'));
-  writeFileSync(appsBarrel, appsBarrelBefore.replace("export { default as main } from './main.app';\n", ''));
+  writeFileSync(appsBarrel, appsBarrelBefore.replace("export { default as main } from './main.app.js';\n", ''));
   for (const type of ORDER) {
     generated[type] = await runCli(argsFor(type), project);
   }
@@ -159,7 +159,7 @@ describe('[#20215] `os init -t app` → `os g` every type → `os validate`', ()
     expect(appBesideStarter.stdout + appBesideStarter.stderr).toMatch(/must define at most one app/);
     expect(existsSync(join(project, 'src', 'apps', 'extra.app.ts'))).toBe(false);
     // The barrel as the template wrote it, which is what the removal above edits.
-    expect(appsBarrelBefore).toContain("export { default as main } from './main.app';\n");
+    expect(appsBarrelBefore).toContain("export { default as main } from './main.app.js';\n");
   });
 
   it.each(ORDER)('`os g %s` exits 0 and reports no wiring to add', (type) => {
