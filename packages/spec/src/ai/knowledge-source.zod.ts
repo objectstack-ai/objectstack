@@ -751,6 +751,8 @@ export type KnowledgeAffinityModeParsed = z.infer<typeof KnowledgeAffinityModeSc
 export type KnowledgeAffinityEntry = z.input<typeof KnowledgeAffinityEntrySchema>;
 export type KnowledgeAffinityEntryParsed = z.infer<typeof KnowledgeAffinityEntrySchema>;
 export type KnowledgeExpand = z.input<typeof KnowledgeExpandSchema>;
+/** Post-parse shape of {@link KnowledgeExpand} (ADR-0122). */
+export type KnowledgeExpandParsed = z.infer<typeof KnowledgeExpandSchema>;
 export type KnowledgeRetrievalMode = z.input<typeof KnowledgeRetrievalModeSchema>;
 export type KnowledgeRetrieval = z.input<typeof KnowledgeRetrievalSchema>;
 export type KnowledgeRetrievalParsed = z.infer<typeof KnowledgeRetrievalSchema>;
