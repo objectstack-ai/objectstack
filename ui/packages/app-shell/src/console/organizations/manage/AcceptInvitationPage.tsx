@@ -6,7 +6,9 @@
  *
  * Exported as `DefaultAcceptInvitationPage` and routed by `apps/console`
  * (objectui#3811) as well as by downstream apps. The page paints its own
- * full-viewport shell, so hosts mount it bare — no auth layout around it.
+ * full-viewport shell, so hosts mount it bare — no auth layout around it. That
+ * shell takes the served brand colour as its primary, the same rule as the
+ * console's AuthLayout (`servedAuthBrandPrimaryProps`, objectstack#40877).
  */
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -26,19 +28,23 @@ import { toast } from 'sonner';
 import { resolveOrgRoleLabel } from '../orgRoleLabel.js';
 import {
   isAcceptNeedsVerifiedEmail,
+  readInvitationAlreadyAccepted,
   resolveInvitationLookupMessage,
   resolveOrgErrorMessage,
+  type JoinedOrganization,
 } from '../orgErrorMessage.js';
 import { resolveRootUrl } from '../resolveHomeUrl.js';
 import { passwordLengthRefusalMessages } from '../../auth/signInRefusalMessages.js';
+import { servedAuthBrandPrimaryProps } from '../../auth/authBrandPrimary.js';
 
 type InvitationWithOrg = AuthInvitation & {
   organizationName?: string;
   organizationSlug?: string;
   /**
    * The inviting member's email, which better-auth's `get-invitation` adds to
-   * its answer. The route returns no inviter name, so the page names the
-   * inviter by this address (#25886).
+   * its answer. The route returns no inviter name: the page reads the name
+   * from the public invitation preview and falls back to this address
+   * (#25886, #40303).
    */
   inviterEmail?: string;
 };
@@ -105,6 +111,7 @@ export function AcceptInvitationPage() {
     isAuthenticated,
     isLoading: isAuthLoading,
     getInvitation,
+    getInvitationPreview,
     acceptInvitation,
     acceptInvitationOneStep,
     rejectInvitation,
@@ -139,6 +146,11 @@ export function AcceptInvitationPage() {
   const [oneStepJoined, setOneStepJoined] = useState<{ orgName: string } | null>(null);
   // The provider session's address is not the invited one, or not verified.
   const [needsVerifiedEmail, setNeedsVerifiedEmail] = useState(false);
+  // The invitation was accepted before, by this account, which is a member of
+  // its organization now: the lookup's refusal names the organization, and the
+  // page offers the way in instead of the not-found sentence.
+  const [alreadyJoined, setAlreadyJoined] = useState<JoinedOrganization | null>(null);
+  const [isOpening, setIsOpening] = useState(false);
 
   // The proof leaves the address bar as soon as it has been read.
   useEffect(() => {
@@ -200,21 +212,47 @@ export function AcceptInvitationPage() {
     })();
   }, [providerReturn, invitationId, isAuthLoading, isAuthenticated, getInvitation, acceptInvitationOneStep, switchOrganization]);
 
+  // [#40303 item 8] The inviter by name: `get-invitation` carries only the
+  // inviter's address, the public invitation preview carries the name. The
+  // address stays the fallback (no name set, or the preview not answered).
+  const [inviterName, setInviterName] = useState<string | null>(null);
+  useEffect(() => {
+    if (!invitationId || !invitation) return;
+    let cancelled = false;
+    Promise.resolve()
+      .then(() => getInvitationPreview(invitationId))
+      .then((answer) => {
+        if (!cancelled) setInviterName(answer?.inviterName?.trim() || null);
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, [invitationId, invitation, getInvitationPreview]);
+
   // Fetch invitation details
   useEffect(() => {
     if (!invitationId || !isAuthenticated || providerReturn) return;
     let cancelled = false;
     setIsLoading(true);
     setError(null);
+    setAlreadyJoined(null);
     getInvitation(invitationId)
       .then((inv) => {
         if (!cancelled) setInvitation(inv);
       })
       .catch((err) => {
-        if (!cancelled)
-          // objectstack#33650 — the lookup's own not-found answer carries no
-          // code; read by route, status and the missing code, never the text.
-          setError(resolveInvitationLookupMessage(err, t));
+        if (cancelled) return;
+        // objectstack#40719 — an invitation this account already accepted,
+        // read by its code, names the organization it joined.
+        const joinedOrg = readInvitationAlreadyAccepted(err);
+        if (joinedOrg) {
+          setAlreadyJoined(joinedOrg);
+          return;
+        }
+        // objectstack#33650 — the lookup's own not-found answer carries no
+        // code; read by route, status and the missing code, never the text.
+        setError(resolveInvitationLookupMessage(err, t));
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
@@ -296,6 +334,17 @@ export function AcceptInvitationPage() {
     window.location.href = resolveRootUrl();
   };
 
+  // The way in from the already-joined state: make the named organization the
+  // active one, then the same full-page navigation as Continue above. A
+  // refused switch still lands on the root, which opens the account's
+  // current organization, as accepting does.
+  const handleOpenJoined = async () => {
+    if (!alreadyJoined || isOpening) return;
+    setIsOpening(true);
+    await switchOrganization(alreadyJoined.organizationId).catch(() => null);
+    handleContinue();
+  };
+
   const handleDecline = async () => {
     if (!invitationId) return;
     setIsDeclining(true);
@@ -319,10 +368,20 @@ export function AcceptInvitationPage() {
     }
   };
 
+  // objectstack#40877 — the invitation flow is part of sign-in: its shell takes
+  // the served brand colour as its primary, as AuthLayout's pages do, so the
+  // colour does not change between this page and set-password.
+  const brand = servedAuthBrandPrimaryProps();
+  const shell = (base: string) => ({
+    'data-brand-primary': brand['data-brand-primary'],
+    style: brand.style,
+    className: brand.className ? `${base} ${brand.className}` : base,
+  });
+
   // Show spinner while auth is loading
   if (isAuthLoading) {
     return (
-      <div className="flex min-h-svh items-center justify-center">
+      <div {...shell('flex min-h-svh items-center justify-center')}>
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     );
@@ -355,7 +414,7 @@ export function AcceptInvitationPage() {
     // Will redirect when the link carries no proof — show nothing meanwhile.
     if (!proof || !invitationId) return null;
     return (
-      <div className="flex min-h-svh items-center justify-center px-4 py-12 bg-background">
+      <div {...shell('flex min-h-svh items-center justify-center px-4 py-12 bg-background')}>
         <div className="w-full max-w-md rounded-xl border bg-card p-8 shadow-sm" data-testid="accept-invitation-page">
           {oneStepJoinedState ?? (
             <OneStepJoinForm
@@ -372,7 +431,7 @@ export function AcceptInvitationPage() {
   }
 
   return (
-    <div className="flex min-h-svh items-center justify-center px-4 py-12 bg-background">
+    <div {...shell('flex min-h-svh items-center justify-center px-4 py-12 bg-background')}>
       <div className="w-full max-w-md rounded-xl border bg-card p-8 shadow-sm" data-testid="accept-invitation-page">
         {oneStepJoinedState ? (
           oneStepJoinedState
@@ -395,6 +454,27 @@ export function AcceptInvitationPage() {
             <p className="text-sm text-muted-foreground">
               {t('organization.accept.loading', { defaultValue: 'Loading invitation…' })}
             </p>
+          </div>
+        ) : alreadyJoined ? (
+          <div className="flex flex-col items-center gap-6 text-center" data-testid="accept-invitation-already-joined">
+            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-primary/10">
+              <CheckCircle className="h-7 w-7 text-primary" />
+            </div>
+            <div role="status">
+              <h1 className="text-xl font-bold">
+                {t('organization.accept.alreadyJoinedTitle', { defaultValue: 'Invitation already accepted' })}
+              </h1>
+              <p className="mt-2 text-sm text-muted-foreground break-words">
+                {t('organization.accept.alreadyJoinedDescription', {
+                  defaultValue: 'You have joined {{orgName}}.',
+                  orgName: alreadyJoined.organizationName,
+                })}
+              </p>
+            </div>
+            <Button className="w-full" onClick={handleOpenJoined} disabled={isOpening} autoFocus>
+              {isOpening && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {t('organization.accept.openOrganization', { defaultValue: 'Open organization' })}
+            </Button>
           </div>
         ) : error ? (
           <div className="flex flex-col items-center gap-4 py-8 text-center">
@@ -466,13 +546,17 @@ export function AcceptInvitationPage() {
                   {resolveOrgRoleLabel(invitation.role, t)}
                 </span>
               </div>
-              {invitation.inviterEmail && (
+              {(inviterName || invitation.inviterEmail) && (
                 <div className="flex justify-between gap-4 text-sm">
                   <span className="text-muted-foreground">
                     {t('organization.accept.invitedBy', { defaultValue: 'Invited by' })}
                   </span>
-                  <span className="truncate font-medium" data-testid="accept-invitation-inviter">
-                    {invitation.inviterEmail}
+                  <span
+                    className="truncate font-medium"
+                    data-testid="accept-invitation-inviter"
+                    title={inviterName && invitation.inviterEmail ? invitation.inviterEmail : undefined}
+                  >
+                    {inviterName ?? invitation.inviterEmail}
                   </span>
                 </div>
               )}

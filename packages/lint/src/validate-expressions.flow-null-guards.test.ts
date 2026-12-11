@@ -401,12 +401,23 @@ describe('a flow or hook condition over an injected system column is judged by w
     }
   });
 
-  it('⭐ LIT — a hook on a read event is still judged on `created_at`: a read carries no record', () => {
+  it('⭐ LIT — a hook on a read event alone refuses the `created_at` read with the read-event finding, not a null guard: a read carries no record (#33529)', () => {
     const condition = "record.created_at > timestamp('2025-01-01T00:00:00Z')";
-    for (const events of [['beforeFind'], ['afterFind'], ['afterFind', 'afterUpdate']]) {
+    for (const events of [['beforeFind'], ['afterFind']]) {
       const write: Write = { type: 'hook', item: { ...hookOn('crm_account', condition), events }, collection: 'hooks' };
-      expect(atDoor(write).filter(nullGuardOn('created_at')), `${events.join(',')}: ${condition}`).toHaveLength(1);
+      const door = atDoor(write);
+      expect(door, `${events.join(',')}: ${condition}`).toHaveLength(1);
+      expect(door[0]!.message, `${events.join(',')}: ${condition}`).toContain('the condition reads `record.created_at`');
+      expect(door.filter(nullGuardOn('created_at')), `${events.join(',')}: ${condition}`).toEqual([]);
     }
+  });
+
+  it('⭐ LIT — a hook on a read AND a write event is still judged on `created_at`, beside the read-event finding', () => {
+    const condition = "record.created_at > timestamp('2025-01-01T00:00:00Z')";
+    const write: Write = { type: 'hook', item: { ...hookOn('crm_account', condition), events: ['afterFind', 'afterUpdate'] }, collection: 'hooks' };
+    const door = atDoor(write);
+    expect(door.filter(nullGuardOn('created_at')), condition).toHaveLength(1);
+    expect(door.filter((f) => f.message.includes('the condition reads `record.created_at`')), condition).toHaveLength(1);
   });
 
   it('⭐ CONTROL — `created_at` stays judged where it is not the platform\'s own definition on platform-provisioned storage: an author\'s own declaration, an `external` object', () => {

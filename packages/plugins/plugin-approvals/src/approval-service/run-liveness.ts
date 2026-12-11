@@ -493,3 +493,93 @@ export interface StrandedApprovalRequest {
   /** What that mirror field currently reads — usually the stale value an operator sees. */
   mirroredStatus?: string;
 }
+
+/**
+ * The reads and the close the dead-run sweep's revise-window arm needs,
+ * handed in by `ApprovalService.releaseDeadRunRequests`.
+ */
+export interface ReviseWindowSweepHost {
+  /** The `returned` requests to judge, read as the system. */
+  listReturned(): Promise<any[]>;
+  /** The run's status, or `undefined` when it cannot be told. A throw is unknown liveness too. */
+  runStatus(runId: string): Promise<string | undefined>;
+  /** The id of the newest request the run opened, or `undefined` for none. */
+  latestRequestIdOfRun(runId: string): Promise<string | undefined>;
+  /** Whether the request recorded a `resubmit`: its last continuation was then the resubmit. */
+  resubmitted(requestId: string): Promise<boolean>;
+  /** The sweep's close of a request whose run is dead (`ApprovalService.abandonForDeadRun`). */
+  abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<void>;
+  readonly logger?: { warn?: (msg: string, meta?: Record<string, unknown>) => void };
+}
+
+/**
+ * [#40803] The dead-run sweep's arm for a request a send-back left `returned`
+ * (ADR-0044): its run parks on the revise window, and when the run ends there
+ * no door can act on the request again, since the resubmit and the recall both
+ * need the parked run. The request is closed as a pending one of a dead run is
+ * (`abandonForDeadRun`), where all of these hold:
+ *
+ *  - the request records no stranded continuation ({@link STRANDED_CONTINUATION_KEY}):
+ *    a send-back or resubmit whose own resume stranded is the stranded-request
+ *    inspection's, and `restoreConsumedSuspension` repairs it from that row;
+ *  - its run reads terminal ({@link TERMINAL_RUN_STATUSES}); an unknown status
+ *    is not death, as in the pending arm;
+ *  - it is the newest request its run opened: a resubmitted round stays
+ *    `returned` for good, and a later round or a later step supersedes it;
+ *  - it recorded no `resubmit`: the resubmit consumed the window and the run
+ *    went on, so the run's end is not the window's.
+ *
+ * The cheap reads come first: the snapshot, then the run, then the store.
+ * One bad row never stops the sweep. Answers what it looked at and closed.
+ */
+export async function releaseDeadReviseWindows(
+  host: ReviseWindowSweepHost,
+): Promise<{ scanned: number; released: number }> {
+  let rows: any[];
+  try {
+    rows = await host.listReturned();
+  } catch (err: any) {
+    host.logger?.warn?.('[approvals] dead-run sweep failed to list returned requests', {
+      error: err?.message ?? String(err),
+    });
+    return { scanned: 0, released: 0 };
+  }
+  let released = 0;
+  for (const raw of rows) {
+    try {
+      const runId = raw?.flow_run_id ? String(raw.flow_run_id) : '';
+      if (!runId) continue;
+      if (journalsStrandedContinuation(raw?.node_config_json)) continue;
+      let status: string | undefined;
+      try {
+        status = await host.runStatus(runId);
+      } catch (err: any) {
+        host.logger?.warn?.('[approvals] dead-run sweep could not read run status', {
+          request: raw?.id, run: runId, error: err?.message ?? String(err),
+        });
+        continue;
+      }
+      if (!status || !TERMINAL_RUN_STATUSES.has(status)) continue;
+      if ((await host.latestRequestIdOfRun(runId)) !== String(raw.id)) continue;
+      if (await host.resubmitted(String(raw.id))) continue;
+      await host.abandonForDeadRun(raw, runId, status);
+      released++;
+    } catch (err: any) {
+      host.logger?.warn?.('[approvals] dead-run release failed for request', {
+        request: raw?.id, error: err?.message ?? String(err),
+      });
+    }
+  }
+  return { scanned: rows.length, released };
+}
+
+/** Whether a request's config snapshot carries a journaled stranded continuation. */
+function journalsStrandedContinuation(nodeConfigJson: unknown): boolean {
+  if (typeof nodeConfigJson !== 'string' || !nodeConfigJson.includes(STRANDED_CONTINUATION_KEY)) return false;
+  try {
+    const snapshot = JSON.parse(nodeConfigJson);
+    return !!snapshot && typeof snapshot === 'object' && snapshot[STRANDED_CONTINUATION_KEY] != null;
+  } catch {
+    return false;
+  }
+}

@@ -67,7 +67,9 @@ Two more: [List Views](#list-views), [Actions](#actions).
    filter are flags on the object and its fields, not a page file; how a record
    opens from an object's list is not authored (the name opens the page, its
    hover icon the drawer), and the reader's own display choices are never
-   metadata ([Record Page](./rules/record-page.md)).
+   metadata ([Record Page](./rules/record-page.md)). A group's
+   `columns: 2` sets its section to at most two (a narrow surface draws one, a
+   wide field takes the row); forms ignore it; refused beside `relatedList`.
 
 ## Where to go
 
@@ -111,16 +113,16 @@ type's keys: [Navigation](./rules/navigation.md).
 
 | Type | Purpose |
 |:--|:--|
-| `group` | Collapsible group of items |
+| `group` | Collapsible group |
 | `object` | An object list, a named view, a record deep-link, or a `filters` slice |
 | `dashboard` | A dashboard |
 | `report` | A report |
-| `page` | A custom Page |
-| `url` | External or custom URL |
-| `action` | Run an action instead of navigating |
-| `component` | Built-in platform component |
+| `page` | A page |
+| `url` | `http(s)://`, `mailto:` or an in-app path from one `/`; else refused |
+| `action` | Run an action, no navigation |
+| `component` | Platform component |
 | `doc` | Package docs |
-| `separator` | Visual separator |
+| `separator` | Separator |
 
 ## Actions
 
@@ -142,10 +144,10 @@ never its label ([Actions](./rules/actions.md)):
 
 | `type` | Purpose |
 |:--|:--|
-| `script` | Run an inline L2 hook body (sandboxed JS) on the server: `body`, or `target` naming a registered function |
-| `url` | Navigate to an internal route or external URL |
+| `script` | Run a sandboxed JS hook body on the server: `body`, or `target` naming a registered function |
+| `url` | Open an in-app route or external URL |
 | `modal` | Open the page named by `target`; a `body` runs only on `script` |
-| `flow` | Launch a screen/auto-launched flow by name; a multi-step operation is this, with a flow you also author |
+| `flow` | Launch a flow by name; a multi-step operation is this, with a flow you also author |
 | `api` | Call a registered API endpoint |
 | `form` | Open the `form` item `target` names (`OBJECT.KEY`) on its own page |
 
@@ -153,12 +155,11 @@ Every type but `script` requires `target`.
 
 ## Report Types
 
-| Type | When to Use |
+| Type | Use |
 |:--|:--|
-| `tabular` | Flat data table with columns and filters |
-| `summary` | Grouped data with subtotals (e.g., revenue by region) |
-| `matrix` | Cross-tab / pivot table (`rows` down × `columns` across) |
-| `joined` | Multi-block analytic surface (combines several sub-reports) |
+| `tabular` | Flat table |
+| `summary` | Grouped, with subtotals |
+| `matrix` | Cross-tab / pivot (`rows` down × `columns` across) |
+| `joined` | Several sub-report blocks |
 
-There is no `chart` report type — a report *visualizes* via its embedded
-`chart:` config.
+No `chart` report type: a report charts through its `chart:` config.

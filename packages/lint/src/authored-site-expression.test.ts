@@ -121,6 +121,8 @@ const WALK_PUSHES: Record<string, string> = {
   bulkConfirmTextIssues: "a list view's bulk `confirmText` template slots: no rule or field expression",
   actionCopyTemplateIssues: "an action's copy template slots: no rule or field expression",
   hookRefusalTemplateIssues: "a hook refusal's template sentences over its declared params: no rule or field expression",
+  // [#33529] A read-event hook's `condition` reading the record it does not carry.
+  hookReadEventConditionIssues: "a read-event hook's `condition`: no rule or field expression",
   // [#34273] The same judge over an action's refusal catalogue.
   actionRefusalTemplateIssues: "an action refusal's template sentences over its declared params: no rule or field expression",
   // [#35356] ADR-0157 D4/D6: working-day calls at value sites the engine loads no calendar for.
@@ -211,6 +213,7 @@ const SITE_CALLS: Record<ObjectSite, Record<string, Classified>> = {
     validateExpression: VALIDATOR,
     withAttachedBlocks: { kind: 'plumbing', why: 'the field list handed to the shared validator' },
     isBareReferenceToAny: { kind: 'plumbing', why: "filters the shared validator's findings on a field-rule slot" },
+    readEventBareReferenceMessage: { kind: 'plumbing', why: "rewords the shared validator's finding on a read-event hook's condition" },
     refuseStoredMetadataBodyHop: { kind: 'pass', fixture: BODY_HOP },
     refuseUndeclaredHopField: { kind: 'pass', fixture: HOP_FIELD },
     refuseHopListEquality: { kind: 'pass', fixture: HOP_LIST },
@@ -524,6 +527,7 @@ const FLOW_CALLS: Record<string, FlowClassified> = {
   checkDeclaredPredicate: { kind: 'plumbing', why: "a `decision` branch's helper, the second region" },
   withAttachedBlocks: { kind: 'plumbing', why: 'the field list handed to the shared validator' },
   isBareReferenceToAny: { kind: 'plumbing', why: "filters the shared validator's findings on a field-rule slot" },
+  readEventBareReferenceMessage: { kind: 'plumbing', why: "rewords the shared validator's finding on a read-event hook's condition" },
   // [#35356] ADR-0157 D4: a working-day call where no calendar is loaded.
   refuseWorkingDayElsewhere: {
     kind: 'pass',

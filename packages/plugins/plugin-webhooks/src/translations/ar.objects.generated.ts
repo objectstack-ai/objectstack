@@ -111,6 +111,17 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       all_webhooks: {
         label: "الكل"
       }
+    },
+    _actions: {
+      send_test: {
+        label: "إرسال اختبار",
+        confirmText: "هل تريد إرسال تسليم اختباري إلى عنوان URL لهذا الـ Webhook الآن؟ لا يحمل أي سجل، ويراه النظام المستقبِل كاختبار (الحدث webhook.test).",
+        outcomeMessages: {
+          delivered: "تم تسليم الاختبار: ردّ النظام المستقبِل بـ {{ result.responseCode }}.",
+          not_delivered: "لم يُسلَّم الاختبار. راجع عمليات تسليم HTTP لكل محاولة. السبب: {{ result.error }}",
+          sending: "تم إرسال الاختبار، لكن النظام المستقبِل لم يرد بعد. راجع عمليات تسليم HTTP لمعرفة النتيجة."
+        }
+      }
     }
   }
 };

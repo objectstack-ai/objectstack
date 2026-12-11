@@ -1201,6 +1201,13 @@ const en = {
       invalidOption: '"{{value}}" is not one of the allowed options',
       requiredValue: 'This field is required',
       matchAmbiguous: 'Matches more than one existing record — use a unique value or the record id',
+      invalidEmail: 'Not a valid email address',
+      invalidPhone: 'Not a valid phone number — use the international format starting with +',
+      identityMissing: 'The row needs an email or a phone number',
+      phoneNotEnabled: 'Phone sign-in is not enabled here, so phone numbers cannot be imported',
+      inviteNeedsEmail: 'An invitation needs an email on this row — add one, or choose another sign-in setup',
+      inviteNeedsMailService: 'Invitations need a mail service that delivers — set one up, or choose another sign-in setup',
+      userExists: 'A user with this email or phone number already exists',
       history: 'History',
       historyBack: 'Back to import',
       historyDescription: 'Recent imports for this object.',
@@ -1239,6 +1246,8 @@ const en = {
       importNRows_other: 'Import {{count}} Rows',
       importingProgress: 'Importing…',
       required: 'Required',
+      // objectstack#40303: the wizard reads `invalidEmail` instead; this key stays
+      // published, unread, until a separate change retires it.
       invalidType: 'Invalid {{type}}',
       legacyReferenceBlocked: 'Import blocked: {{fields}} are relation fields that need the server import route to resolve names into record IDs, and this connection doesn’t support it. Importing them as plain text would corrupt the data. Upgrade the backend/client, or unmap these columns and import them separately.',
       missingRequiredHint: 'Can’t continue — required field(s) not mapped: {{fields}}. Add a matching column to your file, or go back and upload one that includes it.',
@@ -1483,6 +1492,14 @@ const en = {
     },
   },
   managedByBadge: {
+    // objectstack#39047: the badge names Editable or Read-only; the bucket's
+    // `short` labels below stay published, unread.
+    editable: {
+      short: 'Editable',
+    },
+    readOnly: {
+      short: 'Read-only',
+    },
     config: {
       short: 'Configured here',
       title: 'Administrator configuration',
@@ -4008,6 +4025,7 @@ const en = {
     },
     register: {
       title: 'Create an account',
+      byInvitationTitle: 'Registration is by invitation',
       description: 'Create your account to start building.',
       invitationTitle: 'Create an account to join',
       invitationDescription: 'Register with the email address the invitation was sent to. The invitation can only be accepted with that address.',
@@ -4341,6 +4359,8 @@ const en = {
       upload: 'Upload',
       replace: 'Replace',
       remove: 'Remove',
+      updated: 'Photo updated.',
+      removed: 'Photo removed.',
     },
     info: {
       title: 'Personal Information',
@@ -5594,6 +5614,9 @@ const en = {
       accepted: 'Invitation accepted',
       joinedDescription: 'Welcome to {{orgName}}. You joined as {{role}}.',
       joinedWelcome: 'Welcome to {{orgName}}.',
+      alreadyJoinedTitle: 'Invitation already accepted',
+      alreadyJoinedDescription: 'You have joined {{orgName}}.',
+      openOrganization: 'Open organization',
       verifyEmailTitle: 'Verify your email address',
       verifyEmailDescription: 'The email address of this account must be the invited one, and verified. Verify it, then open the invitation link from your mailbox again.',
       proofInvalid: 'This invitation link can no longer be used. Ask for a new invitation, or sign in to an existing account.',
@@ -5622,6 +5645,8 @@ const en = {
   },
   notifications: {
     regionLabel: 'Notifications',
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: 'Close notification',
     empty: 'No notifications',
     emptyUnread: "You're all caught up",
     filterUnread: 'Unread',
@@ -6270,8 +6295,8 @@ const en = {
         details: 'Details',
     },
     uninstall: {
-        confirm: 'Uninstall {{manifestId}} v{{version}} from this runtime?\n\nThe app will leave the running kernel at once, together with its permission sets and their grants, and its cached manifest will be removed. Records stored in its objects stay in the database.',
-        confirmNotLoaded: 'Uninstall {{manifestId}} v{{version}} from this runtime?\n\nThe cached manifest will be removed. This runtime did not load the package, so none of it is running.',
+        confirm: 'Uninstall {{name}} v{{version}} from this runtime?\n\nThe app will leave the running kernel at once, together with its permission sets and their grants, and its cached manifest will be removed. Records stored in its objects stay in the database.',
+        confirmNotLoaded: 'Uninstall {{name}} v{{version}} from this runtime?\n\nThe cached manifest will be removed. This runtime did not load the package, so none of it is running.',
         successInList: 'Removed {{manifestId}}: the app has left the running kernel, with its permission sets and their grants. Records stored in its objects stay in the database.',
         successNotLoaded: 'Removed {{manifestId}}. It was not loaded, so no restart is needed.',
     },
@@ -6287,8 +6312,8 @@ const en = {
         },
         // objectstack#30326 — the install answer's data.protocolCheckSkipped: installed, the protocol range unchecked.
         protocolCheckSkipped: {
-          noRange: '{{packageId}} does not state which platform protocol it supports, so it was installed under protocol {{protocolVersion}} without a compatibility check and may not work on this platform version. A build of the package that declares the protocol it supports (engines.protocol) is checked at install.',
-          unparsedRange: '{{packageId}} states its platform protocol as {{requiredRange}}, which this runtime cannot read, so it was installed under protocol {{protocolVersion}} without a compatibility check and may not work on this platform version. A build of the package that declares a range this runtime reads (engines.protocol) is checked at install.',
+          noRange: '{{name}} does not say which platform version it supports, so it was installed without a compatibility check and may not work fully here. If something in it does not work, ask its publisher for an updated version.',
+          unparsedRange: '{{name}} states the platform version it supports in a form this system cannot read ({{requiredRange}}), so it was installed without a compatibility check and may not work fully here. If something in it does not work, ask its publisher for an updated version.',
         },
     },
   },
@@ -7364,6 +7389,13 @@ const en = {
     noSwitchPermission: "Switching forms on or off needs permission to change app configuration, which you don't have.",
     shippedOff: "Off (switched off by its app)",
     statusUnknown: "Unknown (couldn't read its app's version of this form)",
+    afterSubmit: "After submit: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "no assignment rule",
+    afterSubmitRules: "assigned by {{names}}",
+    afterSubmitNoFlow: "no notification flow",
+    afterSubmitFlows: "notified by {{names}}",
+    afterSubmitUnreadable: "After submit: couldn't be read",
+    afterSubmitHowTo: "How to set up",
   },
   slackSetup: {
     title: "Slack direct messages",

@@ -375,6 +375,35 @@ export function resolveInvitationLookupMessage(err: unknown, t: OrgTranslate): s
   return resolveOrgErrorMessage(err, t, INVITATION_NOT_FOUND_ENTRY);
 }
 
+/** plugin-auth's code for a signed-in recipient's own already-accepted invitation. */
+export const INVITATION_ALREADY_ACCEPTED_CODE = 'INVITATION_ALREADY_ACCEPTED';
+
+/** The organization an invitee already joined, as the invitation lookup's refusal names it. */
+export interface JoinedOrganization {
+  organizationId: string;
+  organizationName: string;
+}
+
+/**
+ * Read a rejected invitation LOOKUP as the invitee's own already-accepted
+ * invitation, or `undefined` for any other rejection (objectstack#40719).
+ *
+ * plugin-auth answers `get-invitation` for a signed-in recipient who accepted
+ * the invitation, and is a member of its organization now, with `409
+ * INVITATION_ALREADY_ACCEPTED` naming that organization; `@object-ui/auth`
+ * carries the names on the thrown error. Keyed on the code alone, never the
+ * sentence. A refusal that names no organization id and name is not read as
+ * joined: the page would have nothing to welcome the invitee to or to open,
+ * so it falls to {@link resolveInvitationLookupMessage} like any other.
+ */
+export function readInvitationAlreadyAccepted(err: unknown): JoinedOrganization | undefined {
+  if (errorCode(err) !== INVITATION_ALREADY_ACCEPTED_CODE) return undefined;
+  const { organizationId, organizationName } = err as { organizationId?: unknown; organizationName?: unknown };
+  if (typeof organizationId !== 'string' || !organizationId) return undefined;
+  if (typeof organizationName !== 'string' || !organizationName.trim()) return undefined;
+  return { organizationId, organizationName };
+}
+
 // ---------------------------------------------------------------------------
 // The organization delete that the server refuses (objectstack#32648)
 // ---------------------------------------------------------------------------

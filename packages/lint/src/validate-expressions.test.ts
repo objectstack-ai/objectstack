@@ -4601,6 +4601,10 @@ describe('validateStackExpressions — reads only keys the spec declares (meta-t
       // `'./validate-working-day-sites.js'` import specifier, the same artefact
       // as `templates` above. That pass reads its metadata in that module.
       'sites',
+      // [#33529] NOT a receiver either — the tail of the
+      // `'./validate-hook-read-event-reads.js'` import specifier, the same
+      // artefact as `templates` above. That pass reads its metadata in that module.
+      'reads',
       // [#19939] The spec's value-slot template judge, one refusal at a time.
       // Its keys are that helper's own `{ path, label, message, source }` —
       // never metadata keys — and it is named to stay clear of the `message` /

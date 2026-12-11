@@ -120,8 +120,8 @@ export const fr: PlatformTranslationData = {
           help: 'Le nom du produit dans la console, sur la page de connexion et dans le titre du navigateur, ainsi que dans les e-mails de connexion, l’application d’authentification et la connexion MCP. Laissez vide pour utiliser le nom avec lequel ce déploiement a été configuré. Ce n’est pas le nom de l’organisation elle-même, qui est le Nom de la fiche Organisation.',
         },
         accent_color: {
-          label: 'Couleur d’accent',
-          help: 'La couleur de thème du navigateur et de l’application installée. Chaque application garde ses propres couleurs.',
+          label: 'Couleur du navigateur et de la connexion',
+          help: 'La couleur de la barre d’onglets du navigateur et de l’application installée, et la couleur principale des pages de connexion, d’inscription et de mot de passe. Chaque application garde ses propres couleurs.',
         },
         logo_url: {
           label: 'URL du logo',
@@ -173,7 +173,7 @@ export const fr: PlatformTranslationData = {
       keys: {
         timezone: {
           label: 'Fuseau horaire par défaut',
-          help: 'Détermine ce que « aujourd’hui » signifie dans les formules, comment les rapports regroupent les dates et comment les dates et heures s’affichent. Accepte tout nom de fuseau IANA (par ex. Europe/Paris). C’est le fuseau en vigueur pour l’organisation : le champ Fuseau horaire de la fiche Organisation ne le change pas.',
+          help: 'Détermine ce que « aujourd’hui » signifie dans les formules, comment les rapports regroupent les dates et comment les dates et heures s’affichent. C’est le fuseau en vigueur pour l’organisation : le champ Fuseau horaire de la fiche Organisation ne le change pas. Accepte tout nom de fuseau IANA (par ex. Europe/Paris).',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) Los Angeles',
@@ -196,7 +196,7 @@ export const fr: PlatformTranslationData = {
         },
         locale: {
           label: 'Langue par défaut',
-          help: 'Langue BCP-47 des catalogues de messages et du formatage des nombres et des dates.',
+          help: 'Définit la langue des messages et le format des nombres et des dates. Prend une étiquette de langue BCP-47, par ex. fr-FR.',
         },
         default_country: {
           label: 'Pays par défaut',
@@ -205,7 +205,7 @@ export const fr: PlatformTranslationData = {
         },
         currency: {
           label: 'Devise par défaut',
-          help: 'Code ISO 4217 appliqué lorsqu’un champ devise n’indique pas le sien. Laissez vide pour afficher les montants sans code comme de simples nombres.',
+          help: 'Devise utilisée lorsqu’un champ devise n’indique pas la sienne. Laissez vide pour afficher les montants sans code comme de simples nombres. Prend un code ISO 4217, par ex. EUR.',
           options: {
             USD: 'USD — Dollar américain',
             EUR: 'EUR — Euro',
@@ -387,7 +387,7 @@ export const fr: PlatformTranslationData = {
         },
         allowed_ip_ranges: {
           label: 'Plages IP autorisées',
-          help: 'Plages CIDR ou IP exactes (une par ligne, ou séparées par des virgules), par ex. 203.0.113.0/24. Une fois définies, la connexion depuis l’extérieur de ces plages est refusée, tout comme toute requête dont le serveur ne peut établir l’adresse cliente. Vide = aucune restriction. L’adresse jugée est celle d’où vient la connexion ; derrière un proxy inverse, le serveur doit être configuré pour faire confiance à ce proxy afin que l’adresse cliente d’origine soit jugée à la place.',
+          help: 'N’autorise la connexion que depuis ces adresses. Une fois définies, la connexion depuis l’extérieur de ces plages est refusée, tout comme toute requête dont le serveur ne peut établir l’adresse cliente. Vide = aucune restriction. L’adresse jugée est celle d’où vient la connexion ; derrière un proxy inverse, le serveur doit être configuré pour faire confiance à ce proxy afin que l’adresse cliente d’origine soit jugée à la place. Format : plages CIDR ou IP exactes (une par ligne, ou séparées par des virgules), par ex. 203.0.113.0/24.',
         },
         api_key_default_expiry_days: {
           label: 'Durée de vie par défaut des clés (jours)',
@@ -430,7 +430,7 @@ export const fr: PlatformTranslationData = {
       keys: {
         allowed_ip_ranges: {
           label: 'Plages d’adresses IP autorisées',
-          help: 'Plages CIDR ou IP exactes (une par ligne, ou séparées par des virgules), par ex. 203.0.113.0/24. Une fois définies, la session d’un membre n’est pas ouverte pour cette organisation depuis l’extérieur de ces plages, et une session qui arrive ensuite de l’extérieur est déconnectée ; il en va de même pour toute requête dont le serveur ne peut établir l’adresse cliente. Chaque plage doit se trouver dans les plages d’adresses IP autorisées du déploiement, s’il en définit, et la liste doit inclure l’adresse depuis laquelle vous l’enregistrez. Vide = seules les plages du déploiement s’appliquent. Les administrateurs de la plateforme ne sont soumis qu’aux plages du déploiement.',
+          help: 'Les membres ne peuvent utiliser cette organisation que depuis ces adresses. Une fois définies, la session d’un membre n’est pas ouverte pour cette organisation depuis l’extérieur de ces plages, et une session qui arrive ensuite de l’extérieur est déconnectée ; il en va de même pour toute requête dont le serveur ne peut établir l’adresse cliente. Chaque plage doit se trouver dans les plages d’adresses IP autorisées du déploiement, s’il en définit, et la liste doit inclure l’adresse depuis laquelle vous l’enregistrez. Vide = seules les plages du déploiement s’appliquent. Les administrateurs de la plateforme ne sont soumis qu’aux plages du déploiement. Format : plages CIDR ou IP exactes (une par ligne, ou séparées par des virgules), par ex. 203.0.113.0/24.',
         },
         session_idle_timeout_minutes: {
           label: 'Délai d’inactivité (minutes)',

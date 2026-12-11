@@ -46,6 +46,7 @@ import {
   orderByAffinity,
   resolveAffinityFacts,
 } from './knowledge-affinity.js';
+import { expandAnswer } from './knowledge-expand.js';
 import {
   SEARCH_VISIBLE_IDS_MAX,
   type SearchScopeEntry,
@@ -99,6 +100,7 @@ import type { KnowledgeService } from './knowledge-service.js';
  */
 export interface KnowledgeSearchHost {
   readonly adapterIdFor: KnowledgeService['adapterIdFor'];
+  readonly admissionDeps: KnowledgeService['admissionDeps'];
   readonly admitSources: KnowledgeService['admitSources'];
   readonly affinityFactsOf: KnowledgeService['affinityFactsOf'];
   readonly affinityOrderFor: KnowledgeService['affinityOrderFor'];
@@ -168,9 +170,19 @@ export async function searchWithRefusals(
     (key) => this.faceOfKey(key),
     () => this.searchByKey(query, opts),
   );
+  const hits = report.hits.map((hit) => ({ ...hit, sourceId: this.faceOfKey(hit.sourceId) }));
+  // [ADR-0161, the dated note of 2026-11-29 under K1] What each hit brings
+  // rides beside it, re-keyed to the hit as answered; absent when none does.
+  const expansions = report.expansions === undefined
+    ? undefined
+    : new Map(report.hits.flatMap((hit, i) => {
+      const expansion = report.expansions!.get(hit);
+      return expansion === undefined ? [] : [[hits[i]!, expansion] as const];
+    }));
   return {
-    hits: report.hits.map((hit) => ({ ...hit, sourceId: this.faceOfKey(hit.sourceId) })),
+    hits,
     refused: this.facedRefusals(report.refused),
+    ...(expansions === undefined ? {} : { expansions }),
   };
 }
 
@@ -182,9 +194,10 @@ export async function searchWithRefusals(
 export async function searchByKey(
   this: Pick<
     KnowledgeSearchHost,
-    'admitSources' | 'affinityOrderFor' | 'answerByRecord' | 'applyPermissionFilter' | 'defaultTopK' |
-    'dropUnverifiedHits' | 'facedRefusals' | 'groupKeyOf' | 'options' | 'planSearches' | 'resolveSearchTargets' |
-    'searchRound' | 'sourcesGroupableBy' | 'sourcesInScope' | 'sourcesNarrowedToVisible'
+    'admissionDeps' | 'admitSources' | 'affinityOrderFor' | 'answerByRecord' | 'applyPermissionFilter' | 'defaultTopK' |
+    'dropUnverifiedHits' | 'faceOfKey' | 'facedRefusals' | 'freshnessRepairs' | 'groupKeyOf' | 'handed' | 'options' |
+    'planSearches' | 'readTenancyPosture' | 'repairStale' | 'resolveSearchTargets' | 'schemaFor' | 'searchRound' |
+    'sourcesGroupableBy' | 'sourcesInScope' | 'sourcesNarrowedToVisible'
   >,
   query: string,
   opts: KnowledgeSearchOptions,
@@ -291,16 +304,25 @@ export async function searchByKey(
   // the cut to `topK`; the rounds, the refill and the re-check above are
   // unchanged, and so is every source that declares none.
   const order = await this.affinityOrderFor(kept, ctx);
-  if (!byRecord) return { hits: order(kept).slice(0, topK), refused };
-  const { hits: answer, capped } = await this.answerByRecord(kept, topK, groupOf, order);
-  if (answer.length < topK && !capped) {
-    this.options.logger?.debug?.(
-      `[knowledge] record-level search answered ${answer.length} of topK=${topK} ` +
-        `${groupBy === undefined ? 'records' : `${quotedName(groupBy)} groups`}: no more within the refill cap ` +
-        `(topK × ${SEARCH_REFILL_FACTOR} passages per source).`,
-    );
+  let answer: KnowledgeHit[];
+  if (!byRecord) answer = order(kept).slice(0, topK);
+  else {
+    const byRecordAnswer = await this.answerByRecord(kept, topK, groupOf, order);
+    answer = byRecordAnswer.hits;
+    if (answer.length < topK && !byRecordAnswer.capped) {
+      this.options.logger?.debug?.(
+        `[knowledge] record-level search answered ${answer.length} of topK=${topK} ` +
+          `${groupBy === undefined ? 'records' : `${quotedName(groupBy)} groups`}: no more within the refill cap ` +
+          `(topK × ${SEARCH_REFILL_FACTOR} passages per source).`,
+      );
+    }
   }
-  return { hits: answer, refused };
+  // [ADR-0161, the dated note of 2026-11-29 under K1] A source that declares
+  // `expand.window`: each answered hit brings its neighbouring passages, cut
+  // again from its record; `expand.follow`: the record each listed lookup
+  // points at, read as the caller. They ride beside the hits, never as hits.
+  const expansions = await expandAnswer.call(this, answer, sources, ctx);
+  return { hits: answer, refused, ...(expansions === undefined ? {} : { expansions }) };
 }
 
 /**
@@ -863,6 +885,7 @@ export async function planSearches(
         ...(typeof adapter.embedQuery === 'function' ? { question: questionFor(adapter) } : {}),
       },
       fingerprint: plan.index.fingerprint,
+      ...(plan.split === undefined ? {} : { split: plan.split }),
       ...(proveIndex === true ? { verifyHits: true as const } : {}),
       ...(retrieval.mode === undefined ? {} : { retrieval: { mode: retrieval.mode } }),
     });

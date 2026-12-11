@@ -39,6 +39,7 @@ export {
   // [#35143] A dashboard with no widgets: an error on the CLI, a warning at
   // the runtime door, where Studio creates a dashboard empty.
   DASHBOARD_WITHOUT_WIDGETS,
+  DASHBOARD_COMPARE_DATE_KEY_UNDECLARED,
   // [#14275] The `include` clause on a DASHBOARD-level filter's effective
   // field, now that it is resolved on the object graph rather than skipped
   // whenever it was dotted.
@@ -428,6 +429,7 @@ export {
   KNOWLEDGE_SOURCE_DOCUMENT_BY_NOT_PARENT_LINK,
   KNOWLEDGE_SOURCE_AFFINITY_FIELD_NOT_CALLER_TARGET,
   KNOWLEDGE_SOURCE_WHERE_FIELD_UNKNOWN,
+  KNOWLEDGE_SOURCE_FOLLOW_BRINGS_NOTHING,
 } from './validate-knowledge-source.js';
 export type { KnowledgeSourceFinding, KnowledgeSourceSeverity } from './validate-knowledge-source.js';
 
@@ -1071,6 +1073,11 @@ export type {
 
 export { validateNavAccess, NAV_OBJECT_UNGRANTED } from './validate-nav-access.js';
 export type { NavAccessFinding, NavAccessSeverity } from './validate-nav-access.js';
+export { validateCallerWriteUngranted, ACTION_CALLER_WRITE_UNGRANTED } from './validate-caller-write-ungranted.js';
+export type {
+  CallerWriteUngrantedFinding,
+  CallerWriteUngrantedSeverity,
+} from './validate-caller-write-ungranted.js';
 // [#15922] A declared field with zero consumers across the registered
 // metadata roots — advisory, object-aware, one rule id with the verdict
 // carried on the finding (see the module note for the taxonomy decision).

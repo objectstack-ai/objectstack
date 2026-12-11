@@ -84,6 +84,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:cel-list-equality-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:compose-stacks-job-name-across-packages-refused': ['jobs'],
+  '19:dashboard-compare-date-key-undeclared-refused': ['dashboards'],
   '19:dashboard-global-filter-default-placeholder-refused': ['dashboards'],
   '19:display-rule-option-label-refused': ['objects', 'objectExtensions'],
   '19:field-group-shadowed-six-highlights': ['objects', 'objectExtensions'],
@@ -104,6 +105,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:hook-action-text-key-optional-call-refused': ['hooks'],
   '19:hook-and-action-bodies-calling-an-ungranted-gate-refused': ['hooks', 'actions', 'objects'],
   '19:hook-job-body-does-not-compile-refused': ['hooks', 'jobs'],
+  '19:hook-read-event-condition-record-read-refused': ['hooks'],
   '19:incremental-source-delete-policy-stated': ['mappings'],
   '19:internal-record-forms-not-loaded': ['views', 'viewItems', 'forms'],
   '19:knowledge-service-held-without-embedder-or-store': ['knowledgeSources', 'requires'],

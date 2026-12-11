@@ -906,6 +906,13 @@ const zh = {
       invalidOption: '"{{value}}" 不在允许的选项范围内',
       requiredValue: '此字段为必填项',
       matchAmbiguous: '匹配到多条已有记录，请使用唯一值或记录 ID',
+      invalidEmail: '邮箱格式无效',
+      invalidPhone: '手机号格式无效，请使用以 + 开头的国际格式',
+      identityMissing: '该行需要邮箱或手机号',
+      phoneNotEnabled: '本系统未开启手机号登录，不能导入手机号',
+      inviteNeedsEmail: '发送邀请需要该行有邮箱：请补充邮箱，或换一种登录设置',
+      inviteNeedsMailService: '发送邀请需要能投递的邮件服务：请先配置，或换一种登录设置',
+      userExists: '已存在使用该邮箱或手机号的用户',
       // 导入选项 / 写入模式
       options: '导入选项',
       writeMode: '当某行匹配到已有记录时',
@@ -1202,6 +1209,12 @@ const zh = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: '可编辑',
+    },
+    readOnly: {
+      short: '只读',
+    },
     config: {
       short: '在此配置',
       title: '管理员配置',
@@ -3453,6 +3466,7 @@ const zh = {
     },
     register: {
       title: '创建账户',
+      byInvitationTitle: '仅限受邀注册',
       description: '创建账号，开始搭建。',
       invitationTitle: '注册账号并加入',
       invitationDescription: '请使用收到邀请的邮箱注册，邀请只能由该邮箱接受。',
@@ -3744,6 +3758,8 @@ const zh = {
       upload: '上传',
       replace: '更换',
       remove: '移除',
+      updated: '头像已更新。',
+      removed: '头像已移除。',
     },
     info: {
       title: '个人信息',
@@ -4921,6 +4937,9 @@ const zh = {
       accepted: '邀请已接受',
       joinedDescription: '欢迎加入 {{orgName}}，您的身份是 {{role}}。',
       joinedWelcome: '欢迎加入 {{orgName}}。',
+      alreadyJoinedTitle: '该邀请已接受',
+      alreadyJoinedDescription: '您已加入 {{orgName}}。',
+      openOrganization: '进入组织',
       verifyEmailTitle: '请验证您的邮箱地址',
       verifyEmailDescription: '此账号的邮箱地址须是受邀地址且已验证。请先完成验证，再从邮箱中重新打开邀请链接。',
       proofInvalid: '此邀请链接已无法使用。请索取新的邀请，或登录已有账号。',
@@ -4949,6 +4968,8 @@ const zh = {
   },
   notifications: {
     regionLabel: '通知',
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: '关闭通知',
     empty: '暂无通知',
     emptyUnread: '已读完所有通知',
     filterUnread: '未读',
@@ -5553,8 +5574,8 @@ const zh = {
         details: '详情',
     },
     uninstall: {
-        confirm: '从本运行时卸载 {{manifestId}} v{{version}}？\n\n该应用将立即从运行中的内核中移除，其权限集及相应授权也一并移除，缓存的清单也将被删除。其对象中已存储的记录仍保留在数据库中。',
-        confirmNotLoaded: '从本运行时卸载 {{manifestId}} v{{version}}？\n\n磁盘上的清单缓存将被移除。本运行时并未加载该包，因此它没有任何部分在运行。',
+        confirm: '从本运行时卸载 {{name}} v{{version}}？\n\n该应用将立即从运行中的内核中移除，其权限集及相应授权也一并移除，缓存的清单也将被删除。其对象中已存储的记录仍保留在数据库中。',
+        confirmNotLoaded: '从本运行时卸载 {{name}} v{{version}}？\n\n磁盘上的清单缓存将被移除。本运行时并未加载该包，因此它没有任何部分在运行。',
         successInList: '已移除 {{manifestId}}：该应用已从运行中的内核中移除，其权限集及相应授权也已一并移除。其对象中已存储的记录仍保留在数据库中。',
         successNotLoaded: '已移除 {{manifestId}}。该包未被加载，无需重启运行时。',
     },
@@ -5570,8 +5591,8 @@ const zh = {
         },
         // objectstack#30326 — the install answer's data.protocolCheckSkipped: installed, the protocol range unchecked.
         protocolCheckSkipped: {
-          noRange: '{{packageId}} 未声明它支持的平台协议版本，因此已在平台协议 {{protocolVersion}} 下安装，未做兼容性检查，可能无法在当前平台版本上正常运行。声明了所支持协议（engines.protocol）的软件包版本会在安装时接受检查。',
-          unparsedRange: '{{packageId}} 声明的平台协议为 {{requiredRange}}，本运行时无法识别，因此已在平台协议 {{protocolVersion}} 下安装，未做兼容性检查，可能无法在当前平台版本上正常运行。声明了可识别协议范围（engines.protocol）的软件包版本会在安装时接受检查。',
+          noRange: '{{name}} 没有说明它支持哪个平台版本，因此安装时没有检查兼容性，可能无法完全正常使用。如有功能无法使用，请向发布方索取更新版本。',
+          unparsedRange: '{{name}} 说明的平台版本（{{requiredRange}}）本系统无法识别，因此安装时没有检查兼容性，可能无法完全正常使用。如有功能无法使用，请向发布方索取更新版本。',
         },
     },
   },
@@ -6466,6 +6487,13 @@ const zh = {
     noSwitchPermission: "开启或关闭表单需要修改应用配置的权限，你目前没有。",
     shippedOff: "关闭（应用自带关闭）",
     statusUnknown: "未知（无法读取所属应用中的此表单）",
+    afterSubmit: "提交后：{{owner}} · {{notify}}",
+    afterSubmitNoRule: "无分配规则",
+    afterSubmitRules: "分配规则 {{names}}",
+    afterSubmitNoFlow: "无提醒流程",
+    afterSubmitFlows: "提醒流程 {{names}}",
+    afterSubmitUnreadable: "提交后：无法读取",
+    afterSubmitHowTo: "如何设置",
   },
   slackSetup: {
     title: "Slack 私信",

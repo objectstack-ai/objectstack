@@ -906,6 +906,13 @@ const zhHant = {
       invalidOption: '"{{value}}" 不在允許的選項範圍內',
       requiredValue: '此欄位為必填項',
       matchAmbiguous: '匹配到多條已有記錄，請使用唯一值或記錄 ID',
+      invalidEmail: '郵箱格式無效',
+      invalidPhone: '手機號格式無效，請使用以 + 開頭的國際格式',
+      identityMissing: '該行需要郵箱或手機號',
+      phoneNotEnabled: '本系統未開啟手機號登入，不能匯入手機號',
+      inviteNeedsEmail: '傳送邀請需要該行有郵箱：請補充郵箱，或換一種登入設定',
+      inviteNeedsMailService: '傳送邀請需要能投遞的郵件服務：請先配置，或換一種登入設定',
+      userExists: '已存在使用該郵箱或手機號的使用者',
       // 匯入選項 / 寫入模式
       options: '匯入選項',
       writeMode: '當某行匹配到已有記錄時',
@@ -1202,6 +1209,12 @@ const zhHant = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: '可編輯',
+    },
+    readOnly: {
+      short: '只讀',
+    },
     config: {
       short: '在此配置',
       title: '管理員配置',
@@ -3453,6 +3466,7 @@ const zhHant = {
     },
     register: {
       title: '建立賬戶',
+      byInvitationTitle: '僅限受邀註冊',
       description: '建立賬號，開始搭建。',
       invitationTitle: '註冊賬號並加入',
       invitationDescription: '請使用收到邀請的郵箱註冊，邀請只能由該郵箱接受。',
@@ -3744,6 +3758,8 @@ const zhHant = {
       upload: '上傳',
       replace: '更換',
       remove: '移除',
+      updated: '頭像已更新。',
+      removed: '頭像已移除。',
     },
     info: {
       title: '個人資訊',
@@ -4921,6 +4937,9 @@ const zhHant = {
       accepted: '邀請已接受',
       joinedDescription: '歡迎加入 {{orgName}}，您的身份是 {{role}}。',
       joinedWelcome: '歡迎加入 {{orgName}}。',
+      alreadyJoinedTitle: '該邀請已接受',
+      alreadyJoinedDescription: '您已加入 {{orgName}}。',
+      openOrganization: '進入組織',
       verifyEmailTitle: '請驗證您的郵箱地址',
       verifyEmailDescription: '此賬號的郵箱地址須是受邀地址且已驗證。請先完成驗證，再從郵箱中重新開啟邀請連結。',
       proofInvalid: '此邀請連結已無法使用。請索取新的邀請，或登入已有賬號。',
@@ -4949,6 +4968,8 @@ const zhHant = {
   },
   notifications: {
     regionLabel: '通知',
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: '關閉通知',
     empty: '暫無通知',
     emptyUnread: '已讀完所有通知',
     filterUnread: '未讀',
@@ -5553,8 +5574,8 @@ const zhHant = {
         details: '詳情',
     },
     uninstall: {
-        confirm: '從本執行環境解除安裝 {{manifestId}} v{{version}}？\n\n該應用將立即從執行中的核心中移除，其權限集及相應授權也一併移除，快取的清單也將被刪除。其物件中已儲存的記錄仍保留在資料庫中。',
-        confirmNotLoaded: '從本執行環境解除安裝 {{manifestId}} v{{version}}？\n\n磁碟上的清單快取將被移除。本執行環境並未載入該包，因此它沒有任何部分在執行。',
+        confirm: '從本執行環境解除安裝 {{name}} v{{version}}？\n\n該應用將立即從執行中的核心中移除，其權限集及相應授權也一併移除，快取的清單也將被刪除。其物件中已儲存的記錄仍保留在資料庫中。',
+        confirmNotLoaded: '從本執行環境解除安裝 {{name}} v{{version}}？\n\n磁碟上的清單快取將被移除。本執行環境並未載入該包，因此它沒有任何部分在執行。',
         successInList: '已移除 {{manifestId}}：該應用已從執行中的核心中移除，其權限集及相應授權也已一併移除。其物件中已儲存的記錄仍保留在資料庫中。',
         successNotLoaded: '已移除 {{manifestId}}。該包未被載入，無需重啟執行環境。',
     },
@@ -5570,8 +5591,8 @@ const zhHant = {
         },
         // objectstack#30326 — the install answer's data.protocolCheckSkipped: installed, the protocol range unchecked.
         protocolCheckSkipped: {
-          noRange: '{{packageId}} 未宣告它支援的平台協議版本，因此已在平台協議 {{protocolVersion}} 下安裝，未做相容性檢查，可能無法在當前平台版本上正常執行。聲明瞭所支援協議（engines.protocol）的軟體包版本會在安裝時接受檢查。',
-          unparsedRange: '{{packageId}} 宣告的平台協議為 {{requiredRange}}，本執行環境無法識別，因此已在平台協議 {{protocolVersion}} 下安裝，未做相容性檢查，可能無法在當前平台版本上正常執行。聲明瞭可識別協議範圍（engines.protocol）的軟體包版本會在安裝時接受檢查。',
+          noRange: '{{name}} 沒有說明它支援哪個平台版本，因此安裝時沒有檢查相容性，可能無法完全正常使用。如有功能無法使用，請向釋出方索取更新版本。',
+          unparsedRange: '{{name}} 說明的平台版本（{{requiredRange}}）本系統無法識別，因此安裝時沒有檢查相容性，可能無法完全正常使用。如有功能無法使用，請向釋出方索取更新版本。',
         },
     },
   },
@@ -6466,6 +6487,13 @@ const zhHant = {
     noSwitchPermission: "開啟或關閉表單需要修改應用配置的權限，你目前沒有。",
     shippedOff: "關閉（應用自帶關閉）",
     statusUnknown: "未知（無法讀取所屬應用中的此表單）",
+    afterSubmit: "提交後：{{owner}} · {{notify}}",
+    afterSubmitNoRule: "無分配規則",
+    afterSubmitRules: "分配規則 {{names}}",
+    afterSubmitNoFlow: "無提醒流程",
+    afterSubmitFlows: "提醒流程 {{names}}",
+    afterSubmitUnreadable: "提交後：無法讀取",
+    afterSubmitHowTo: "如何設定",
   },
   slackSetup: {
     title: "Slack 私信",

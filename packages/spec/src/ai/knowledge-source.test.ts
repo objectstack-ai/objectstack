@@ -28,6 +28,8 @@ import { getMetadataTypeSchema } from '../kernel/metadata-type-schemas';
 import { ObjectStackDefinitionSchema } from '../stack.zod';
 import {
   KNOWLEDGE_AFFINITY_MAX_PLACES,
+  KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS,
+  KNOWLEDGE_EXPAND_MAX_WINDOW,
   KNOWLEDGE_RETRIEVAL_MODES,
   KnowledgeSourceSchema,
   type KnowledgeSource,
@@ -464,5 +466,114 @@ describe('KnowledgeSourceSchema — `source.retrieval`, how a source is searched
     const retrieval = json.properties.source.properties.retrieval;
     expect(retrieval?.properties?.mode?.enum).toEqual(['vector', 'keyword', 'hybrid']);
     expect(retrieval?.additionalProperties).toBe(false);
+  });
+});
+
+describe('KnowledgeSourceSchema — `source.expand.window`, the neighbouring passages a hit brings (ADR-0161, the dated note of 2026-11-29)', () => {
+  const withExpand = (expand: unknown, split?: unknown): unknown =>
+    ({ ...SOURCE, source: { ...SOURCE.source, expand, ...(split === undefined ? {} : { split }) } });
+
+  it('positive control: a window parses under the default, recursive and markdown splits and is kept as written; absent stays absent', () => {
+    for (const split of [undefined, { strategy: 'recursive' }, { strategy: 'markdown', maxChars: 600 }]) {
+      const r = KnowledgeSourceSchema.safeParse(withExpand({ window: 2 }, split));
+      expect(r.success, JSON.stringify(split)).toBe(true);
+      if (r.success) expect(r.data.source.expand).toEqual({ window: 2 });
+    }
+    expect('expand' in KnowledgeSourceSchema.parse(SOURCE).source).toBe(false);
+    // `expand: {}` declares nothing and adds no default.
+    expect(KnowledgeSourceSchema.parse(withExpand({})).source.expand).toEqual({});
+  });
+
+  it('states the bound on the key: 9, so a hit with its neighbours stays within the 20 passages the refill cap reads for it', () => {
+    expect(KNOWLEDGE_EXPAND_MAX_WINDOW).toBe(9);
+    expect(1 + 2 * KNOWLEDGE_EXPAND_MAX_WINDOW).toBeLessThanOrEqual(20);
+    expect(KnowledgeSourceSchema.safeParse(withExpand({ window: 9 })).success).toBe(true);
+    const issues = issuesOf(withExpand({ window: 10 }));
+    expect(issues.map(([code, path]) => [code, path])).toEqual([['too_big', 'source.expand.window']]);
+    expect(issues[0]![2]).toMatch(/^`window` is at most 9/);
+  });
+
+  it('refuses a window that is not a positive whole number', () => {
+    for (const window of [0, -1, 1.5, '2']) {
+      const issues = issuesOf(withExpand({ window }));
+      expect(issues.map(([, path]) => path), `window: ${String(window)}`).toEqual(['source.expand.window']);
+      expect(issues[0]![2]).toContain('`window` is a whole number from 1 to 9');
+    }
+  });
+
+  it('refuses a window on a `whole` split, naming the fix; the same window without it parses (control)', () => {
+    const issues = issuesOf(withExpand({ window: 1 }, { strategy: 'whole' }));
+    expect(issues.map(([code, path]) => [code, path])).toEqual([['custom', 'source.expand.window']]);
+    expect(issues[0]![2]).toMatch(/^`knowledge_source\.source\.expand\.window` brings the passages beside a hit's passage, and this source's split is `whole`/);
+    expect(issues[0]![2]).toContain("Choose split strategy 'recursive' or 'markdown'");
+    // A `whole` split with an empty `expand` declares no window: nothing to refuse.
+    expect(KnowledgeSourceSchema.safeParse(withExpand({}, { strategy: 'whole' })).success).toBe(true);
+  });
+
+  it('refuses an unknown key under `expand` — never drops it', () => {
+    for (const key of ['siblingsBy', 'related']) {
+      const issues = issuesOf(withExpand({ window: 1, [key]: ['policy'] }));
+      expect(issues.map(([code, path]) => [code, path]), key).toEqual([['unrecognized_keys', 'source.expand']]);
+    }
+  });
+
+  it('is published by the type\'s JSON Schema with its bound', () => {
+    const json = z.toJSONSchema(KnowledgeSourceSchema, { io: 'input', unrepresentable: 'any' }) as unknown as {
+      properties: { source: { properties: Record<string, { properties?: Record<string, { minimum?: number; maximum?: number }>; additionalProperties?: unknown }> } };
+    };
+    const expand = json.properties.source.properties.expand;
+    expect(expand?.properties?.window).toMatchObject({ minimum: 1, maximum: 9 });
+    expect(expand?.additionalProperties).toBe(false);
+  });
+});
+
+describe('KnowledgeSourceSchema — `source.expand.follow`, the record each listed lookup points at (ADR-0161, the dated note of 2026-11-29)', () => {
+  const withFollow = (follow: unknown, metadataFields?: unknown, expandRest: Record<string, unknown> = {}): unknown => ({
+    ...SOURCE,
+    source: {
+      ...SOURCE.source,
+      ...(metadataFields === undefined ? {} : { metadataFields }),
+      expand: { ...expandRest, follow },
+    },
+  });
+
+  it('positive control: members listed in `metadataFields` parse and are kept as written, beside `window`', () => {
+    const r = KnowledgeSourceSchema.safeParse(withFollow(['account', 'owner_unit'], ['status', 'account', 'owner_unit'], { window: 1 }));
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.source.expand).toEqual({ window: 1, follow: ['account', 'owner_unit'] });
+    // An empty list declares nothing, as `expand: {}` does.
+    expect(KnowledgeSourceSchema.safeParse(withFollow([])).success).toBe(true);
+  });
+
+  it('states the bound a `multiple` lookup brings on the key: 10 records', () => {
+    expect(KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS).toBe(10);
+    const json = z.toJSONSchema(KnowledgeSourceSchema, { io: 'input', unrepresentable: 'any' }) as unknown as {
+      properties: { source: { properties: Record<string, { properties?: Record<string, { description?: string }> }> } };
+    };
+    expect(json.properties.source.properties.expand?.properties?.follow?.description).toMatch(/first 10$/);
+  });
+
+  it('refuses a member not listed in `metadataFields`, naming the list and the fix', () => {
+    const issues = issuesOf(withFollow(['account'], ['status']));
+    expect(issues.map(([code, path]) => [code, path])).toEqual([['custom', 'source.expand.follow.0']]);
+    expect(issues[0]![2]).toMatch(/^`knowledge_source\.source\.expand\.follow\[0\]` names 'account', which is not one of `source\.metadataFields` \('status'\)/);
+    expect(issues[0]![2]).toContain("Add 'account' to `metadataFields`");
+    // With no list at all.
+    expect(issuesOf(withFollow(['account']))[0]![2]).toContain('(the list is empty)');
+  });
+
+  it('refuses a member named twice, and an empty member', () => {
+    const twice = issuesOf(withFollow(['account', 'account'], ['account']));
+    expect(twice.map(([code, path]) => [code, path])).toEqual([['custom', 'source.expand.follow.1']]);
+    expect(twice[0]![2]).toMatch(/names 'account' twice \(members 0 and 1\)/);
+    const empty = issuesOf(withFollow([''], ['account']));
+    expect(empty.map(([code, path]) => [code, path])).toEqual([['too_small', 'source.expand.follow.0']]);
+  });
+
+  it('refuses a `follow` that is not a list of names', () => {
+    for (const follow of ['account', [1], { account: true }]) {
+      const issues = issuesOf(withFollow(follow, ['account']));
+      expect(issues.every(([, path]) => path.startsWith('source.expand.follow')), JSON.stringify(follow)).toBe(true);
+    }
   });
 });

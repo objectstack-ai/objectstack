@@ -25,6 +25,7 @@ import { liftLegacyGlobalFilterDefault } from '@object-ui/types';
 import { DATE_RANGE_PRESET_MACRO_WINDOWS, isDateRangePresetName } from '@objectstack/spec/data';
 import { DATE_RANGE_PRESETS, DashboardSchema as SpecDashboardSchema } from '@objectstack/spec/ui';
 import { resolveDateMacros, resolvePeriodKeyTokens } from './date-macros.js';
+import { resolveContextTokens, type FilterTokenScope } from './filter-tokens.js';
 
 /** Reserved filter name for the dashboard's built-in date range. */
 export const DATE_RANGE_FILTER_NAME = 'dateRange';
@@ -135,6 +136,18 @@ export interface DashboardFilterDef {
   targetWidgets?: string[];
   /** dateRange only — whether the UI offers a custom from/to picker. */
   allowCustomRange?: boolean;
+  /**
+   * objectstack#40873 — `true` when `defaultValue` is a session context token
+   * (`{current_user_id}`, `{current_org_id}`) that the scope handed to
+   * `resolveDashboardFilterDefs` does not know YET (`FilterTokenScope
+   * .sessionResolving`). `defaultValue` then stays as declared, and a host
+   * must not seed it: the filter box would show the token, and seeding an
+   * empty value instead would drop the filter from every widget's query.
+   * `DashboardRenderer` holds the filter variables until the session
+   * resolves, then seeds the resolved defs. Omitted otherwise, so a def that
+   * waits on nothing keeps the key set it always had.
+   */
+  awaitingSession?: true;
 }
 
 /** Value shape held by a `dateRange`-typed filter variable. */
@@ -383,29 +396,81 @@ function normalizeDateDefault(type: DashboardFilterDef['type'], defaultValue: un
 }
 
 /**
- * Resolve a non-date filter's default when it is a period-key placeholder
- * (`PERIOD_KEY_TOKENS` in `@objectstack/spec/data`): `{current_iso_week}`
- * seeds the filter with the current ISO week's key, `2026-W47`, each time the
- * defs are resolved, which is each time the dashboard opens.
+ * Resolve a non-date filter's default when it is a date macro (`{today}`,
+ * `${current_month_start}`, `{7_days_ago}`) or a period-key placeholder
+ * (`PERIOD_KEY_TOKENS` in `@objectstack/spec/data`): `{today}` seeds the
+ * filter with today's ISO date and `{current_iso_week}` with the current ISO
+ * week's key, `2026-W47`, each time the defs are resolved, which is each time
+ * the dashboard opens. Both read one `now`, in the workspace zone, exactly as
+ * the widgets' query resolver (`resolveFilterPlaceholders`) reads them.
  *
  * Resolved HERE, before the value seeds the filter variable, because the
  * variable is what the control displays: seeding the token would show the
- * text `{current_iso_week}` in the filter box, and a user who edits it would
- * be editing a placeholder rather than a week. Resolved, the box shows the
- * key, the user can change it, and the condition built from it is the
- * `$contains` any typed text gets.
+ * text `{today}` in the filter box while the widgets' query, which resolves
+ * every placeholder it carries, filtered on the day itself. Resolved, the box
+ * shows the value the query uses, the user can change it, and the condition
+ * built from it is the one any typed text gets.
  *
- * A `date` / `dateRange` default is never resolved here: a week key is not a
- * date. The spec refuses the placeholder on a date filter, and one that
- * reaches this module anyway stays as written, which `buildFilterCondition`
- * skips with a warning rather than compare a date against it. A literal key
- * (`'2026-W47'`), any other placeholder and any non-string default pass
- * through unchanged.
+ * A `date` / `dateRange` default is never resolved here: its vocabulary is
+ * the date condition's own (`buildFilterCondition` keeps a macro symbolic and
+ * resolves it at query time), and a week key is not a date at all. The spec
+ * refuses the week placeholder on a date filter, and one that reaches this
+ * module anyway stays as written, which `buildFilterCondition` skips with a
+ * warning rather than compare a date against it. A literal value, a
+ * placeholder embedded in a longer string, an unknown token and any
+ * non-string default pass through unchanged.
+ *
+ * A context token (`{current_user_id}`, `{current_org_id}`, and `{record_id}`
+ * where a record is in scope) is resolved against `scope`, the same values
+ * the widgets' query resolver reads (`useFilterScope()` in `@object-ui/react`),
+ * so the box shows the id the query filters on (objectstack#40873). This
+ * module holds no session of its own: with no scope, or with a value the
+ * scope does not carry, the token stays as declared, which is what the query
+ * then sends too (a filter that never widens). Resolution here is silent;
+ * the query side already names an unresolved token once.
  */
-function resolvePeriodKeyDefault(type: DashboardFilterDef['type'], defaultValue: unknown): unknown {
+function resolvePlaceholderDefault(
+  type: DashboardFilterDef['type'],
+  defaultValue: unknown,
+  scope: FilterTokenScope | undefined,
+): unknown {
   if (type === 'date' || type === 'dateRange') return defaultValue;
   if (typeof defaultValue !== 'string') return defaultValue;
-  return resolvePeriodKeyTokens(defaultValue);
+  const now = new Date();
+  const dated = resolvePeriodKeyTokens(resolveDateMacros(defaultValue, now), now);
+  if (!scope) return dated;
+  return resolveContextTokens(dated, {
+    currentUserId: scope.currentUserId,
+    currentOrgId: scope.currentOrgId,
+    recordId: scope.recordId,
+    onUnresolved: null,
+  });
+}
+
+/**
+ * A scope that knows every session value. Only `awaitsSession` reads it: a
+ * string the resolver changes under it is a session context token, so which
+ * strings count as one is decided by the resolver's own grammar and the
+ * spec's token list, never by a second spelling of them here.
+ */
+const EVERY_SESSION_VALUE: FilterTokenScope = { currentUserId: 'session', currentOrgId: 'session', onUnresolved: null };
+
+/**
+ * Whether a resolved non-date default still carries a session context token
+ * while the scope says the session is not known yet: the case a host holds
+ * instead of seeding (`DashboardFilterDef.awaitingSession`). A token left
+ * over once the session has settled is a value the session does not have
+ * (signed out, no active organization); it seeds as declared, and the query
+ * matches nothing, exactly as it always did.
+ */
+function awaitsSession(
+  type: DashboardFilterDef['type'],
+  resolvedDefault: unknown,
+  scope: FilterTokenScope | undefined,
+): boolean {
+  if (scope?.sessionResolving !== true) return false;
+  if (type === 'date' || type === 'dateRange' || typeof resolvedDefault !== 'string') return false;
+  return resolveContextTokens(resolvedDefault, EVERY_SESSION_VALUE) !== resolvedDefault;
 }
 
 /**
@@ -530,9 +595,17 @@ function warnDroppedShorthandOptions(filterName: string, dropped: unknown[]): vo
  * filter definitions. The built-in `dateRange` (when declared) comes first
  * under the reserved name `"dateRange"`; each `globalFilters` entry follows,
  * named by its `name` (defaulting to `field`). Later duplicates win.
+ *
+ * `scope` is the session the dashboard renders in (`useFilterScope()` in
+ * `@object-ui/react`). With it, a non-date default that is a context token
+ * resolves to the value the widgets' query uses, and one the session does not
+ * know yet is flagged `awaitingSession` (objectstack#40873). Without it the
+ * defs are session-free, as a caller that renders no filter values (the
+ * widget inspector) needs them.
  */
 export function resolveDashboardFilterDefs(
   schema: Pick<DashboardComponentSchema, 'globalFilters' | 'dateRange'>,
+  scope?: FilterTokenScope,
 ): DashboardFilterDef[] {
   const byName = new Map<string, DashboardFilterDef>();
 
@@ -564,6 +637,12 @@ export function resolveDashboardFilterDefs(
       console.warn(`[dashboard-filters] duplicate filter name "${name}" — the later definition wins`);
     }
     const type = f.type ?? 'text';
+    // framework#4475 — same preset-name lifting the built-in `dateRange`
+    // above already does; see normalizeDateDefault for why a bare string is
+    // the only thing an author can declare here. A non-date default that is
+    // a date macro, `{current_iso_week}` or a context token seeds the value
+    // the widgets' query resolves it to (resolvePlaceholderDefault).
+    const defaultValue = resolvePlaceholderDefault(type, normalizeDateDefault(type, f.defaultValue), scope);
     byName.set(name, {
       name,
       field: f.field,
@@ -586,12 +665,9 @@ export function resolveDashboardFilterDefs(
       // than absorbing into the inventory, which would mask a future real one.)
       options: normalizeFilterOptions(f.options, name),
       optionsFrom: f.optionsFrom,
-      // framework#4475 — same preset-name lifting the built-in `dateRange`
-      // above already does; see normalizeDateDefault for why a bare string is
-      // the only thing an author can declare here. A non-date default that is
-      // `{current_iso_week}` seeds the resolved key (resolvePeriodKeyDefault).
-      defaultValue: resolvePeriodKeyDefault(type, normalizeDateDefault(type, f.defaultValue)),
+      defaultValue,
       targetWidgets: f.targetWidgets,
+      ...(awaitsSession(type, defaultValue, scope) ? { awaitingSession: true as const } : {}),
     });
   }
 
