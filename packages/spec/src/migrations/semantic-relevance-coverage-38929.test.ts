@@ -313,7 +313,12 @@ const LIST_VIEW = [
   'view-bulk-actions-declared-on-the-action',
   'list-view-export-on-by-default',
 ];
-const FORM_VIEW = ['internal-record-forms-not-loaded', 'ui-form-view-modal-size-retired', 'ui-form-view-subforms-retired'];
+const FORM_VIEW = [
+  'internal-record-forms-not-loaded',
+  'ui-form-sharing-password-domains-retired',
+  'ui-form-view-modal-size-retired',
+  'ui-form-view-subforms-retired',
+];
 const FIELD = [
   'field-inline-edit-boolean-retired',
   'field-rule-option-label-refused',
