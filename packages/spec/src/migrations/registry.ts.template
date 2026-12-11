@@ -3601,15 +3601,18 @@ const STEP18_RATIONALE: readonly RationaleFragment[] = [
 ];
 
 /**
- * Protocol 18 step — accumulating, uncut.
+ * Protocol 18 step.
  *
- * v17.0.0 was cut before these narrowings landed, so their migration
- * prescriptions belong to the NEXT major: `composeMigrationChain` filters
- * `m <= toMajor` (default `PROTOCOL_MAJOR`), so this step is inert for every
- * default caller until the protocol major reaches 18. The enforcement itself
- * ships earlier on the 17.x line (launch-window convention: accept-set
- * narrowings ride minor releases); this step is where `migrate meta` users
- * are told, at the major boundary where they look.
+ * Its entries were filed by two rules, one per release line. On the 17.x line
+ * a retirement landing after v17.0.0 was cut was filed FORWARD, here, so it
+ * reached `migrate meta` users at the major boundary where they look (the
+ * enforcement itself shipped on 17.x, launch-window convention). From v18.0.0
+ * on, an entry is filed under the package's own major, the rule
+ * `scripts/build-schemas.ts` (`CURRENT_MAJOR`) prescribes: an entry landing on
+ * the 18.x line is in this step, and one landing on the 19 line is in step 19.
+ * A major-keyed step cannot say which minor an entry first shipped in, so
+ * neither rule alone tells an app on an early 18 what it still owes; that is
+ * {@link SEMANTIC_FIRST_SHIPPED}'s job, read by the minor-aware `--from N.m`.
  *
  * Mechanical: the malformed field `scale`/`precision` delete (#8321) — a
  * non-integer or negative digit count declared nothing #7501's enforcement
@@ -3767,6 +3770,32 @@ export const MIGRATIONS_BY_MAJOR: Readonly<Record<number, MigrationStep>> = {
 export const MIGRATION_MAJORS: readonly number[] = Object.keys(MIGRATIONS_BY_MAJOR)
   .map(Number)
   .sort((a, b) => a - b);
+
+/**
+ * The stable `@objectstack/spec` release each semantic entry FIRST shipped in,
+ * by entry id — read off the published tarballs, never authored.
+ *
+ * `scripts/build-first-shipped-census.ts` reads every stable release from the
+ * support floor's `N.0.0` up (tarball integrity checked, each release's tag
+ * cross-checked) into the committed census `./first-shipped.census.json`, and
+ * `gen:migration-registry` derives this map from it into the region below: the
+ * first release whose `MIGRATIONS_BY_MAJOR` carried the id. An id the floor
+ * release already carried maps to the floor release, which is at or before
+ * every from-version the chain accepts.
+ *
+ * Read by the minor-aware chain (`composeMigrationChain` given a
+ * `MigrationFromVersion`): of the from-major's step, only the entries first
+ * shipped after the from-version are replayed. An id absent from this map is
+ * one no censused release carried — unreleased, or shipped after the census
+ * was last refreshed — and is replayed for every minor, so a stale census shows
+ * more, never less. Refresh the census after every stable publish.
+ */
+export const SEMANTIC_FIRST_SHIPPED: Readonly<Record<string, string>> = {
+  // Generated from `./first-shipped.census.json` by `gen:migration-registry`
+  // — never edited between the markers.
+  // <os-generated first-shipped>
+  // </os-generated first-shipped>
+};
 
 /**
  * Every authorable key TOMBSTONED at each protocol major, named EXACTLY.

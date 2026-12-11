@@ -6,6 +6,10 @@
  * committed sources: the hand-written skeleton `src/migrations/registry.ts.template`
  * and the per-entry files under `src/migrations/entries/`, which it concatenates
  * into the skeleton's marked regions (#7297, the registry half of #6957's ruling).
+ * A third committed source, `src/migrations/first-shipped.census.json`, fills the
+ * `first-shipped` region: the release each semantic entry first shipped in, read
+ * off the published tarballs by `scripts/build-first-shipped-census.ts` (see
+ * `deriveFirstShipped` below).
  *
  * `registry.ts` itself is GENERATED WHOLE and git-ignored (#22554). It is never
  * committed, never merged and never compared against a committed copy: this
@@ -369,6 +373,99 @@ export function renderRegistry(source: string, byKind: Record<Kind, Entry[]>): {
 }
 
 // ---------------------------------------------------------------------------
+// SEMANTIC_FIRST_SHIPPED — the release each semantic entry first shipped in
+// ---------------------------------------------------------------------------
+//
+// The chain's minor-aware `--from N.m` replays, of step N, only the semantic
+// entries first shipped after `N.m`. That fact is read off the published
+// tarballs by `scripts/build-first-shipped-census.ts` into a committed census
+// (raw facts, delta-encoded per release); this derives the id → release map from
+// it and writes it into the template's `first-shipped` region, for the ids the
+// entry directories hold. An id the census never saw is left out of the map:
+// the chain reads it as unreleased and replays it for every minor.
+
+/** The committed census `scripts/build-first-shipped-census.ts` writes. */
+export const FIRST_SHIPPED_CENSUS_PATH = 'src/migrations/first-shipped.census.json';
+
+const FIRST_SHIPPED_OPEN = '  // <os-generated first-shipped>';
+const FIRST_SHIPPED_CLOSE = '  // </os-generated first-shipped>';
+
+/** The census shape this reads: per release, its version and its semantic-id delta. */
+export interface FirstShippedCensusInput {
+  releases: Array<{
+    version: string;
+    semantic: { count: number; added: string[]; removed: string[] };
+  }>;
+}
+
+/**
+ * Decode the census into id → the first release whose set carries the id.
+ * Pure. Each release's delta is applied to the set the releases before it
+ * built, and must agree with it: an id added that is already present, an id
+ * removed that is absent, or a size other than the recorded `count` is an error,
+ * so a census whose deltas do not compose is never read as a map.
+ */
+export function deriveFirstShipped(census: FirstShippedCensusInput): { map: Map<string, string>; errors: string[] } {
+  const map = new Map<string, string>();
+  const errors: string[] = [];
+  const set = new Set<string>();
+  let last: [number, number, number] | null = null;
+  for (const { version, semantic } of census.releases) {
+    const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+    if (!m) {
+      errors.push(`${FIRST_SHIPPED_CENSUS_PATH}: release '${version}' is not a stable x.y.z version.`);
+      continue;
+    }
+    const t: [number, number, number] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    if (last && !(t[0] > last[0] || (t[0] === last[0] && (t[1] > last[1] || (t[1] === last[1] && t[2] > last[2]))))) {
+      errors.push(`${FIRST_SHIPPED_CENSUS_PATH}: release '${version}' is not above the release before it.`);
+    }
+    last = t;
+    for (const id of semantic.removed) {
+      if (!set.delete(id)) errors.push(`${FIRST_SHIPPED_CENSUS_PATH}: ${version} removes '${id}', which no earlier release added.`);
+    }
+    for (const id of semantic.added) {
+      if (set.has(id)) errors.push(`${FIRST_SHIPPED_CENSUS_PATH}: ${version} adds '${id}', which is already present.`);
+      set.add(id);
+      if (!map.has(id)) map.set(id, version);
+    }
+    if (set.size !== semantic.count) {
+      errors.push(`${FIRST_SHIPPED_CENSUS_PATH}: ${version}'s deltas build ${set.size} ids, but it records ${semantic.count}.`);
+    }
+  }
+  return { map, errors };
+}
+
+/**
+ * Splice the `first-shipped` region: one `'id': 'x.y.z',` line per id of
+ * `ids` the map holds, sorted by id. Pure over the text.
+ */
+export function renderFirstShipped(
+  source: string,
+  firstShipped: ReadonlyMap<string, string>,
+  ids: readonly string[],
+): { text: string; errors: string[] } {
+  const lines = source.split('\n');
+  const open = lines.indexOf(FIRST_SHIPPED_OPEN);
+  const close = open < 0 ? -1 : lines.indexOf(FIRST_SHIPPED_CLOSE, open + 1);
+  if (open < 0 || close < 0) {
+    return { text: source, errors: [`${TEMPLATE_PATH}: no closed \`<os-generated first-shipped>\` region.`] };
+  }
+  const errors: string[] = [];
+  const body: string[] = [];
+  for (const id of [...new Set(ids)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
+    const version = firstShipped.get(id);
+    if (version === undefined) continue;
+    if (!/^[A-Za-z0-9._-]+$/.test(id)) {
+      errors.push(`semantic entry id '${id}' cannot be written as a plain quoted key.`);
+      continue;
+    }
+    body.push(`  '${id}': '${version}',`);
+  }
+  return { text: [...lines.slice(0, open + 1), ...body, ...lines.slice(close)].join('\n'), errors };
+}
+
+// ---------------------------------------------------------------------------
 // self-test — every red path above, driven with synthetic input
 // ---------------------------------------------------------------------------
 
@@ -484,6 +581,42 @@ function selfTest(): string[] {
   eq('deterministic', renderRegistry(doc, byKind).text, once);
   eq('fixed point', renderRegistry(once, byKind).text, once);
 
+  // The first-shipped map: the first release whose set carries an id, through a
+  // removal and a re-add; deltas that do not compose are errors, never a map.
+  const census = {
+    releases: [
+      { version: '18.0.0', semantic: { count: 2, added: ['a', 'b'], removed: [] } },
+      { version: '18.1.0', semantic: { count: 2, added: ['c'], removed: ['a'] } },
+      { version: '18.2.0', semantic: { count: 3, added: ['a'], removed: [] } },
+    ],
+  };
+  const derived = deriveFirstShipped(census);
+  eq('first-shipped map', [...derived.map], [['a', '18.0.0'], ['b', '18.0.0'], ['c', '18.1.0']]);
+  eq('first-shipped errors', derived.errors, []);
+  const broken = deriveFirstShipped({
+    releases: [
+      { version: '18.1.0', semantic: { count: 1, added: ['a'], removed: ['z'] } },
+      { version: '18.0.0', semantic: { count: 5, added: ['a'], removed: [] } },
+    ],
+  });
+  for (const needle of ['no earlier release added', 'not above', 'already present', 'records 5']) {
+    if (!broken.errors.some((e) => e.includes(needle))) failures.push(`first-shipped census: no error naming "${needle}"`);
+  }
+  const fsDoc = ['x = {', FIRST_SHIPPED_OPEN, "  'stale': '1.0.0',", FIRST_SHIPPED_CLOSE, '};'].join('\n');
+  const fsOnce = renderFirstShipped(fsDoc, derived.map, ['c', 'unreleased', 'a']);
+  eq('first-shipped render', fsOnce.text.split('\n'), [
+    'x = {',
+    FIRST_SHIPPED_OPEN,
+    "  'a': '18.0.0',",
+    "  'c': '18.1.0',",
+    FIRST_SHIPPED_CLOSE,
+    '};',
+  ]);
+  eq('first-shipped fixed point', renderFirstShipped(fsOnce.text, derived.map, ['c', 'unreleased', 'a']).text, fsOnce.text);
+  if (!renderFirstShipped('x', derived.map, []).errors.some((e) => e.includes('first-shipped'))) {
+    failures.push('first-shipped render: a template without the region must be an error');
+  }
+
   return failures;
 }
 
@@ -531,8 +664,23 @@ function main(argv: readonly string[]): void {
     errors.push(...loaded.errors);
   }
 
-  const { text, errors: spliceErrors } = renderRegistry(template, byKind);
+  const { text: spliced, errors: spliceErrors } = renderRegistry(template, byKind);
   errors.push(...spliceErrors);
+
+  let census: FirstShippedCensusInput = { releases: [] };
+  try {
+    census = JSON.parse(readFileSync(join(pkgRoot, FIRST_SHIPPED_CENSUS_PATH), 'utf8')) as FirstShippedCensusInput;
+  } catch (e) {
+    errors.push(`cannot read ${FIRST_SHIPPED_CENSUS_PATH} — ${(e as Error).message}`);
+  }
+  const firstShipped = deriveFirstShipped(census);
+  errors.push(...firstShipped.errors);
+  const { text, errors: firstShippedErrors } = renderFirstShipped(
+    spliced,
+    firstShipped.map,
+    byKind.semantic.map((e) => e.id),
+  );
+  errors.push(...firstShippedErrors);
 
   if (errors.length) {
     console.error('build-migration-registry: the entry directories are not readable as a registry.\n');
