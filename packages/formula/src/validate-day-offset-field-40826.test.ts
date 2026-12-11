@@ -6,7 +6,7 @@
  * refused at build under `day-offset-number-field`, with both spellings the
  * run answers: `daysFromNow(int(record.amount))` and
  * `addDays(today(), record.amount)`. Any other declared field (text, date)
- * faults too and is refused under `day-offset-field-not-number`.
+ * faults too and is refused under `day-offset-field`.
  *
  * The type check leaves a number field `dyn`, so the call validated clean at
  * every site, while the run hands the field over as a double (a whole value
@@ -20,6 +20,7 @@ import { validateExpression, type ExprSchemaHint } from './validate';
 
 const fieldTypes = {
   title: 'text', due_date: 'date', amount: 'number', price: 'currency', pct: 'percent', score: 'rating',
+  net_days: 'formula',
 };
 const fields = Object.keys(fieldTypes);
 
@@ -33,7 +34,7 @@ const JUDGED: ReadonlyArray<readonly [string, ExprSchemaHint]> = [
 const FLOW: ExprSchemaHint = { fields, fieldTypes, faultOutcome: 'run-fails' };
 
 // A whole value: the run still hands it over as a double.
-const ROW = { title: 't', due_date: '2026-12-01', amount: 3, price: 2.5, pct: 10, score: 4 };
+const ROW = { title: 't', due_date: '2026-12-01', amount: 3, price: 2.5, pct: 10, score: 4, net_days: 30 };
 const evaluated = (source: string) =>
   celEngine.evaluate({ dialect: 'cel', source }, { extra: { ...ROW, record: ROW, previous: ROW } });
 
@@ -112,10 +113,14 @@ describe('what the read is not proven to be the number field stays unjudged (#40
   });
 });
 
-describe('a day-offset function handed a field that is not number-valued is refused too (#40826)', () => {
+describe('a day-offset function handed a field outside the number-valued class is refused too (#40826)', () => {
   const REFUSED = [
     ['daysFromNow(record.title)', 'daysFromNow', 'record.title', 'text'],
     ['record.due_date > daysAgo(record.due_date)', 'daysAgo', 'record.due_date', 'date'],
+    // A formula field: the hint carries its declared type, not its return type,
+    // so no rewrite is offered even where it computes a number (the run hands
+    // the computed number over as a double, and the call faults all the same).
+    ['daysFromNow(record.net_days)', 'daysFromNow', 'record.net_days', 'formula'],
   ] as const;
 
   it.each(JUDGED)('at %s, with no rewrite in the params, since none reads the field as days', (_site, hint) => {
@@ -124,7 +129,7 @@ describe('a day-offset function handed a field that is not number-valued is refu
       const r = validateExpression('value', source, hint);
       expect(r.warnings, source).toEqual([]);
       expect(r.errors.map((e) => ({ code: e.code, params: e.params })), source).toEqual([
-        { code: 'day-offset-field-not-number', params: { call: `${fn}(${reference})`, function: fn, reference, fieldType } },
+        { code: 'day-offset-field', params: { call: `${fn}(${reference})`, function: fn, reference, fieldType } },
       ]);
       expect(r.errors[0].message, source).toContain(`an int literal (\`${fn}(30)\`)`);
     }

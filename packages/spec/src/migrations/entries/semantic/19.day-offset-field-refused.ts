@@ -19,7 +19,8 @@ export const entry: SemanticMigration = {
     + 'whose one argument is a read of a declared field of the object: a number-valued one (number, currency, '
     + 'percent, rating, slider, progress, summary: daysFromNow(record.amount), daysAgo(previous.price), and in a '
     + 'flow condition the bare daysFromNow(amount)), or any other (daysFromNow(record.title), '
-    + 'daysAgo(record.due_date)). Not the shape: an int literal (daysFromNow(30)), the field read through int() '
+    + 'daysAgo(record.due_date), or a formula field, whose declared type does not say what it returns). Not the '
+    + 'shape: an int literal (daysFromNow(30)), the field read through int() '
     + '(daysFromNow(int(record.amount))), addDays over the field, an expression over the field '
     + '(daysFromNow(record.amount + 1)), or a sharing rule condition, which compiles to a query filter',
   replacement:
@@ -35,10 +36,10 @@ export const entry: SemanticMigration = {
     + 'read null, a fail-closed rule refused every write, an advisory rule was skipped and a flow condition '
     + 'failed the run. The authoring type check leaves a number field untyped, so the call passed os validate '
     + 'and the publish door. It is now refused under the day-offset-number-field code, whose sentence names both '
-    + 'rewrites, and for any other field under day-offset-field-not-number, the same at every site. '
+    + 'rewrites, and for any other field under day-offset-field, the same at every site. '
     + 'ADR-0032 / ADR-0087.',
   acceptanceCriteria:
-    'os validate and os build report no day-offset-number-field or day-offset-field-not-number finding; POST '
+    'os validate and os build report no day-offset-number-field or day-offset-field finding; POST '
     + '/api/v1/packages/PKG/publish-drafts publishes the object, hook, action, page or flow; a rewritten formula '
     + 'field reads a date on GET /api/v1/data/OBJECT/ID where it read null.',
   relevantWhen: {

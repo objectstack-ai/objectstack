@@ -962,43 +962,6 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
         'so `daysBetween` and `daysFromNow` do not compile here.',
     },
   ],
-  'day-offset-number-field': [
-    {
-      // [#40826] An `(int)` day offset handed a number field: no overload takes the double the run holds.
-      produce: () =>
-        onlyError('value', 'daysFromNow(record.amount)', {
-          scope: 'record', fields: ['amount'], fieldTypes: { amount: 'number' },
-        }),
-      params: {
-        call: 'daysFromNow(record.amount)',
-        function: 'daysFromNow',
-        reference: 'record.amount',
-        fieldType: 'number',
-        rewrite: 'daysFromNow(int(record.amount))',
-        alternative: 'addDays(today(), record.amount)',
-      },
-      message:
-        '`daysFromNow(record.amount)` — `daysFromNow` takes a whole number of days (an int), and `record.amount` is ' +
-        'a `number` field: the run hands a number-valued field over as a double, a whole value included, and no ' +
-        'overload of `daysFromNow` takes a double, so the call faults on every row it is evaluated for. Write ' +
-        '`daysFromNow(int(record.amount))`, or `addDays(today(), record.amount)`; both drop any fraction of a day.',
-    },
-  ],
-  'day-offset-field-not-number': [
-    {
-      // [#40826] The same call handed a field that is not number-valued: no rewrite reads it as days.
-      produce: () =>
-        onlyError('value', 'daysAgo(record.title)', {
-          scope: 'record', fields: ['title'], fieldTypes: { title: 'text' },
-        }),
-      params: { call: 'daysAgo(record.title)', function: 'daysAgo', reference: 'record.title', fieldType: 'text' },
-      message:
-        '`daysAgo(record.title)` — `daysAgo` takes a whole number of days (an int), and `record.title` is a `text` ' +
-        'field: the run never hands a field over as an int, so no overload of `daysAgo` takes it and the call faults ' +
-        'on every row it is evaluated for. Hand it a whole number of days: an int literal (`daysAgo(30)`), or a ' +
-        'number read through `int(…)`.',
-    },
-  ],
   'date-number-ordering-fail-closed': [
     {
       produce: () =>
@@ -1026,6 +989,43 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
         'this faults at runtime, and here the rule is advisory, so a rule that cannot be evaluated is skipped, not ' +
         'refused: the write proceeds, the rule is never applied (its advisory never fires), and the only trace is a log ' +
         'line saying it could not be evaluated. ' + DATE_NUMBER_ORDERING_USE,
+    },
+  ],
+  'day-offset-number-field': [
+    {
+      // [#40826] An `(int)` day offset handed a number field: no overload takes the double the run holds.
+      produce: () =>
+        onlyError('value', 'daysFromNow(record.amount)', {
+          scope: 'record', fields: ['amount'], fieldTypes: { amount: 'number' },
+        }),
+      params: {
+        call: 'daysFromNow(record.amount)',
+        function: 'daysFromNow',
+        reference: 'record.amount',
+        fieldType: 'number',
+        rewrite: 'daysFromNow(int(record.amount))',
+        alternative: 'addDays(today(), record.amount)',
+      },
+      message:
+        '`daysFromNow(record.amount)` — `daysFromNow` takes a whole number of days (an int), and `record.amount` is ' +
+        'a `number` field: the run hands a number-valued field over as a double, a whole value included, and no ' +
+        'overload of `daysFromNow` takes a double, so the call faults on every row it is evaluated for. Write ' +
+        '`daysFromNow(int(record.amount))`, or `addDays(today(), record.amount)`; both drop any fraction of a day.',
+    },
+  ],
+  'day-offset-field': [
+    {
+      // [#40826] The same call handed a field outside the number-valued class: no rewrite is offered.
+      produce: () =>
+        onlyError('value', 'daysAgo(record.title)', {
+          scope: 'record', fields: ['title'], fieldTypes: { title: 'text' },
+        }),
+      params: { call: 'daysAgo(record.title)', function: 'daysAgo', reference: 'record.title', fieldType: 'text' },
+      message:
+        '`daysAgo(record.title)` — `daysAgo` takes a whole number of days (an int), and `record.title` is a `text` ' +
+        'field: the run never hands a field over as an int, so no overload of `daysAgo` takes it and the call faults ' +
+        'on every row it is evaluated for. Hand it a whole number of days: an int literal (`daysAgo(30)`), or a ' +
+        'number read through `int(…)`.',
     },
   ],
   'field-near-miss': [

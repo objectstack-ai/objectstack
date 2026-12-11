@@ -24,10 +24,11 @@
  *    that read it as it is: `daysFromNow(int(record.amount))`, and
  *    `addDays(today(), record.amount)` (`addDays` takes `dyn` and truncates,
  *    as `int()` does).
- *  - `day-offset-field-not-number`: any other declared field (text, date,
- *    boolean, a lookup's id …). The run hands no field over as an int, so it
- *    faults as well; no rewrite reads such a field as a count of days, so the
- *    sentence says what the call takes instead.
+ *  - `day-offset-field`: any other declared field type (text, date,
+ *    boolean, a lookup's id …, and a `formula`, whose return type the hint
+ *    does not carry). The run hands no field over as an int, so it faults as
+ *    well; the two rewrites are offered only where the declared type proves a
+ *    number, so the sentence says what the call takes instead.
  *
  * Judged only where the read is proven to be the typed object's field — the
  * same reach `checkListEquality` (`validate.ts`) takes:
@@ -148,7 +149,7 @@ function firstDayOffsetFieldCall(
 }
 
 /**
- * The `day-offset-number-field` / `day-offset-field-not-number` refusal for
+ * The `day-offset-number-field` / `day-offset-field` refusal for
  * `source`, or `null`. `ast` is the caller's shared parse
  * (`validateExpression`'s), taken only when the source names one of the two
  * functions.
@@ -190,7 +191,7 @@ export function dayOffsetFieldIssue(
   }
   return {
     source,
-    code: 'day-offset-field-not-number',
+    code: 'day-offset-field',
     params: { call, function: fn, reference, fieldType },
     message:
       `${head}the run never hands a field over as an int, so no overload of \`${fn}\` takes it and the call ` +
