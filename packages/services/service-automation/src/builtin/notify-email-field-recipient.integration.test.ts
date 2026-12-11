@@ -51,7 +51,11 @@ interface Row { [key: string]: unknown; id: string }
 function dataEngine(opts: { records?: Record<string, Row[]>; users?: Row[] } = {}) {
     const written: Array<{ object: string; row: Record<string, unknown> }> = [];
     let seq = 0;
-    const tables: Record<string, Row[]> = { ...(opts.records ?? {}), sys_user: opts.users ?? [] };
+    const tables: Record<string, Row[]> = {
+        ...(opts.records ?? {}),
+        sys_user: opts.users ?? [],
+        sys_member: (opts.users ?? []).map((u) => ({ id: `m_${u.id}`, organization_id: 'org_1', user_id: u.id })),
+    };
     const engine = {
         async insert(object: string, row: Record<string, unknown>) {
             const stored = { ...row, id: row.id != null ? String(row.id) : `row_${++seq}` };
@@ -61,14 +65,13 @@ function dataEngine(opts: { records?: Record<string, Row[]>; users?: Row[] } = {
         // Every user here is a member of the run's organization (`org_1`): the
         // membership reads the notify node and the messaging resolver make
         // (`sys_member` by organization and user id, or ids) answer so.
-        async find(object: string, query?: { where?: Record<string, unknown> }) {
-            const where = query?.where ?? {};
-            if (object !== 'sys_member' || where.organization_id !== 'org_1') return [];
-            const asked = where.user_id as unknown;
-            const ids = typeof asked === 'object' && asked !== null && Array.isArray((asked as { $in?: unknown }).$in)
-                ? (asked as { $in: unknown[] }).$in
-                : [asked];
-            return tables.sys_user.filter((u) => ids.includes(u.id)).map((u) => ({ user_id: u.id }));
+        // Equality, or `$in` over a list, on plain fields; the bound applied after.
+        async find(object: string, query?: { where?: Record<string, unknown>; limit?: number }) {
+            const hits = (tables[object] ?? []).filter((r) => Object.entries(query?.where ?? {}).every(([k, v]) => {
+                const inList = typeof v === 'object' && v !== null && Array.isArray((v as { $in?: unknown }).$in);
+                return inList ? (v as { $in: unknown[] }).$in.includes(r[k]) : r[k] === v;
+            }));
+            return typeof query?.limit === 'number' ? hits.slice(0, query.limit) : hits;
         },
         async findOne(object: string, query?: EngineFindOneQueryInput) {
             assertEngineFindOnePredicate(object, query);
