@@ -576,20 +576,26 @@ describe("one chunk of a grant store's delete fits every SQL dialect the engine 
 
   /** The `where` the grant arm hands the engine for one delete of a full chunk. */
   async function oneChunkDelete(): Promise<unknown> {
-    const ids = Array.from({ length: GRANT_ROWS_PER_WRITE + 1 }, (_, i) => `dc_${String(i).padStart(6, '0')}`);
+    const held: Array<Record<string, unknown>> = [];
+    for (let i = 0; i <= GRANT_ROWS_PER_WRITE; i += 1) held.push({ id: `dc_${String(i).padStart(6, '0')}`, user_id: RESET });
     const deletes: unknown[] = [];
     const engine = {
-      async count() { return ids.length; },
+      async count() { return held.length; },
       async find(_object: string, query: any) {
-        const after = query?.where?.id?.$gt as string | undefined;
-        return ids.filter((id) => after === undefined || id > after).slice(0, query?.limit).map((id) => ({ id }));
+        const where: Record<string, unknown> = query?.where ?? {};
+        // Equality on a field, or a string key past `$gt`: the two clauses the grant arm reads by.
+        const rows = held.filter((row) => Object.entries(where).every(([field, test]) => {
+          if (field.startsWith('$')) throw new Error(`this double reads no ${field} combinator`);
+          const after = (test as { $gt?: unknown } | null)?.$gt;
+          const value = row[field];
+          return typeof after === 'string' ? typeof value === 'string' && value > after : value === test;
+        }));
+        return typeof query?.limit === 'number' ? rows.slice(0, query.limit) : rows;
       },
       async delete(_object: string, options: any) {
         assertEngineDeleteDispatch(options);
         deletes.push(options.where);
-        const n = (options.where.id.$in as string[]).length;
-        ids.splice(0, n);
-        return n;
+        return held.splice(0, (options.where.id.$in as string[]).length).length;
       },
     };
     await endOAuthGrants({ ...storedOAuthGrants(engine as never), mounted: (plugin) => plugin === 'device-authorization' }, RESET);
