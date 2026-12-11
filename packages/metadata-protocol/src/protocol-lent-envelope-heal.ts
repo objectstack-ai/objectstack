@@ -24,18 +24,23 @@
  *
  * The bare-slot registration is synchronous in the hydrator (its awaits come
  * after `registerItem`), so a door answering after the uninstall reads the
- * rebuilt entry. A view container's expansions follow asynchronously; an
- * expansion under a name the app did not ship is not reached here (the PR's
- * follow-up card).
+ * rebuilt entry. A view container's expansions follow asynchronously, through
+ * the reconcile: one under a name the administrator gave is rebuilt as the
+ * restart builds it, but one under a name the app shipped still wears the gone
+ * app's envelope, which the registry's bare-key artifact fallback reads as the
+ * app's artifact, so the reconcile skips it until the next restart (record
+ * 7635185023, S2; the follow-up card).
  *
- * The rebuilt entry that wears no envelope is kept on record, so an install or
- * enable in the same process that serves a holder again builds it under that
- * holder's envelope, as the next boot would. ⛔ Only an entry the slot still
+ * The rebuilt entry that wears no envelope is kept on record, through any
+ * later hydration of its row, so an install or enable in the same process that
+ * serves a holder again builds it under that holder's envelope, as the next
+ * boot would; so is an entry of a row bound to that holder by its own column
+ * that wears another package's envelope meanwhile. ⛔ Only an entry the slot still
  * holds as registered: a later write, delete or hydration replaced it and owns
  * the slot.
  */
 
-import { boundPackageOf, stateTenantAuthorship, withRowBinding } from './protocol-package-bindings.js';
+import { boundPackageOf, BORROWED_ENVELOPE_DECLINED_TYPES, stateTenantAuthorship, withRowBinding } from './protocol-package-bindings.js';
 import type { HydrationOptions } from './protocol-package-bindings.js';
 import type { ProtocolHost } from './protocol-host.js';
 
@@ -46,6 +51,7 @@ export const LENT_ENVELOPE_TYPES: ReadonlySet<string> = new Set(['view', 'dashbo
 export interface LentEnvelopeRegistry {
     readonly [member: string]: any;
     getItem?(type: string, name: string, currentPackageId?: string, member?: string): unknown;
+    removeRuntimeShadow?(type: string, name: string, member?: string): boolean;
     onPackageUninstalled?(listener: (packageId: string) => void): () => void;
     onPackageInstalled?(listener: (packageId: string) => void): () => void;
     onPackageEnabled?(listener: (packageId: string) => void): () => void;
@@ -55,6 +61,8 @@ export interface LentEnvelopeRegistry {
 export interface LentEnvelopeRow {
     readonly host: Pick<ProtocolHost, 'anotherPackageShips' | 'hydrateOverlayIntoRegistry'>;
     readonly type: string;
+    /** `type`, canonical (`canonicalMetaType`): the name the guards below judge. */
+    readonly canonicalType: string;
     readonly name: string;
     readonly member: string | undefined;
     /** The row's body and options, as the hydration was handed them. */
@@ -77,10 +85,13 @@ const slotKey = (type: string, name: string, member: string | undefined) => `${t
 
 /**
  * Record (or, with no `row`, forget) the bare-slot registration the hydrator
- * has just made of `type`/`name`/`member`. Only a row that wears a package's
- * envelope is recorded here; the uninstall heal records what it rebuilt
- * itself. The first record for a registry subscribes the heal to its
- * uninstalls, installs and enables.
+ * has just made of `type`/`name`/`member`. A row that wears a package's
+ * envelope is recorded; one that wears none (`lender` undefined) only takes
+ * the place of a record already kept for its slot, so a hydration between an
+ * uninstall and the next install does not drop what that install rebuilds
+ * (record 7635185023, N4). The uninstall heal records what it rebuilt itself.
+ * The first record for a registry subscribes the heal to its uninstalls,
+ * installs and enables.
  */
 export function recordLentEnvelope(
     registry: LentEnvelopeRegistry,
@@ -95,13 +106,17 @@ export function recordLentEnvelope(
         records?.rows.delete(key);
         return;
     }
+    if (row.lender === undefined) {
+        if (records?.rows.has(key)) records.rows.set(key, row);
+        return;
+    }
     if (records === undefined) {
         if (typeof registry.onPackageUninstalled !== 'function') return;
         const created: Records = { rows: new Map() };
         records = created;
         lentEnvelopes.set(registry, created);
         registry.onPackageUninstalled((packageId) => healLentEnvelopes(registry, created, packageId));
-        const serve = () => healLentEnvelopes(registry, created, undefined);
+        const serve = (packageId: string) => healLentEnvelopes(registry, created, undefined, packageId);
         registry.onPackageInstalled?.(serve);
         registry.onPackageEnabled?.(serve);
     }
@@ -111,12 +126,18 @@ export function recordLentEnvelope(
 /**
  * `left` is the package an uninstall took away: each recorded entry wearing
  * its envelope is handed back to the hydrator. With no `left` (an install or
- * an enable), each entry an uninstall left wearing none is handed back, so a
- * holder served again lends it its envelope.
+ * an enable of `served`), each entry an uninstall left wearing none is handed
+ * back, so a holder served again lends it its envelope, and so is each entry
+ * of a row bound to `served` by its own column that wears another package's
+ * envelope (a translation's, borrowed while `served` was gone): a boot with
+ * `served` installed lends it `served`'s own.
  */
-function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, left: string | undefined): void {
+function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, left: string | undefined, served?: string): void {
     for (const [key, row] of [...records.rows]) {
-        if (row.lender !== left) continue;
+        const handedBack = left !== undefined
+            ? row.lender === left
+            : row.lender === undefined || (served !== undefined && row.lender !== served && boundPackageOf(row.options.packageId) === served);
+        if (!handedBack) continue;
         if (typeof registry.getItem !== 'function' || registry.getItem(row.type, row.name, undefined, row.member) !== row.registered) {
             records.rows.delete(key);
             continue;
@@ -132,9 +153,23 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
         // [#22057] ⛔ Not a view row bound to a package under a name another
         // package ships: the hydrator does not register one there, and the
         // reads answer it from its row.
-        const bound = row.type === 'view' ? boundPackageOf(row.options.packageId) : undefined;
-        if (left !== undefined && !(bound !== undefined && row.host.anotherPackageShips(row.type, row.name, bound))) {
-            registry.registerItem(row.type, stateTenantAuthorship(withRowBinding(row.data, row.options.packageId)), 'name');
+        const bound = row.canonicalType === 'view' ? boundPackageOf(row.options.packageId) : undefined;
+        // [#29600] …nor a dashboard, report or email-template row bound to the
+        // gone package under a name another package ships: with its own
+        // package's artifact gone, the hydrator declines the envelope the
+        // lookup borrows (`declinesBorrowedEnvelope`) and registers
+        // nothing. A #4624 bare entry of a name two packages ship is not this
+        // case: one of the two was the package that left.
+        const borrowedFrom = BORROWED_ENVELOPE_DECLINED_TYPES.has(row.canonicalType) ? boundPackageOf(row.options.packageId) : undefined;
+        const declined = (bound !== undefined && row.host.anotherPackageShips(row.type, row.name, bound))
+            || (borrowedFrom !== undefined && row.host.anotherPackageShips(row.type, row.name, borrowedFrom));
+        // Either way a restart leaves the bare slot to the other package's
+        // artifact, so the entry the gone package lent is lifted off it
+        // (`removeRuntimeShadow`, which lifts only where an artifact takes its
+        // place) and nothing is registered in its stead (L1-a 7635151645, R1).
+        if (left !== undefined) {
+            if (!declined) registry.registerItem(row.type, stateTenantAuthorship(withRowBinding(row.data, row.options.packageId)), 'name');
+            else registry.removeRuntimeShadow?.(row.type, row.name, row.member);
         }
         let hydration: Promise<boolean>;
         try {
@@ -151,10 +186,10 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
         });
         // The bare-slot registration above ran before the hydrator's first
         // await. Wearing an envelope, the hydrator recorded it itself; wearing
-        // none, it is kept here for the install or enable that serves a
-        // holder again.
+        // none, or declined and answered by another package's artifact, it is
+        // kept here for the install or enable that serves a holder again.
         const rebuilt = registry.getItem(row.type, row.name, undefined, row.member);
-        if (rebuilt !== row.registered && !records.rows.has(key) && rebuilt !== undefined) {
+        if (!records.rows.has(key) && rebuilt !== undefined) {
             records.rows.set(key, { ...row, lender: undefined, registered: rebuilt });
         }
     }

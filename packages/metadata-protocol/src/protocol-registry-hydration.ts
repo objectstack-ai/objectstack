@@ -1079,10 +1079,11 @@ export class ProtocolRegistryHydrationFacet {
                 : undefined);
         // [#37500] …and any bare-slot row of the ruled overlay types wearing a
         // package's envelope, so that package's uninstall hands it back here
-        // ({@link recordLentEnvelope}); any other registration forgets it.
+        // ({@link recordLentEnvelope}); one wearing none keeps a record the
+        // uninstall left, and any other registration forgets it.
         const lender = envelope ? (envelope as { _packageId?: unknown })._packageId : undefined;
-        if (!overlaySlot) recordLentEnvelope(registry, type, rowName, member, LENT_ENVELOPE_TYPES.has(canonicalType) && typeof lender === 'string'
-            ? { host, type, name: rowName, member, data, options: { packageId: options.packageId, organizationId: options.organizationId }, lender, registered } : undefined);
+        if (!overlaySlot) recordLentEnvelope(registry, type, rowName, member, LENT_ENVELOPE_TYPES.has(canonicalType)
+            ? { host, type, canonicalType, name: rowName, member, data, options: { packageId: options.packageId, organizationId: options.organizationId }, lender: typeof lender === 'string' ? lender : undefined, registered } : undefined);
         await host.hydrateExpandedViewItems(type, data, options);
         return true;
     }

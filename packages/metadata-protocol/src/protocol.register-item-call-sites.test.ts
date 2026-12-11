@@ -158,8 +158,10 @@ const SITES: ReadonlyArray<Site & {
         disposition: 'yes, view only: skips a name another package ships',
         path: '[#37500] the registry\'s uninstall notice (onPackageUninstalled), for a bare-slot entry the hydrator built under the uninstalled package\'s envelope that the slot still holds, just before the row is handed back to hydrateOverlayIntoRegistry',
         why: 'the same stored row the hydrator registered, stated with its own binding (withRowBinding) and no envelope: a view '
-            + 'row bound to a package is not registered where another package ships its name, as the hydrator skips it',
-        viewOnlyBy: 'const bound = row.type === \'view\' ? boundPackageOf(row.options.packageId) : undefined;',
+            + 'row bound to a package is not registered where another package ships its name, as the hydrator skips it; '
+            + '[#29600, L1-a 7635151645 R1] nor a dashboard, report or email-template row bound to the package that left, '
+            + 'whose borrowed envelope the hydrator declines (the #4624 two-holder case cannot arise: one holder left)',
+        viewOnlyBy: 'const bound = row.canonicalType === \'view\' ? boundPackageOf(row.options.packageId) : undefined;',
     },
     {
         // [#23198] Moved from hydrateExpandedViewItems into the one reconcile, which that hydration calls.

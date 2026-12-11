@@ -253,6 +253,8 @@ describe('dogfood: after a marketplace uninstall, an old package-less customizat
   it('a row bound to the app by its own column: the same process answers what a restart answers', () => {
     expect(boundBefore.byName).toBe(`200 pkg=${APP} prov=package label=Bound (row bound to the app)`);
     expect(boundSameProcess).toEqual(boundAfterRestart);
+    // A literal too (record 7635185023, N5): the binding stays, the envelope goes.
+    expect(boundSameProcess.byName).toBe(`200 pkg=${APP} prov=- label=Bound (row bound to the app)`);
   });
 
   it('a reinstall in the same process answers what a restart with the app installed answers', () => {

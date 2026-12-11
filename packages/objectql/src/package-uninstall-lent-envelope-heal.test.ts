@@ -76,10 +76,17 @@ function boot(rows: Row[]) {
     aggregate: vi.fn().mockResolvedValue([]),
   };
   const protocol = new ObjectStackProtocolImplementation(engine as never);
-  const install = (id: string, type: string) => ql.registerApp({
-    id, name: id, version: '1.0.0', type: 'app', namespace: id.split('.').pop()!,
-    [KEY_OF[type]!]: [body(type, `${id.split('.').pop()} own`)],
-  } as never);
+  // [S4, record 7635185023] An app manifest's `translations` is no registry
+  // collection (`METADATA_ARRAY_KEYS`), so a package's translation artifact
+  // is laid in under the package by the registry verb itself.
+  const install = (id: string, type: string) => {
+    // Ahead of the app, so its install notice finds the artifact in place.
+    if (!KEY_OF[type]) registry.registerItem(type, body(type, `${id.split('.').pop()} own`), 'name', id);
+    ql.registerApp({
+      id, name: id, version: '1.0.0', type: 'app', namespace: id.split('.').pop()!,
+      ...(KEY_OF[type] ? { [KEY_OF[type]!]: [body(type, `${id.split('.').pop()} own`)] } : {}),
+    } as never);
+  };
   const hydrate = (type: string) => protocol.getMetaItems({ type } as never);
   const bare = (type: string) => registry.getItem(type, 'welcome', undefined, MEMBER_OF[type]) as Row | undefined;
   return { ql, registry, protocol, install, hydrate, bare };
@@ -99,10 +106,7 @@ async function restart(rows: Row[], type: string, installed: readonly string[]) 
 }
 
 describe('[#37500] an uninstall hands the row its package lent an envelope back to the hydrator', () => {
-  // `translation` is not pinned: with the `translations` body this harness
-  // builds, the hydrated row did not wear the app's envelope before the
-  // uninstall, so the case would measure nothing.
-  for (const type of ['dashboard', 'report', 'email_template', 'view']) {
+  for (const type of ['dashboard', 'report', 'email_template', 'view', 'translation']) {
     it(`${type}, a package-less row: after A's uninstall the bare entry is the restart's, an item of no package (FROM: A's envelope until the next boot)`, async () => {
       const rows = [storedRow(type, 'env row', null)];
       const p = boot(rows);
@@ -130,7 +134,45 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
       const after = p.bare(type);
       const restarted = await restart(rows, type, []);
       expect(after).toEqual(restarted);
-      if (restarted !== undefined) expect(after).toMatchObject({ _packageId: A, _provenance: 'org' });
+      // N5 (record 7635185023): a literal, so a change that moves both readings together is red.
+      expect(after).toMatchObject({ label: 'bound row', _packageId: A, _provenance: 'org' });
+    });
+
+    // [#29600, L1-a 7635151645 R1] With B shipping the name too, a restart
+    // declines the A-bound row's borrowed envelope (dashboard, report) or
+    // skips it (view, #22057) and serves B's own item on the bare name.
+    if (type !== 'email_template') it(`${type}, a row bound to A by its own column under a name B also ships: after A's uninstall the bare name serves what a restart with B installed serves (L1-a R1)`, async () => {
+      const rows = [storedRow(type, 'bound row', A)];
+      const p = boot(rows);
+      p.install(A, type);
+      p.install(B, type);
+      await p.hydrate(type);
+      p.registry.uninstallPackage(A);
+      const restarted = await restart(rows, type, [B]);
+      expect(p.bare(type)).toEqual(restarted);
+      // A translation is no type whose borrowed envelope the hydrator declines:
+      // the restart registers the row itself, and the equality above is the pin.
+      if (type !== 'translation') expect(restarted).toMatchObject({ label: 'beta own', _packageId: B });
+      await p.hydrate(type);
+      expect(p.bare(type), 'a later read hydrates the same answer').toEqual(restarted);
+      // B stayed installed and A came back after it: the restart installs
+      // them in that order (with no bare entry, a view's bare read falls back
+      // to the first package's item in install order).
+      p.install(A, type);
+      expect(p.bare(type), 'and a reinstall of A answers what a restart with both installed answers')
+        .toEqual(await restart(rows, type, [B, A]));
+    });
+
+    it(`${type}: a list read between the uninstall and a reinstall keeps what the reinstall rebuilds (record 7635185023, N4)`, async () => {
+      const rows = [storedRow(type, 'env row', null)];
+      const p = boot(rows);
+      p.install(A, type);
+      await p.hydrate(type);
+      p.registry.uninstallPackage(A);
+      await p.hydrate(type);
+      p.install(A, type);
+      expect(p.bare(type)).toEqual(await restart(rows, type, [A]));
+      expect(p.bare(type)).toMatchObject({ label: 'env row', _packageId: A });
     });
 
     it(`${type}: a reinstall in the same process answers what a restart with A installed answers (S1)`, async () => {
@@ -144,6 +186,40 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
       expect(p.bare(type)).toMatchObject({ label: 'env row', _packageId: A });
     });
   }
+
+  it('a kept view container: the container and a list the administrator added equal the restart; a list the app shipped is the known gap (record 7635185023, S2)', async () => {
+    const grid = (label: string) => ({ label, type: 'grid', data: { provider: 'object', object: 'account' }, columns: [{ field: 'name' }] });
+    const container = (tag: string, extra: Record<string, unknown> = {}) => ({ list: grid(`${tag} list`), listViews: { all_accounts: grid(`${tag} all`), ...extra } });
+    const rows: Row[] = [{
+      id: 'view_env', type: 'view', name: 'account', state: 'active', package_id: null, bundle_member: null,
+      metadata: JSON.stringify({ name: 'account', ...container('env', { admin_added: grid('env admin') }) }),
+    }];
+    const bootC = () => {
+      const b = boot(rows);
+      const read = (n: string) => {
+        const it = b.registry.getItem('view', n) as Row | undefined;
+        return it && { label: (it as any).label ?? (it as any).list?.label, _packageId: it._packageId, _provenance: it._provenance };
+      };
+      return { ...b, read };
+    };
+    const p = bootC();
+    p.ql.registerApp({ id: A, name: A, version: '1.0.0', type: 'app', namespace: 'alpha', views: [container('alpha own')] } as never);
+    await p.hydrate('view');
+    expect(p.read('account.all_accounts'), 'PREMISE').toMatchObject({ label: 'env all', _packageId: A });
+    p.registry.uninstallPackage(A);
+    await new Promise((r) => setTimeout(r, 20)); // the container's expansions follow asynchronously
+    const restarted = bootC();
+    await restarted.hydrate('view');
+    for (const n of ['account', 'account.admin_added']) {
+      expect(p.read(n), n).toEqual(restarted.read(n));
+      expect(p.read(n)?._packageId, n).toBeUndefined();
+    }
+    // KNOWN GAP (changeset "Not moved"; the seat's follow-up card): a list
+    // under a name the app shipped reads as the gone app's artifact to the
+    // reconcile, which skips it, until the next restart.
+    expect(p.read('account.all_accounts')).toMatchObject({ label: 'env all', _packageId: A });
+    expect(restarted.read('account.all_accounts')).toMatchObject({ label: 'env all', _provenance: 'org' });
+  });
 
   it('the row\'s own lock family is its own again, not the lock the package lent (N3)', async () => {
     const own = { _lock: 'none', _lockReason: 'the row\'s own', _lockSource: 'package' };
