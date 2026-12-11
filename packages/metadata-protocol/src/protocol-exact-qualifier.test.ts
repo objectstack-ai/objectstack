@@ -10,6 +10,8 @@
  */
 
 import { describe, it, expect, expectTypeOf } from 'vitest';
+// Paid at collection, never inside a clocked case: the source reaches it by a dynamic import (`check:test-source-alias`).
+import '@objectstack/lint';
 import type { PackageScopedType } from '@objectstack/core';
 import { admitEnvironmentQualifier, exactQualifierItem, judgesPackageLessRows, packageLessRowOwners, pairRowOnAddress } from './protocol-exact-qualifier.js';
 
