@@ -114,8 +114,6 @@ vi.mock('../../context/NavigationContext', () => ({
 }));
 vi.mock('../ContextSelectors', () => ({
   useAppContextSelectors: () => ({ contextValues: { active_package: 'com.acme.crm' }, element: null }),
-  contextSelectorQueryKey: (id: string) => (id === 'active_package' ? 'package' : id),
-  STUDIO_PACKAGE_SELECTOR_ID: 'active_package',
 }));
 vi.mock('../LocalizedSidebarTrigger', () => ({
   LocalizedSidebarTrigger: () => null,
@@ -123,6 +121,9 @@ vi.mock('../LocalizedSidebarTrigger', () => ({
 
 import { SidebarProvider } from '@object-ui/components';
 import { UnifiedSidebar } from '../UnifiedSidebar';
+// The sidebar's reach loads this lazily (`preview/capabilityLint.ts`); paid
+// here, at collection, not inside a clocked case.
+import '@objectstack/lint';
 
 function renderStudioSidebarAt(url: string) {
   return render(

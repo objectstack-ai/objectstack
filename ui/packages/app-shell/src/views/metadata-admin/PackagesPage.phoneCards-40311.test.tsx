@@ -28,6 +28,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 import { PackagesPage, type InstalledPackageRow } from './PackagesPage';
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { t } from './i18n';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
 
