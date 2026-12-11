@@ -44,6 +44,10 @@ const CREATE = {
   type: 'api',
   variant: 'primary',
   locations: ['list'],
+  // The create action asks for a name first, as the shipped one does; a deep
+  // link opens that dialog and never runs an action that asks nothing first
+  // (`useAutoTriggerOnce`). The provider below fills the dialog in.
+  params: [{ name: 'displayName', type: 'text', label: 'Name' }],
 };
 /** A perfectly ordinary second toolbar action — the one the old predicate counted. */
 const REFRESH = {
@@ -110,6 +114,10 @@ function mountStack(opts: {
       <ActionProvider
         context={{ user: { id: 'u1', ...(opts.held ? { systemPermissions: opts.held } : {}) } } as any}
         handlers={{ api: execute as any }}
+        onParamCollection={async () => {
+          events.push('runner:params');
+          return { displayName: 'Production' };
+        }}
       >
         <EnvironmentListToolbar
           actions={opts.actions}
@@ -136,12 +144,14 @@ describe('EnvironmentListToolbar — deep-link arming keys on the create action 
     // — React flushes passive effects child-before-parent, so the button's
     // auto-trigger effect runs first. Re-pinned here because this card moves the
     // predicate that feeds `autoTrigger`; the ordering machinery must not move.
+    // What the runner does first is OPEN the create action's param dialog (the
+    // address opens, it never runs); the run follows the dialog's answer.
     deepLink();
     const { execute } = mountStack({ actions: [CREATE], entitlements: SETUP_PRODUCTION });
 
     await waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(runActionParam()).toBeNull());
-    expect(events).toEqual(['runner:execute', 'parent:consumed+strip']);
+    expect(events).toEqual(['runner:params', 'parent:consumed+strip', 'runner:execute']);
   });
 
   it('toolbar has actions but NO create action → the param is not swallowed, nothing runs', async () => {

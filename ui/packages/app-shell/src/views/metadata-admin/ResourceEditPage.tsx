@@ -122,6 +122,7 @@ import {
 // objectui#11773 — the draft save's optimistic-concurrency guard and its dialog.
 import {
   draftReceiptVersion,
+  isDraftVersionConflict,
   isPublishConflictKeptEditing,
   publishedPinOf,
   readDraftForSave,
@@ -132,6 +133,7 @@ import { usePackageCreateAsk } from './PackageCreateAsk.js';
 import { isAiDraft, publishDetailSave } from './detailSaveAtOnce.js';
 import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from '../studio-design/StudioAiDraftNotice.js';
 import { publishFailureOf, publishRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
+import { publishCreated } from '../studio-design/studioSaveBar.js';
 import { emitMetadataRefresh, subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 // objectstack#29148 — the one strip a Studio editor draws for a refused draft read.
 import { StudioRefusalStrip } from '../studio-design/StudioRefusalStrip.js';
@@ -2275,9 +2277,12 @@ function MetadataResourceEditPageImpl({
               ...(draftVersion ? { draftVersion } : {}),
             },
             hadDraft,
-            // objectstack#36601 — pinned to the published row the load read; a
-            // create read nothing, and its draft's first-write pin stands.
-            createMode ? undefined : publishPinned,
+            // objectstack#36601 — pinned to the published row the load read.
+            // objectstack#36963 — a create read nothing, so its publish asserts
+            // there is none (`If-None-Match: *`, `publishCreated`) beside the
+            // draft pin: an item another writer published under the name since
+            // the check is refused, never replaced.
+            createMode ? publishCreated : publishPinned,
           );
         } finally {
           if (reviewedChecks) clearPublishChecksShown(type, savedName);
@@ -2291,6 +2296,16 @@ function MetadataResourceEditPageImpl({
             setHasDraft(false);
             setDraftChanges(null);
             if (!createMode) recordDraftRead(type, savedName, activePackage, { ifNoneMatch: '*' });
+          }
+          // objectstack#36963 — a create's publish refused `409
+          // METADATA_CONFLICT` (the code, never the prose): another writer
+          // holds the name, published since the check or in the create's own
+          // draft. Said in the translated taken-name sentence, naming the
+          // holder's label as the check reads it, as the draft write's refusal is.
+          if (createMode && isDraftVersionConflict(live.error)) {
+            const held = await findTakenIdentifier(client, type, savedName, locale, activePackage ? { packageId: activePackage } : {}).catch(() => null);
+            setError(createTakenSentence(type, translateMetadataType(type, locale, entry?.label ?? type), held ?? { name: savedName, label: '' }, locale));
+            return;
           }
           setPublishRefused(
             isPublishConflictKeptEditing(live.error)

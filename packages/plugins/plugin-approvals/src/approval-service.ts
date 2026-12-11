@@ -129,7 +129,12 @@ import { renderConfirmPage, renderResultPage } from './action-link-pages.js';
 import { closedValuesOf, judgeApprovalOpening, type OpeningFlow } from './approval-opening-check.js';
 import { approvalStepLabels, flowBodyReadable, openBranchAtEnd, openBranchWhy, runFlowBody } from './approval-fanout-judge.js';
 import { gapsAreAboutTheField, openingRefusalText } from './approval-opening-refusal.js';
-import { closeRequestForEndedRun, type EndedRunCloseAnswer, type EndedRunStatus } from './approval-ended-run-close.js';
+import {
+  closeRequestForEndedRun,
+  closeReturnedRequestForEndedRun,
+  type EndedRunCloseAnswer,
+  type EndedRunStatus,
+} from './approval-ended-run-close.js';
 import {
   APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY, APPROVER_ORIGINS_SNAPSHOT_KEY, approverOriginsOnSlate,
   originLabelsFor,
@@ -185,6 +190,7 @@ import {
   type StrandedContinuationSignal,
   type StrandedRunState,
   TERMINAL_RUN_STATUSES,
+  releaseDeadReviseWindows,
 } from './approval-service/run-liveness.js';
 import {
   ABANDONED_APPROVAL_TOPIC,
@@ -4703,6 +4709,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // made, the door judges the approval.
     await this.judgeApprovalAfterDoor(raw, 'the recall');
 
+    // [#40763] The approvers it was waiting on are told, and the notices that
+    // asked them to act on it leave their bell (`ApprovalNotifier.notifyRecall`).
+    await this.notifier.notifyRecall(raw, pendingSlateOf(raw), context);
+
     const fresh = await this.readBackRequest(requestId, context);
     return {
       request: fresh,
@@ -7065,10 +7075,43 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         });
       }
     }
+    // [#40803] A request a send-back left `returned` whose run ended in the
+    // revise window (`run-liveness.ts`).
+    const window = await releaseDeadReviseWindows({
+      listReturned: async () => await this.engine.find('sys_approval_request', {
+        where: { status: 'returned' }, orderBy: [{ field: 'created_at', order: 'desc' }], limit: 500, context: SYSTEM_CTX,
+      }) ?? [],
+      runStatus: async (runId) => {
+        const run = await this.automation!.getRun!(runId);
+        return typeof run?.status === 'string' ? run.status : undefined;
+      },
+      latestRequestIdOfRun: (runId) => this.latestRequestIdOfRun(runId),
+      resubmitted: async (requestId) => {
+        const rows = await this.engine.find('sys_approval_action', {
+          where: { request_id: requestId, action: 'resubmit' }, fields: ['id'], limit: 1, context: SYSTEM_CTX,
+        });
+        return Array.isArray(rows) && rows.length > 0;
+      },
+      abandonForDeadRun: (raw, runId, runStatus) => this.abandonForDeadRun(raw, runId, runStatus),
+      logger: this.logger,
+    });
+    const scanned = rows.length + window.scanned;
+    released += window.released;
     if (released > 0) {
-      this.logger?.info?.('[approvals] dead-run sweep', { scanned: rows.length, released });
+      this.logger?.info?.('[approvals] dead-run sweep', { scanned, released });
     }
-    return { scanned: rows.length, released };
+    return { scanned, released };
+  }
+
+  /** [#40803] The id of the newest request `runId` opened, read as the system; `undefined` for none. */
+  private async latestRequestIdOfRun(runId: string): Promise<string | undefined> {
+    // SortNode's key is `order` (spec/data/query.zod.ts), as in `assertLatestForRun`.
+    const rows = await this.engine.find('sys_approval_request', {
+      where: { flow_run_id: runId }, fields: ['id'],
+      orderBy: [{ field: 'created_at', order: 'desc' }], limit: 1, context: SYSTEM_CTX,
+    });
+    const latest = Array.isArray(rows) ? rows[0] : undefined;
+    return latest?.id != null ? String(latest.id) : undefined;
   }
 
   /**
@@ -7229,6 +7272,28 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       readRequest: async (requestId) => {
         const rows = await this.engine.find('sys_approval_request', {
           where: { id: requestId }, limit: 1, context: SYSTEM_CTX,
+        });
+        return Array.isArray(rows) ? rows[0] : undefined;
+      },
+      abandonForDeadRun: (raw, runId, runStatus) => this.abandonForDeadRun(raw, runId, runStatus),
+    }, input);
+  }
+
+  /**
+   * [#40803] Close the `returned` request whose run the engine failed or
+   * cancelled while it stood in the revise window, as the dead-run sweep
+   * closes one. Called by the revise node's `onSuspensionReleased`; the body
+   * and its answers live in `approval-ended-run-close.ts`.
+   */
+  closeReturnedForEndedRun(input: {
+    runId: string; runStatus: EndedRunStatus;
+  }): Promise<Exclude<EndedRunCloseAnswer, 'other-run'>> {
+    return closeReturnedRequestForEndedRun({
+      readLatestRequestOfRun: async (runId) => {
+        const id = await this.latestRequestIdOfRun(runId);
+        if (!id) return undefined;
+        const rows = await this.engine.find('sys_approval_request', {
+          where: { id }, limit: 1, context: SYSTEM_CTX,
         });
         return Array.isArray(rows) ? rows[0] : undefined;
       },

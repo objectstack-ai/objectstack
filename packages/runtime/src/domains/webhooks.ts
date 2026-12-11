@@ -75,6 +75,14 @@
  * table has no `405`), so the claim does: every other method is not claimed and
  * falls through to the dispatcher's ordinary miss, and the member never runs
  * for it.
+ *
+ * ## The test-send door (#40711)
+ *
+ * `/webhooks/test` is the second route here, bridged to the same slot's
+ * optional `handleTest` member by the same forwarding: one test delivery to a
+ * webhook's URL, sent through the HTTP outbox. Every rule above holds for it
+ * unchanged — body unread, member is the only judge, slot read per request,
+ * absence a typed `501` (its own catalog keys), `POST` only.
  */
 
 import { INTERNAL_ERROR_MESSAGE } from '@objectstack/types';
@@ -104,6 +112,28 @@ export function createWebhooksRedeliverDomain(deps: DomainHandlerDeps): DomainRo
 }
 
 /**
+ * [#40711] The test-send door's one path: the Setup button on a webhook
+ * record that sends one test delivery (`IWebhookService.handleTest`). Exactly
+ * this path, as the redeliver route is exactly its own, and served by the same
+ * forwarding below: every rule in this module's note holds for it word for
+ * word, with `handleTest` for `handleRedeliver` and `webhookId` for
+ * `deliveryId`.
+ */
+export const WEBHOOKS_TEST_ROUTE = '/webhooks/test';
+
+/** The one method the test route claims, as {@link WEBHOOKS_REDELIVER_METHODS}. */
+export const WEBHOOKS_TEST_METHODS = ['POST'] as const;
+
+export function createWebhooksTestDomain(deps: DomainHandlerDeps): DomainRoute {
+    return {
+        prefix: WEBHOOKS_TEST_ROUTE,
+        match: 'exact',
+        methods: [...WEBHOOKS_TEST_METHODS],
+        handler: (_req, context) => handleWebhooksTestRequest(deps, context),
+    };
+}
+
+/**
  * Forward the request to the request kernel's `webhooks.handleRedeliver` and
  * return its `Response` untouched.
  */
@@ -111,27 +141,72 @@ export async function handleWebhooksRedeliverRequest(
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
 ): Promise<HttpDispatcherResult> {
+    return forwardToWebhooksMember(deps, context, REDELIVER_DOOR);
+}
+
+/**
+ * [#40711] Forward the request to the request kernel's `webhooks.handleTest`
+ * and return its `Response` untouched.
+ */
+export async function handleWebhooksTestRequest(
+    deps: DomainHandlerDeps,
+    context: HttpProtocolContext,
+): Promise<HttpDispatcherResult> {
+    return forwardToWebhooksMember(deps, context, TEST_DOOR);
+}
+
+/** What differs between the two doors: the member, the path, the 501 catalog keys and the log words. */
+interface WebhooksDoor {
+    readonly member: 'handleRedeliver' | 'handleTest';
+    readonly route: string;
+    readonly unregisteredKey: 'webhook_redeliver_service_unregistered' | 'webhook_test_service_unregistered';
+    readonly missingKey: 'webhook_redeliver_member_missing' | 'webhook_test_member_missing';
+    readonly noun: string;
+}
+
+const REDELIVER_DOOR: WebhooksDoor = {
+    member: 'handleRedeliver',
+    route: WEBHOOKS_REDELIVER_ROUTE,
+    unregisteredKey: 'webhook_redeliver_service_unregistered',
+    missingKey: 'webhook_redeliver_member_missing',
+    noun: 'redeliver',
+};
+
+const TEST_DOOR: WebhooksDoor = {
+    member: 'handleTest',
+    route: WEBHOOKS_TEST_ROUTE,
+    unregisteredKey: 'webhook_test_service_unregistered',
+    missingKey: 'webhook_test_member_missing',
+    noun: 'test-send',
+};
+
+async function forwardToWebhooksMember(
+    deps: DomainHandlerDeps,
+    context: HttpProtocolContext,
+    door: WebhooksDoor,
+): Promise<HttpDispatcherResult> {
     // The request's own kernel serves the door, and only it (`readDoorSlot`).
     const service = await readDoorSlot(deps, context, WEBHOOKS_SLOT);
     // [#37610] The `501` is the operation-message catalog's, in the request's
     // top `Accept-Language` tag, as the own-door bridge answers its own.
     if (!service) {
-        return catalogNotImplemented(deps, context, 'webhook_redeliver_service_unregistered');
+        return catalogNotImplemented(deps, context, door.unregisteredKey);
     }
-    if (typeof service.handleRedeliver !== 'function') {
-        return catalogNotImplemented(deps, context, 'webhook_redeliver_member_missing');
+    const member = service[door.member];
+    if (typeof member !== 'function') {
+        return catalogNotImplemented(deps, context, door.missingKey);
     }
 
     const request = context.request as Request;
     const logger = deps.logger ?? console;
 
-    // The `deliveryId` is in the body. A body the transport already read
-    // cannot be read again, and the member would answer "Request body must be
-    // JSON." for a well-formed request — a transport fault shown to the
-    // operator as their own. It is a server fault, answered as one and logged.
+    // The id is in the body. A body the transport already read cannot be read
+    // again, and the member would answer "Request body must be JSON." for a
+    // well-formed request — a transport fault shown to the operator as their
+    // own. It is a server fault, answered as one and logged.
     if (request?.bodyUsed === true) {
         logger?.error?.(
-            '[webhooks] the request body was consumed before the /webhooks/redeliver domain could forward it: '
+            `[webhooks] the request body was consumed before the ${door.route} domain could forward it: `
             + 'the HTTP transport must hand the dispatcher the request with its body unread; the client was '
             + 'answered 500 rather than the "not JSON" refusal the member would have given',
         );
@@ -139,14 +214,14 @@ export async function handleWebhooksRedeliverRequest(
     }
 
     try {
-        return { handled: true, result: await service.handleRedeliver(request) };
+        return { handled: true, result: await member.call(service, request) };
     } catch (err) {
         // As `/approvals/act` and `/auth`: the member owns the reads and every
         // answer it means to give, so a throw out of it is unattributable here
         // and its message never reaches the client. The original error goes to
         // the server log.
         logger?.error?.(
-            '[webhooks] the webhooks service threw while serving a redeliver request; the client was answered '
+            `[webhooks] the webhooks service threw while serving a ${door.noun} request; the client was answered `
             + 'with a sanitised 500: the message is withheld unconditionally, and this line is where the '
             + 'original error is read',
             err instanceof Error ? err : new Error(String(err)),
