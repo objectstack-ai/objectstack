@@ -105,8 +105,9 @@
  * Unless the run can no longer run: the relay DEAD-LETTERS a run whose job
  * starts more than `DEAD_LETTER_MS` after the dispatch (zero writes), judged on
  * the payload's `dispatched_at` — which `sendFleetWrite` stamps with the very
- * clock reading it measures from, immediately before the POST. So a no-run, or
- * a run still unstarted (`NOT_STARTED_RUN_STATUSES`), READ at least
+ * clock reading it measures from, after the pace turn is held and immediately
+ * before the fetch. So a no-run on a run-list page that is not full
+ * (`RUN_LIST_PAGE`), or a run still unstarted (`NOT_STARTED_RUN_STATUSES`), READ at least
  * `NEVER_STARTED_AFTER_MS` after the dispatch (the limit plus `CLOCK_SKEW_MS`)
  * is a run that will never write: the result carries `neverStarted: true` and
  * `unconfirmedText` says NEVER STARTED, a resend is safe. The exit stays 6 —
@@ -711,6 +712,8 @@ export const RELAY_WORKFLOW_FILE = RELAY_WORKFLOW_PATH.slice(RELAY_WORKFLOW_PATH
 export const RELAY_WORKFLOW_ACTIVE_STATE = 'active';
 export const RELAY_LIVE_OVERRIDE_ENV = 'OS_FLEET_RELAY_LIVE';
 
+/** The run list's page size; a page this full is no proof of a no-run (`sendFleetWrite`, `dead-letter.mjs`). */
+export const RUN_LIST_PAGE = 100;
 /** How long a run may take to appear: exactly the reading point from which a no-run is a never-started one (`dead-letter.mjs`). */
 export const DEFAULT_START_MS = NEVER_STARTED_AFTER_MS;
 export const DEFAULT_CEILING_MS = 5 * 60 * 1000;
@@ -1339,7 +1342,8 @@ export async function readStateGuard(rows, { repo, api = DEFAULT_API, fetch, tok
 }
 
 export function packRequest({ repo, session, actions, requestId = null, now = Date.now } = {}) {
-  // `dispatched_at` is stamped here so the packed payload is whole; `sendFleetWrite` re-stamps it at the POST (header).
+  // `dispatched_at` is stamped here so the packed payload is whole; `sendFleetWrite` re-stamps it after the pace turn, just
+  // before the fetch (header).
   const at = now();
   const payload = { request_id: requestId ?? newRequestId(at), repo, session, actions, [DISPATCHED_AT_KEY]: dispatchStamp(at) };
   const judged = validatePayload(payload);
@@ -2337,6 +2341,9 @@ async function rest(api, path, { method = 'GET', body = null } = {}, deps = {}) 
   const paceDeps = deps.pace ?? {};
   const paced = isWriteMethod(method);
   if (paced) await paceWrite({ token, kind: `fleet-write dispatch ${method}` }, paceDeps);
+  // A body given as a function is built HERE, after the pace turn is held and immediately before the fetch — the
+  // dispatch's `dispatched_at` is stamped this way, so no pace wait is spent out of the relay's age limit.
+  body = typeof body === 'function' ? body() : body;
   let res;
   try {
     res = await fetchImpl(`${api}${path}`, {
@@ -2667,11 +2674,16 @@ export async function sendFleetWrite(payload, deps = {}) {
   const requestId = payload.request_id;
   const base = { requestId, startMs, ceilingMs, run: null };
 
-  // The age the relay dead-letters by is THIS reading: stamped into the payload immediately before the POST, so the
-  // relay and the poller below measure one interval from one instant (`dead-letter.mjs`).
-  const dispatchedAt = now();
-  const stamped = { ...payload, [DISPATCHED_AT_KEY]: dispatchStamp(dispatchedAt) };
-  const sent = await rest(api, `/repos/${RELAY_REPO}/dispatches`, { method: 'POST', body: { event_type: RELAY_EVENT_TYPE, client_payload: stamped } }, t);
+  // The age the relay dead-letters by is THIS reading, taken after the pace turn is held and immediately before the
+  // fetch, and stamped into the payload: the relay and the poller below measure one interval from one instant
+  // (`dead-letter.mjs`), and a pace wait is spent before it rather than out of the relay's limit.
+  let dispatchedAt = null;
+  const stampNow = () => {
+    dispatchedAt = now();
+    return { event_type: RELAY_EVENT_TYPE, client_payload: { ...payload, [DISPATCHED_AT_KEY]: dispatchStamp(dispatchedAt) } };
+  };
+  const sent = await rest(api, `/repos/${RELAY_REPO}/dispatches`, { method: 'POST', body: stampNow }, t);
+  dispatchedAt ??= now();
   const verdict = classifyHttp({ status: sent.status, rateRemaining: sent.rateRemaining, body: sent.json });
   if (sent.status !== 204) {
     log(`fleet-write: ${sent.call} -> HTTP ${sent.status}${sent.detail ? ` (${sent.detail})` : ''} — the dispatch was NOT accepted (${verdict}); nothing ran.`);
@@ -2686,14 +2698,18 @@ export async function sendFleetWrite(payload, deps = {}) {
   let listFailure = null;
   // When the reading the poller acts on was REQUESTED: an answer reflects a moment after it (`neverStarted`).
   let readAt = dispatchedAt;
+  // A page that came back FULL may hold the run on a later page: it is no proof that no run exists (`neverStarted`).
+  let listFull = false;
   while (run === null) {
     readAt = now();
-    const list = await rest(api, `/repos/${RELAY_REPO}/actions/runs?event=repository_dispatch&per_page=20&created=%3E%3D${encodeURIComponent(since)}`, {}, t);
+    const list = await rest(api, `/repos/${RELAY_REPO}/actions/runs?event=repository_dispatch&per_page=${RUN_LIST_PAGE}&created=%3E%3D${encodeURIComponent(since)}`, {}, t);
     if (list.status !== 200) {
       listFailure = list;
     } else {
       listFailure = null;
-      const hit = (list.json?.workflow_runs ?? []).find((r) => runMatches(r, requestId));
+      const rows = list.json?.workflow_runs ?? [];
+      listFull = rows.length >= RUN_LIST_PAGE;
+      const hit = rows.find((r) => runMatches(r, requestId));
       if (hit) run = { id: hit.id, url: hit.html_url ?? null, status: hit.status ?? null, conclusion: hit.conclusion ?? null };
     }
     if (run !== null) break;
@@ -2703,7 +2719,7 @@ export async function sendFleetWrite(payload, deps = {}) {
         log(`fleet-write: ${listFailure.call} -> HTTP ${listFailure.status}${listFailure.detail ? ` (${listFailure.detail})` : ''} — the run list could not be read, so the run cannot be found.`);
         return { ...base, state: 'no-run', ok: false, status: 204, verdict: 'ok', dispatchedAt, detail: `run list HTTP ${listFailure.status}`, listUnreadable: true, neverStarted: false };
       }
-      return { ...base, state: 'no-run', ok: false, status: 204, verdict: 'ok', dispatchedAt, detail: 'no run appeared', neverStarted: neverStarted({ dispatchedAtMs: dispatchedAt, readAtMs: readAt, runStatus: null }) };
+      return { ...base, state: 'no-run', ok: false, status: 204, verdict: 'ok', dispatchedAt, detail: listFull ? `no run appeared on a FULL page of ${RUN_LIST_PAGE}` : 'no run appeared', neverStarted: !listFull && neverStarted({ dispatchedAtMs: dispatchedAt, readAtMs: readAt, noRun: true }) };
     }
     await sleep(pollMs);
   }
@@ -3157,13 +3173,13 @@ export async function selfTest() {
       }
       return { status: 404, headers, json: async () => ({ message: 'Not Found' }) };
     };
-    const drive = async (script, { file, ceilings, stroke = payload, keys, noted } = {}) => {
+    const drive = async (script, { file, ceilings, stroke = payload, keys, noted, paceWith } = {}) => {
       const seen = [];
       const logs = [];
       let nowMs = T0;
       const t0 = nowMs;
-      const clock = { now: () => nowMs, elapsed: () => nowMs - t0 };
-      const pace = paceFor(file ?? join(dir, `pace-${paceCase++}.jsonl`));
+      const clock = { now: () => nowMs, elapsed: () => nowMs - t0, advance: (ms) => { nowMs += ms; } };
+      const pace = paceWith ? paceWith(clock) : paceFor(file ?? join(dir, `pace-${paceCase++}.jsonl`));
       try {
         const r = await sendFleetWrite(stroke, {
           fetch: platform(script, seen, clock),
@@ -3675,7 +3691,7 @@ export async function selfTest() {
     }
 
     // ── the dead-letter at the seat — `dead-letter.mjs`'s battery ─────────────
-    await deadLetterSeatBattery({ t, battery, packRequest, drive, RUN, DISPATCH, T0, unconfirmedText, exitForResult, DEFAULT_START_MS, DEFAULT_CEILING_MS, EXIT_UNCONFIRMED, REPO: 'objectstack-ai/objectstack', SESSION, ACTIONS });
+    await deadLetterSeatBattery({ t, battery, packRequest, drive, RUN, DISPATCH, T0, unconfirmedText, exitForResult, DEFAULT_START_MS, DEFAULT_CEILING_MS, RUN_LIST_PAGE, EXIT_UNCONFIRMED, REPO: 'objectstack-ai/objectstack', SESSION, ACTIONS, paceWrite, TOKEN, freshPaceFile: () => join(dir, `pace-dl-${paceCase++}.jsonl`) });
 
     // ── the Version Packages runs approval at the seat — `version-pr-runs.mjs`'s battery ──
     await versionPrRunsSeatBattery({ t, battery, main, packRequest, writeFileSync, join, dir, TOKEN, SESSION, SESSION_ENV, EXIT_OK, EXIT_USAGE, EXIT_PREREQUISITE });

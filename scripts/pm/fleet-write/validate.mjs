@@ -26,8 +26,10 @@
  *   - the envelope is exactly `request_id`, `repo`, `session`, `actions`,
  *     `dispatched_at` — an unknown top-level key is a refusal, not an ignored
  *     extra;
- *   - `dispatched_at` is the seat's clock at the POST, in `Date#toISOString`'s
- *     spelling; on the RUNNER (`--from-event`) a payload older than the relay's
+ *   - `dispatched_at` is the seat's clock when the dispatch is sent, in
+ *     `Date#toISOString`'s spelling — admitted ABSENT until the unstamped
+ *     transition's instant, then required; on the RUNNER (`--from-event`) a
+ *     stamped payload older than the relay's
  *     limit, or stamped beyond the clock-skew margin ahead of the runner, is
  *     DEAD-LETTERED — zero writes, exit 4, before a line of `$GITHUB_OUTPUT` is
  *     written, so nothing is minted (`dead-letter.mjs` owns the shape, the
@@ -218,7 +220,7 @@ import {
   dependabotListProjection,
 } from './dependabot.mjs';
 import { VERSION_PR_RUNS_TABLE_BATTERY, versionPrRunsTableBattery } from './version-pr-runs.mjs';
-import { DEAD_LETTER_TABLE_BATTERY, EXIT_DEAD_LETTER, deadLetterAnnotation, deadLetterTableBattery, dispatchedAtProblem, judgeRelayAge } from './dead-letter.mjs';
+import { DEAD_LETTER_TABLE_BATTERY, EXIT_DEAD_LETTER, deadLetterAnnotation, deadLetterTableBattery, dispatchedAtProblem, judgeRelayAge, missingStampProblem } from './dead-letter.mjs';
 import {
   ALLOWED_MUTATIONS,
   CLIENT_PAYLOAD_MAX_BYTES,
@@ -764,7 +766,7 @@ export function tokenPermissionsOf(payload) {
  * that sends `payload` sends nothing it did not judge); `payload` is `null`
  * on a refusal.
  */
-export function validatePayload(input) {
+export function validatePayload(input, { nowMs = Date.now() } = {}) {
   const errors = [];
   if (!isPlainObject(input)) {
     return { ok: false, errors: [`the payload must be a JSON object, got ${input === null ? 'null' : Array.isArray(input) ? 'an array' : typeof input}`], payload: null };
@@ -774,7 +776,14 @@ export function validatePayload(input) {
     if (!PAYLOAD_KEYS.includes(key)) errors.push(`top-level key ${quote(key)} is not part of the envelope (${PAYLOAD_KEYS.join(', ')})`);
   }
   for (const key of PAYLOAD_KEYS) {
-    if (!(key in input)) errors.push(`top-level key ${quote(key)} is required`);
+    if (key in input) continue;
+    // The one key the unstamped transition admits absent, until its instant on THIS clock (`dead-letter.mjs`).
+    if (key === 'dispatched_at') {
+      const problem = missingStampProblem(nowMs);
+      if (problem) errors.push(problem);
+      continue;
+    }
+    errors.push(`top-level key ${quote(key)} is required`);
   }
   if (keys.length > CLIENT_PAYLOAD_MAX_TOP_LEVEL) {
     errors.push(`${keys.length} top-level properties; the platform caps client_payload at ${CLIENT_PAYLOAD_MAX_TOP_LEVEL}`);
@@ -815,7 +824,7 @@ export function validatePayload(input) {
       for (const key of [...spec.required, ...spec.optional]) if (key in a) out[key] = Array.isArray(a[key]) ? a[key].map((x) => (isPlainObject(x) ? { ...x } : x)) : isPlainObject(a[key]) ? { ...a[key] } : a[key];
       return out;
     }),
-    dispatched_at: dispatchedAt,
+    ...('dispatched_at' in input ? { dispatched_at: dispatchedAt } : {}),
   };
   const size = bytes(JSON.stringify(payload));
   if (size >= CLIENT_PAYLOAD_MAX_BYTES) {
@@ -925,7 +934,8 @@ export async function main(argv, deps = {}) {
     err(`fleet-write/validate: PREREQUISITE NOT MET — ${e.message}. ⛔ NOT MEASURED: nothing was judged.`);
     return EXIT_PREREQUISITE;
   }
-  const verdict = validatePayload(input);
+  const nowMs = (deps.now ?? Date.now)();
+  const verdict = validatePayload(input, { nowMs });
   const summary = env.GITHUB_STEP_SUMMARY;
   const append = deps.append ?? ((file, text) => appendFileSync(file, text, 'utf8'));
   if (!verdict.ok) {
@@ -937,8 +947,8 @@ export async function main(argv, deps = {}) {
   // The dead-letter, on the runner alone and before any output a later step reads (`dead-letter.mjs`): a run that
   // starts past the relay's limit writes nothing, so a seat that gave up on it may resend.
   if (opts.fromEvent) {
-    const age = judgeRelayAge({ dispatchedAt: p.dispatched_at, nowMs: (deps.now ?? Date.now)() });
-    if (age.verdict !== 'fresh') {
+    const age = judgeRelayAge({ dispatchedAt: p.dispatched_at, nowMs });
+    if (age.verdict === 'dead-letter' || age.verdict === 'future') {
       err(age.text);
       out(deadLetterAnnotation(age));
       if (summary) append(summary, `### fleet-write: dead-lettered, zero writes\n\n- request ${p.request_id} · session ${p.session}\n- ${age.text.replace(/^fleet-write: /, '')}\n`);

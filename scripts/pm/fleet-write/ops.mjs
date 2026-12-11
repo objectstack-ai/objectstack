@@ -3795,8 +3795,8 @@ export const CLIENT_PAYLOAD_MAX_BYTES = 64 * 1024;
 export const EVENT_TYPE_MAX_CHARS = 100;
 
 /**
- * The envelope. Every key required, nothing else admitted. `dispatched_at` is the seat's clock at the POST, the age the
- * relay dead-letters a late-starting run by (`dead-letter.mjs`, which owns its shape and its limits).
+ * The envelope. Every key required, nothing else admitted. `dispatched_at` is the seat's clock after the pace turn, immediately before
+ * the POST: the age the relay dead-letters a late-starting run by (`dead-letter.mjs`, which owns its shape and its limits).
  */
 export const PAYLOAD_KEYS = Object.freeze(['request_id', 'repo', 'session', 'actions', 'dispatched_at']);
 
