@@ -171,37 +171,32 @@ export default defineStack({
 `;
 
 /**
- * The zero-warning control — pins the other end of the matrix.
- *
- * The app opens its object from navigation and the object declares a list
- * view: without the entry the app-shell rules raise `app-navigation-empty` and
- * `object-unreachable-from-navigation`, and with the entry but no view they
- * raise `object-without-view`, each a warning `--strict` promotes. The fixtures
- * below copy this object and app, for the same reason.
+ * The shared clean stack (`test/helpers/clean-stack.ts`), loaded by URL. A
+ * static import would put that module in the BUILD config's program, whose
+ * `rootDir` is `src`, and `tsc --noEmit` (the first leg of `typecheck`) refuses
+ * it with TS6059 — the reason {@link linkSpec} is spelled locally. So the module
+ * is imported at run time and its two functions are typed here; the helper's
+ * own program (`tsconfig.test.json`) type-checks it.
  */
-const CLEAN_SOURCE = `
-import { defineStack } from '@objectstack/spec';
-
-export default defineStack({
-  manifest: { id: 'com.example.strictexit', name: 'strictexit', version: '1.0.0', type: 'app', namespace: 'strictexit' },
-  objects: [{
-    name: 'strictexit_ticket',
-    label: 'Ticket',
-    sharingModel: 'private',
-    fields: { title: { type: 'text', label: 'Title' } },
-    listViews: { all: { type: 'grid', columns: ['title'] } },
-  }],
-  apps: [{
-    name: 'strictexit_app',
-    label: 'Strict Exit App',
-    navigation: [{ id: 'nav_ticket', type: 'object', label: 'Tickets', objectName: 'strictexit_ticket' }],
-  }],
-}, { strict: false });
-`;
+const { cleanStack, cleanStackSource } = (await import(
+  pathToFileURL(resolve(HERE, '../../test/helpers/clean-stack.ts')).href
+)) as {
+  cleanStack: (ns: 'strictexit') => Record<string, unknown>;
+  cleanStackSource: (stack: Record<string, unknown>) => string;
+};
 
 /**
- * The conversions-only minimal pair (#11301) — `CLEAN_SOURCE`'s shape plus one
- * flow whose callout node is authored under the node type named.
+ * The zero-warning control — pins the other end of the matrix. The shared
+ * clean stack (`test/helpers/clean-stack.ts`): its app opens its object from
+ * navigation and the object declares a list view, and a per-PR test holds it
+ * to drawing nothing, so a new rule that fires on it goes red on the PR that
+ * adds the rule rather than here. The fixtures below extend this stack.
+ */
+const CLEAN_SOURCE = cleanStackSource(cleanStack('strictexit'));
+
+/**
+ * The conversions-only minimal pair (#11301) — the clean stack plus one flow
+ * whose callout node is authored under the node type named.
  *
  * Nothing else here raises an advisory: the lints run on the POST-conversion
  * `normalized`, so what they see is the canonical `http` either way, and both
@@ -213,39 +208,24 @@ export default defineStack({
  * discriminating on the conversion. The probe rewrites only `type`, so the
  * `config` reaches the lint unchanged in both members.
  */
-const calloutFlowSource = (calloutNodeType: typeof PROBE_FROM | 'http'): string => `
-import { defineStack } from '@objectstack/spec';
-
-export default defineStack({
-  manifest: { id: 'com.example.strictexit', name: 'strictexit', version: '1.0.0', type: 'app', namespace: 'strictexit' },
-  objects: [{
-    name: 'strictexit_ticket',
-    label: 'Ticket',
-    sharingModel: 'private',
-    fields: { title: { type: 'text', label: 'Title' } },
-    listViews: { all: { type: 'grid', columns: ['title'] } },
-  }],
-  apps: [{
-    name: 'strictexit_app',
-    label: 'Strict Exit App',
-    navigation: [{ id: 'nav_ticket', type: 'object', label: 'Tickets', objectName: 'strictexit_ticket' }],
-  }],
-  flows: [{
-    name: 'strictexit_notify',
-    label: 'Notify',
-    type: 'autolaunched',
-    nodes: [
-      { id: 'start', type: 'start', label: 'Start' },
-      { id: 'call', type: '${calloutNodeType}', label: 'Call', config: { url: 'https://example.com/hook', timeoutMs: 10000 } },
-      { id: 'end', type: 'end', label: 'End' },
-    ],
-    edges: [{ id: 'e1', source: 'start', target: 'call' }, { id: 'e2', source: 'call', target: 'end' }],
-  }],
-}, { strict: false });
-`;
+const calloutFlowSource = (calloutNodeType: typeof PROBE_FROM | 'http'): string =>
+  cleanStackSource({
+    ...cleanStack('strictexit'),
+    flows: [{
+      name: 'strictexit_notify',
+      label: 'Notify',
+      type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'call', type: calloutNodeType, label: 'Call', config: { url: 'https://example.com/hook', timeoutMs: 10000 } },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [{ id: 'e1', source: 'start', target: 'call' }, { id: 'e2', source: 'call', target: 'end' }],
+    }],
+  });
 
 /**
- * The severity minimal pair — `CLEAN_SOURCE`'s shape plus ONE registry finding,
+ * The severity minimal pair — the clean stack plus ONE registry finding,
  * graded `info` in one member and `warning` in the other:
  *
  *  - `info`: a permission set granting `allowRead` on the private object with no
@@ -257,43 +237,30 @@ export default defineStack({
  * discriminates on the SEVERITY and not on which list a finding sits in; each
  * member's payload is pinned to exactly one entry of its severity below.
  */
-const severityPairSource = (finding: 'info' | 'warning'): string => `
-import { defineStack } from '@objectstack/spec';
-
-export default defineStack({
-  manifest: { id: 'com.example.strictexit', name: 'strictexit', version: '1.0.0', type: 'app', namespace: 'strictexit' },
-  objects: [{
-    name: 'strictexit_ticket',
-    label: 'Ticket',
-    sharingModel: 'private',
-    fields: { title: { type: 'text', label: 'Title' } },
-    listViews: { all: { type: 'grid', columns: ['title'] } },
-  }],
-  apps: [{
-    name: 'strictexit_app',
-    label: 'Strict Exit App',
-    navigation: [{ id: 'nav_ticket', type: 'object', label: 'Tickets', objectName: 'strictexit_ticket' }],
-  }],
-${finding === 'info'
-    ? `  permissions: [{ name: 'strictexit_reader', label: 'Reader', objects: { strictexit_ticket: { allowRead: true } } }],`
-    : `  flows: [{
-    name: 'strictexit_flow',
-    label: 'Lookup flow',
-    type: 'autolaunched',
-    nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'end', type: 'end', label: 'End' }],
-    edges: [{ id: 'e1', source: 'start', target: 'end', type: 'default' }],
-  }],
-  tools: [{
-    name: 'strictexit_lookup',
-    label: 'Lookup',
-    description: 'Look up a ticket',
-    parameters: { type: 'object', properties: {} },
-    outputSchema: { type: 'object' },
-    binding: { type: 'flow', name: 'strictexit_flow' },
-    effect: 'read',
-  }],`}
-}, { strict: false });
-`;
+const severityPairSource = (finding: 'info' | 'warning'): string =>
+  cleanStackSource({
+    ...cleanStack('strictexit'),
+    ...(finding === 'info'
+      ? { permissions: [{ name: 'strictexit_reader', label: 'Reader', objects: { strictexit_ticket: { allowRead: true } } }] }
+      : {
+          flows: [{
+            name: 'strictexit_flow',
+            label: 'Lookup flow',
+            type: 'autolaunched',
+            nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'end', type: 'end', label: 'End' }],
+            edges: [{ id: 'e1', source: 'start', target: 'end', type: 'default' }],
+          }],
+          tools: [{
+            name: 'strictexit_lookup',
+            label: 'Lookup',
+            description: 'Look up a ticket',
+            parameters: { type: 'object', properties: {} },
+            outputSchema: { type: 'object' },
+            binding: { type: 'flow', name: 'strictexit_flow' },
+            effect: 'read',
+          }],
+        }),
+  });
 
 interface Run {
   code: number;
