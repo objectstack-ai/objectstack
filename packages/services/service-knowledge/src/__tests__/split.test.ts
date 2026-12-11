@@ -163,15 +163,22 @@ describe('splitter — markdown: backslash escapes in a heading', () => {
     ]);
   });
 
+  it('a run of # closes a heading only after a space or tab: `## C#` has the path `C#`', () => {
+    expect(shape('# Languages\n\n## C#\n\nA language.\n\n## F# ##\n\nAnother.\n')).toEqual([
+      { headingPath: ['Languages', 'C#'], content: 'Languages > C#\n\nA language.' },
+      { headingPath: ['Languages', 'F#'], content: 'Languages > F#\n\nAnother.' },
+    ]);
+  });
+
   it('every heading reads its escapes the CommonMark way', () => {
     const readings: Array<[line: string, text: string]> = [
       ['## C \\#', 'C #'],
       ['## C \\# ', 'C #'],
       ['## C \\# ##', 'C #'],
-      ['## C \\##', 'C #'],
+      ['## C \\##', 'C ##'],
       ['# \\#', '#'],
       ['# \\# \\#', '# #'],
-      ['# a \\\\#', 'a \\'],
+      ['# a \\\\#', 'a \\#'],
       ['# a \\\\\\#', 'a \\#'],
       ['# \\*not emphasis\\*', '*not emphasis*'],
       ['# 1\\. Scope', '1. Scope'],

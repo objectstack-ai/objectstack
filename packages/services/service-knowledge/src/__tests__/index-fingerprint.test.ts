@@ -38,7 +38,8 @@ const split = splitFor('markdown');
  * `whole`, `recursive` and no split stand as they did under one global split
  * version; `markdown` is at its version 3 (a heading with no body is a
  * passage of its own, a section that fits the bounds is one passage
- * whatever `minChars` is, and a heading ending in an escaped `#` keeps it),
+ * whatever `minChars` is, and a run of `#` closes a heading only after a
+ * space or tab, so `## C \#` and `# C#` keep their last `#`),
  * and {@link MARKDOWN_V2} and {@link MARKDOWN_V1} are the values it moved from.
  */
 const PINNED = {

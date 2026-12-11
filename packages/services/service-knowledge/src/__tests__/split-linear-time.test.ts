@@ -8,7 +8,10 @@
  * The capture tables below are the readings the splitter gave these lines
  * before the line matching was rewritten; they pin that every ordinary
  * heading and separator row still reads exactly the same, so no passage of an
- * existing index changes.
+ * existing index changes. Two entries read differently since `markdown`
+ * version 3, where a run of `#` closes a heading only after a space or tab,
+ * as in CommonMark: `# C#` reads `C#` (it read `C`) and `# x###` reads `x###`
+ * (it read `x`).
  */
 
 import { describe, expect, it } from 'vitest';
@@ -34,7 +37,7 @@ const HEADING_CAPTURES: Array<[line: string, reading: { level: number; text: str
   ['# closing #', { level: 1, text: 'closing' }],
   ['# closing ##   ', { level: 1, text: 'closing' }],
   ['# closing\t##\t', { level: 1, text: 'closing' }],
-  ['# C#', { level: 1, text: 'C' }],
+  ['# C#', { level: 1, text: 'C#' }],
   ['# a#b', { level: 1, text: 'a#b' }],
   ['# a # b', { level: 1, text: 'a # b' }],
   ['# #', { level: 1, text: '#' }],
@@ -56,7 +59,8 @@ const HEADING_CAPTURES: Array<[line: string, reading: { level: number; text: str
   ['# a b c', { level: 1, text: 'a b c' }],
   ['# a  #  ', { level: 1, text: 'a' }],
   ['# ###x', { level: 1, text: '###x' }],
-  ['# x###', { level: 1, text: 'x' }],
+  ['# x###', { level: 1, text: 'x###' }],
+  ['# x ###', { level: 1, text: 'x' }],
   ['#\t#\t', { level: 1, text: '#' }],
   ['## ', null],
   ['##  x  ##  y', { level: 2, text: 'x  ##  y' }],

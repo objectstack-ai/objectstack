@@ -85,8 +85,9 @@ export const SPLIT_ALGORITHM_VERSION_BY_STRATEGY: Readonly<Record<KnowledgeSplit
   // own, under its own path; it was carried into the next section as a line.
   // And a section that fits the bounds is one passage, whatever `minChars`
   // is; it was cut as `recursive` cuts and its pieces merged up to `minChars`.
-  // 3: a heading's path resolves its backslash escapes, and a closing run of
-  // `#` never takes an escaped `#` (`## C \#` reads `C #`; it read `C \`).
+  // 3: a heading's path resolves its backslash escapes, and a run of `#` at
+  // its end closes it only after a space or tab, as in CommonMark (`## C \#`
+  // reads `C #`, it read `C \`; `# C#` reads `C#`, it read `C`).
   markdown: 3,
 });
 
@@ -534,10 +535,12 @@ const LINE_END_CHAR = /[\n\r\u2028\u2029]/;
  * at least one space or tab, then the text. The text drops a closing run of
  * `#` and the spaces and tabs around it, but always keeps its first
  * character; a line of only `#` and spaces or tabs is a heading only when
- * something follows the first space or tab. A backslash-escaped `#` is never
- * part of the closing run, so `## C \#` keeps its last `#`; the text then
- * resolves its backslash escapes ({@link resolveBackslashEscapes}), so that
- * line reads `C #`. Read by scans from both ends, so a line of any length
+ * something follows the first space or tab. As in CommonMark, a run of `#` is
+ * a closing run only when a space or tab comes before it or it is the whole
+ * text: `# C#` reads `C#` and `# x###` reads `x###`, while `# x ###` reads
+ * `x`. So a backslash-escaped `#` never starts a closing run, and `## C \#`
+ * keeps its last `#`; the text then resolves its backslash escapes
+ * ({@link resolveBackslashEscapes}), so that line reads `C #`. Read by scans from both ends, so a line of any length
  * costs time linear in its length.
  *
  * @internal exported for its tests only.
@@ -557,18 +560,11 @@ export function matchHeading(line: string): { level: number; text: string } | nu
   while (end > start && isSpaceOrTab(line[end - 1])) end--;
   const runEnd = end;
   while (end > start && line[end - 1] === '#') end--;
-  // The run's first `#` after an odd number of backslashes is escaped: it is
-  // text, and the closing run is only the `#` after it.
-  if (end < runEnd && isEscaped(line, end, start)) end++;
+  // A closing run follows a space or tab, or is the whole text; any other run
+  // is text (`# C#` reads `C#`, and `## C \#` keeps its escaped `#`).
+  if (end > start && !isSpaceOrTab(line[end - 1])) end = runEnd;
   while (end > start && isSpaceOrTab(line[end - 1])) end--;
   return { level, text: resolveBackslashEscapes(line.slice(start, Math.max(end, start + 1))) };
-}
-
-/** Whether `s[at]` follows an odd number of backslashes, counting back no further than `from`. */
-function isEscaped(s: string, at: number, from: number): boolean {
-  let n = 0;
-  while (at - n - 1 >= from && s[at - n - 1] === '\\') n++;
-  return n % 2 === 1;
 }
 
 /** ASCII punctuation: the characters a backslash escapes in CommonMark. */
