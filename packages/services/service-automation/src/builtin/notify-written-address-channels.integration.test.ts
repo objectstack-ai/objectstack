@@ -48,11 +48,16 @@ function silentLogger(): any {
 
 interface Row { [key: string]: unknown; id: string }
 
+function isInList(v: unknown): v is { $in: unknown[] } {
+    return typeof v === 'object' && v !== null && Object.keys(v).length === 1 && Array.isArray((v as { $in?: unknown }).$in);
+}
+
 /**
  * A data engine holding the users and their memberships, and recording every
- * row the stack writes. `find` answers the membership read an organization-wide
- * audience makes (equality on plain fields, then offset / limit, projected to
- * the fields asked); every other `find` answers nothing, as before.
+ * row the stack writes. `find` answers the membership reads an organization-wide
+ * audience and a named recipient make (equality or `$in` on plain fields, then
+ * offset / limit, projected to the fields asked); every other `find` answers
+ * nothing, as before.
  */
 function dataEngine(users: Row[], members: Row[] = []) {
     const written: Array<{ object: string; row: Record<string, unknown> }> = [];
@@ -66,8 +71,9 @@ function dataEngine(users: Row[], members: Row[] = []) {
         },
         async find(object: string, query?: { where?: Record<string, unknown>; fields?: string[]; offset?: number; limit?: number }) {
             if (object !== 'sys_member') return [];
-            // Equality on plain fields only, as `findOne` below: a combinator or operator is refused.
+            // Equality, or `$in` over a list, on plain fields only: a combinator or any other operator is refused.
             const hits = members.filter((r) => Object.entries(query?.where ?? {}).every(([k, v]) => {
+                if (!k.startsWith('$') && isInList(v)) return v.$in.includes(r[k]);
                 if (k.startsWith('$') || (typeof v === 'object' && v !== null)) {
                     throw new Error(`this double matches equality on plain fields only: ${JSON.stringify(query?.where)}`);
                 }

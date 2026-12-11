@@ -35,7 +35,7 @@ import { SysApprovalAction } from './sys-approval-action.object.js';
 import { SysApprovalApprover } from './sys-approval-approver.object.js';
 import { SysApprovalDelegation } from './sys-approval-delegation.object.js';
 import { SysApprovalToken } from './sys-approval-token.object.js';
-import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
+import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization, installMemberships } from './default-organization.testkit.js';
 
 const OBJECT = 'slackdm_invoice';
 const SYSTEM = { isSystem: true, positions: [], permissions: [] } as any;
@@ -140,6 +140,8 @@ async function boot(setup: Setup) {
   for (const [id, name] of [[SUBMITTER, 'Sam Submitter'], [APPROVER, 'Ada Approver']]) {
     await engine.insert('sys_user', { id, name, email: `${id}@example.com`, email_verified: true, locale: 'en' }, { context: SYSTEM } as any);
   }
+  // An in-app message reaches members of its own organization only.
+  await installMemberships(engine, [SUBMITTER, APPROVER]);
   await engine.insert(OBJECT, { id: 'inv_1', title: 'March invoice' }, { context: SYSTEM } as any);
 
   // The organization's administrator installs Slack; the approver links their Slack user.

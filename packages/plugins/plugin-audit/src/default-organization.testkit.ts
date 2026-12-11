@@ -1,5 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { SysMember } from '@objectstack/platform-objects';
+
 /**
  * Give a lean test engine what every real `single` install has: an
  * organization object holding its Default Organization.
@@ -42,4 +44,29 @@ export async function installDefaultOrganization(engine: {
   const driver = engine.getDriverForObject('sys_organization')!;
   if (await driver.findOne('sys_organization', { where: { id: DEFAULT_ORGANIZATION_ID } })) return;
   await driver.create('sys_organization', { id: DEFAULT_ORGANIZATION_ID, name: 'Default' });
+}
+
+/**
+ * Make `userIds` members of `organizationId`, as every user of a real install
+ * is a member of the organizations it works in (ADR-0093): an in-app message
+ * reaches members of its own organization only, so a suite that names its
+ * recipients directly seeds their membership. Registers the platform's
+ * `sys_member` object when the engine holds none; the rows are seeded through
+ * the driver, as data at rest.
+ */
+export async function installMemberships(
+  engine: Parameters<typeof installDefaultOrganization>[0],
+  userIds: readonly string[],
+  organizationId: string = DEFAULT_ORGANIZATION_ID,
+): Promise<void> {
+  if (!engine.getSchema('sys_member')) {
+    engine.registry.registerObject(SysMember, '@objectstack/plugin-audit');
+    await engine.syncSchemas();
+  }
+  const driver = engine.getDriverForObject('sys_member')!;
+  for (const userId of userIds) {
+    const id = `mbr_${organizationId}_${userId}`;
+    if (await driver.findOne('sys_member', { where: { id } })) continue;
+    await driver.create('sys_member', { id, user_id: userId, organization_id: organizationId, role: 'member' });
+  }
 }
