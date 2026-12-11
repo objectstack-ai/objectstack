@@ -181,7 +181,7 @@ const CALLERS: Record<string, Classification> = {
   },
   'packages/plugins/plugin-approvals/src/approval-service/approval-display.ts': {
     kind: 'decided',
-    read: "the approvals inbox's `payload_display` (`ApprovalService.enrichRows` reads referenced records' titles under a system context)",
+    read: "the approvals inbox's `payload_display` (`ApprovalDisplay.enrichRows` reads referenced records' titles under a system context)",
     operation: 'get',
     decision: { file: 'packages/plugins/plugin-approvals/src/approval-service/approval-display.ts', fn: 'servesPayloadDisplayTarget' },
     wiring: { file: 'packages/plugins/plugin-approvals/src/approval-service/approval-display.ts', call: 'this.servesPayloadDisplayTarget(' },
