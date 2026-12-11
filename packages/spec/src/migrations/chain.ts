@@ -65,12 +65,19 @@ function normalizeFromVersion(from: MigrationFromVersion): Required<MigrationFro
 }
 
 /**
- * Whether a semantic entry first shipped after `from`. An id the census never
- * saw is unreleased and counts as after every release: a census that trails
- * the published line replays more, never less.
+ * Whether a semantic entry first shipped after `from`, by the `firstShipped`
+ * map (default: the registry's). An id the map does not hold is unreleased and
+ * counts as after every release: a census that trails the published line
+ * replays more, never less.
+ *
+ * Exported for the chain's own tests; not part of the published entry.
  */
-function semanticShippedAfter(id: string, from: Triple): boolean {
-  const shipped = parseRelease(SEMANTIC_FIRST_SHIPPED[id]);
+export function semanticShippedAfter(
+  id: string,
+  from: readonly [number, number, number],
+  firstShipped: Readonly<Record<string, string>> = SEMANTIC_FIRST_SHIPPED,
+): boolean {
+  const shipped = Object.prototype.hasOwnProperty.call(firstShipped, id) ? parseRelease(firstShipped[id]) : undefined;
   return shipped === undefined || compareTriples(shipped, from) > 0;
 }
 
