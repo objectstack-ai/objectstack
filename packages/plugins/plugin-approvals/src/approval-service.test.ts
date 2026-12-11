@@ -2305,6 +2305,18 @@ describe('ApprovalService (node era)', () => {
     expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: false, reason: 'consumed' });
   });
 
+  it('[ruling 6271152775] redeem: the decision names the person with no permission arrays beside them', async () => {
+    // A `runAs:'user'` consumer keeps carried arrays verbatim, so empty ones
+    // would leave it on the member baseline instead of the person's own grants.
+    svc.attachAutomation({ async resume() { /* noop */ } });
+    const req = await svc.openNodeRequest(openInput(['u9']), CTX);
+    const { approve } = await svc.issueActionTokens(req.id, 'u9');
+    const decide = vi.spyOn(svc, 'decide');
+    expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true, action: 'approve' });
+    expect(decide).toHaveBeenCalledTimes(1);
+    expect(decide.mock.calls[0][2]).toEqual({ isSystem: true, userId: 'u9' });
+  });
+
   it('redeem: a reject records the reason typed on the confirm page as its comment', async () => {
     const resumed: any[] = [];
     svc.attachAutomation({ async resume(runId, signal) { resumed.push({ runId, signal }); } });

@@ -67,7 +67,11 @@ describe('#26474 — toggleFlow writes the ledger row under the caller it was ha
 
         expect(writes.map((w) => w.row.active)).toEqual([false, true]);
         for (const { options } of writes) {
-            expect(options?.context).toEqual({ isSystem: true, positions: [], permissions: [], userId: 'u_admin' });
+            // [ruling 6271152775] No positions / permissions beside the person: a
+            // `runAs:'user'` hook the ledger write fires keeps carried arrays
+            // verbatim, so empty ones would leave it on the member baseline
+            // instead of resolving u_admin's own grants.
+            expect(options?.context).toEqual({ isSystem: true, userId: 'u_admin' });
         }
     });
 
@@ -80,7 +84,7 @@ describe('#26474 — toggleFlow writes the ledger row under the caller it was ha
         const caller = { userId: 'u_admin', positions: ['admin'], permissions: ['manage_metadata'], tenantId: 'org_1' };
         await engine.toggleFlow('welcome', false, caller as { userId: string });
 
-        expect(writes[0].options?.context).toEqual({ isSystem: true, positions: [], permissions: [], userId: 'u_admin' });
+        expect(writes[0].options?.context).toEqual({ isSystem: true, userId: 'u_admin' });
     });
 
     it.each([

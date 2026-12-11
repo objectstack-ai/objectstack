@@ -921,3 +921,39 @@ describe('[#38905 item 1] the connector credential door, attached to and detache
         }
     });
 });
+
+describe('[ruling 6271152775] a credential write made for a person carries no permission arrays beside them', () => {
+    /** The store's engine over `ql`, recording the context of every insert, update and delete. */
+    function recording(ql: ObjectQL) {
+        const contexts: Array<{ method: string; context: unknown }> = [];
+        const record = (method: string, opts: any) => contexts.push({ method, context: opts?.context });
+        const engine = {
+            find: (o: string, q: unknown) => ql.find(o, q as never),
+            insert: (o: string, d: unknown, opts: unknown) => { record('insert', opts); return ql.insert(o, d as never, opts as never); },
+            update: (o: string, d: unknown, opts: unknown) => { record('update', opts); return ql.update(o, d as never, opts as never); },
+            delete: (o: string, opts: unknown) => { record('delete', opts); return ql.delete(o, opts as never); },
+            resolveSecretField: (o: string, id: string, f: string) => (ql as any).resolveSecretField(o, id, f),
+        };
+        return { engine, contexts };
+    }
+
+    it('set and clear for a user: `{ isSystem: true, userId }`, so a runAs:\'user\' hook resolves that user\'s own grants', async () => {
+        const ql = await dataEngine();
+        const { engine, contexts } = recording(ql);
+        const store = new ConnectorCredentialStore(() => engine as never);
+        await store.set({ ref: REF, value: DUMMY_VALUE, userId: 'usr_admin', connectorNames: ['billing'], packageIds: [] });
+        await store.set({ ref: REF, value: DUMMY_VALUE_2, userId: 'usr_admin', connectorNames: ['billing'], packageIds: [] });
+        expect(await store.clear(REF, 'usr_admin')).toBe(true);
+        expect(contexts.map((c) => c.method)).toEqual(['insert', 'update', 'delete']);
+        for (const { context } of contexts) expect(context).toEqual({ isSystem: true, userId: 'usr_admin' });
+    });
+
+    it('CONTROL: a write that names nobody keeps the store\'s own system context', async () => {
+        const ql = await dataEngine();
+        const { engine, contexts } = recording(ql);
+        const store = new ConnectorCredentialStore(() => engine as never);
+        await store.set({ ref: REF, value: DUMMY_VALUE, connectorNames: ['billing'], packageIds: [] });
+        expect(await store.clear(REF)).toBe(true);
+        for (const { context } of contexts) expect(context).toEqual({ isSystem: true, positions: [], permissions: [] });
+    });
+});
