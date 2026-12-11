@@ -391,8 +391,8 @@ describe('ADR-0069 at the declared-endpoint fallback (real boot, real socket)', 
     // [ADR-0151 D3 rule 3] The declared `type: 'flow'` endpoint is a door that
     // starts a flow by name, and an AI service account authenticates by key:
     // on the default `authRequired`, a key alone is refused before the
-    // executor, so no key starts the endpoint's flow there (the trigger routes
-    // judge the account instead, `flow-start-confirmation-gated-target.test.ts`).
+    // executor, so no key starts the endpoint's flow there. A public flow
+    // endpoint serves a key, and judges an account's start there (below).
     it('API KEY alone: a flow endpoint on the default authRequired answers 401 UNAUTHENTICATED, and its flow never runs', async () => {
         const res = await request(WRITE, undefined, { 'x-api-key': API_KEY });
         const text = await res.text();

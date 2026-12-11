@@ -67,7 +67,7 @@ import {
 } from './flow-dispatch-status.js';
 // Who may START a flow by name — the one rule the trigger door, the action door
 // and this door share (the maintainer's ruling, letters B and A).
-import { flowStartRefusal } from './flow-start-admission.js';
+import { flowStartRefusal, type FlowStartDoor } from './flow-start-admission.js';
 // [#31696] A flow endpoint's `target` resolves from the endpoint's own package.
 import { endpointPackageOf, flowServiceForCaller, flowWalkReads } from './flow-slot-view.js';
 import type { PackageScopedRegistry } from '@objectstack/objectql';
@@ -386,6 +386,15 @@ export interface EndpointExecutorDeps {
      * a bare name (a name two packages hold is then refused, naming both).
      */
     registry?: Partial<PackageScopedRegistry>;
+    /**
+     * [ADR-0151 D3 rule 3] The action declarations the request's environment
+     * serves, as the trigger routes read them for flow start admission's rule
+     * 2b (`HttpDispatcher.flowStartActionDeclarations`). Read only when the
+     * caller is an AI service account: such an account is refused a flow that
+     * a confirmation-gated action targets. Absent, a flow endpoint is not
+     * judged by rule 2b (a host that mounts the step by hand without it).
+     */
+    actionDeclarations?: FlowStartDoor['actionDeclarations'];
 }
 
 /** `query.id`, or a 400-class validation failure naming the missing parameter. */
@@ -606,12 +615,23 @@ async function executeFlow(
     // AI opt-in, so nothing here carries one and the door says so. An AI
     // service account is therefore refused an elevated (`runAs: 'system'`)
     // flow at a declared endpoint, as at the trigger route.
-    const startRefusal = await flowStartRefusal(service, plan.flow, ctx.executionContext, { aiExposed: false });
+    //
+    // [ADR-0151 D3 rule 3] And the confirmation an action declares travels with
+    // what it starts: with the environment's action declarations in hand, an
+    // account's start of a flow that a confirmation-gated action targets is
+    // refused with the action door's own `428` and its `details`, whatever the
+    // request carries, as at the trigger routes.
+    const startRefusal = await flowStartRefusal(service, plan.flow, ctx.executionContext, {
+        aiExposed: false,
+        ...(deps.actionDeclarations ? { actionDeclarations: deps.actionDeclarations } : {}),
+    });
     if (startRefusal) {
+        const details = 'details' in startRefusal ? startRefusal.details : undefined;
         return apiErrorResponse({
             message: startRefusal.message,
             httpStatus: startRefusal.status,
             code: startRefusal.code,
+            ...(details !== undefined ? { details } : {}),
         });
     }
 
