@@ -514,7 +514,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Motif de la révocation",
-        help: "Pourquoi la session a été révoquée (idle_timeout, absolute_max, concurrent_cap, user_revoked, admin, organization_membership_ended, admin_password_reset, password_reset, …)."
+        help: "Pourquoi la session a été révoquée (idle_timeout, absolute_max, concurrent_cap, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, …)."
       },
       sso_provider_id: {
         label: "Fournisseur SSO",
@@ -1388,9 +1388,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "Motif de la révocation",
-        help: "Motif de la révocation de la clé, lorsqu'il détermine qui peut la restaurer. Réinitialisation du mot de passe par un administrateur : seul un administrateur de la plateforme peut restaurer la clé. Fin de l'appartenance à l'organisation : le propriétaire a quitté l'organisation et personne ne peut restaurer la clé ; un membre en crée une nouvelle. Suspendue par un administrateur : un administrateur de la plateforme a révoqué une clé qui ne lui appartient pas, et seul un administrateur de la plateforme peut la restaurer. Désactivée par l'annuaire : l'annuaire de l'organisation (SCIM) a désactivé ou supprimé le propriétaire, et personne ne peut restaurer la clé, même après la réactivation du propriétaire ; le propriétaire en crée une nouvelle. Effacé lorsque la clé est restaurée. Vide pour une clé que son propriétaire a révoquée depuis la liste Clés API.",
+        help: "Motif de la révocation de la clé, lorsqu'il détermine qui peut la restaurer. Réinitialisation du mot de passe par un administrateur : seul un administrateur de la plateforme peut restaurer la clé. Seed de développement retiré : un serveur hors du mode développement a retiré la clé, car son propriétaire avait encore le mot de passe du seed de développement, et seul un administrateur de la plateforme peut la restaurer. Fin de l'appartenance à l'organisation : le propriétaire a quitté l'organisation et personne ne peut restaurer la clé ; un membre en crée une nouvelle. Suspendue par un administrateur : un administrateur de la plateforme a révoqué une clé qui ne lui appartient pas, et seul un administrateur de la plateforme peut la restaurer. Désactivée par l'annuaire : l'annuaire de l'organisation (SCIM) a désactivé ou supprimé le propriétaire, et personne ne peut restaurer la clé, même après la réactivation du propriétaire ; le propriétaire en crée une nouvelle. Effacé lorsque la clé est restaurée. Vide pour une clé que son propriétaire a révoquée depuis la liste Clés API.",
         options: {
           admin_password_reset: "Réinitialisation du mot de passe par un administrateur",
+          dev_seed_retired: "Seed de développement retiré",
           organization_membership_ended: "Fin de l'appartenance à l'organisation",
           administrator_suspended: "Suspendue par un administrateur",
           scim_deactivated: "Désactivée par l'annuaire"
