@@ -967,7 +967,7 @@ describe('[#30261] a view container cannot carry the declaration: the preview sa
  */
 describe('collapsing two overlay rows of one item keeps the body the item serves today', () => {
     const orders = [['the bound row stored first', 'bound'], ['the package-less row stored first', 'package-less']] as const;
-    const storeBoth = async (engine: ObjectQL, first: 'bound' | 'package-less', bound: () => Promise<unknown>, packageless: () => Promise<unknown>) => {
+    const storeBoth = async (first: 'bound' | 'package-less', bound: () => Promise<unknown>, packageless: () => Promise<unknown>) => {
         if (first === 'bound') { await bound(); await packageless(); } else { await packageless(); await bound(); }
     };
     const idsOf = (c: any, name: string) => ({
@@ -977,7 +977,7 @@ describe('collapsing two overlay rows of one item keeps the body the item serves
 
     it.each(orders)('%s: the served body stays the one served, at every read, and the other row is kept beside the pair', async (_label, first) => {
         const { engine, protocol, rows, rowOf } = await boot();
-        await storeBoth(engine, first,
+        await storeBoth(first,
             () => storeRow(engine, VIEW, 'showcase_task', EDITED_COLUMNS, BASE),
             () => storeRow(engine, VIEW, 'showcase_task', UNBOUND_COLUMNS));
         const before = await fiveReads(protocol);
@@ -1004,7 +1004,7 @@ describe('collapsing two overlay rows of one item keeps the body the item serves
 
     it.each(orders)('%s, the bound row one the ceremony leaves in place: the package-less row is kept too, and the served body is unchanged', async (_label, first) => {
         const { engine, protocol, rows } = await boot();
-        await storeBoth(engine, first,
+        await storeBoth(first,
             () => storeRow(engine, VIEW, 'showcase_task', EDITED_COLUMNS, BASE, 'active', { overrides: { package: OTHER } }),
             () => storeRow(engine, VIEW, 'showcase_task', UNBOUND_COLUMNS));
         const before = await fiveReads(protocol);
@@ -1056,7 +1056,7 @@ describe('collapsing two overlay rows of one item keeps the body the item serves
                 objects: [objectOf(FORM_OBJECT, ['title'])],
                 views: [{ object: FORM_OBJECT, formViews: { contact: formBody(true, 'Shipped') } }],
             } as any);
-            await storeBoth(engine, first,
+            await storeBoth(first,
                 () => storeForm(engine, boundOpen, 'Bound', FORM_BASE),
                 () => storeForm(engine, packagelessOpen, 'Package-less', null));
             const before = await served(protocol);
