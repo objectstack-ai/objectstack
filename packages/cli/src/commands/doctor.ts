@@ -7,6 +7,7 @@ import dotenvFlow from 'dotenv-flow';
 import fs from 'fs';
 import path from 'path';
 import { normalizeStackInput } from '@objectstack/spec';
+import { platformReservedMarkerRefusal } from '@objectstack/metadata-protocol';
 import { referenceCarrierOf } from '@objectstack/spec/data';
 import { printHeader, printSuccess, printWarning, printError, printStep, printInfo } from '../utils/format.js';
 import { loadConfig, configExists } from '../utils/config.js';
@@ -2008,6 +2009,42 @@ export function installedPackageLedgerDirAuthorityMissingCheck(received: unknown
  * what is wrong. #4801 / cloud#1020 are about those two faces disagreeing;
  * before #5429 they did.
  */
+/**
+ * [#40601] The at-rest half of the platform-marker reservation.
+ *
+ * The install doors refuse a package that declares a platform-reserved
+ * namespace ("base", "system", "sys"), `scope: 'system'` or an id under
+ * `com.objectstack.`. A package installed through this environment's ledger
+ * before that refusal existed keeps loading — refusing it at boot would drop
+ * an installed app — so it is reported here instead, one warning row per
+ * package, naming its markers and the remedy. Reads the same ledger entries
+ * the other `Installed packages` rows read; nothing is read twice.
+ */
+export function installedPackageReservedMarkerChecks(entries: readonly any[]): HealthCheckResult[] {
+  const out: HealthCheckResult[] = [];
+  for (const entry of entries) {
+    const body = entry?.manifest;
+    const manifest = body && typeof body === 'object' && body.manifest && typeof body.manifest === 'object'
+      ? body.manifest
+      : body;
+    const id = typeof entry?.manifestId === 'string' ? entry.manifestId : entry?.packageId;
+    const refusal = platformReservedMarkerRefusal(manifest, typeof id === 'string' ? { packageId: id } : {});
+    if (refusal === undefined) continue;
+    const named = refusal.details.markers.map((f) => `${f.marker} '${f.value}'`).join(', ');
+    out.push({
+      name: LEDGER_ROW_NAME,
+      status: 'warning',
+      message: `Installed package '${id ?? '(no id)'}' declares a platform-reserved marker (${named})`,
+      fix:
+        'Namespace "base"/"system"/"sys", scope \'system\' and ids under \'com.objectstack.\' are the platform\'s own,\n'
+        + '      and readers take a package carrying one for a platform package. The install doors refuse\n'
+        + '      such a package now; this one was installed before that and still loads. Rebuild it with a\n'
+        + '      namespace, scope and id of its own, uninstall this copy, and install the rebuilt one.',
+    });
+  }
+  return out;
+}
+
 export function installedPackageLedgerChecks(
   reading: InstalledPackageLedgerReading,
 ): HealthCheckResult[] {
@@ -2441,6 +2478,7 @@ export default class Doctor extends Command {
     // being read a second time, which is what keeps one bad ledger to one row.
     const ledgerReading = await readInstalledPackageEntries(cwd, dotenvReading);
     results.push(...installedPackageLedgerChecks(ledgerReading));
+    results.push(...installedPackageReservedMarkerChecks(ledgerReading.entries));
 
     // Display environment results
     let hasErrors = false;

@@ -401,6 +401,13 @@ export { shadowedStoredRowsOf } from './stored-flow-slot.js';
 // instead of keeping a second copy of the requested-posture rule.
 export { unmanagedInstallPostureRefusal } from './package-unmanaged-install.js';
 
+// [#40601] The refusal of a package that declares a platform-reserved marker
+// (namespace "base"/"system"/"sys", `scope: 'system'`, an id under
+// `com.objectstack.`), exported so every door an author's package arrives
+// through — `POST /api/v1/packages`, install-local, `os package publish` — and
+// `os doctor`'s at-rest row ask one predicate instead of keeping copies.
+export { platformReservedMarkerRefusal } from './platform-reserved-markers.js';
+
 // [ADR-0146 D3] The pair-shaped-id predicate: an install of `<base>.custom`
 // must carry the explicit pair namespace and the dependency on the base. The
 // install primitive and the duplicate ask it; exported so `POST /packages`

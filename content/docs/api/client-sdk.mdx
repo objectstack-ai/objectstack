@@ -374,14 +374,14 @@ console.log(explained.sql, explained.params);           // { sql, params }
 ```typescript
 const packages = await client.packages.list();
 await client.packages.install({
-  id: 'com.objectstack.plugin-auth',
-  type: 'plugin',
-  name: 'Auth Plugin',
+  id: 'com.acme.helpdesk',
+  type: 'app',
+  name: 'Helpdesk',
   version: '1.0.0',
 });
-await client.packages.enable('com.objectstack.plugin-auth');
-await client.packages.disable('com.objectstack.plugin-auth');
-await client.packages.uninstall('com.objectstack.plugin-auth');
+await client.packages.enable('com.acme.helpdesk');
+await client.packages.disable('com.acme.helpdesk');
+await client.packages.uninstall('com.acme.helpdesk');
 ```
 
 ### Additional Namespaces

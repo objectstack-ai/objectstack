@@ -600,6 +600,16 @@ export const ERROR_CODE_LEDGER = {
     // tools' coded result. Second EMITTER of the code `@objectstack/rest`
     // registers: provenance, not identity.
     'FIELD_VISIBILITY_UNRESOLVED',
+    // [#40601] 400 on `POST /api/v1/packages` (`domains/packages.ts`): the
+    // body's manifest declares a platform-reserved marker (a namespace
+    // `ManifestSchema.namespace` reserves, or an id under `com.objectstack.`),
+    // named in `details.marker` / `details.markers`, from
+    // `platformReservedMarkerRefusal` (`@objectstack/metadata-protocol`). The
+    // same code the local marketplace install (`@objectstack/cloud-connection`)
+    // answers for the same refusal. Not a VALIDATION_ERROR: the manifest is
+    // well formed; the door refuses whose identity it claims. Provenance, not
+    // identity.
+    'INVALID_REQUEST',
   ],
   '@objectstack/service-storage': [
     'ATTACHMENT_DELETE_DENIED',

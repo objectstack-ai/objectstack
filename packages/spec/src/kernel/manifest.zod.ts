@@ -491,6 +491,13 @@ export const ManifestSchema = strictObject({
    * ⛔ `manifest.namespace` is NOT an id: it admits underscores and carries no
    * dot, so it fails this rule by construction.
    *
+   * Ids under `com.objectstack.` are the platform's own packages', which load
+   * with the runtime. An author's package that takes one is refused at every
+   * door it arrives through — `POST /api/v1/packages`, the marketplace
+   * install-local door, `os package publish` — and an installed one is
+   * reported by `os doctor` (`platformReservedMarkerRefusal`,
+   * `@objectstack/metadata-protocol`).
+   *
    * Both examples below are held against the pattern by `manifest.test.ts` via
    * {@link MANIFEST_ID_EXAMPLES}.
    *
@@ -531,7 +538,9 @@ export const ManifestSchema = strictObject({
    * - 2-20 characters, starting with a lowercase letter; lowercase letters,
    *   digits, and underscores only (`1leave` and `_leave` are refused).
    * - Must be unique within a running instance.
-   * - Platform-reserved namespaces: "base", "system", "sys".
+   * - Platform-reserved namespaces: "base", "system", "sys". An author's
+   *   package declaring one is refused at install and publish, like the
+   *   `com.objectstack.` id prefix and `scope: 'system'` (see `id`).
    * - Object names starting with `sys_` are reserved for the platform
    *   and exempt from the namespace-prefix check (apps may reference
    *   them but never define them).
@@ -602,6 +611,8 @@ export const ManifestSchema = strictObject({
    * - `cloud`:   Control-plane exclusive (tenant management, credentials, package registry…).
    *              Never registered into a project kernel; accessible only via `/api/v1/cloud/*`.
    * - `system`:  Cross-project shared identity (user, org, role, i18n…).
+   *              The platform's own packages only: an author's package
+   *              declaring it is refused at install and publish (see `id`).
    *              In a project kernel, objects are transparently proxied to the control-plane DB
    *              with an automatic `organization_id` filter for org-scoped tables.
    *              Packages with this scope should also set `defaultDatasource: 'cloud'`.
