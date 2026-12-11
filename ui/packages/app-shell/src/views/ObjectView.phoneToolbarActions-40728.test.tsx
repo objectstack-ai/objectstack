@@ -28,6 +28,9 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 // The page's draft bar reaches `import('@objectstack/lint')` inside a function;
 // its first load is paid here, at collection, not in a clocked case.
 import '@objectstack/lint';
+// The metadata admin's tool-binding fields reach `import('@objectstack/metadata-core')`
+// inside a function; its first load is paid here, at collection, too.
+import '@objectstack/metadata-core';
 
 /** Controllable principal verdict, keyed by action (`can()` is permissive by default). */
 const principal: Record<string, boolean> = {};
