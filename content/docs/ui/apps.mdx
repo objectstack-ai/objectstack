@@ -103,15 +103,18 @@ Three optional target fields refine where the entry lands. They are **mutually e
 A fourth optional field composes with any **list** landing (`viewName`,
 `filters`, or the default view) instead of choosing one:
 
-- `runAction` — deep-link auto-run ("navigate = run action"): after the entry
-  lands on the object's list surface, the shell runs this declared action once
-  (e.g. the create dialog is already open on arrival). The name must resolve to
-  an action defined in the stack — `defineStack` and lint reject a reference to
-  nothing — and it cannot be combined with `recordId` (a record detail has no
-  list toolbar to auto-run). The console shell consumes the declared slot: the
-  navigation renderer encodes it onto the list href and the shell runs it once
-  on arrival, through the ordinary execute path — so param dialogs, confirms
-  and entitlement gates all still apply.
+- `runAction` — deep-link open ("navigate = open action"): after the entry
+  lands on the object's list surface, the shell opens the action's dialog or
+  confirmation on arrival (e.g. the create dialog is already open). The person
+  still fills in the dialog or confirms, and cancelling runs nothing. An action
+  with no params and no `confirmText` opens nothing and is not run: an address
+  opens a dialog or a confirmation, it never runs an action directly. The name
+  must resolve to an action defined in the stack — `defineStack` and lint
+  reject a reference to nothing — and it cannot be combined with `recordId` (a
+  record detail has no list toolbar to open it from). The console shell
+  consumes the declared slot: the navigation renderer encodes it onto the list
+  href and the shell opens it once on arrival, through the ordinary execute
+  path — so param dialogs, confirms and entitlement gates all still apply.
 
 ```typescript
 { id: 'nav_envs', type: 'object', label: 'Environments', objectName: 'sys_environment',

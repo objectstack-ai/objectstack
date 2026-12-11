@@ -6982,8 +6982,17 @@ export function selfTest({ tier = 'full' } = {}) {
   // i18n gate's own self-test says it (its `staleForDetail` fallback exists for
   // exactly this). Ablating the entry now reddens these three and nothing else.
   const formKindLine = formHit[0] ?? '';
-  t('the measured incident paths now emit the metadata-form section', formHit.length === 2 && formKindLine.includes('metadata form module'));
+  t('the measured incident paths now emit the metadata-form section', formHit.length === 3 && formKindLine.includes('metadata form module'));
   t('that section names check:i18n exactly, runnably', formHit.some((l) => l.includes('- pnpm check:i18n   —')));
+  // #38122: the same section names the lint test that pins the predicates the shipped forms carry. A form module
+  // that adds a predicate moved its counts, and only a hand amendment of the claim ran it before CI did.
+  const FORM_LINT = 'pnpm --filter @objectstack/lint exec vitest run src/validate-predicate-path-refs.test.ts';
+  // A resolver with `derive`'s shape: a family by its `pnpm` spelling, a CI-job gate by its own name.
+  const formResolved = (name, gate = null) => (gate?.ciJob ? name : `pnpm ${name}`);
+  const formLintHit = changeKindLines(['packages/spec/src/data/object.metadata-form.ts'], formResolved, i18nRows);
+  t('#38122: that section names the predicate-path lint test, runnably, anchored on the delimiter', formLintHit.some((l) => l.includes(`- ${FORM_LINT}   —`)));
+  t('#38122: a single form module alone derives it into the runnable union', commandsFor({ kindGroups: changeKindGates(['packages/spec/src/ai/agent.metadata-form.ts'], formResolved) }).includes(FORM_LINT));
+  t('#38122: …and a spec schema next door to a form does not', !changeKindLines(['packages/spec/src/data/filter.zod.ts'], resolved).some((l) => l.includes('validate-predicate-path-refs')));
   t('and it names both incident paths, not just the first', formKindLine.includes('object.metadata-form.ts') && formKindLine.includes('field.metadata-form.ts'));
   // The over-trigger direction, which the card demanded in its own right: a spec
   // change that touches no form must NOT be pushed into this gate. Both a schema

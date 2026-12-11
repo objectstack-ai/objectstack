@@ -95,6 +95,10 @@ import {
   toDateInputValue,
   toDisplayDate,
   resolveAffordance,
+  readWithheldFieldNames,
+  refersToWithheldField,
+  withoutWithheldFilterFields,
+  withoutWithheldSort,
   type SchemaLike,
 } from '@object-ui/core';
 
@@ -985,9 +989,13 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
           const expand = !perms?.isLoaded
             ? expandable
             : expandable.filter((f) => perms.checkField(objectName, f, 'read'));
+          // objectstack#34989 — a comparison or sort entry on a field a disabled
+          // package withholds is left out: the data door refuses the name
+          // (`400 INVALID_FIELD` / `INVALID_SORT`) and with it the calendar.
+          const withheld = readWithheldFieldNames(objectSchema);
           const result = await dataSource.find(objectName, {
-            $filter: queryFilter,
-            $orderby: convertSortToQueryParams(schema.sort),
+            $filter: withoutWithheldFilterFields(queryFilter, withheld),
+            $orderby: convertSortToQueryParams(withoutWithheldSort(schema.sort, withheld)),
             // The platform ceiling (objectui#7210, ruling a′). A calendar
             // still fetches the whole FILTERED set — it cannot lay out a month
             // from a page whose rows all fall in one week — but the fetch now
@@ -1064,13 +1072,22 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
       anchorSeededRef.current = true;
       return;
     }
+    // objectstack#34989 — a start field a disabled package withholds cannot be
+    // read, ordered or bounded (`400 INVALID_FIELD`): there is no record to
+    // anchor on, so the calendar opens on today, as it does for no answer. The
+    // view's filter goes without its comparisons on a withheld field.
+    const withheld = readWithheldFieldNames(objectSchema);
+    if (refersToWithheldField(anchorStartField, withheld)) {
+      anchorSeededRef.current = true;
+      return;
+    }
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
     const declaredType = (objectSchema?.fields as Record<string, any> | undefined)?.[anchorStartField]?.type;
     const params = recordAnchorQuery(
       initialDateAnchor,
       anchorStartField,
-      queryFilter,
+      withoutWithheldFilterFields(queryFilter, withheld),
       toStoredDateValue(startOfToday, declaredType, undefined),
     );
     let live = true;

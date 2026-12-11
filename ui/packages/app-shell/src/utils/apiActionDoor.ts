@@ -238,15 +238,67 @@ function safeFilename(name: string): string {
 }
 
 /**
+ * The parameters of a `Content-Disposition` value (RFC 6266 section 4.1), by
+ * lower-cased name, read left to right: each is `name=value`, where the value
+ * is a token or a quoted string (RFC 9110 section 5.6.4, a backslash escaping
+ * the next character). A `;` or a `name=` inside a quoted string is part of
+ * that string, never a parameter of its own. A parameter named twice keeps its
+ * first value; a piece with no `=` is skipped.
+ */
+function dispositionParameters(disposition: string): Map<string, string> {
+  const params = new Map<string, string>();
+  const length = disposition.length;
+  // The disposition type is a token: it holds no quote, so its end is the first `;`.
+  let i = disposition.indexOf(';');
+  if (i < 0) return params;
+  while (i < length) {
+    // At a `;` (or past the end): step over it and the whitespace after it.
+    i++;
+    while (i < length && /\s/.test(disposition[i])) i++;
+    let nameEnd = i;
+    while (nameEnd < length && disposition[nameEnd] !== '=' && disposition[nameEnd] !== ';') nameEnd++;
+    const name = disposition.slice(i, nameEnd).trim().toLowerCase();
+    i = nameEnd;
+    if (i >= length || disposition[i] === ';') continue;
+    i++; // the `=`
+    while (i < length && /\s/.test(disposition[i])) i++;
+    let value: string;
+    if (disposition[i] === '"') {
+      value = '';
+      i++;
+      while (i < length && disposition[i] !== '"') {
+        if (disposition[i] === '\\' && i + 1 < length) i++;
+        value += disposition[i];
+        i++;
+      }
+      i++; // the closing quote
+      // Anything between the closing quote and the next `;` is not part of the value.
+      while (i < length && disposition[i] !== ';') i++;
+    } else {
+      let end = i;
+      while (end < length && disposition[end] !== ';') end++;
+      value = disposition.slice(i, end).trim();
+      i = end;
+    }
+    if (name !== '' && !params.has(name)) params.set(name, value);
+  }
+  return params;
+}
+
+/**
  * The filename a `Content-Disposition` value names: its RFC 5987
  * `filename*` (`charset'language'percent-encoded`, UTF-8 decoded), else its
- * plain `filename` (quoted or a token), else `download`.
+ * plain `filename` (quoted or a token), else `download`. The value is read as
+ * RFC 6266 parameters ({@link dispositionParameters}), so a quoted `filename`
+ * that itself holds `; filename*=` names its own text and never a second
+ * parameter.
  */
 export function attachmentFilename(disposition: string | null | undefined): string {
   if (typeof disposition !== 'string') return FALLBACK_FILENAME;
-  const extended = /(?:^|;)\s*filename\*\s*=\s*("?)([^";]*)\1/i.exec(disposition);
-  if (extended) {
-    const parts = extended[2].trim().split("'");
+  const params = dispositionParameters(disposition);
+  const extended = params.get('filename*');
+  if (extended !== undefined) {
+    const parts = extended.trim().split("'");
     if (parts.length === 3) {
       try {
         const decoded = decodeURIComponent(parts[2]);
@@ -256,11 +308,8 @@ export function attachmentFilename(disposition: string | null | undefined): stri
       }
     }
   }
-  const plain = /(?:^|;)\s*filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;]*))/i.exec(disposition);
-  if (plain) {
-    const value = plain[1] !== undefined ? plain[1].replace(/\\(.)/g, '$1') : (plain[2] ?? '').trim();
-    if (value.trim() !== '') return safeFilename(value);
-  }
+  const plain = params.get('filename');
+  if (plain !== undefined && plain.trim() !== '') return safeFilename(plain);
   return FALLBACK_FILENAME;
 }
 

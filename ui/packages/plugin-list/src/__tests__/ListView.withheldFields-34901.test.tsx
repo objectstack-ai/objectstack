@@ -46,6 +46,7 @@ function servedDefinition(packageOff: boolean) {
   const fields: Record<string, unknown> = {
     name: { type: 'text', label: 'Name' },
     amount: { type: 'number', label: 'Amount' },
+    spent_on: { type: 'date', label: 'Spent on' },
   };
   if (!packageOff) fields[WITHHELD] = { type: 'text', label: 'Project' };
   const def: Record<string, unknown> = { name: OBJECT, label: 'Expense', fields };
@@ -197,5 +198,82 @@ describe('ListView over a field a disabled package withholds (objectstack#34901)
     expect(JSON.stringify(ds.find.mock.calls.at(-1)![1].$orderby ?? ds.find.mock.calls.at(-1)![1].sort)).toContain(WITHHELD);
     expect(screen.queryByTestId('list-withheld-fields-notice')).not.toBeInTheDocument();
     expect(onSortChange, 'nothing was written to bring it back').not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * objectstack#34989 — the other drawn kinds' own bindings. A hosted calendar
+ * windows its fetch on its date bindings, so a withheld one used to put the
+ * name in `$filter` and fail the whole list `400 INVALID_FIELD`; a kanban lane
+ * field drew every card in Uncategorized with nothing saying why. The two
+ * renderers are stubbed: what is under test is what the list asks for and
+ * says.
+ */
+describe('ListView view-type bindings on a field a disabled package withholds (objectstack#34989)', () => {
+  const stubbed = ['object-calendar', 'object-kanban'] as const;
+  const previous = new Map<string, any>();
+  beforeAll(() => {
+    for (const type of stubbed) {
+      previous.set(type, ComponentRegistry.get(type));
+      ComponentRegistry.register(type, () => <div data-testid={`${type}-stub`} />);
+    }
+  });
+  afterAll(() => {
+    for (const type of stubbed) {
+      const prev = previous.get(type);
+      if (prev) ComponentRegistry.register(type, prev);
+      else ComponentRegistry.unregister(type);
+    }
+  });
+
+  const calendarView = (calendar: Record<string, unknown>) => viewSchema({
+    viewType: 'calendar',
+    columns: ['name', 'amount'],
+    sort: undefined,
+    searchableFields: undefined,
+    filter: [['amount', '>', 1]],
+    calendar,
+  });
+
+  it('a withheld start field: the calendar fetch carries no window on it, nothing is refused, and the line names it', async () => {
+    const ds = makeDataSource({ packageOff: true });
+    renderList(ds, calendarView({ startDateField: WITHHELD, titleField: 'name' }));
+    await waitFor(() => expect(ds.find).toHaveBeenCalled());
+    await screen.findByTestId('list-withheld-fields-notice');
+    expect(everyRequest(ds)).not.toContain(WITHHELD);
+    // Positive control: the view's own filter still reaches the read.
+    expect(JSON.stringify(ds.find.mock.calls.at(-1)![1].$filter)).toContain('amount');
+    expect(screen.getByTestId('list-withheld-fields-notice')).toHaveTextContent(WITHHELD);
+  });
+
+  it('a withheld end field: the window is on the start field alone', async () => {
+    const ds = makeDataSource({ packageOff: true });
+    renderList(ds, calendarView({ startDateField: 'spent_on', endDateField: WITHHELD, titleField: 'name' }));
+    await waitFor(() => expect(JSON.stringify(ds.find.mock.calls.at(-1)?.[1]?.$filter ?? null)).toContain('spent_on'));
+    expect(everyRequest(ds)).not.toContain(WITHHELD);
+    expect(screen.getByTestId('list-withheld-fields-notice')).toHaveTextContent(WITHHELD);
+  });
+
+  it('control: with the package on, the window names both bindings and no line is drawn', async () => {
+    const ds = makeDataSource({ packageOff: false });
+    renderList(ds, calendarView({ startDateField: 'spent_on', endDateField: WITHHELD, titleField: 'name' }));
+    await waitFor(() => expect(JSON.stringify(ds.find.mock.calls.at(-1)?.[1]?.$filter ?? null)).toContain(WITHHELD));
+    expect(screen.queryByTestId('list-withheld-fields-notice')).not.toBeInTheDocument();
+  });
+
+  it('a withheld kanban lane field: the line names it, and no request carries it', async () => {
+    const ds = makeDataSource({ packageOff: true });
+    renderList(ds, viewSchema({
+      viewType: 'kanban',
+      columns: ['name', 'amount'],
+      sort: undefined,
+      searchableFields: undefined,
+      filter: undefined,
+      kanban: { groupByField: WITHHELD },
+    }));
+    await waitFor(() => expect(ds.find).toHaveBeenCalled());
+    await screen.findByTestId('list-withheld-fields-notice');
+    expect(screen.getByTestId('list-withheld-fields-notice')).toHaveTextContent(WITHHELD);
+    expect(everyRequest(ds)).not.toContain(WITHHELD);
   });
 });
