@@ -501,6 +501,50 @@ function recordCurrencySiblingCodeError(
     + `${siblingCodeFieldCandidates(fields)}.`;
 }
 
+/**
+ * [ADR-0144 D2, amended] (e) The refusal of a record-mode amount `field` of
+ * `object` whose TWO-segment `currencyField` `pointer` starts at a segment 1
+ * (`via`) that is no `master_detail` field of `fields` (the object as served):
+ * one it does not hold, the amount itself, or a `lookup` or any other type.
+ * `undefined` when segment 1 is a `master_detail`, which (a) judges. The
+ * served-object twin of `ObjectSchema`'s path refusal
+ * (`refuseDishonestRecordCurrencyPath`, `object.zod.ts`), saying what it says
+ * in this door's spelling; an extension's pointer may start at a field only
+ * its owner or another extension declares, so `ObjectExtensionSchema` leaves
+ * it to this door, which reads the object as served.
+ */
+function recordCurrencyPathViaError(
+  object: string,
+  field: string,
+  pointer: string,
+  via: string,
+  code: string,
+  fields: Record<string, unknown>,
+): string | undefined {
+  const viaDef = via !== field && Object.prototype.hasOwnProperty.call(fields, via) ? fields[via] : undefined;
+  const viaType = viaDef !== null && typeof viaDef === 'object' ? (viaDef as { type?: unknown }).type : undefined;
+  if (viaType === 'master_detail') return undefined;
+  const where = `Object '${object}' field '${field}' currencyConfig.currencyField`;
+  const masters = Object.keys(fields).filter((k) => k !== field
+    && (fields[k] as { type?: unknown } | null)?.type === 'master_detail');
+  const remedy = `A currencyField path starts at a master_detail field of '${object}', whose parent holds the code — `
+    + (masters.length > 0
+      ? `candidates: ${masters.map((m) => `'${m}.${code}'`).join(', ')}.`
+      : `'${object}' has none as it is served; a child follows a parent only through a master_detail field. To read `
+        + `a code '${object}' holds, name that field in one segment — ${siblingCodeFieldCandidates(fields)}.`);
+  const consequence = 'so the amount follows no parent and every write of it would be refused.';
+  if (viaDef === null || typeof viaDef !== 'object') {
+    return `${where}: '${pointer}' starts at '${via}', which names no other field of '${object}' as it is served `
+      + `(its own fields and every enabled extension's), ${consequence} ${remedy}`;
+  }
+  return `${where}: '${pointer}' starts at '${via}', a '${String(viaType)}' field of '${object}', ${consequence} `
+    + (viaType === 'lookup'
+      ? 'Only a master_detail carries a child to its parent\'s currency: a lookup may be blank, and the amount would '
+        + `then have no currency. Make '${via}' a master_detail field, or give '${object}' its own code field. `
+      : '')
+    + remedy;
+}
+
 /** A `summary` field declaring `currencyConfig.currencyMode: 'record'`. */
 function declaresRecordCurrency(def: unknown): boolean {
   const config = (def as { currencyConfig?: unknown } | null)?.currencyConfig;
@@ -555,6 +599,16 @@ export interface RecordCurrencyFollowRegistryView {
  *   of any of the object's layers. Every write of such an amount is
  *   otherwise refused `ERR_CURRENCY_CODE_REQUIRED`, prescribing a field no
  *   write can fill;
+ * - (e) a record-mode amount whose `currencyField` is TWO segments and whose
+ *   segment 1 is no `master_detail` field of the object as served: a field
+ *   it does not hold, or a `lookup` or any other type
+ *   ({@link recordCurrencyPathViaError}). `ObjectSchema` refuses it on an
+ *   object body; an extension's segment 1 may be a field only its owner or
+ *   another extension declares, so it is judged here, as (b) is, at the
+ *   registration of any of the object's layers. (a) reads only a pointer
+ *   whose segment 1 is a `master_detail`, and (b) only a one-segment one.
+ *   Every write of such an amount is otherwise refused
+ *   `ERR_CURRENCY_CODE_REQUIRED`, prescribing a parent no write can name;
  * - (c) a `summary` declaring `currencyMode: 'record'` that rolls up `sum` /
  *   `avg` / `min` / `max` of a child field following no record's currency (a
  *   `fixed` amount, a `dynamic` one, a plain number). Judged at the parent's
@@ -642,7 +696,7 @@ export function recordCurrencyFollowRefusal(
  * well as the pointer: a run that re-points the pair's master_detail onto
  * another parent makes a new pair, so it is that run's to answer for.
  */
-function followPairKey(kind: 'follow' | 'sibling' | 'rollup' | 'dynamic', object: string, field: string, target: string): string {
+function followPairKey(kind: 'follow' | 'sibling' | 'via' | 'rollup' | 'dynamic', object: string, field: string, target: string): string {
   return `${kind}\u0000${object}\u0000${field}\u0000${target}`;
 }
 
@@ -734,6 +788,25 @@ function* followRefusalsOf(
     // so an owner's author learns whose field the change leaves without a code.
     const extendedBy = view.extensionPackageOf(name, field);
     yield [followPairKey('sibling', name, field, pointer), new RecordCurrencyFollowRefusedError(
+      name,
+      field,
+      extendedBy === undefined ? message : `${message} '${name}.${field}' is added to '${name}' by package '${extendedBy}'.`,
+    )];
+  }
+
+  // (e) within the object: its two-segment pointers whose segment 1 is no
+  // master_detail of the object as served, which (a) skips and (b) never reads.
+  for (const [field, def] of Object.entries(own)) {
+    const pointer = recordCurrencyFieldOf(def);
+    const path = pointer === undefined ? undefined : recordCurrencyPathOf(pointer, own);
+    if (pointer === undefined || !path || path.master !== undefined) continue;
+    const message = recordCurrencyPathViaError(name, field, pointer, path.via, path.code, own);
+    if (message === undefined) continue;
+    // As (b) names it: an amount an extension adds is named with its package,
+    // so an owner whose change leaves segment 1 no master_detail learns whose
+    // field it breaks.
+    const extendedBy = view.extensionPackageOf(name, field);
+    yield [followPairKey('via', name, field, pointer), new RecordCurrencyFollowRefusedError(
       name,
       field,
       extendedBy === undefined ? message : `${message} '${name}.${field}' is added to '${name}' by package '${extendedBy}'.`,
