@@ -516,6 +516,13 @@ const FLOW_CALLS: Record<string, FlowClassified> = {
     kind: 'validator',
     why: "the slot's envelope: the tool parses the same schema first and never asks the gate about a refused one",
   },
+  // [#39598 N1] Grades the shared validator's date findings on a non-start
+  // node's inert `config.condition`, a slot the entry is never asked about
+  // (its probe is the start gate, a `decision` branch and an edge).
+  gradeInertDateVerdicts: {
+    kind: 'plumbing',
+    why: "regrades the shared validator's date findings to a warning on an inert node condition, which no executor reads",
+  },
   predicateSlotRefusal: {
     kind: 'validator',
     why: "a declared predicate slot's shape: the tool is handed a string, which that check admits",
@@ -524,13 +531,6 @@ const FLOW_CALLS: Record<string, FlowClassified> = {
   checkDeclaredPredicate: { kind: 'plumbing', why: "a `decision` branch's helper, the second region" },
   withAttachedBlocks: { kind: 'plumbing', why: 'the field list handed to the shared validator' },
   isBareReferenceToAny: { kind: 'plumbing', why: "filters the shared validator's findings on a field-rule slot" },
-  // [#39598 N1] Grades the shared validator's date findings on a non-start
-  // node's inert `config.condition`, a slot the entry is never asked about
-  // (its probe is the start gate, a `decision` branch and an edge).
-  gradeInertDateVerdicts: {
-    kind: 'plumbing',
-    why: "regrades the shared validator's date findings to a warning on an inert node condition, which no executor reads",
-  },
   // [#35356] ADR-0157 D4: a working-day call where no calendar is loaded.
   refuseWorkingDayElsewhere: {
     kind: 'pass',
