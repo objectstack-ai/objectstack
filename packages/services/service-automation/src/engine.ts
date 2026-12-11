@@ -211,7 +211,6 @@ import { RunModule } from './engine-run.js';
 // [#38905 item 5] Suspensions and resume own their state; the engine delegates to them.
 import { SuspensionModule } from './engine-suspension.js';
 import { EngineCollaborators } from './engine-collaborators.js';
-import { bindAdvancingRuns } from './advancing-run-registry.js';
 import { FlowEvaluation } from './engine-evaluation.js';
 // [#38905 item 7] Enablement and the activation ledger own their state; the engine delegates to them.
 import { EnablementModule } from './engine-enablement.js';
@@ -336,10 +335,7 @@ export class AutomationEngine implements IAutomationService {
     }
 
     constructor(logger: Logger, store?: SuspendedRunStore, options?: AutomationEngineOptions) {
-        this.collaborators = new EngineCollaborators(logger);
-        // [#40798] So the host can share this engine's advancing marks
-        // (`shareAdvancingRuns`) without a public member on the engine.
-        bindAdvancingRuns(this, this.collaborators.advancingRuns);
+        this.collaborators = new EngineCollaborators(logger, this);
         this.slots = new FlowSlotsModule(
             this.collaborators,
             () => this.flows,

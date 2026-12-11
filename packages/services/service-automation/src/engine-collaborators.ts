@@ -35,7 +35,7 @@ import type {
     FlowRecordExpander,
 } from './engine-extension-contracts.js';
 import type { RefusalI18nService } from './engine-signals.js';
-import { AdvancingRuns } from './advancing-run-registry.js';
+import { AdvancingRuns, bindAdvancingRuns } from './advancing-run-registry.js';
 
 /** The logger and the late-set readers of one `AutomationEngine`. */
 export class EngineCollaborators {
@@ -78,8 +78,14 @@ export class EngineCollaborators {
      */
     readonly advancingRuns: AdvancingRuns;
 
-    /** @param logger the engine's logger, fixed for the engine's lifetime. */
-    constructor(readonly logger: Logger) {
+    /**
+     * @param logger the engine's logger, fixed for the engine's lifetime.
+     * @param engine the engine these are for: [#40798] bound to its advancing
+     *   marks, so the host can share them (`shareAdvancingRuns`) without a
+     *   public member on the engine.
+     */
+    constructor(readonly logger: Logger, engine?: object) {
         this.advancingRuns = new AdvancingRuns(logger);
+        if (engine) bindAdvancingRuns(engine, this.advancingRuns);
     }
 }
