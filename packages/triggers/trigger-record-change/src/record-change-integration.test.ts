@@ -1363,7 +1363,7 @@ describe('a record-change run keeps the guest origin of the write that fired it'
     await kernel.use(new AutomationServicePlugin());
     await kernel.use(new RecordChangeTriggerPlugin());
     await kernel.bootstrap();
-    const ql = kernel.getService('objectql') as any;
+    const ql = kernel.getService<TestObjectQLEngine>('objectql');
     const automation = kernel.getService<AutomationEngine>('automation');
 
     await attachSqlite(ql);
