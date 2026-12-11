@@ -12,7 +12,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   declaredShareLinkFieldShape, readShareLinkFieldShape, shapeSharedRecord, shareLinkOwnerOf,
-  SHARE_LINK_HOLDER_CONTEXT, type ShareLinkShapeSecurity,
+  type ShareLinkShapeSecurity,
 } from './share-link-field-shape.js';
 
 const SCHEMA = {
@@ -34,7 +34,7 @@ const OWNER = { userId: 'u1', permissions: ['owner_set'] };
 function service(over: { owner?: string[]; ownerReadsObject?: boolean } = {}): ShareLinkShapeSecurity {
   return {
     getReadableFields: async (_o, ctx) =>
-      ctx?.isSystem ? ALL : ctx === SHARE_LINK_HOLDER_CONTEXT ? ['id', 'title', 'phone', 'note', 'score'] : (over.owner ?? ALL),
+      ctx?.isSystem ? ALL : !ctx?.userId ? ['id', 'title', 'phone', 'note', 'score'] : (over.owner ?? ALL),
     getQueryableFields: async () => ['id', 'title', 'note', 'score'],
     canReadObject: async () => over.ownerReadsObject ?? true,
   };

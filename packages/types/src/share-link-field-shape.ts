@@ -62,11 +62,14 @@ export interface ShareLinkFieldShape {
 
 /**
  * The reader a share link's holder is shaped as: non-system, carrying no
- * principal, no position and no permission set.
+ * principal, no position and no permission set. A fresh object per ask, as a
+ * request's own context is, so nothing a reader records on one outlives it.
  */
-export const SHARE_LINK_HOLDER_CONTEXT: SecurityContext = Object.freeze({ isSystem: false, positions: [], permissions: [] });
+export function shareLinkHolderContext(): SecurityContext {
+  return { isSystem: false, positions: [], permissions: [] };
+}
 
-const SYSTEM_CONTEXT: SecurityContext = Object.freeze({ isSystem: true });
+const systemContext = (): SecurityContext => ({ isSystem: true });
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -167,15 +170,16 @@ export async function readShareLinkFieldShape(input: ShareLinkFieldShapeInput): 
     return shape;
   }
 
-  const universe = await security.getReadableFields(input.object, SYSTEM_CONTEXT);
-  const holder = await security.getReadableFields(input.object, SHARE_LINK_HOLDER_CONTEXT);
+  const universe = await security.getReadableFields(input.object, systemContext());
+  const holderContext = shareLinkHolderContext();
+  const holder = await security.getReadableFields(input.object, holderContext);
   if (!universe || !holder) {
     withholdComputed(fields, shape);
   } else {
     const served = new Set(holder);
     for (const name of universe) if (!served.has(name)) shape.withheld.add(name);
     const whole = typeof security.getQueryableFields === 'function'
-      ? await security.getQueryableFields(input.object, SHARE_LINK_HOLDER_CONTEXT)
+      ? await security.getQueryableFields(input.object, holderContext)
       : undefined;
     if (whole) {
       // Served but not whole is served masked; one whose rule this reading
