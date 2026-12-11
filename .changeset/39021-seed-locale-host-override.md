@@ -4,7 +4,7 @@
 
 feat(runtime): a host can choose the boot seed's locale with `OS_SEED_LOCALE`
 
-Clause-②: no
+Clause-②: yes (widening) — @objectstack/runtime reads a new host environment variable, OS_SEED_LOCALE (boot seed and dev hot-reload seeder only), and the exported describeSeedLocale also accepts the boot seed's answer; nothing is removed or renamed
 Metadata-protocol: none
 
 The first boot on an empty database seeds the `Seed.locale` datasets for the app's `i18n.defaultLocale`. A local or self-hosted Chinese demo of an app whose default is `en` therefore always started with the English sample data, and the only way round it was to change `defaultLocale`, which also changes every user's default interface language.
