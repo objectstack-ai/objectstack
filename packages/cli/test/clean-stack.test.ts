@@ -27,6 +27,11 @@ import Lint from '../src/commands/lint';
 import Validate from '../src/commands/validate';
 import { linkSpec } from './helpers/define-stack-fixture.js';
 import { CLEAN_STACK_NAMESPACES, cleanStack, cleanStackSource, type CleanStackNamespace } from './helpers/clean-stack.js';
+// Pay the dynamic `import()`s the validate reach makes at MODULE LOAD, not inside a clocked case
+// (`scripts/check-test-source-alias.mjs`, the clocked-window rule).
+import '@objectstack/objectql/core';
+import '@objectstack/plugin-security';
+import '@objectstack/spec/migrations';
 
 const CLI_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..');
 
