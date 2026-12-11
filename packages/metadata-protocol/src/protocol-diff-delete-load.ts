@@ -71,7 +71,7 @@ import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { disabledRowHoldersRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
 import { countedRowHolders, shippedByCountedPackage, soleEnabledRowHolder } from './protocol-enabled-holders.js';
-import { isPlatformRecordRow } from '@objectstack/metadata';
+import { PACKAGE_SLOTTED_STORE_TYPES, isPlatformRecordRow } from '@objectstack/metadata';
 import { sealedOverlayRowOf, type SealedOverlayRow } from './protocol-sealed-overlay-report.js';
 import { deleteTakesRepositoryPath, runsPackagedBaseRemovalDoor } from './protocol-packageless-removal-verdict.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
@@ -83,6 +83,25 @@ import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
  */
 function rowSlotOf(row: { package_id?: unknown }): string | null {
     return typeof row.package_id === 'string' && row.package_id !== '' ? row.package_id : null;
+}
+
+/**
+ * [#32692, ADR-0150 D4] Whether the boot hydration registers the stored row
+ * `(type, name)` bound to `packageId` into that package's own overlay slot,
+ * where the reads naming the package serve it: the row is bound to a package
+ * the registry counts among the name's enabled holders, on a type whose rows
+ * take their package's slot (the per-`(package, name)` store types, never a
+ * `flow`, whose name keeps one bare slot). Such a row is served, so the
+ * sealed-overlay census does not name it.
+ */
+function servedInOwnPackageSlot(host: Pick<ProtocolHost, 'engine'>, type: string, name: string, packageId: unknown): boolean {
+    const bound = boundPackageOf(packageId);
+    if (bound === undefined) return false;
+    const canonical = canonicalMetaType(type);
+    if (canonical === 'flow' || !PACKAGE_SLOTTED_STORE_TYPES.has(canonical)) return false;
+    const registry = (host.engine as { registry?: { packageScopedHoldersOf?(type: string, name: string, callerPackageId?: string | null): readonly string[] | undefined } } | undefined)?.registry;
+    if (typeof registry?.packageScopedHoldersOf !== 'function') return false;
+    return (registry.packageScopedHoldersOf(canonical, name, bound) ?? []).includes(bound);
 }
 
 export class ProtocolDiffDeleteLoadFacet {
@@ -1416,6 +1435,8 @@ export class ProtocolDiffDeleteLoadFacet {
             for (const record of records) {
                 /** [#39401] Why the current schema refuses this row, when it is an `object_extension` row. */
                 let extensionRefusals: readonly StoredObjectExtensionRefusal[] = [];
+                /** [#32692] This row's census entry, held until the hydration says whether its own package's slot took it. */
+                let ownSlotCensus: SealedOverlayRow | undefined;
                 try {
                     // Normalize DB type to singular (DB may store legacy plural forms)
                     const normalizedType = pluralToSingular(record.type);
@@ -1459,7 +1480,14 @@ export class ProtocolDiffDeleteLoadFacet {
                                 : servedOverrideOf(host.packagedArtifactOwner({ type: normalizedType, name: recordName })))
                         ) {
                             // [ADR-0146 D3] Beside one enabled holder, the row names that holder's pair.
-                            sealedOverlays.push(sealedOverlayRowOf(host, normalizedType, recordName));
+                            const censusRow = sealedOverlayRowOf(host, normalizedType, recordName);
+                            // [#32692] …unless the row is bound to an enabled holder of the
+                            // name on a type whose rows take their package's overlay slot:
+                            // that package's reads serve it once the hydration below
+                            // registers it, so "no read serves them" would be false.
+                            // Named only when the registry does not take it.
+                            if (servedInOwnPackageSlot(host, normalizedType, recordName, record.package_id)) ownSlotCensus = censusRow;
+                            else sealedOverlays.push(censusRow);
                         }
                         if (normalizedType === 'object') continue;
                     }
@@ -1610,6 +1638,11 @@ export class ProtocolDiffDeleteLoadFacet {
                         if (hydrated && normalizedType === 'page') {
                             host.reportPageRequiresAbsentAtLoad(String(record.name), data, sduiManifest);
                         }
+                        // [#32692] A held census entry is named when the registry did not take the row.
+                        if (ownSlotCensus !== undefined && !hydrated) {
+                            sealedOverlays.push(ownSlotCensus);
+                            ownSlotCensus = undefined;
+                        }
                         // [#39401] Only now, once the registry took the row.
                         const extensionLine = hydrated
                             ? storedObjectExtensionInvalidLine(String(record.name), boundPackageOf(record.package_id), extensionRefusals)
@@ -1619,6 +1652,8 @@ export class ProtocolDiffDeleteLoadFacet {
                     loaded++;
                 } catch (e) {
                     errors++;
+                    // [#32692] A held census entry whose row the hydration threw on is named after all.
+                    if (ownSlotCensus !== undefined) sealedOverlays.push(ownSlotCensus);
                     if (pluralToSingular(record.type) === OBJECT_EXTENSION_TYPE) {
                         // [#39401] One line for an extension row the registry did
                         // not take, whichever door refused it: the object-shaped

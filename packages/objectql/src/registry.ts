@@ -137,7 +137,7 @@ import {
   bareNameColdBootWarning, bareNameConflictLine, bareNameReasonFor, bundleBaseKey, carriesTenantScopeColumn,
   coldBootConflictMessage, collectBundle, declaresTenantIndex, mergeValidationsByName, overlaySlotEntriesOf,
   overlaySlotKey, packageBodySlot, parseOverlaySlotKey, parsePackageAction, picklistReferrerOf, sameActionDeclaration,
-  sameHolder, storesObjectLessPackagelessRow, withArrivingMembers, withDiscriminator,
+  sameHolder, shadowedCodeArtifact, storedRowCollisionWarning, storesObjectLessPackagelessRow, withArrivingMembers, withDiscriminator,
 } from './registry-top-level.js';
 import type {
   ArtifactInstallScope, BareNameConflict, BoundActionCollision, BundleArrival, BundleEntry, CoOwnershipSource,
@@ -4338,24 +4338,10 @@ export class SchemaRegistry {
     // [#33127] A package overlay slot marks the same transition for its own
     // key: the first row of its package to shadow the name.
     if (!packageId && !collection.has(storageKey) && (rowPackage === undefined || !collection.has(bareKey))) {
-      let shadowed: any;
-      for (const [key, existing] of collection) {
-        if (key !== bareKey && key.endsWith(`:${bareKey}`) && isCodeArtifactBody(existing)) {
-          shadowed = existing;
-          break;
-        }
-      }
-      if (shadowed) {
-        console.warn(
-          `[Registry] Collision: ${type}/${baseName} is shipped by package ` +
-          `'${shadowed._packageId}' and a runtime-authored row with the same name has ` +
-          `just been registered from sys_metadata. The runtime row now shadows the ` +
-          `package value (ADR-0005 overlay precedence): every read of ${type}/${baseName} ` +
-          `serves the stored row, not the packaged definition. That is the sanctioned ` +
-          `path when the row is a deliberate customization — if it is not one, delete ` +
-          `the sys_metadata row (or rename one of the two) so the package value serves.`,
-        );
-      }
+      // [#32692] A row in its package's slot shadows that package's own definition, never the first holder's.
+      const ownKey = rowPackage !== undefined ? withDisc(`${rowPackage}:${baseName}`) : undefined;
+      const shadowed = shadowedCodeArtifact(collection, bareKey, ownKey);
+      if (shadowed) console.warn(storedRowCollisionWarning(type, baseName, shadowed, ownKey !== undefined && shadowed === collection.get(ownKey) ? rowPackage : undefined));
     }
 
     // [ADR-0150 D4] A package-less action never erases a package-less action
