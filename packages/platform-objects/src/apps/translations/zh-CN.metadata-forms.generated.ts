@@ -3639,6 +3639,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "相邻段落",
         helpText: "可选。命中段落前后各带出几段（同一文档内，1 到 9）。带出的段落不计入命中条数，答案中已有的段落不会重复带出。整篇切分（whole）下不可用：那时一篇文档只有一段。"
       },
+      "source.expand.follow": {
+        label: "关联记录",
+        helpText: "可选。查找或主从字段，且须同时列在“筛选字段”中：每条命中会带出这些字段所指向的记录（对象、编号和显示名称），按提问人的权限读取。提问人无权读取的记录不会带出。多值查找最多带出前 10 条记录。只带一层。"
+      },
       "source.where": {
         label: "要索引的记录",
         helpText: "对该对象的 ObjectQL 筛选条件，例如 {\"status\": {\"$ne\": \"done\"}}。只有匹配的记录会被索引。留空：所有记录。"

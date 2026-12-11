@@ -65,6 +65,7 @@ import {
   legacyRecordDrawerWidthKey,
   recordOverlayWidthStorageKey,
   cn,
+  WithheldFieldsNotice,
 } from '@object-ui/components';
 import {
   extractRecords,
@@ -89,6 +90,8 @@ import {
   refersToWithheldField,
   withoutWithheldFilterFields,
   withoutWithheldSort,
+  withheldNamesLeftOut,
+  NO_WITHHELD_NAMES_LEFT_OUT,
 } from '@object-ui/core';
 import {
   getSemanticHex,
@@ -932,6 +935,15 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
   // does not re-query.
   const filterScope = useFilterScope();
   const queryFilter = useResolvedFilter(schema.filter, filterScope);
+  // objectstack#40991 — the withheld names this chart's own read leaves out
+  // (its filter's comparisons, its sort entries), drawn as the list view's
+  // notice line.
+  const withheldLeftOut = useMemo(
+    () => (dataProvider === 'object'
+      ? withheldNamesLeftOut(readWithheldFieldNames(objectSchema), { filter: queryFilter, sort: schema.sort })
+      : NO_WITHHELD_NAMES_LEFT_OUT),
+    [dataProvider, objectSchema, queryFilter, schema.sort],
+  );
   const reloadSeqRef = useRef(0);
   /**
    * Has any reload committed rows yet? (objectui#7237, ruling A′)
@@ -2545,6 +2557,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
 
   const ganttView = (
     <div className={cn('flex h-full min-h-0 flex-col', className)}>
+      <WithheldFieldsNotice fields={withheldLeftOut} className="shrink-0" />
       {resolvedQuickFilters.length > 0 && (
         <QuickFilterBar
           filters={resolvedQuickFilters}
