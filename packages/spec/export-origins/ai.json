@@ -4,6 +4,8 @@
   "exports": {
     "ACTION_TOOL_OBJECT_SEPARATOR": "src/ai/action-tool-name.ts#ACTION_TOOL_OBJECT_SEPARATOR (const)",
     "ACTION_TOOL_PREFIX": "src/ai/action-tool-name.ts#ACTION_TOOL_PREFIX (const)",
+    "AGENT_DEFAULT_ROLE": "src/ai/agent.zod.ts#AGENT_DEFAULT_ROLE (const)",
+    "AGENT_WRITE_BACK_FIELD_TYPES": "src/ai/agent.zod.ts#AGENT_WRITE_BACK_FIELD_TYPES (const)",
     "AIModelConfigSchema": "src/ai/agent.zod.ts#AIModelConfigSchema (const)",
     "AIUsageRecord": "src/ai/usage.zod.ts#AIUsageRecord (type)",
     "AIUsageRecordSchema": "src/ai/usage.zod.ts#AIUsageRecordSchema (const)",

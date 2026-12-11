@@ -3302,6 +3302,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Capacités",
         description: "Compétences et sources de connaissances que l’agent peut utiliser."
       },
+      write_back: {
+        label: "Write-back",
+        description: "Where a run writes its answer on the record it ran against."
+      },
       access: {
         label: "Accès et sécurité",
         description: "Qui peut utiliser cet agent et quelles garanties s’appliquent."
@@ -3320,6 +3324,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Rôle",
         helpText: "Personnage de l’agent (par ex. « Spécialiste du support client »)"
       },
+      description: {
+        label: "Description",
+        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+      },
       avatar: {
         label: "Avatar",
         helpText: "URL de l’image d’avatar"
@@ -3327,14 +3335,6 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       active: {
         label: "Actif",
         helpText: "Activer/désactiver cet agent"
-      },
-      surface: {
-        label: "Surface",
-        helpText: "Surface produit à laquelle cet agent se rattache (ADR-0063 §1). Seules les compétences dont la surface correspond — ou vaut 'both' — s’y rattachent, et l’ensemble d’outils de l’agent est l’union des outils de ces compétences. Par défaut : 'ask'.",
-        options: {
-          ask: "Ask (surfaces conversationnelles)",
-          build: "Build (surfaces de création)"
-        }
       },
       instructions: {
         label: "Instructions",
@@ -3360,13 +3360,9 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Compétences",
         helpText: "Noms des compétences (architecture Agent→Compétence→Outil)"
       },
-      access: {
-        label: "Accès",
-        helpText: "ID d’utilisateurs ou noms de rôles autorisés à discuter avec cet agent"
-      },
-      permissions: {
-        label: "Autorisations",
-        helpText: "Autorisations requises pour utiliser cet agent"
+      writeBack: {
+        label: "Write Back",
+        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
       },
       guardrails: {
         label: "Garde-fous",

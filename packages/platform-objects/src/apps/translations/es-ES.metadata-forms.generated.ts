@@ -3302,6 +3302,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Capacidades",
         description: "Skills y fuentes de conocimiento que puede usar el agente."
       },
+      write_back: {
+        label: "Write-back",
+        description: "Where a run writes its answer on the record it ran against."
+      },
       access: {
         label: "Acceso y seguridad",
         description: "Quién puede usar este agente y qué salvaguardas se aplican."
@@ -3320,6 +3324,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Rol del agente",
         helpText: "Persona del agente (p. ej., \"Customer Support Specialist\")"
       },
+      description: {
+        label: "Description",
+        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+      },
       avatar: {
         label: "Avatar del agente",
         helpText: "URL de imagen de avatar"
@@ -3327,14 +3335,6 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       active: {
         label: "Activo",
         helpText: "Activa/desactiva este agente"
-      },
-      surface: {
-        label: "Superficie",
-        helpText: "Superficie de producto a la que se vincula este agente (ADR-0063 §1). Solo se adjuntan las habilidades cuya propia superficie coincide — o es 'both' — y el conjunto de herramientas del agente es la unión de las de esas habilidades. 'ask' por defecto.",
-        options: {
-          ask: "Ask (superficies conversacionales)",
-          build: "Build (superficies de creación)"
-        }
       },
       instructions: {
         label: "Instrucciones",
@@ -3360,13 +3360,9 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Habilidades",
         helpText: "Nombres de skill (arquitectura Agent→Skill→Tool)"
       },
-      access: {
-        label: "Acceso",
-        helpText: "IDs de usuario o nombres de rol que pueden chatear con este agente"
-      },
-      permissions: {
-        label: "Permisos",
-        helpText: "Permisos necesarios para usar este agente"
+      writeBack: {
+        label: "Write Back",
+        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
       },
       guardrails: {
         label: "Reglas de protección",

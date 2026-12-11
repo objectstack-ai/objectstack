@@ -3302,6 +3302,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "機能",
         description: "エージェントが使用できるスキルとナレッジソース。"
       },
+      write_back: {
+        label: "Write-back",
+        description: "Where a run writes its answer on the record it ran against."
+      },
       access: {
         label: "アクセスとセキュリティ",
         description: "このエージェントを使用できるユーザーと適用する安全対策。"
@@ -3320,6 +3324,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "ペルソナロール",
         helpText: "エージェントペルソナ（例: \"Customer Support Specialist\"）"
       },
+      description: {
+        label: "Description",
+        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+      },
       avatar: {
         label: "アバター",
         helpText: "アバター画像 URL"
@@ -3327,14 +3335,6 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       active: {
         label: "有効",
         helpText: "このエージェントの有効/無効"
-      },
-      surface: {
-        label: "バインドする製品サーフェス",
-        helpText: "このエージェントがバインドする製品サーフェス（ADR-0063 §1）。自身のサーフェスが一致するか 'both' のスキルだけがアタッチされ、エージェントのツールセットはそれらのスキルのツールの和集合になります。既定は 'ask' です。",
-        options: {
-          ask: "Ask（対話型サーフェス）",
-          build: "Build（作成サーフェス）"
-        }
       },
       instructions: {
         label: "指示",
@@ -3360,13 +3360,9 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "スキル",
         helpText: "スキル名（Agent→Skill→Tool アーキテクチャ）"
       },
-      access: {
-        label: "アクセス",
-        helpText: "このエージェントとチャット可能なユーザー ID またはロール名"
-      },
-      permissions: {
-        label: "権限",
-        helpText: "このエージェントの使用に必要な権限"
+      writeBack: {
+        label: "Write Back",
+        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
       },
       guardrails: {
         label: "ガードレール",

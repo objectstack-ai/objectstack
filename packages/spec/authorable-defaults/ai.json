@@ -4,6 +4,7 @@
   "defaults": [
     "ai/AIModelConfig:temperature = 0.7",
     "ai/Agent:active = true",
+    "ai/Agent:role = \"A helpful assistant.\"",
     "ai/Agent:surface = \"ask\"",
     "ai/BlueprintNavItem:type = \"object\"",
     "ai/BlueprintView:type = \"list\"",

@@ -143,6 +143,7 @@ import { validateAssignmentRules } from './validate-assignment-rules.js';
 import { validateAiContext } from './validate-ai-context.js';
 import { validateKnowledgeSource } from './validate-knowledge-source.js';
 import { validateAiToolRecords } from './validate-ai-tool-records.js';
+import { validateAgentWriteBack } from './validate-agent-write-back.js';
 import { validateSeedStateMachine } from './validate-seed-state-machine.js';
 import { validateVisibilityPredicates } from './validate-visibility-predicates.js';
 import { validatePredicatePathRefs } from './validate-predicate-path-refs.js';
@@ -2233,6 +2234,28 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
       if (ctx.runtimeWriteType === undefined) return validateAiToolRecords(stack);
       return ctx.toolRecordReach !== undefined ? validateAiToolRecords(stack, ctx.toolRecordReach) : [];
     },
+  },
+  // [cloud#5023 slice 1] An agent's `writeBack` target: an object the stack
+  // has, a field it declares, of type text / textarea / markdown. GATING on
+  // all three commands and on the runtime `agent` door (the slice's
+  // acceptance: such a target is refused at publish with the reason). The
+  // rule reads `agents` and `objects` and no other collection; `objects` is
+  // the context every per-write snapshot carries, and under a stated package
+  // scope it is the write's closure, so the scope is passed through as the
+  // `validateKnowledgeSource` row does.
+  {
+    name: 'validateAgentWriteBack',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-agent-write-back.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['agent'],
+    run: (stack, ctx) =>
+      validateAgentWriteBack(stack, {
+        ...(ctx.packageScope ? { packageScope: ctx.packageScope } : {}),
+        wholeCollection: ctx.runtimeWriteType !== undefined && !ctx.packageScope,
+      }),
   },
   // [#34613] `validateSeedReplaySafety` (framework#3434, the `insert`-mode
   // replay warning) is retired: `SeedMode` itself refuses `insert` and
