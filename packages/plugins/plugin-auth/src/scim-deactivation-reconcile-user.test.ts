@@ -1634,7 +1634,51 @@ describe('an AI service account runs only while its accountable owner\'s account
     expect(account.accountable_user_id, 'the owner is unchanged').toBe(ada.userId);
     expect(await setOwner(h, 'usr_agent_ada', active.userId)).toEqual({ status: 200 });
   }, 60_000);
+
+  it('(k) an AI service account is resumed only through the door that checks its owner: the administrator\'s unban refuses its row and writes nothing', async () => {
+    const h = await boot();
+    const banned = await member(h, 'eli');
+    const deactivated = await member(h, 'fay');
+    const rawBanned = await agentAccount(h, banned.userId, 'usr_agent_eli');
+    const rawDeactivated = await agentAccount(h, deactivated.userId, 'usr_agent_fay');
+    await adminBan(h, banned.userId, 'Policy violation');
+    expect((await setActive(h, deactivated.scimId, false)).status).toBe(200);
+    const before = [await accountBan(h, 'usr_agent_eli'), await accountBan(h, 'usr_agent_fay')];
+    expect(before).toEqual([BAN_SUSPENDED, DIRECTORY_SUSPENDED]);
+
+    // The account's own row, by either door that disabled its owner: refused, nothing lifted.
+    for (const id of ['usr_agent_eli', 'usr_agent_fay']) {
+      expect(await adminUnbanVerdict(h, id)).toEqual({ status: 409, code: 'RESOURCE_CONFLICT' });
+    }
+    expect([await accountBan(h, 'usr_agent_eli'), await accountBan(h, 'usr_agent_fay')]).toEqual(before);
+    expect([await keyDoor(h, rawBanned), await keyDoor(h, rawDeactivated)]).toEqual(['refused:owner_banned', 'refused:owner_banned']);
+
+    // With the owner active again the unban door still refuses the account's row; resume lifts it.
+    await adminUnban(h, banned.userId);
+    expect(await adminUnbanVerdict(h, 'usr_agent_eli')).toEqual({ status: 409, code: 'RESOURCE_CONFLICT' });
+    expect(await accountBan(h, 'usr_agent_eli')).toEqual(BAN_SUSPENDED);
+    expect(await platformResume(h, 'usr_agent_eli')).toEqual({ status: 200 });
+    expect(await keyDoor(h, rawBanned)).toBe('admitted');
+
+    // The control: the same door still lifts a person's ban.
+    expect(isBanned(await userRow(h, banned.email))).toBe(false);
+  }, 60_000);
 });
+
+/** `POST /admin/unban-user` by a platform administrator; the verdict only, whatever it is. */
+async function adminUnbanVerdict(h: Harness, userId: string): Promise<{ status: number; code?: string }> {
+  const res = await runAdminUnbanUser(
+    { getAuthContext: () => h.manager.getAuthContext(), getDataEngine: () => h.engine },
+    { id: 'usr_platform_admin' } as never,
+    new Request(`${AUTH}/admin/unban-user`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ userId }),
+    }),
+  );
+  const error = (res.body as { error?: { code?: string } }).error;
+  return { status: res.status, ...(error?.code ? { code: error.code } : {}) };
+}
 
 /** A SCIM credential for `connectionId`, minted by `mintedBy` through the mint door's own persist step. */
 const mintCredentialBy = (h: Harness, mintedBy: string, label: string, connectionId = 'okta-14360') =>
