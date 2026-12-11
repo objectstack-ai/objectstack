@@ -42,6 +42,7 @@ import {
   type RlsProbeDescriptor,
   type RlsPositionPersonaInput,
 } from '@objectstack/verify';
+import { authoringRulesFor } from '@objectstack/lint';
 import { loadConfig, resolveConfigPath } from '../utils/config.js';
 import { loadProjectEnvFiles } from '../utils/schema-migrate.js';
 import { judgeAuthorTimeRules, VERIFY_RULE_COMMAND } from '../utils/author-time-rules.js';
@@ -659,13 +660,13 @@ export default class Verify extends Command {
     absolutePath: string,
     json: boolean,
   ): Promise<void> {
-    // No count on the step line (#37886): nothing acts on it.
-    if (!json) printStep('Running author-time rules...');
+    const ruleCount = authoringRulesFor(VERIFY_RULE_COMMAND).length;
+    if (!json) printStep(`Running author-time rules (${ruleCount})...`);
     const { refusal, advisories } = judgeAuthorTimeRules(VERIFY_RULE_COMMAND, config, dirname(absolutePath));
 
     if (refusal === null) {
       if (!json) {
-        printSuccess('Author-time rules passed');
+        printSuccess(`Author-time rules passed (${ruleCount} rules)`);
         if (advisories.length > 0) {
           this.log(chalk.dim(`    ${advisories.length} advisory finding(s) — \`os validate\` prints them`));
         }

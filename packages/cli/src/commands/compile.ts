@@ -25,7 +25,7 @@ import { makeDirectorySync } from '../utils/make-directory.js';
 import { artifactPackages, runPerPackageAuthoringRules } from '../utils/artifact-packages.js';
 import { stackFilterJudge } from '../utils/authoring-filter-judge.js';
 import { buildAccessMatrix, diffAccessMatrix } from '@objectstack/lint';
-import { runAuthoringRules, splitBySeverity } from '@objectstack/lint';
+import { runAuthoringRules, splitBySeverity, authoringRulesFor } from '@objectstack/lint';
 import { judgeSeedRowRefusals, seedRowPairsNotJudged } from '@objectstack/lint';
 import { evaluateValidationRules } from '@objectstack/objectql';
 import { resolveTenantFieldName } from '@objectstack/core';
@@ -693,9 +693,8 @@ export default class Compile extends Command {
       //
       //     Which rules run, on which stack tier, and why any of them is scoped
       //     is declared in `lint/authoring-rules.ts`. Do not add a call site here.
-      // No count on the step line (#37886): nothing acts on it, and quoting it
-      // made every rule addition a docs edit.
-      if (!flags.json) printStep('Running author-time rules...');
+      const registered = authoringRulesFor('build');
+      if (!flags.json) printStep(`Running author-time rules (${registered.length})...`);
       //     [ADR-0130 D4 / option B, #15006] The UNION run judges the flattened
       //     top level. Under option B that top level is gone — `packages[]`
       //     carries every definition once — so this run's input would be an

@@ -31,21 +31,36 @@
  *     and never read as a skill);
  *  2. each touched skill directory is renamed aside into the staging directory
  *     and its staged copy renamed into place;
- *  3. the record is written into the staging directory and renamed over the
- *     old one.
+ *  3. the old record is renamed aside, and the new one is written into the
+ *     staging directory and renamed into place.
  *
  * Any failure in 1–3 undoes the renames already done, newest first, so it is
  * all or nothing across the skills: the record never names a directory the
  * failure removed, nor a directory at a version it does not record. The
  * staging directory goes last; one a killed run left behind is hidden, so
- * `status` and the plan ignore it, and the next write removes it.
+ * `status` and the plan ignore it.
+ *
+ * A run killed during the swap (SIGKILL, power loss, Ctrl+C) runs no undo.
+ * So every rename of steps 2–3 is written, in order, to a journal in the
+ * staging directory before the first one ({@link SKILLS_SWAP_JOURNAL}), and
+ * the next write reads it first ({@link recoverInterruptedSkillsWrite}): a
+ * swap whose last rename (the record) happened is complete and its leftovers
+ * go; any other is undone, newest step first, so `dir` is back at the previous
+ * catalog and its record before the plan is computed — never a mix of the two,
+ * and the moved-aside copies are restored rather than deleted.
  */
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
 import { SKILLS_PACKAGE, SKILL_NAME, isExactVersion, isSafePathSegment, type SkillsCatalog } from './skills-catalog.js';
+
+/** The swap journal's file name, inside a staging directory (see the module header). */
+export const SKILLS_SWAP_JOURNAL = 'swap-journal.json';
+
+/** Beside the journal: one byte appended after each of its renames ran. */
+export const SKILLS_SWAP_PROGRESS = 'swap-progress';
 
 /** The record's file name, inside the skills directory. */
 export const SKILLS_MANIFEST_FILE = '.objectstack-skills.json';
@@ -260,16 +275,26 @@ export function applySkillsWrite(dir: string, catalog: SkillsCatalog, plan: Skil
       }
     }
     mkdirSync(aside);
+    // Every rename of the swap, in order, journaled before the first one runs.
+    const record = join(staging, SKILLS_MANIFEST_FILE);
+    const liveRecord = join(dir, SKILLS_MANIFEST_FILE);
+    const steps: SwapStep[] = [];
     for (const { name, root } of dropped) {
-      if (existsSync(root)) move(root, join(aside, name));
+      if (existsSync(root)) steps.push({ from: root, to: join(aside, name) });
     }
     for (const { name, root } of writes) {
-      if (existsSync(root)) move(root, join(aside, name));
-      move(join(staged, name), root);
+      if (existsSync(root)) steps.push({ from: root, to: join(aside, name) });
+      steps.push({ from: join(staged, name), to: root });
     }
-    const record = join(staging, SKILLS_MANIFEST_FILE);
-    writeFileSync(record, `${JSON.stringify(manifest, null, 2)}\n`);
-    renameSync(record, join(dir, SKILLS_MANIFEST_FILE));
+    if (existsSync(liveRecord)) steps.push({ from: liveRecord, to: join(aside, SKILLS_MANIFEST_FILE) });
+    steps.push({ from: record, to: liveRecord });
+    writeSwapJournal(staging, dir, steps);
+    const progress = join(staging, SKILLS_SWAP_PROGRESS);
+    for (const step of steps) {
+      if (step.from === record) writeFileSync(record, `${JSON.stringify(manifest, null, 2)}\n`);
+      move(step.from, step.to);
+      appendFileSync(progress, '.');
+    }
   } catch (error) {
     const stuck = undoSwap(done);
     if (stuck.length === 0) removeStaging(staging);
@@ -309,11 +334,94 @@ function undoSwap(done: SwapStep[]): string[] {
   return stuck;
 }
 
-/** Remove the staging directories an earlier, killed write left in `dir`. */
-function removeStagingLeftovers(dir: string): void {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.isDirectory() && entry.name.startsWith(SKILLS_STAGING_PREFIX)) rmSync(join(dir, entry.name), { recursive: true, force: true });
+/** The journal's steps, as paths relative to the skills directory. */
+interface SwapJournal {
+  steps: SwapStep[];
+}
+
+/** Write `steps` to `staging`'s journal, durably, before the first of them runs. */
+function writeSwapJournal(staging: string, dir: string, steps: SwapStep[]): void {
+  const journal: SwapJournal = { steps: steps.map(({ from, to }) => ({ from: relative(dir, from), to: relative(dir, to) })) };
+  const tmp = join(staging, `${SKILLS_SWAP_JOURNAL}.tmp`);
+  writeFileSync(tmp, `${JSON.stringify(journal)}\n`);
+  renameSync(tmp, join(staging, SKILLS_SWAP_JOURNAL));
+}
+
+/** A staging directory's journal, its steps resolved under `dir`; `null` when it has none or it does not read. */
+function readSwapJournal(staging: string, dir: string): SwapStep[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(join(staging, SKILLS_SWAP_JOURNAL), 'utf8'));
+  } catch {
+    return null;
   }
+  const steps = (parsed as Partial<SwapJournal> | null)?.steps;
+  if (!Array.isArray(steps)) return null;
+  const out: SwapStep[] = [];
+  for (const step of steps) {
+    if (typeof step?.from !== 'string' || typeof step?.to !== 'string') return null;
+    // A journal names only paths under `dir`; one that does not is not replayed.
+    try {
+      out.push({ from: underRoot(dir, join(dir, step.from)), to: underRoot(dir, join(dir, step.to)) });
+    } catch {
+      return null;
+    }
+  }
+  return out;
+}
+
+/**
+ * How many of `steps` ran: the progress file's count, plus the one step a kill
+ * between a rename and its progress byte leaves unrecorded. That step is read
+ * off the disk (its source gone, its target there), which is sound for the
+ * next step only: no later rename has run to reoccupy its paths.
+ */
+function stepsRun(staging: string, steps: SwapStep[]): number {
+  let n = 0;
+  try {
+    n = Math.min(statSync(join(staging, SKILLS_SWAP_PROGRESS)).size, steps.length);
+  } catch {
+    n = 0;
+  }
+  const next = steps[n];
+  if (next && !existsSync(next.from) && existsSync(next.to)) n += 1;
+  return n;
+}
+
+/**
+ * Finish what a write killed during its swap left in `dir`, before anything
+ * reads the record (see the module header). For each staging directory a
+ * killed write left: when its journal's last step (the record) ran, the write
+ * completed and the directory only goes; otherwise every step that ran is
+ * undone, newest first, so the previous catalog and its record are back in
+ * place; then the directory goes. A staging directory with no journal was
+ * killed before its first rename and only goes. One whose undo cannot finish
+ * is left, and the failure is thrown naming it, so nothing is deleted that
+ * still holds a skill's only copy.
+ */
+export function recoverInterruptedSkillsWrite(dir: string): void {
+  if (!existsSync(dir)) return;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !entry.name.startsWith(SKILLS_STAGING_PREFIX)) continue;
+    const staging = join(dir, entry.name);
+    const steps = readSwapJournal(staging, dir);
+    const run = steps ? stepsRun(staging, steps) : 0;
+    if (steps && run < steps.length) {
+      const stuck = undoSwap(steps.slice(0, run));
+      if (stuck.length > 0) {
+        throw new Error(
+          `An earlier \`os skills\` write in ${dir} was interrupted, and undoing it failed (${stuck.join('; ')}); `
+          + `the previous copies are in ${join(staging, 'old')}: move them back into ${dir} before running \`os skills\` again.`,
+        );
+      }
+    }
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+/** Remove the staging directories an earlier, killed write left in `dir`, after finishing any interrupted swap. */
+function removeStagingLeftovers(dir: string): void {
+  recoverInterruptedSkillsWrite(dir);
 }
 
 /** One line per modified skill, for the text face: what changed, was removed or was added. */
