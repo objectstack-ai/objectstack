@@ -61,8 +61,8 @@
  * With no ledger on the kernel the step does not run (it could not be kept to
  * once), and with a ledger that cannot be read it waits for the next boot;
  * both are said at `warn`, the first only where the deployment uses single
- * sign-on or that could not be read. A step that fails is said at `error`:
- * sessions the rule should reach stay live while nothing looks wrong. The step
+ * sign-on or that could not be read. A step that fails is said at `error`,
+ * so an operator sees it before the next boot runs it again. The step
  * reads and writes `sys_session` rows, as the delete does: a deployment that
  * keeps sessions in its own session store (a host-supplied better-auth
  * `secondaryStorage`) ends them through that store.
@@ -227,9 +227,8 @@ export async function runSsoSignInRenewalOnce(
     if (await mayUseSingleSignOn(engine)) {
       logger?.warn(
         '[auth] The one-time sign-in renewal for single sign-on did NOT run: the deployment ledger (sys_migration) is '
-          + 'not available on this kernel, so it could not be kept to once. Sessions people opened through single '
-          + 'sign-on before this release stay live, and deleting their provider does not end them. Compose '
-          + 'PlatformObjectsPlugin (it provisions the ledger), or end all sessions (have everyone sign in again).',
+          + 'not available on this kernel, so it could not be kept to once. Remedy: compose PlatformObjectsPlugin (it '
+          + 'provisions the ledger) and restart, or end all sessions (have everyone sign in again).',
       );
     }
     return { status: 'ledger-unavailable' };
@@ -248,9 +247,8 @@ export async function runSsoSignInRenewalOnce(
     renewal = await renewSsoSignIns(engine, now);
   } catch (error) {
     const message =
-      '[auth] The one-time sign-in renewal for single sign-on FAILED at boot: some sessions people opened through '
-        + 'single sign-on before this release are still live, and deleting their provider does not end them. It is '
-        + 'not recorded, so the next boot runs it again. Remedy: fix the cause and restart. '
+      '[auth] The one-time sign-in renewal for single sign-on FAILED at boot. It is not recorded, so the next boot '
+        + 'runs it again. Remedy: fix the cause and restart, or end all sessions (have everyone sign in again). '
         + `Cause: ${(error as Error)?.message ?? String(error)}`;
     if (logger?.error) logger.error(message);
     else logger?.warn(message);

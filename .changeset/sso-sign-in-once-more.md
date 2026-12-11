@@ -8,7 +8,7 @@ fix(auth): every session a single sign-on provider vouched for ends when the pro
 Clause-②: no
 Metadata-protocol: none
 
-**Upgrade note.** After upgrading, on a deployment that uses single sign-on, everyone whose session was opened before sign-ins recorded their provider is asked to sign in once more, however they signed in. A session that already records its provider is left to the delete rule. This happens once, at the first start of the new version; nothing needs to be configured. From then on, deleting a single sign-on provider ends every session a sign-in through it opened.
+**Upgrade note.** After upgrading, on a deployment that uses single sign-on, everyone whose session was opened before sign-ins recorded their provider signs in once more. A session that already records its provider is left to the delete rule. This happens once, at the first start of the new version; nothing needs to be configured. From then on, deleting a single sign-on provider ends every session a sign-in through it opened.
 
 A deployment counts as using single sign-on when it stores an SSO provider, a session that recorded a provider, a group mapping of an SSO provider, or an audit log entry about an SSO provider. Deployments without single sign-on are not affected. If you removed every single sign-on provider before this release, end all sessions (have everyone sign in again) after upgrading.
 
