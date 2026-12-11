@@ -250,6 +250,9 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.import.importNRows_other': 'Import {{count}} Rows',
   'grid.import.importingProgress': 'Importing…',
   'grid.import.required': 'Required',
+  // objectstack#40303: unread (the email cell reads `invalidEmail`); kept while the
+  // i18n packs still publish it.
+  'grid.import.invalidType': 'Invalid {{type}}',
   'grid.import.legacyReferenceBlocked': 'Import blocked: {{fields}} are relation fields that need the server import route to resolve names into record IDs, and this connection doesn’t support it. Importing them as plain text would corrupt the data. Upgrade the backend/client, or unmap these columns and import them separately.',
   // Shown in the mapping step when a required field has no column mapped — the
   // reason the Next button is disabled. Field names are listed as `label (name)`.

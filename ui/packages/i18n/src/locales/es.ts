@@ -1018,6 +1018,7 @@ const es = {
       importingProgress: "Importando…",
       requiredMark: "*",
       required: "Obligatorio",
+      invalidType: "{{type}} inválido",
     },
   },
   calendar: {

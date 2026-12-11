@@ -1013,6 +1013,7 @@ const pt = {
       importingProgress: "Importando…",
       requiredMark: "*",
       required: "Obrigatório",
+      invalidType: "{{type}} inválido",
     },
   },
   calendar: {

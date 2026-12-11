@@ -1039,6 +1039,7 @@ const ru = {
       importingProgress: "Импортируется…",
       requiredMark: "*",
       required: "Обязательно",
+      invalidType: "Неверный {{type}}",
     },
   },
   calendar: {

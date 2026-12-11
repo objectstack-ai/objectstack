@@ -990,6 +990,7 @@ const ko = {
       importingProgress: "가져오는 중…",
       requiredMark: "*",
       required: "필수",
+      invalidType: "잘못된 {{type}}",
     },
   },
   calendar: {

@@ -990,6 +990,7 @@ const de = {
       importingProgress: "Importiere…",
       requiredMark: "*",
       required: "Erforderlich",
+      invalidType: "Ungültiger {{type}}",
     },
   },
   calendar: {

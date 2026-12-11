@@ -1088,6 +1088,7 @@ const ar = {
       importingProgress: "جارٍ الاستيراد…",
       requiredMark: "*",
       required: "مطلوب",
+      invalidType: "{{type}} غير صالح",
     },
   },
   calendar: {

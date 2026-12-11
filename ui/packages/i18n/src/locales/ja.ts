@@ -990,6 +990,7 @@ const ja = {
       importingProgress: "インポート中…",
       requiredMark: "*",
       required: "必須",
+      invalidType: "無効な{{type}}",
     },
   },
   calendar: {

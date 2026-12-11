@@ -1013,6 +1013,7 @@ const fr = {
       importingProgress: "Importation…",
       requiredMark: "*",
       required: "Obligatoire",
+      invalidType: "{{type}} invalide",
     },
   },
   calendar: {
