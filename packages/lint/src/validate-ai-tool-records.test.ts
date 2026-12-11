@@ -242,7 +242,7 @@ describe('reach: own package, and the pair\'s base app (A1, A9)', () => {
     const pair: AnyRec = { id: 'com.acme.crm.custom', type: 'module', tools: [tool({ type: 'action', objectName: 'crm_lead', name: 'qualify' })] };
     const [finding] = validateAiToolRecords(asPackageStack(pair, [pair]));
     expect(`${finding.severity}:${finding.rule}`).toBe(`warning:${AI_TOOL_BINDING_TARGET_UNKNOWN}`);
-    expect(finding.hint).toContain('does not carry the base app');
+    expect(finding.hint).toContain('the artifact does not carry it');
   });
 });
 
