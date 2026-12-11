@@ -498,7 +498,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | List-view navigation modes (ADR-0053) | ✓ | ✓ | ✓ | — |
 | Zod-valid but functionally inert declarations — a `summary` with no operations (ADR-0078), a managed object advertising an API method its affordances refuse (#7521) | ✓ | ✓ | ✓ | ✓ᵒ |
 | Retired object title template — an object that declares `titleFormat`, retired by ADR-0079 for `nameField` (`title-format-retired`, #29007) | ✓ | ✓ | ✓ | ✓ᵒ |
-| Roll-up aggregands — a `summaryOperations` `min` / `max` whose answer is not a number, or a `sum` / `avg` over a child field type the aggregate × field-type table refuses (`rollup/non-numeric-aggregand`) | ✓ | ✓ | ✓ | ✓ᵒ |
+| Roll-ups — a `summaryOperations` `min` / `max` whose answer is not a number, or a `sum` / `avg` over a child field type the aggregate × field-type table refuses (`rollup/non-numeric-aggregand`); a summary whose child object holds no `lookup` / `master_detail` field naming the parent, or whose `summaryOperations.relationshipField` names no field of the child (`rollup/child-without-parent-reference`) | ✓ | ✓ | ✓ | ✓ᵒ |
 | View container shape | ✓ | ✓ | ✓ | — |
 | Widget-binding integrity (ADR-0021) — and a dashboard with no widgets, which opens on its header over an empty canvas (`dashboard-without-widgets`, #35143): a warning at every door, since Studio, the create seed and `os generate dashboard` write it empty and fill it afterwards | ✓ | ✓ | ✓ | ✓ᵈ |
 | Dataset measure `aggregate` × the field's declared type — a pair the spec's compatibility table refuses, e.g. `avg` over a `datetime` field (#16354) | ✓ | ✓ | ✓ | ✓ᵈᵗ |

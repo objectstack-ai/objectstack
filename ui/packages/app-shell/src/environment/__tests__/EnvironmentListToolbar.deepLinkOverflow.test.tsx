@@ -62,6 +62,10 @@ const CREATE = {
   label: 'Create Environment',
   type: 'api',
   locations: ['list'],
+  // The create action asks for a name first, as the shipped one does; a deep
+  // link opens that dialog and never runs an action that asks nothing first
+  // (`useAutoTriggerOnce`). The provider below fills the dialog in.
+  params: [{ name: 'displayName', type: 'text', label: 'Name' }],
 };
 const FILLERS = [
   { name: 'a1', label: 'a1', type: 'api', order: -1, locations: ['list'] },
@@ -104,7 +108,11 @@ function mountStack(actions: any[]) {
   const execute = vi.fn(async (_action: ActionDef, _ctx?: ActionContext) => ({ success: true }));
   const view = render(
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
-      <ActionProvider context={{ user: { id: 'u1' } } as any} handlers={{ api: execute as any }}>
+      <ActionProvider
+        context={{ user: { id: 'u1' } } as any}
+        handlers={{ api: execute as any }}
+        onParamCollection={async () => ({ displayName: 'Production' })}
+      >
         <EnvironmentListToolbar actions={actions} entitlements={SETUP_PRODUCTION} />
       </ActionProvider>
     </I18nProvider>,

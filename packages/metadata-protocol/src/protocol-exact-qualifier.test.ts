@@ -214,3 +214,83 @@ describe('[#36090] `_env` of a name no package holds in the registry', () => {
         expect(() => admitEnvironmentQualifier(zeroHolders({ name: 'local' }), { type: 'dashboard', name: 'local' })).not.toThrow();
     });
 });
+
+/**
+ * [#35379, ADR-0150 D5, ruling 7303972758] `_env` of a bundled name after a
+ * restart, when the environment holds a package-less row only in a member
+ * other than the canonical one (`fr-FR`) and an installed package that ships
+ * nothing of the name holds the canonical member through a stored row the
+ * restart hydrated. The registry's bare read answers a bundle with its first
+ * member when it holds no canonical one, so the admission asked with the raw
+ * selector counted the `fr-FR` row for a read naming no member. FROM (`main`
+ * e637572b, measured on a booted engine, PR body): naming no member was
+ * admitted and served the package's `en-US` row (200), where `?member=en-US`
+ * was refused 409 naming the package. TO: naming no member is the same
+ * request as naming `en-US`.
+ */
+describe('[#35379] `_env` naming no member asks the canonical member', () => {
+    const STAMPED = 'com.qa.envsplit';
+    const MARK = Symbol.for('objectstack.metadata-protocol.disabledHoldersOnlyRefusal');
+    /** The registry after the restart: the environment's members, and the package holding the name through its stored row. */
+    const hydrated = (environmentMembers: readonly string[], holders: readonly string[] = [STAMPED]) => ({
+        engine: {
+            registry: {
+                readsByPackage: () => true,
+                resolveItem: () => undefined,
+                packageScopedHoldersOf: () => [...holders],
+                // The bare read: the named member, else the canonical one, else the first one held.
+                getEnvironmentScopedItem: (_type: string, name: string, member?: string) => {
+                    const at = member ?? (environmentMembers.includes('en-US') ? 'en-US' : environmentMembers[0]);
+                    return at !== undefined && environmentMembers.includes(at) ? { name, locale: at } : undefined;
+                },
+                getPackageScopedItem: () => undefined,
+                // No code artifact: the package holds the name only through its stored row.
+                getArtifactItem: () => undefined,
+                isPackageDisabled: () => false,
+                getPackage: (id: string) => (holders.includes(id) ? { manifest: { id, name: id, version: '1.0.0', type: 'app' } } : undefined),
+            },
+        },
+    }) as never;
+    const answerOf = (host: never, member?: string): unknown => {
+        try {
+            admitEnvironmentQualifier(host, { type: 'email_template', name: 'split_en', ...(member === undefined ? {} : { member }) });
+        } catch (error) {
+            return error;
+        }
+        return 'admitted';
+    };
+    const shape = (answer: any) => (answer === 'admitted' ? answer : {
+        code: answer?.code,
+        status: answer?.status,
+        reason: answer?.refusal?.reason,
+        candidates: answer?.refusal?.candidates,
+        callerPackageId: answer?.refusal?.callerPackageId,
+        marked: answer?.[MARK] === true,
+    });
+
+    it('a package-less fr-FR row beside a stamped en-US row: naming no member is refused 409 naming the package, as naming en-US is', () => {
+        const host = hydrated(['fr-FR']);
+        const none = answerOf(host);
+        // FROM: 'admitted' (the raw selector found the fr-FR row), and the read served the package's en-US row.
+        expect(shape(none)).toEqual({
+            code: 'RESOURCE_CONFLICT',
+            status: 409,
+            reason: 'not-held-by-qualifier',
+            candidates: [{ kind: 'package', packageId: STAMPED }],
+            callerPackageId: null,
+            marked: true,
+        });
+        expect(shape(none)).toEqual(shape(answerOf(host, 'en-US')));
+    });
+
+    it('CONTROL — the fr-FR member is the environment\'s own, admitted; so is every member the environment holds', () => {
+        expect(answerOf(hydrated(['fr-FR']), 'fr-FR')).toBe('admitted');
+        const both = hydrated(['en-US', 'fr-FR']);
+        expect([answerOf(both), answerOf(both, 'en-US'), answerOf(both, 'fr-FR')]).toEqual(['admitted', 'admitted', 'admitted']);
+    });
+
+    it('CONTROL — a type with no members asks as before: naming no member is the bare name', () => {
+        const host = hydrated(['dash']);
+        expect(() => admitEnvironmentQualifier(host, { type: 'dashboard', name: 'dash' })).not.toThrow();
+    });
+});
