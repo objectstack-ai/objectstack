@@ -186,6 +186,7 @@ describe('MessagingService', () => {
                 async insert(_o: string, row: any) { return { id: 'evt_x', ...row }; },
                 async find(object: string) {
                     if (object === 'sys_member') return [{ user_id: 'u_admin1' }, { user_id: 'u_admin2' }];
+                    if (object === 'sys_team') return [{ id: 'sales' }];
                     if (object === 'sys_team_member') return [{ user_id: 'u_sales' }];
                     return [];
                 },

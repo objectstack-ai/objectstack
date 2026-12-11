@@ -77,6 +77,15 @@ export {
 } from './validate-dataset-measure-aggregates.js';
 export type { DatasetMeasureAggregateFinding, GroupKeyClass } from './validate-dataset-measure-aggregates.js';
 
+// [ADR-0144 "At build", ADR-0158 U7 R1] The authoring-time leg of the
+// record-mode aggregate rule, beside the dataset compile's refusal.
+export {
+  validateDatasetRecordModeMeasures,
+  MEASURE_RECORD_MODE_UNGROUPED_REFUSED,
+  MEASURE_DERIVED_UNIT_MIXED_REFUSED,
+} from './validate-dataset-record-mode-measures.js';
+export type { DatasetRecordModeMeasureFinding } from './validate-dataset-record-mode-measures.js';
+
 // ADR-0149 D1 — a dataset measure or dimension that declares neither
 // `synonyms` nor a `description` is advised: a question asked in a user's own
 // words will not find it. The rule id is published for `--json` consumers

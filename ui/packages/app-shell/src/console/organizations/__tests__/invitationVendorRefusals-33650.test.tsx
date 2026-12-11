@@ -75,6 +75,9 @@ const client = createAuthClient({
   fetchFn: fetchFn as unknown as typeof fetch,
 });
 
+/** What the page did on its way out, in order: organization switches and full-page navigations. */
+const navigation: string[] = [];
+
 // ⚠️ STABLE identities: the accept page keys its fetch effect on `getInvitation`.
 const auth = {
   isAuthenticated: true,
@@ -83,7 +86,9 @@ const auth = {
   getInvitation: (id: string) => client.getInvitation(id),
   acceptInvitation: (id: string) => client.acceptInvitation(id),
   rejectInvitation: (id: string) => client.rejectInvitation(id),
-  switchOrganization: async () => undefined,
+  switchOrganization: vi.fn(async (id: string) => {
+    navigation.push(`switch:${id}`);
+  }),
   inviteMember: (args: Parameters<typeof client.inviteMember>[0]) => client.inviteMember(args),
   describeDelegableScope: async () => null,
 };
@@ -139,6 +144,7 @@ vi.mock('@object-ui/components', async (importOriginal) => {
 });
 
 import { AcceptInvitationPage } from '../manage/AcceptInvitationPage';
+import { resolveRootUrl } from '../resolveHomeUrl';
 import { InviteMemberDialog } from '../manage/InviteMemberDialog';
 
 const zh = builtInLocales['zh-Hans'] as any;
@@ -162,6 +168,8 @@ beforeEach(() => {
   answers.clear();
   fetchFn.mockClear();
   toastError.mockClear();
+  auth.switchOrganization.mockClear();
+  navigation.length = 0;
 });
 
 afterEach(() => cleanup());
@@ -286,6 +294,121 @@ describe('#33650 — every shipped pack carries the new sentence', () => {
       const value = (builtInLocales[lang] as any).organization?.errors?.alreadyMember;
       expect(typeof value, `${lang}.organization.errors.alreadyMember`).toBe('string');
       if (lang !== 'en') expect(value, `${lang} echoes the English`).not.toBe(en.organization.errors.alreadyMember);
+    }
+  });
+});
+
+describe('#40719 — the invitee re-opens an invitation they accepted, and plugin-auth names the organization', () => {
+  /** plugin-auth `invitation-already-accepted.ts`: the refusal, as the route sends it. */
+  const ALREADY_ACCEPTED: Answer = {
+    status: 409,
+    body: {
+      code: 'INVITATION_ALREADY_ACCEPTED',
+      message: 'You have already accepted this invitation and are a member of the organization',
+      organizationId: 'org-42',
+      organizationName: 'Acme',
+      organizationSlug: 'acme',
+    },
+  };
+
+  // The way in leaves through a full-page navigation: capture it in order with
+  // the organization switch, instead of letting jsdom attempt it.
+  const realLocation = window.location;
+  let root: string;
+  beforeEach(() => {
+    root = resolveRootUrl();
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: {
+        get hash() {
+          return realLocation.hash;
+        },
+        get search() {
+          return realLocation.search;
+        },
+        get pathname() {
+          return realLocation.pathname;
+        },
+        get origin() {
+          return realLocation.origin;
+        },
+        get href() {
+          return realLocation.href;
+        },
+        set href(v: string) {
+          navigation.push(`href:${v}`);
+        },
+      },
+    });
+  });
+  afterEach(() => {
+    Object.defineProperty(window, 'location', { configurable: true, value: realLocation });
+  });
+
+  it('zh: says the invitee joined the named organization, not the not-found sentence', async () => {
+    answers.set('/organization/get-invitation', ALREADY_ACCEPTED);
+    renderIn('zh', <AcceptInvitationPage />);
+
+    const state = await screen.findByTestId('accept-invitation-already-joined');
+    expect(state).toHaveTextContent(zh.organization.accept.alreadyJoinedTitle);
+    expect(state).toHaveTextContent(zh.organization.accept.alreadyJoinedDescription.replace('{{orgName}}', 'Acme'));
+    const page = screen.getByTestId('accept-invitation-page');
+    expect(page).not.toHaveTextContent(zh.organization.errors.invitationNotFound);
+    expect(page).not.toHaveTextContent(zh.organization.accept.errorTitle);
+    // The server's English sentence is never shown: the code is read, not the text.
+    expect(page).not.toHaveTextContent('You have already accepted this invitation');
+    // Nothing offers to accept again.
+    expect(screen.queryByText(zh.organization.accept.accept)).toBeNull();
+  });
+
+  it('the way in switches to the named organization, then opens the console root', async () => {
+    answers.set('/organization/get-invitation', ALREADY_ACCEPTED);
+    renderIn('en', <AcceptInvitationPage />);
+
+    const open = await screen.findByRole('button', { name: en.organization.accept.openOrganization });
+    expect(screen.getByTestId('accept-invitation-already-joined')).toHaveTextContent('You have joined Acme.');
+    fireEvent.click(open);
+
+    await waitFor(() => expect(navigation).toEqual(['switch:org-42', `href:${root}`]));
+  });
+
+  it('CONTROL: the vendor\'s coded INVITATION_NOT_FOUND still shows today\'s sentence', async () => {
+    // better-auth 1.7.29 `getInvitation`: an unknown, used, expired or revoked
+    // invitation, and one whose recipient has since left the organization.
+    answers.set('/organization/get-invitation', {
+      status: 400,
+      body: { code: 'INVITATION_NOT_FOUND', message: 'Invitation not found' },
+    });
+    renderIn('zh', <AcceptInvitationPage />);
+
+    const sentence = await acceptPageError();
+    expect(sentence).toHaveTextContent(zh.organization.errors.invitationNotFound);
+    expect(screen.getByText(zh.organization.accept.errorTitle)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: zh.organization.accept.goToOrgs })).toBeInTheDocument();
+    expect(screen.queryByTestId('accept-invitation-already-joined')).toBeNull();
+  });
+
+  it('CONTROL: the code with no organization named is not read as joined', async () => {
+    answers.set('/organization/get-invitation', {
+      status: 409,
+      body: { code: 'INVITATION_ALREADY_ACCEPTED', message: 'You have already accepted this invitation' },
+    });
+    renderIn('en', <AcceptInvitationPage />);
+
+    const sentence = await acceptPageError();
+    expect(sentence).toHaveTextContent('You have already accepted this invitation');
+    expect(screen.queryByTestId('accept-invitation-already-joined')).toBeNull();
+  });
+
+  it('every shipped pack translates the joined state\'s three strings', () => {
+    const packs = Object.keys(builtInLocales) as Array<keyof typeof builtInLocales>;
+    for (const lang of packs) {
+      for (const key of ['alreadyJoinedTitle', 'alreadyJoinedDescription', 'openOrganization'] as const) {
+        const value = (builtInLocales[lang] as any).organization?.accept?.[key];
+        expect(typeof value, `${lang}.organization.accept.${key}`).toBe('string');
+        if (lang !== 'en') expect(value, `${lang} echoes the English ${key}`).not.toBe(en.organization.accept[key]);
+      }
+      expect((builtInLocales[lang] as any).organization.accept.alreadyJoinedDescription).toContain('{{orgName}}');
     }
   });
 });
