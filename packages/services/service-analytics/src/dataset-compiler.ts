@@ -20,6 +20,11 @@ import {
 import type { FilterCondition } from '@objectstack/spec/data';
 import { datasetInvalidError } from './dataset-refusal.js';
 import { assertMeasureCurrenciesCoherent, type DeclaredCurrency } from './measure-currency-coherence.js';
+import {
+  assertDerivedMeasureUnitsCoherent,
+  assertRecordModeMeasuresGroupable,
+  type DeclaredRecordUnit,
+} from './measure-record-mode-grouping.js';
 import { TEMPORAL_SOURCE_FIELD_TYPES } from './measure-result-type.js';
 import type { DurationMeasureSpec } from './strategies/types.js';
 
@@ -206,6 +211,16 @@ export interface DatasetCompileOptions {
    * `currency` is known, and the guards judge what that alone proves.
    */
   declaredCurrency?: (objectName: string, field: string) => DeclaredCurrency | undefined;
+  /**
+   * [ADR-0158 U7 R1] The declared record UNIT of `field` on `objectName`:
+   * `{ unitField }` for a `unitMode: 'record'` quantity, `{}` for a field the
+   * host knows with no record unit, `undefined` when nothing authoritative can
+   * answer. Supplied by the host from the same
+   * `AnalyticsServiceConfig.sourceFieldMeta` the cube's record-unit door reads,
+   * so the compile-time guards of `measure-record-mode-grouping.ts` judge the
+   * unit field that door would require.
+   */
+  declaredRecordUnit?: (objectName: string, field: string) => DeclaredRecordUnit | undefined;
 }
 
 /** Map a dataset measure's aggregate to the Cube metric `type`. */
@@ -945,6 +960,11 @@ export function compileDataset(
   // derived measure combining one with another currency, are refused HERE: both
   // are properties of the document, decidable from metadata before any query runs.
   assertMeasureCurrenciesCoherent(dataset, options?.declaredCurrency);
+  // [ADR-0144 "At build", ADR-0158 U7 R1] …and a raw measure over a record-mode
+  // amount or quantity that no declared dimension can group, and a derived sum
+  // across units: declared aggregates are judged where they are declared.
+  assertRecordModeMeasuresGroupable(dataset, options?.declaredCurrency, options?.declaredRecordUnit);
+  assertDerivedMeasureUnitsCoherent(dataset, options?.declaredRecordUnit);
 
   const cube: Cube = {
     name: dataset.name,
