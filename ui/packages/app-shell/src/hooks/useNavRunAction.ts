@@ -118,6 +118,14 @@ export function useNavRunAction(armed: (requested: string) => boolean): string |
  * Action kinds whose dispatch only OPENS something — a modal, or a form page —
  * and runs nothing by itself. Every other kind (and an undeclared one, which
  * the spec defaults to `script`) dispatches straight to its handler.
+ *
+ * The invariant this set rests on: a `modal` or `form` dispatch opens and
+ * writes nothing — the runner's own executors hand the target to the modal
+ * host or navigate to the form page, and the console's `modal` handler
+ * (`useConsoleActionRuntime.modalActionHandler`) resolves the target and opens
+ * it. A host that registers a `modal` / `form` handler that writes breaks it,
+ * and such a kind must leave this set. Pinned in
+ * `useOfferedNavRunAction.test.tsx` with the runner's own dispatch.
  */
 const OPENING_KINDS: ReadonlySet<string> = new Set(['modal', 'form']);
 

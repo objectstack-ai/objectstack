@@ -103,15 +103,22 @@ Three optional target fields refine where the entry lands. They are **mutually e
 A fourth optional field composes with any **list** landing (`viewName`,
 `filters`, or the default view) instead of choosing one:
 
-- `runAction` — deep-link auto-run ("navigate = run action"): after the entry
-  lands on the object's list surface, the shell runs this declared action once
+- `runAction` — deep-link open ("navigate = open action"): after the entry
+  lands on the object's list surface, the shell opens this declared action once
   (e.g. the create dialog is already open on arrival). The name must resolve to
   an action defined in the stack — `defineStack` and lint reject a reference to
   nothing — and it cannot be combined with `recordId` (a record detail has no
-  list toolbar to auto-run). The console shell consumes the declared slot: the
-  navigation renderer encodes it onto the list href and the shell runs it once
-  on arrival, through the ordinary execute path — so param dialogs, confirms
-  and entitlement gates all still apply.
+  list toolbar to open it from). The console shell consumes the declared slot:
+  the navigation renderer encodes it onto the list href and the shell starts it
+  once on arrival, through the ordinary execute path — so param dialogs,
+  confirms and entitlement gates all still apply.
+
+  **An address opens an action, never runs it.** An action with a dialog of its
+  own — a declared `confirmText`, params to fill in, or a `modal` / `form` type —
+  opens that dialog, with no extra question. An action with no dialog of its own
+  (a `script` action, which is also the default type, or an `api`, `flow` or
+  `url` action with no params and no `confirmText`) asks the user first whether
+  to run it now, and runs only once they accept; declining runs nothing.
 
 ```typescript
 { id: 'nav_envs', type: 'object', label: 'Environments', objectName: 'sys_environment',

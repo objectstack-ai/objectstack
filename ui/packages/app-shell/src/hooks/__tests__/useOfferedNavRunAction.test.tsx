@@ -267,6 +267,23 @@ describe('an address opens an action, never runs it', () => {
     expect((ran.mock.calls[0][0] as any).name).toBe('sync_now');
   });
 
+  it('an action that leaves its type to the spec default (script) asks first, and runs only once accepted', async () => {
+    // No `type`: the spec defaults it to `script`, which runs straight away, so
+    // the address must put the question first exactly as for a declared script.
+    const action = { name: 'sync_now', label: 'Sync Now', target: 'sync', locations: ['list'] };
+    land(action.name);
+    const { ran, asked, answer } = mountHeader([action]);
+
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    expect(String(asked.mock.calls[0][0])).toContain('Sync Now');
+    await flush();
+    expect(ran).not.toHaveBeenCalled();
+
+    answer(true);
+    await waitFor(() => expect(ran).toHaveBeenCalledTimes(1));
+    expect((ran.mock.calls[0][0] as any).name).toBe('sync_now');
+  });
+
   it('declining the question runs nothing', async () => {
     const action = { name: 'sync_now', label: 'Sync Now', type: 'api', target: 'sync', locations: ['list'] };
     land(action.name);
@@ -316,12 +333,39 @@ describe('an address opens an action, never runs it', () => {
     expect(ran).not.toHaveBeenCalled();
   });
 
-  it.each(['modal', 'form'] as const)('a %s action opens its own surface, with no extra question', async (kind) => {
+  /**
+   * A `modal` / `form` action is armed with no question only because its
+   * dispatch OPENS a surface and writes nothing. So this pin registers no
+   * stand-in for those two kinds: the runner's own dispatch runs, and every
+   * write route (`script` / `api` / `flow` / `url` handlers) is a spy that must
+   * stay silent. What may happen is an open: the modal host (`onModal`) or a
+   * navigation to the form page (`onNavigate`).
+   */
+  function mountOpenOnly(actions: any[]) {
+    const wrote = vi.fn<(action: ActionDef, ctx: ActionContext) => Promise<ActionResult>>(async () => ({ success: true }));
+    const opened = vi.fn(async (..._args: unknown[]) => ({ success: true }));
+    const { asked } = deferredAnswer();
+    render(
+      <ActionProvider
+        onConfirm={asked as any}
+        onModal={opened as any}
+        onNavigate={opened as any}
+        handlers={{ script: wrote, api: wrote, flow: wrote, url: wrote }}
+      >
+        <HeaderProbe actions={actions} />
+      </ActionProvider>,
+    );
+    return { wrote, opened, asked };
+  }
+
+  it.each(['modal', 'form'] as const)('a %s action opens its own surface, with no extra question and no write', async (kind) => {
     const action = { name: 'open_wizard', label: 'Open Wizard', type: kind, target: 'wizard', locations: ['list'] };
     land(action.name);
-    const { ran, asked } = mountHeader([action]);
+    const { wrote, opened, asked } = mountOpenOnly([action]);
 
-    await waitFor(() => expect(ran).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(opened).toHaveBeenCalledTimes(1));
+    await flush();
     expect(asked).not.toHaveBeenCalled();
+    expect(wrote).not.toHaveBeenCalled();
   });
 });

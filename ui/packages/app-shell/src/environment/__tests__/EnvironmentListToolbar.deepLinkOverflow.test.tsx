@@ -96,7 +96,7 @@ afterEach(() => {
   origReplaceState.call(window.history, null, '', '/');
 });
 
-function mountStack(actions: any[]) {
+function mountStack(actions: any[], onConfirm: (message: string) => Promise<boolean> = async () => true) {
   // Parameters spelled out even though the body reads neither: a zero-arity
   // `vi.fn` infers `Mock<() => …>`, whose `mock.calls` is the EMPTY tuple, so
   // the `execute.mock.calls[0][0]` assertions below were reading element 0 of
@@ -106,8 +106,8 @@ function mountStack(actions: any[]) {
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
       <ActionProvider
         context={{ user: { id: 'u1' } } as any}
-        // The user accepts the question the address puts first.
-        onConfirm={async () => true}
+        // The user's answer to the question the address puts first; accepts by default.
+        onConfirm={onConfirm}
         handlers={{ api: execute as any }}
       >
         <EnvironmentListToolbar actions={actions} entitlements={SETUP_PRODUCTION} />
@@ -165,5 +165,43 @@ describe('the create deep link survives the create action overflowing (#4162)', 
     await waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(runActionParam()).toBeNull());
     expect((execute.mock.calls[0][0] as any).name).toBe('create_environment');
+  });
+});
+
+describe('an address opens an action, never runs it — whichever renderer receives it', () => {
+  // Which renderer receives the armed action (the inline button or the overflow
+  // menu) is decided by viewport width; it must not change the outcome. Each
+  // row holds the answer open and asserts nothing ran before it.
+  const SHAPES: Array<[string, any[]]> = [
+    ['overflow menu (create action 4th)', [...FILLERS, CREATE]],
+    ['inline button (create action 1st)', [CREATE, ...FILLERS.slice(0, 2)]],
+  ];
+
+  it.each(SHAPES)('%s: asked first, nothing runs before the answer, runs once accepted', async (_label, actions) => {
+    deepLink();
+    let answer!: (yes: boolean) => void;
+    const asked = vi.fn((_message: string) => new Promise<boolean>((resolve) => { answer = resolve; }));
+    const { execute } = mountStack(actions, asked);
+
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    expect(asked.mock.calls[0][0]).toContain('Set up your production environment');
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(execute).not.toHaveBeenCalled();
+
+    answer(true);
+    await waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
+    expect((execute.mock.calls[0][0] as any).name).toBe('create_environment');
+  });
+
+  it.each(SHAPES)('%s: declined, nothing runs', async (_label, actions) => {
+    deepLink();
+    const asked = vi.fn(async (_message: string) => false);
+    const { execute } = mountStack(actions, asked);
+
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(runActionParam()).toBeNull());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(execute).not.toHaveBeenCalled();
   });
 });

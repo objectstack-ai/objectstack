@@ -661,10 +661,14 @@ export const ObjectNavItemSchema = lazySchema(() => strictObject(navItemSurface(
     'URL filter conditions — targets the /:objectName/data bare surface via filter[<field>]=<value> params instead of a saved view. Values support template vars {current_user_id}, {current_org_id}. Mutually exclusive with recordId/viewName.',
   ),
   /**
-   * Deep-link auto-run (#4848): after landing on the object's LIST surface,
-   * the shell runs this declared action once — the entry navigates AND opens
+   * Deep-link open (#4848): after landing on the object's LIST surface,
+   * the shell opens this declared action once — the entry navigates AND opens
    * the action (e.g. a create dialog) in one click, instead of dropping the
-   * user on the list to find the toolbar button themselves.
+   * user on the list to find the toolbar button themselves. An address opens
+   * an action, never runs it: an action with a dialog of its own (declared
+   * confirmation, params, or a modal/form type) opens that dialog, and an
+   * action with no dialog of its own asks the user first and runs only once
+   * they accept.
    *
    * This is the declared form of the `?runAction=<actionName>` URL contract
    * that cloud#844 shipped as two private string halves (objectui's
@@ -688,7 +692,7 @@ export const ObjectNavItemSchema = lazySchema(() => strictObject(navItemSurface(
    * dead combination is unrepresentable rather than silently ignored).
    */
   runAction: z.string().optional().describe(
-    'Auto-run this declared action once on arrival at the object\'s list surface (deep-link "navigate = run action"). Must name an action defined in the stack; validated by defineStack and lint. Not combinable with recordId.',
+    'Open this declared action once on arrival at the object\'s list surface (deep-link "navigate = open action"). An address opens an action, never runs it: an action with a dialog of its own (declared confirmation, params, or a modal/form type) opens that dialog; an action with no dialog of its own asks the user first and runs only once they accept. Must name an action defined in the stack; validated by defineStack and lint. Not combinable with recordId.',
   ),
 }));
 
