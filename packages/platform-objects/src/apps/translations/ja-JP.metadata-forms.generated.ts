@@ -3631,6 +3631,14 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           hybrid: "ハイブリッド（両方）"
         }
       },
+      "source.expand": {
+        label: "Bring with a hit",
+        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+      },
+      "source.expand.window": {
+        label: "Neighbouring passages",
+        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+      },
       "source.where": {
         label: "インデックス化するレコード",
         helpText: "オブジェクトに対する ObjectQL フィルター。例：{\"status\": {\"$ne\": \"done\"}}。一致するレコードだけがインデックス化されます。空欄：すべてのレコード。"
