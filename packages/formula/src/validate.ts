@@ -557,7 +557,12 @@ function dateNumberFieldOrdering(
   const datesOnly = Object.fromEntries(
     Object.entries(celFieldTypes).map(([name, t]): [string, FieldCelType] => [name, t === 'timestamp' ? t : 'dyn']),
   );
-  const maskable = !mismatch || mismatch.dateTextOrdering === true
+  // [#39105 item 3] A date-number ordering the warning-graded mismatch's
+  // unmasking found (`title > 5 && due_date + copies > 5` under unproven bare
+  // names, the number field `dyn` there) is maskable too: with the number
+  // field typed, the fault the run meets first may be the arithmetic, which
+  // the source answers as `due_date + copies > 5` alone does.
+  const maskable = !mismatch || mismatch.dateTextOrdering === true || mismatch.category === 'date-ordering'
     || (mismatch.category === 'type-mismatch' && outcome === undefined);
   for (const as of ['double', 'int'] as const) {
     // The typing the date-text family is asked under next: the literal's, with
