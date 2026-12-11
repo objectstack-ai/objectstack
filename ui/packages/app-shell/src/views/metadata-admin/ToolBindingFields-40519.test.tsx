@@ -14,6 +14,8 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
 import { TokenStorage } from '@object-ui/auth';
+import { isPairOf } from '@objectstack/metadata-core';
+import { validateAiToolRecords } from '@objectstack/lint';
 import { ToolSchema } from '@objectstack/spec/ai';
 import { toolForm } from '@objectstack/spec/ai';
 import { WIDGETS, WIDGET_LABELLING } from './widgets';
@@ -29,7 +31,8 @@ import {
   parametersWithPatched,
   parametersWithRemoved,
   parametersWithRequired,
-  pairBaseOf,
+  bindingReachOf,
+  loadBindingTargets,
 } from './ToolBindingFields';
 
 const ToolBinding = WIDGETS['tool-binding'];
@@ -37,6 +40,11 @@ const ToolParameters = WIDGETS['tool-parameters'];
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+/** The `?package=` a catalog request names, or `null` for an unscoped one. */
+function packageParam(url: string): string | null {
+  return new URL(url, 'http://localhost').searchParams.get('package');
 }
 
 /** Serves the package's action and flow lists; anything else is a 404. */
@@ -175,16 +183,19 @@ describe('tool-binding widget', () => {
   });
 
   it('a record in an app\'s .custom pair is offered the base app\'s targets too (ADR-0109 A9)', async () => {
-    expect(pairBaseOf('com.example.app.custom')).toBe('com.example.app');
-    expect(pairBaseOf('com.example.app')).toBeUndefined();
-    expect(pairBaseOf('.custom')).toBeUndefined();
     window.history.replaceState(null, '', '/studio/x/metadata/tool/new?package=com.example.app.custom');
     try {
       const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
         const url = String(input);
-        const base = url.includes('package=com.example.app.custom') ? 'pair' : url.includes('package=com.example.app') ? 'base' : 'none';
-        if (url.includes('/meta/action')) return json(200, { items: base === 'base' ? [{ name: 'escalate', objectName: 'support_case' }] : [] });
-        if (url.includes('/meta/flow')) return json(200, { items: base === 'pair' ? [{ name: 'my_flow' }] : [] });
+        if (url.includes('/api/v1/packages')) {
+          return json(200, { success: true, data: { packages: [
+            { manifest: { id: 'com.example.app', type: 'app' } },
+            { manifest: { id: 'com.example.app.custom', dependencies: { 'com.example.app': '*' } } },
+          ] } });
+        }
+        const pkg = packageParam(url);
+        if (url.includes('/meta/action')) return json(200, { items: pkg === 'com.example.app' ? [{ name: 'escalate', objectName: 'support_case' }] : [] });
+        if (url.includes('/meta/flow')) return json(200, { items: pkg === 'com.example.app.custom' ? [{ name: 'my_flow' }] : [] });
         return json(404, {});
       });
       vi.stubGlobal('fetch', fetchMock);
@@ -192,9 +203,8 @@ describe('tool-binding widget', () => {
       await waitFor(() => expect(screen.getByTestId('tool-binding-target')).not.toBeDisabled());
       expect(screen.getByTestId('tool-binding-target')).toHaveTextContent('support_case.escalate');
       expect(screen.getByTestId('tool-binding-target')).toHaveTextContent('com.example.app');
-      const urls = fetchMock.mock.calls.map((c) => String(c[0]));
-      expect(urls.some((u) => u.includes('/meta/action') && u.includes('package=com.example.app.custom'))).toBe(true);
-      expect(urls.some((u) => u.includes('/meta/action') && /package=com\.example\.app(&|$)/.test(u))).toBe(true);
+      const actionScopes = fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.includes('/meta/action')).map(packageParam);
+      expect(actionScopes.sort()).toEqual(['com.example.app', 'com.example.app.custom']);
     } finally {
       window.history.replaceState(null, '', '/');
     }
@@ -237,5 +247,103 @@ describe('tool-parameters widget', () => {
     expect(onChange).toHaveBeenLastCalledWith({ type: 'object', properties: { query: { type: 'string', description: 'Search text' } } });
     fireEvent.click(screen.getByTestId('tool-parameter-remove-query'));
     expect(onChange).toHaveBeenLastCalledWith({ type: 'object', properties: {} });
+  });
+});
+
+/*
+ * objectstack#40586 — the picker offers exactly the reach the binding gate
+ * decides (ADR-0109 A9, G-g): the record's own package and, for a record in an
+ * app's pair, every package `isPairOf` relates it to, the app's member packages
+ * included, and never a platform package.
+ */
+describe('binding picker reach is the binding gate\'s reach', () => {
+  const APP = 'com.acme.crm';
+  const MEMBER = 'com.acme.crm.billing';
+  const PAIR = 'com.acme.crm.custom';
+  const LIB = 'com.acme.lib';
+  const OTHER = 'com.other.app';
+  const PLATFORM = 'com.objectstack.platform';
+  const MANIFESTS: Record<string, Record<string, unknown>> = {
+    [APP]: { id: APP, type: 'app', namespace: 'crm', dependencies: { [LIB]: '^1.0.0', [PLATFORM]: '*' } },
+    [MEMBER]: { id: MEMBER, type: 'module', namespace: 'crm', dependencies: { [APP]: '^1.0.0' } },
+    [PAIR]: { id: PAIR, namespace: 'crm_custom', dependencies: { [APP]: '*' } },
+    [LIB]: { id: LIB, type: 'module' },
+    [OTHER]: { id: OTHER, type: 'app' },
+    [PLATFORM]: { id: PLATFORM, type: 'app', scope: 'system' },
+  };
+  const IDS = Object.keys(MANIFESTS);
+  const LISTED = new Map(IDS.map((id) => [id, { manifest: MANIFESTS[id] }]));
+  const flowOf = (id: string) => `flow_${id.replace(/\./g, '_')}`;
+
+  /** The packages whose flow the publish rule accepts a binding of from a record of `recordPackage`. */
+  function gateReach(recordPackage: string): string[] {
+    const door = {
+      packageId: recordPackage,
+      packages: IDS.map((id) => ({ id, manifest: MANIFESTS[id], actions: [], flows: [{ name: flowOf(id) }], objects: [] })),
+    };
+    return IDS.filter((id) => {
+      const findings = validateAiToolRecords({ tools: [{ name: 'probe', binding: { type: 'flow', name: flowOf(id) } }] }, door);
+      return !findings.some((f) => f.severity === 'error');
+    });
+  }
+
+  it('offers, for every package, exactly the packages the gate accepts a binding to', () => {
+    for (const recordPackage of IDS) {
+      expect({ recordPackage, reach: [...bindingReachOf(recordPackage, LISTED, { isPairOf })].sort() })
+        .toEqual({ recordPackage, reach: gateReach(recordPackage).sort() });
+    }
+  });
+
+  it('a pair record reaches the app and its member package, and no dependency, other app or platform package', () => {
+    expect(bindingReachOf(PAIR, LISTED, { isPairOf })).toEqual([PAIR, APP, MEMBER]);
+    expect(bindingReachOf(APP, LISTED, { isPairOf })).toEqual([APP]);
+    expect(bindingReachOf(PLATFORM, LISTED, { isPairOf })).toEqual([]);
+    expect(bindingReachOf('com.not.listed', LISTED, { isPairOf })).toEqual([]);
+  });
+
+  it('lists the catalog of every package in reach, marking whose each target is', async () => {
+    const scopes: (string | undefined)[] = [];
+    const client = {
+      list: vi.fn(async (type: string, options: { packageId?: string } = {}) => {
+        scopes.push(options.packageId);
+        return type === 'flow' && options.packageId ? [{ name: flowOf(options.packageId) }] : [];
+      }),
+    };
+    const { flows } = await loadBindingTargets(client as never, PAIR, {
+      fetchManifests: async () => LISTED,
+      loadRelation: async () => ({ isPairOf }),
+    });
+    expect([...new Set(scopes)].sort()).toEqual([APP, MEMBER, PAIR].sort());
+    expect(flows.map((f) => [f.name, f.fromPackage])).toEqual(
+      expect.arrayContaining([[flowOf(PAIR), undefined], [flowOf(APP), APP], [flowOf(MEMBER), MEMBER]]),
+    );
+    expect(flows).toHaveLength(3);
+  });
+
+  it('a stored binding to a member package\'s flow reopens without the "not in this package" flag', async () => {
+    window.history.replaceState(null, '', `/studio/x/metadata/tool/edit?package=${PAIR}`);
+    try {
+      const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/api/v1/packages')) {
+          return json(200, { success: true, data: { packages: IDS.map((id) => ({ manifest: MANIFESTS[id] })) } });
+        }
+        const pkg = packageParam(url);
+        if (url.includes('/meta/flow')) return json(200, { items: pkg ? [{ name: flowOf(pkg) }] : [] });
+        if (url.includes('/meta/action')) return json(200, { items: [] });
+        return json(404, {});
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      render(<ToolBinding schema={{ type: 'object' }} value={{ type: 'flow', name: flowOf(MEMBER) }} onChange={() => {}} />);
+      await waitFor(() => expect(screen.getByTestId('tool-binding-target')).not.toBeDisabled());
+      const target = screen.getByTestId('tool-binding-target');
+      expect(target).toHaveTextContent(flowOf(MEMBER));
+      expect(target).toHaveTextContent(MEMBER);
+      expect(target).not.toHaveTextContent('not declared in this package');
+      const scoped = new Set(fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.includes('/meta/')).map(packageParam));
+      expect([...scoped].sort()).toEqual([APP, MEMBER, PAIR].sort());
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
   });
 });
