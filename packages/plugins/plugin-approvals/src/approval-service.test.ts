@@ -8532,4 +8532,39 @@ describe('ApprovalDisplay — the service\'s one display module', () => {
       expect(subjects).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('the inbox row display, its lookup-target exposure decision and the action-row render (#38665 step 5c)', () => {
+    it('the service carries neither enrichRows nor its exposure decision, and keeps localizeActionRows as its public face', () => {
+      const { svc } = build();
+      for (const name of ['enrichRows', 'servesPayloadDisplayTarget']) {
+        expect((svc as any)[name], name).toBeUndefined();
+        expect(Object.prototype.hasOwnProperty.call(ApprovalDisplay.prototype, name), name).toBe(true);
+      }
+      expect(Object.prototype.hasOwnProperty.call(ApprovalService.prototype, 'localizeActionRows')).toBe(true);
+      expect(Object.prototype.hasOwnProperty.call(ApprovalDisplay.prototype, 'localizeActionRows')).toBe(true);
+    });
+
+    it('the public localizeActionRows renders through the one instance, with the caller\'s rows and context', async () => {
+      const { svc, display } = build();
+      const rows = [{ request_id: 'r1', action: 'comment', id: 'a1', actor_id: null }];
+      const render = vi.spyOn(display, 'localizeActionRows').mockResolvedValue(undefined);
+      await svc.localizeActionRows(rows, CTX);
+      expect(render).toHaveBeenCalledTimes(1);
+      expect(render.mock.calls[0][0]).toBe(rows);
+      expect(render.mock.calls[0][1]).toBe(CTX);
+    });
+
+    it('the list door and the by-id read decorate their rows through the one instance', async () => {
+      const { engine, svc, display } = build();
+      engine._tables['opportunity'] = [{ id: 'opp1', amount: 100 }];
+      await svc.openNodeRequest(openInput(['u9']), CTX);
+      const enrich = vi.spyOn(display, 'enrichRows');
+      const listed = await svc.listRequests({}, SYS);
+      expect(listed.length).toBeGreaterThan(0);
+      expect(enrich).toHaveBeenCalledTimes(1);
+      expect(enrich.mock.calls[0][0]).toBe(listed);
+      await svc.getRequest(listed[0].id, SYS);
+      expect(enrich).toHaveBeenCalledTimes(2);
+    });
+  });
 });

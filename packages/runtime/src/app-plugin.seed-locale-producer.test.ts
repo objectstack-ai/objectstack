@@ -303,6 +303,101 @@ describe('AppPlugin supplies SeedLoaderConfig.locale (#16595)', () => {
             expect(store.plan_zh).toBeUndefined();
         });
     });
+
+    // ── [#39021] The host's boot-seed locale, OS_SEED_LOCALE ────────────────
+    describe('host override (OS_SEED_LOCALE, #39021)', () => {
+        const OLD_SEED_LOCALE = process.env.OS_SEED_LOCALE;
+        afterEach(() => {
+            if (OLD_SEED_LOCALE === undefined) delete process.env.OS_SEED_LOCALE;
+            else process.env.OS_SEED_LOCALE = OLD_SEED_LOCALE;
+        });
+
+        it('seeds the market the host names on an `en` app, and leaves the app default alone', async () => {
+            process.env.OS_SEED_LOCALE = 'zh-CN';
+            const plugin = new AppPlugin(bundle({ defaultLocale: 'en' }));
+
+            await plugin.start(makeContext());
+
+            expect(seededObjects()).toEqual(['account', 'plan_zh']);
+            expect(store.plan_en).toBeUndefined();
+            expect(logger.info).toHaveBeenCalledWith(expect.stringContaining("zh-CN (the host's OS_SEED_LOCALE)"));
+        });
+
+        it('compares the tag case-insensitively, as the loader does', async () => {
+            process.env.OS_SEED_LOCALE = 'zh-cn';
+            const plugin = new AppPlugin(bundle({ defaultLocale: 'en' }));
+
+            await plugin.start(makeContext());
+
+            expect(seededObjects()).toEqual(['account', 'plan_zh']);
+        });
+
+        it('changes nothing when unset or blank', async () => {
+            process.env.OS_SEED_LOCALE = '  ';
+            const plugin = new AppPlugin(bundle({ defaultLocale: 'en' }));
+
+            await plugin.start(makeContext());
+
+            expect(seededObjects()).toEqual(['account', 'plan_en']);
+        });
+
+        it('refuses the boot seed, writing nothing, when no dataset names the tag', async () => {
+            process.env.OS_SEED_LOCALE = 'zh';
+            const plugin = new AppPlugin(bundle({ defaultLocale: 'en' }));
+
+            await plugin.start(makeContext());
+
+            expect(seededObjects()).toEqual([]);
+            expect(logger.warn).toHaveBeenCalledWith(
+                expect.stringMatching(/Boot seed refused: OS_SEED_LOCALE=zh is named by no seed dataset \(declared locales: zh-CN, en\)/),
+                expect.anything(),
+            );
+            const summary = services.get('seed-summary') as { sources?: Array<{ rejected: number }> } | undefined;
+            expect(JSON.stringify(summary)).toContain('"rejected":1');
+        });
+
+        it('warns once and seeds everything when no dataset declares a locale', async () => {
+            process.env.OS_SEED_LOCALE = 'zh-CN';
+            const plugin = new AppPlugin(bundle({ defaultLocale: 'en' }, [ACCOUNT_DATASET]));
+
+            await plugin.start(makeContext());
+
+            expect(seededObjects()).toEqual(['account']);
+            expect(logger.warn).toHaveBeenCalledWith(
+                expect.stringContaining('OS_SEED_LOCALE=zh-CN changes nothing'),
+                expect.anything(),
+            );
+        });
+
+        it('leaves the per-org replay on its own rungs', async () => {
+            process.env.OS_SEED_LOCALE = 'zh-CN';
+            process.env.OS_MULTI_ORG_ENABLED = 'true';
+            const plugin = new AppPlugin(bundle({ defaultLocale: 'en' }));
+
+            await plugin.start(makeContext());
+            const replayer = services.get('seed-replayer') as (orgId: string) => Promise<any>;
+            await replayer('org_1');
+
+            expect(seededObjects()).toEqual(['account', 'plan_en']);
+        });
+
+        it('applies to the dev hot-reload seeder too', async () => {
+            process.env.OS_SEED_LOCALE = 'zh-CN';
+            process.env.NODE_ENV = 'development';
+            const plugin = new AppPlugin(bundle({ defaultLocale: 'en' }, []));
+
+            await plugin.start(makeContext());
+            const reloaded = hooks.get('metadata:reloaded') ?? [];
+            await reloaded[0]!({
+                metadata: {
+                    objects: [{ name: 'account' }, { name: 'plan_zh' }, { name: 'plan_en' }],
+                    data: ALL_DATASETS,
+                },
+            });
+
+            expect(seededObjects()).toEqual(['account', 'plan_zh']);
+        });
+    });
 });
 
 /**

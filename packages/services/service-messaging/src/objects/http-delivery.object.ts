@@ -1,6 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { Field, ObjectSchema } from '@objectstack/spec/data';
+import { BulkDataEventType, DataEventType } from '@objectstack/spec/api';
 import { F } from '@objectstack/spec';
 
 /**
@@ -27,6 +28,21 @@ import { F } from '@objectstack/spec';
  *
  * @namespace sys
  */
+/**
+ * [#39526] The admin-language name of each value `event` stores. Typed over
+ * the spec's data-event enums, so a new member there fails the build here
+ * until it has a name, and the select's options (read from the same enums
+ * below) can never refuse a value the outbox derives.
+ */
+const HTTP_DELIVERY_EVENT_LABELS: Readonly<Record<DataEventType | BulkDataEventType, string>> = {
+    'data.record.created': 'Record created',
+    'data.record.updated': 'Record updated',
+    'data.record.deleted': 'Record deleted',
+    'data.record.restored': 'Record restored',
+    'data.records.updated': 'Records updated in bulk',
+    'data.records.deleted': 'Records deleted in bulk',
+};
+
 export const HttpDelivery = ObjectSchema.create({
     name: 'sys_http_delivery',
     label: 'HTTP Delivery',
@@ -55,7 +71,7 @@ export const HttpDelivery = ObjectSchema.create({
     // to the text that template drew.
     displayNameField: 'display_title',
     nameField: 'display_title', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
-    highlightFields: ['source', 'url', 'status', 'attempts', 'next_retry_at'],
+    highlightFields: ['source', 'event', 'url', 'status', 'attempts', 'next_retry_at'],
 
     listViews: {
         recent: {
@@ -65,7 +81,7 @@ export const HttpDelivery = ObjectSchema.create({
             data: { provider: 'object', object: 'sys_http_delivery' },
             // [#39423] `error` on every list, not only Failures: a `pending`
             // row waiting for its retry carries the last attempt's error too.
-            columns: ['source', 'label', 'url', 'status', 'attempts', 'response_code', 'error', 'updated_at'],
+            columns: ['source', 'event', 'label', 'url', 'status', 'attempts', 'response_code', 'error', 'updated_at'],
             sort: [{ field: 'updated_at', order: 'desc' }],
             pagination: { pageSize: 50 },
         },
@@ -74,7 +90,7 @@ export const HttpDelivery = ObjectSchema.create({
             name: 'failures',
             label: 'Failures',
             data: { provider: 'object', object: 'sys_http_delivery' },
-            columns: ['source', 'url', 'status', 'attempts', 'response_code', 'error', 'updated_at'],
+            columns: ['source', 'event', 'label', 'url', 'status', 'attempts', 'response_code', 'error', 'updated_at'],
             filter: [{ field: 'status', operator: 'in', value: ['failed', 'dead'] }],
             sort: [{ field: 'updated_at', order: 'desc' }],
             pagination: { pageSize: 50 },
@@ -149,6 +165,37 @@ export const HttpDelivery = ObjectSchema.create({
             required: false,
             maxLength: 191,
             description: 'Diagnostic label / event type — surfaced on X-Objectstack-Event',
+        }),
+
+        // [#39526] The delivery's event, as a select, so Setup shows a
+        // translated name (记录创建) instead of the wire value. A projection of
+        // `label`, never a replacement for it: the stored label is also the
+        // `X-Objectstack-Event` header the receiving system matches on, so the
+        // list views show this column BESIDE `label`, and the raw value stays
+        // where it was. Written once, at insert, by the outbox itself
+        // (`httpDeliveryEventOf`, `http-outbox.ts`): the label when it is one of
+        // the platform's data-event types, null otherwise — a flow `http` node's
+        // `flow:<node>` label, a producer's free text. So no producer passes it,
+        // and a label outside the vocabulary can never fail the insert. The
+        // options are read from `DataEventType` + `BulkDataEventType`
+        // (`@objectstack/spec/api`), the same enums the outbox derives from, so
+        // the two cannot disagree; the translation extractor reads the
+        // evaluated object, so its labels are extracted as any literal's.
+        // `readonly`: the outbox's system-context insert is the only writer.
+        // No backfill: the table's 30d telemetry retention ages the earlier
+        // rows out, and those still show their raw label. No `maxLength`, as
+        // `status` below.
+        event: Field.select({
+            label: 'Event',
+            required: false,
+            readonly: true,
+            options: [...DataEventType.options, ...BulkDataEventType.options].map((value) => ({
+                value,
+                label: HTTP_DELIVERY_EVENT_LABELS[value],
+            })),
+            description:
+                'Which record change sent this delivery. The Label column beside it shows the same event '
+                + 'as the receiving system sees it. Empty for a flow call.',
         }),
 
         url: Field.text({

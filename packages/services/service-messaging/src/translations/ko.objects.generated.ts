@@ -357,6 +357,18 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "레이블",
         help: "진단 레이블 / 이벤트 유형 — X-Objectstack-Event로 노출됩니다"
       },
+      event: {
+        label: "이벤트",
+        help: "이 전송을 보낸 레코드 변경 유형입니다. 옆의 레이블 열에는 수신 시스템이 받는 것과 같은 이벤트 값이 그대로 표시됩니다. 플로에서 보낸 호출은 비어 있습니다.",
+        options: {
+          "data.record.created": "레코드 생성",
+          "data.record.updated": "레코드 수정",
+          "data.record.deleted": "레코드 삭제",
+          "data.record.restored": "레코드 복원",
+          "data.records.updated": "레코드 일괄 수정",
+          "data.records.deleted": "레코드 일괄 삭제"
+        }
+      },
       url: {
         label: "대상 URL",
         help: "대기열에 넣을 때 스냅샷으로 남겨, 구성을 바꿔도 활성 행이 바뀌지 않습니다"

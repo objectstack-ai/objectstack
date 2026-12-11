@@ -357,6 +357,18 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Label",
         help: "Diagnostic label / event type — surfaced on X-Objectstack-Event"
       },
+      event: {
+        label: "Event",
+        help: "Which record change sent this delivery. The Label column beside it shows the same event as the receiving system sees it. Empty for a flow call.",
+        options: {
+          "data.record.created": "Record created",
+          "data.record.updated": "Record updated",
+          "data.record.deleted": "Record deleted",
+          "data.record.restored": "Record restored",
+          "data.records.updated": "Records updated in bulk",
+          "data.records.deleted": "Records deleted in bulk"
+        }
+      },
       url: {
         label: "Target URL",
         help: "Snapshotted at enqueue so config edits do not rewrite live rows"
