@@ -51,8 +51,10 @@
  * position. A refused read is judged over the disabled holders as well as the
  * served ones. A registry without those reads (a test stand-in) has no
  * disabled holder to show, and the write proceeds unjudged as before: the
- * clamp still holds. A metadata-service list that throws, or that reports it
- * could not read every loader, is the catalog read that throws, below.
+ * clamp still holds. A metadata-service list that throws is the catalog read
+ * that throws, below. One that reports it could not read every loader is
+ * judged on what it read: a breach there refuses, and only where nothing
+ * read breaches is it the catalog read that throws.
  *
  * For an INSERT (one dispatch per row) and an UPDATE (one dispatch per
  * matched row, with that row's stored image as `previous`). The holder is the
@@ -247,6 +249,8 @@ type MetadataOf = (() => DisabledHolderMetadata | null | undefined) | undefined;
 interface DisabledHolderSources {
   registry?: DisabledHolderRegistry;
   metadata?: DisabledHolderMetadata | null;
+  /** Set when a list read here could not read every loader: why. */
+  degraded?: string;
 }
 
 /** One item of `(type, name)` a disabled package holds, with that package. */
@@ -293,7 +297,8 @@ async function isAgentAccount(engine: AgentAccountGrantEngine, userId: string, t
  * service's for a package the registry gave none, as the catalog reads them.
  * "Disabled" is the registry's `isPackageDisabled`, the predicate the catalog
  * withholds by. `[]` without a registry that answers both reads. Throws when
- * the metadata service's list throws or says it lost a loader.
+ * the metadata service's list throws. A list that says it lost a loader still
+ * gives the items it read, and marks `sources.degraded`.
  */
 async function disabledHolderItems(
   sources: DisabledHolderSources,
@@ -319,10 +324,11 @@ async function disabledHolderItems(
   for (const item of out) fromRegistry.add(item.packageId);
   if (typeof metadata?.listDiagnosed === 'function') {
     const diagnosed = await metadata.listDiagnosed(type);
-    // A list that lost a loader is a partial catalog presented as a whole one.
+    // A list that lost a loader is a partial catalog presented as a whole one:
+    // what it read is judged, and the loss matters only where nothing breaches.
     if (diagnosed?.degraded === true) {
-      const errors = Array.isArray(diagnosed.errors) ? diagnosed.errors : [];
-      throw new Error(`metadata list of '${type}' could not read every loader${errors.length > 0 ? `: ${errors.join('; ')}` : ''}`);
+      const errors = Array.isArray(diagnosed.errors) ? diagnosed.errors.join('; ') : '';
+      sources.degraded = `metadata list of '${type}' could not read every loader${errors ? `: ${errors}` : ''}`;
     }
     take(diagnosed?.items, 'metadata');
   } else if (typeof metadata?.list === 'function') {
@@ -389,8 +395,10 @@ async function positionBreachingSets(
   const served: SecurityCatalogEntry | undefined = await catalog.resolve('position', name);
   const entries: SecurityCatalogEntry[] = served
     ? [served]
-    : (await disabledHolderItems(sources, 'position', name)).map((h) =>
-        ({ type: 'position', name, definition: h.definition, source: h.source, packageId: h.packageId }) as SecurityCatalogEntry);
+    : (await disabledHolderItems(sources, 'position', name)).map(
+        (h): SecurityCatalogEntry =>
+          ({ type: 'position', name, definition: h.definition, source: h.source, packageId: h.packageId }) as never,
+      );
   const out = new Map<string, Set<string>>();
   for (const entry of entries) {
     const bound = Array.isArray(entry.definition?.permissionSets) ? entry.definition.permissionSets : [];
@@ -433,6 +441,9 @@ async function judge(
     breaching = isGrant
       ? [{ name: value, breaches: await setBreaches(catalog, value, scope, sources) }].filter((s) => s.breaches.length > 0)
       : await positionBreachingSets(catalog, value, sources);
+    // A breach in what was read refuses below; a reader that could not be
+    // read whole matters only where what was read shows none.
+    if (breaching.length === 0 && sources.degraded !== undefined) throw new Error(sources.degraded);
   } catch (e) {
     logger?.warn?.(
       `[security] the security catalog could not be read, so a ${ctx.object} write for an AI service account was ` +

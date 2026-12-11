@@ -557,6 +557,46 @@ describe('[#32600] a disabled package\'s set or position is judged on its defini
     }
   });
 
+  it('a breach in what was read refuses the move even while a metadata-service list could not read every loader', async () => {
+    const h = await boot([], { lost: false });
+    const registry = (h.engine as any).registry;
+    registry.installPackage({ id: HR, name: HR, version: '1.0.0', type: 'app', namespace: 'hr' } as never, 'code');
+    registry.registerItem('permission', {
+      name: HR_SUPER, label: HR_SUPER, objects: { crm_lead: { allowRead: true, viewAllRecords: true } }, _packageId: HR,
+    } as any, 'name' as any, HR);
+    const created: any = await grant(h, 'u_person', HR_SUPER);
+    registry.disablePackage(HR);
+    // The loader is lost for every list from here on.
+    const metadata: any = h.ctx.getService('metadata');
+    metadata.listDiagnosed = async (type: string) =>
+      ({ items: await metadata.list(type), degraded: true, errors: ['qa loader unavailable'] });
+    const env = expectAccountRefusal(await refusalOf(() => move(h, 'sys_user_permission_set', created.id, 'u_bot')), 'permission_set', HR_SUPER);
+    expect(env.fields[0].message).toContain('objects.crm_lead.viewAllRecords');
+    expect((await rows(h, 'sys_user_permission_set', { id: created.id }))[0]?.user_id).toBe('u_person');
+  });
+
+  it('a disabled position kept in the metadata service reads its sets from its own package, as it will once enabled: a within-ceiling set moves onto the account', async () => {
+    const PICK_SET = 'hr_pick';
+    const PICK_POSITION = 'hr_kept_picker';
+    const OPS = 'com.acme.ops';
+    const kept = [{ __type: 'position', name: PICK_POSITION, label: PICK_POSITION, permissionSets: [PICK_SET], _packageId: HR }];
+    for (const disable of [false, true]) {
+      const h = await boot(kept);
+      const registry = (h.engine as any).registry;
+      registry.installPackage({ id: HR, name: HR, version: '1.0.0', type: 'app', namespace: 'hr' } as never, 'code');
+      // The package's own set within the ceiling, and another package's set of the same name above it.
+      registry.registerItem('permission', { name: PICK_SET, label: PICK_SET, objects: { crm_lead: { allowRead: true } }, _packageId: HR } as any, 'name' as any, HR);
+      registry.installPackage({ id: OPS, name: OPS, version: '1.0.0', type: 'app', namespace: 'ops' } as never, 'code');
+      registry.registerItem('permission', {
+        name: PICK_SET, label: PICK_SET, objects: { crm_lead: { allowRead: true, viewAllRecords: true } }, _packageId: OPS,
+      } as any, 'name' as any, OPS);
+      const position: any = await assign(h, 'u_person', PICK_POSITION);
+      if (disable) registry.disablePackage(HR);
+      await move(h, 'sys_user_position', position.id, 'u_bot');
+      expect((await rows(h, 'sys_user_position', { id: position.id }))[0]?.user_id).toBe('u_bot');
+    }
+  });
+
   it('a metadata-service list that could not read every loader is said at `warn`, not read as no holder', async () => {
     const KEPT_SET = 'hr_kept_super';
     const loader = { lost: false };
