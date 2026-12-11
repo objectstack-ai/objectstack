@@ -11,6 +11,7 @@ import { describe, it, expect } from 'vitest';
 import { applyInjectedSystemColumns } from '@objectstack/metadata-core';
 import { EXPRESSION_INVALID, runAuthoringRules } from './authoring-rules.js';
 import { runRuntimeAuthoringRules } from './runtime-gate.js';
+import { judgeAuthoredSiteExpression } from './authored-site-expression.js';
 import { runStackExpressionPasses, validateStackExpressions } from './validate-expressions.js';
 
 // `budget` and `owner` are optional, as on `showcase_project`; `name` is
@@ -549,9 +550,9 @@ describe('a validation rule or requiredWhen over an injected system column is ju
   type Site = 'validation rule' | 'requiredWhen';
   const SITES: readonly Site[] = ['validation rule', 'requiredWhen'];
   /** The object as authored, carrying the predicate at one of the two sites. */
-  const objectWith = (site: Site, condition: string): Rec => site === 'validation rule'
-    ? { ...account, validations: [{ name: 'probe_rule', type: 'script', condition, message: 'Probe', severity: 'error' }] }
-    : { ...account, fields: { ...account.fields, note: { type: 'text', label: 'Note', requiredWhen: condition } } };
+  const objectWith = (site: Site, condition: string, base: Rec = account): Rec => site === 'validation rule'
+    ? { ...base, validations: [{ name: 'probe_rule', type: 'script', condition, message: 'Probe', severity: 'error' }] }
+    : { ...base, fields: { ...account.fields, note: { type: 'text', label: 'Note', requiredWhen: condition } } };
   const shape = (f: { rule: string; where: string; path?: string; message: string }) =>
     ({ rule: f.rule, where: f.where, path: f.path, message: f.message });
   const atBuild = (obj: Rec) => {
@@ -638,5 +639,48 @@ describe('a validation rule or requiredWhen over an injected system column is ju
   it('⭐ CONTROL — an injected column the author declares required keeps the author\'s verdict', () => {
     const declared = { ...objectWith('validation rule', "record.owner_id > 'a'"), fields: { ...account.fields, owner_id: { type: 'lookup', reference: 'sys_user', label: 'Owner', required: true } } };
     expect(atBuild(declared)).toEqual([]);
+  });
+
+  // A `managedBy: 'synced'` object also carries the five `_sync_` provenance
+  // columns (ADR-0153 D4). Whether a rule on such an object reads one of them
+  // as `null` was never measured: the pull stamps `_sync_source`,
+  // `_sync_external_id` and `_sync_pulled_at` before the import runner writes
+  // the row, and no member write reaches the bucket. So the two rule sites
+  // leave all five out, and judge only the measured columns the object carries.
+  const synced: Rec = { ...account, name: 'crm_synced_account', managedBy: 'synced' };
+  const SYNC_COLUMN_READS: ReadonlyArray<[string, string]> = [
+    ['_sync_source', "record._sync_source > 'a'"],
+    ['_sync_external_id', "record._sync_external_id > 'a'"],
+    ['_sync_pulled_at', "record._sync_pulled_at > timestamp('2025-01-01T00:00:00Z')"],
+    ['_sync_run_id', "record._sync_run_id > 'a'"],
+    ['_sync_deleted_at', "record._sync_deleted_at > timestamp('2025-01-01T00:00:00Z')"],
+  ];
+
+  it('⭐ CONTROL — on a synced object an unguarded ordering over each `_sync_` provenance column builds and publishes: unmeasured, so not judged at these two sites', () => {
+    for (const [column, condition] of SYNC_COLUMN_READS) {
+      for (const site of SITES) {
+        const obj = objectWith(site, condition, synced);
+        expect(atBuild(obj), `${site}: ${column}`).toEqual([]);
+        expect(atDoor(obj), `${site}: ${column}`).toEqual([]);
+      }
+    }
+  });
+
+  it('⭐ LIT — on a synced object the measured injected columns it carries are still judged at both doors', () => {
+    for (const column of ['organization_id', 'created_by', 'updated_by']) {
+      for (const site of SITES) {
+        const obj = objectWith(site, `record.${column} > 'a'`, synced);
+        expect(atBuild(obj).filter(nullGuardOn(column)), `${site}: ${column}`).toHaveLength(1);
+        expect(atDoor(obj).filter(nullGuardOn(column)), `${site}: ${column}`).toHaveLength(1);
+      }
+    }
+  });
+
+  it('⭐ LIT — the MCP validate_expression judge at a validation site gives the same verdict', () => {
+    const judged = (expression: string) => judgeAuthoredSiteExpression({
+      site: 'validation', objectName: 'crm_account', expression, objects: [applyInjectedSystemColumns(account)],
+    });
+    expect(judged("record.owner_id > 'a'").filter(nullGuardOn('owner_id'))).toHaveLength(1);
+    expect(judged("record.owner_id != null && record.owner_id > 'a'")).toEqual([]);
   });
 });

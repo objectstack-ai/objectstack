@@ -108,3 +108,35 @@ describe('[#34196] the object publish door refuses a validation rule or required
         });
     }
 });
+
+/**
+ * [#34196] An `object_extension` write whose added validation rule orders an
+ * injected column of its target without a guard: the expression rule runs on
+ * that write type too, judging the extension's rules against the target's
+ * injected columns, so the publish door refuses the extension as it refuses
+ * the object.
+ */
+describe('[#34196] the object_extension publish door refuses an added validation rule that orders an injected column without a guard', () => {
+    const extension = (condition: string) => ({
+        extend: 'crm_account',
+        validations: [{ name: 'ext_probe_rule', type: 'script', condition, message: 'Probe', severity: 'error' }],
+    });
+    const publish = (body: { extend: string }) => evaluateRuntimeAuthoringGate({
+        type: 'object_extension', name: body.extend, state: 'active', body, objects: [served],
+    }).error as (Error & { code?: string; status?: number; issues?: Array<{ message: string }> }) | null;
+
+    for (const column of ['organization_id', 'owner_id']) {
+        it(`a rule over \`${column}\`: refused with INVALID_METADATA / 422 naming the column`, () => {
+            const err = publish(extension(`record.${column} > 'a'`));
+            expect(err?.code).toBe('INVALID_METADATA');
+            expect(err?.status).toBe(422);
+            const nullGuard = (err?.issues ?? []).filter((i) => i.message.includes('declares as nullable'));
+            expect(nullGuard).toHaveLength(1);
+            expect(nullGuard[0]!.message).toContain(`\`record.${column}\``);
+        });
+    }
+
+    it('CONTROL: the guarded spelling publishes', () => {
+        expect(publish(extension("record.owner_id != null && record.owner_id > 'a'"))).toBeNull();
+    });
+});
