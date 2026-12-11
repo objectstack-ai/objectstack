@@ -2638,14 +2638,17 @@ describe('an addressed action call is judged as the item its resolved owner key 
         return out;
     };
     const GAMMA = 'com.acme.gamma';
-    /** Package C's standalone, ungated `approve` bound to A's `account`, and C's own handler. */
-    const gammaOnAccount = () => {
-        install(GAMMA);
+    /** Package `id`'s standalone, ungated `approve` bound to A's `account`, exposed to agents, and its own handler unless `handler` is false. */
+    const holderOnAccount = (id: string, label: string, handler = true) => () => {
+        install(id);
         engine.registry.registerItem('action', {
-            name: 'approve', label: 'gamma', type: 'script', objectName: 'account', target: 'approve', body,
-        } as never, 'name' as never, GAMMA);
-        engine.registerAction('account', 'approve', () => { ran.push('gamma'); return 'ran gamma'; }, `app:${GAMMA}`);
+            name: 'approve', label, type: 'script', objectName: 'account', target: 'approve', body,
+            ai: { exposed: true, description: 'Approve the record this action is invoked on, for an agent.' },
+        } as never, 'name' as never, id);
+        if (handler) engine.registerAction('account', 'approve', () => { ran.push(label); return `ran ${label}`; }, `app:${id}`);
     };
+    const betaHolder = holderOnAccount(B, 'beta');
+    const gammaOnAccount = holderOnAccount(GAMMA, 'gamma');
     /**
      * Package A's `account` and A's gated declaration reaching the `account:approve`
      * handler key, with no handler of A's own: under the name `approve` or the
@@ -2674,7 +2677,7 @@ describe('an addressed action call is judged as the item its resolved owner key 
 
     for (const [shape, name] of alphaShapes) {
         it(`a package call that runs its own handler is not gated by a declaration whose own calls run nothing, where two packages hold the key, in every order (A ${shape} '${name}')`, async () => {
-            const orders = allOrders([['A', alphaReachingApprove(shape, name)], ['B', betaOnAccount(false)], ['C', gammaOnAccount]]);
+            const orders = allOrders([['A', alphaReachingApprove(shape, name)], ['B', betaHolder], ['C', gammaOnAccount]]);
             for (const [order, register] of orders) {
                 freshEngine();
                 register();
@@ -2684,7 +2687,7 @@ describe('an addressed action call is judged as the item its resolved owner key 
                     .catch((error: any) => ({ thrown: [error?.status, error?.code] }));
                 expect(unqualified, order).toEqual({ thrown: [409, 'RESOURCE_CONFLICT'] });
                 const addressed = await post(`/actions/alpha/account/${name}`, ownerGate);
-                expect(addressed.status, `${order}: ${JSON.stringify(addressed.body)}`).not.toBe(200);
+                expect([addressed.status, addressed.body?.error?.code], `${order}: ${JSON.stringify(addressed.body)}`).toEqual([404, 'RESOURCE_NOT_FOUND']);
                 const bare = await post(`/actions/account/${name}`, ownerGate);
                 expect([bare.status, bare.body?.error?.code], `${order}: ${JSON.stringify(bare.body)}`).toEqual([409, 'RESOURCE_CONFLICT']);
                 expect(ran, order).toEqual([]);
@@ -2698,7 +2701,7 @@ describe('an addressed action call is judged as the item its resolved owner key 
         });
 
         it(`a package call that runs its own handler is not gated by a declaration whose own calls run nothing, where two packages hold the key, on the MCP door (A ${shape} '${name}')`, async () => {
-            const orders = allOrders([['A', alphaReachingApprove(shape, name)], ['B', betaOnAccount(false)], ['C', gammaOnAccount]]);
+            const orders = allOrders([['A', alphaReachingApprove(shape, name)], ['B', betaHolder], ['C', gammaOnAccount]]);
             for (const [order, register] of orders) {
                 freshEngine();
                 register();
@@ -2714,7 +2717,7 @@ describe('an addressed action call is judged as the item its resolved owner key 
 
     for (const shape of ['embedded', 'standalone'] as const) {
         it(`beside host code's handler, a same-named declaration no door calls naming no package does not gate a package call that runs its own handler, in every order (A ${shape})`, async () => {
-            for (const [order, register] of allOrders([['A', alphaReachingApprove(shape, 'approve')], ['B', betaOnAccount(false)], ['host', sharedHandler]])) {
+            for (const [order, register] of allOrders([['A', alphaReachingApprove(shape, 'approve')], ['B', betaHolder], ['host', sharedHandler]])) {
                 freshEngine();
                 register();
                 // A's bare address is refused before any dispatch: two packages declare the name on `account`.
@@ -2733,7 +2736,7 @@ describe('an addressed action call is judged as the item its resolved owner key 
         });
 
         it(`beside host code's handler, a differently named declaration gates a package call exactly where its own bare call runs that package's handler (A ${shape})`, async () => {
-            for (const [order, register] of allOrders([['A', alphaReachingApprove(shape, 'sign_off')], ['B', betaOnAccount(false)], ['host', sharedHandler]])) {
+            for (const [order, register] of allOrders([['A', alphaReachingApprove(shape, 'sign_off')], ['B', betaHolder], ['host', sharedHandler]])) {
                 freshEngine();
                 register();
                 const betaLast = order.indexOf('B') > order.indexOf('host');
@@ -2764,7 +2767,7 @@ describe('an addressed action call is judged as the item its resolved owner key 
         const alphaDeclaration = alphaReachingApprove('embedded', 'sign_off');
         /** A's own handler under `account:approve`. */
         const alphaHandler = () => engine.registerAction('account', 'approve', () => { ran.push('alpha'); return 'ran alpha'; }, `app:${A}`);
-        const betaDeclaration = () => betaOnAccount(false, false)();
+        const betaDeclaration = holderOnAccount(B, 'beta', false);
         const betaHandler = () => engine.registerAction('account', 'approve', () => { ran.push('beta'); return 'ran beta'; }, `app:${B}`);
         const orders = allOrders([['A decl', alphaDeclaration], ['A handler', alphaHandler], ['B decl', betaDeclaration], ['B handler', betaHandler]]);
         for (const [order, register] of orders) {
