@@ -126,7 +126,7 @@ const SESSION_OBJECT = 'sys_session';
 /** The `sys_session.revoke_reason` of a session ended because the provider it was signed in through was deleted. */
 export const SSO_PROVIDER_DELETED_REVOKE_REASON = 'sso_provider_deleted';
 
-export const text = (v: unknown): string => (typeof v === 'string' ? v : v == null ? '' : String(v));
+const text = (v: unknown): string => (typeof v === 'string' ? v : v == null ? '' : String(v));
 
 export function rowsOf(result: unknown): Record<string, unknown>[] {
   return Array.isArray(result) ? (result as Record<string, unknown>[]) : [];

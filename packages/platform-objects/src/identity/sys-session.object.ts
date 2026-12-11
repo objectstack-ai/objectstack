@@ -267,10 +267,14 @@ export const SysSession = ObjectSchema.create({
       // `sso_provider_deleted`: the SSO provider the session was signed in
       // through (`sso_provider_id`) was deleted, which ends the sessions a
       // sign-in through it opened (`plugin-auth/sso-provider-lifecycle.ts`).
+      // `sso_sign_in_renewal`: the one-time boot step on a deployment that uses
+      // single sign-on ended a session opened before sessions recorded their
+      // provider, so its owner signs in once more
+      // (`plugin-auth/sso-sign-in-renewal.ts`).
       description:
         'Why the session was revoked (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, '
         + 'admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, '
-        + 'sso_provider_deleted, …).',
+        + 'sso_provider_deleted, sso_sign_in_renewal, …).',
     }),
 
     // ── How the session was obtained ─────────────────────────────

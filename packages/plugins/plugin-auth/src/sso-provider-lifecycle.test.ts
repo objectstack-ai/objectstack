@@ -47,7 +47,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ADMIN_FULL_ACCESS } from '@objectstack/spec/identity';
 import { ADMIN_FULL_ACCESS_CAPABILITIES } from '@objectstack/spec';
-import { MAX_BULK_PER_ROW_HOOK_ROWS } from '@objectstack/spec/data';
+import { Field, MAX_BULK_PER_ROW_HOOK_ROWS, ObjectSchema } from '@objectstack/spec/data';
 import { SysMigration, SysSecret } from '@objectstack/platform-objects';
 import { SysSsoProvider } from '@objectstack/platform-objects/identity';
 import type { PluginContext } from '@objectstack/core';
@@ -718,6 +718,22 @@ describe('every session a single sign-on provider vouched for ends when the prov
     s.engine.registry.registerObject(SysMigration as never, '@objectstack/platform-objects');
     await s.engine.syncSchemas();
   }
+  /** The audit plugin's ledger, in the columns the step reads (`@objectstack/plugin-audit` is not a dependency here). */
+  async function withAuditLog(s: Stage): Promise<void> {
+    s.engine.registry.registerObject(
+      ObjectSchema.create({
+        name: 'sys_audit_log',
+        label: 'Audit Log',
+        fields: {
+          object_name: Field.text({ label: 'Object' }),
+          record_id: Field.text({ label: 'Record' }),
+          action: Field.text({ label: 'Action' }),
+        },
+      }) as never,
+      '@objectstack/plugin-audit',
+    );
+    await s.engine.syncSchemas();
+  }
   /** A session row as an earlier release wrote it: no provider recorded. */
   const earlierSession = (s: Stage, id: string, userId: string, extra: Record<string, unknown> = {}) =>
     residue(s.engine, 'sys_session', {
@@ -725,8 +741,19 @@ describe('every session a single sign-on provider vouched for ends when the prov
     });
   const live = async (s: Stage, userId: string) => (await rows(s, 'sys_session', { user_id: userId })).filter((r) => !r.revoked_at).map((r) => r.id).sort();
   const ledgerRow = async (s: Stage) => (await rows(s, 'sys_migration', { id: SSO_SIGN_IN_RENEWAL_MIGRATION_ID }))[0];
+  const signIn = async (s: Stage, email: string): Promise<string> => {
+    const res = await s.send(
+      new Request(`${AUTH}/sign-in/email`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: BASE },
+        body: JSON.stringify({ email, password: PASSWORD }),
+      }),
+    );
+    expect(res.status, `sign-in ${email}: ${await res.clone().text()}`).toBe(200);
+    return cookiesFrom(res);
+  };
 
-  it('a session opened through single sign-on before this release ends when its provider is deleted; a password session stays', async () => {
+  it('on a deployment that uses single sign-on, every session opened before the step ends, however it was signed in; one opened since stays through a provider delete', async () => {
     const s = await stage();
     await withLedger(s);
     await storeProvider(s, { providerId: PROVIDER, domain: 'acme.example' });
@@ -735,16 +762,24 @@ describe('every session a single sign-on provider vouched for ends when the prov
     await earlierSession(s, 'ses_mia_earlier', mia);
     await s.signUp('bob@example.com');
     const bob = await s.userIdOf('bob@example.com');
-    const bobSessions = await live(s, bob);
-    expect(bobSessions.length).toBe(1);
+    const [bobEarlier] = await live(s, bob);
 
     await boot(s.engine);
-    const res = await postJson(s, '/sso/delete-provider', { providerId: PROVIDER });
-    expect(res.status, await res.clone().text()).toBe(200);
 
     expect(await live(s, mia)).toEqual([]);
-    expect(await live(s, bob)).toEqual(bobSessions);
-    expect((await live(s, s.adminId)).length).toBe(1);
+    expect(await live(s, bob)).toEqual([]);
+    expect(await live(s, s.adminId)).toEqual([]);
+    expect((await rows(s, 'sys_session', { id: bobEarlier }))[0]?.revoke_reason).toBe(SSO_SIGN_IN_RENEWAL_REVOKE_REASON);
+    expect(JSON.parse(String((await ledgerRow(s))?.details))).toEqual({ outcome: 'renewed', revokedSessions: 3 });
+
+    // Signed in again: the sessions opened since are not the step's, and a provider delete leaves a password session alone.
+    await signIn(s, 'bob@example.com');
+    const bobSince = await live(s, bob);
+    expect(bobSince.length).toBe(1);
+    const adminCookie = await signIn(s, ADMIN_EMAIL);
+    const res = await postJson(s, '/sso/delete-provider', { providerId: PROVIDER }, adminCookie);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await live(s, bob)).toEqual(bobSince);
   });
 
   it('runs once: a later boot leaves a session opened since alone, and the ledger records the run', async () => {
@@ -758,51 +793,80 @@ describe('every session a single sign-on provider vouched for ends when the prov
     await boot(s.engine);
     const ended = (await rows(s, 'sys_session', { id: 'ses_mia_earlier' }))[0];
     expect(ended?.revoke_reason).toBe(SSO_SIGN_IN_RENEWAL_REVOKE_REASON);
-    expect(JSON.parse(String((await ledgerRow(s))?.details))).toEqual({ outcome: 'renewed', revokedSessions: 1 });
+    expect(JSON.parse(String((await ledgerRow(s))?.details))).toEqual({ outcome: 'renewed', revokedSessions: 2 });
 
     await earlierSession(s, 'ses_mia_since', mia, { created_at: new Date() });
+    await earlierSession(s, 'ses_mia_older', mia);
     await boot(s.engine);
-    expect(await live(s, mia)).toEqual(['ses_mia_since']);
+    expect(await live(s, mia)).toEqual(['ses_mia_older', 'ses_mia_since']);
   });
 
-  it('reaches a person whose provider is already gone; a password user and a session already ended stay as they are', async () => {
+  it('judges only sessions opened before the step started: a sign-in during it is left alone', async () => {
     const s = await stage();
     await withLedger(s);
-    await storeProvider(s, { providerId: OTHER, domain: 'globex.example' });
+    await storeProvider(s, { providerId: PROVIDER, domain: 'acme.example' });
+    const mia = await ssoOnlyUser(s, 'mia@acme.example');
+    await earlierSession(s, 'ses_mia_earlier', mia);
+    await earlierSession(s, 'ses_mia_during', mia, { created_at: new Date() });
+    const started = Date.now() - 60_000;
+
+    expect((await runSsoSignInRenewalOnce(s.engine as never, { warn: vi.fn() }, started)).status).toBe('ran');
+    expect(await live(s, mia)).toEqual(['ses_mia_during']);
+  });
+
+  // The deployment gate: each stored fact only single sign-on writes, alone, with no provider row left.
+  const facts: Array<[string, (s: Stage) => Promise<void>]> = [
+    ['an ended session that records a provider', async (s) => {
+      const dan = await ssoOnlyUser(s, 'dan@acme.example');
+      await earlierSession(s, 'ses_dan_sso_ended', dan, { sso_provider_id: PROVIDER, revoked_at: new Date(0), revoke_reason: 'sso_provider_deleted' });
+    }],
+    ["a group mapping of an SSO provider", async (s) => {
+      await residue(s.engine, 'sys_idp_group_mapping', {
+        id: 'map_gone_sales', source_kind: 'sso', source_id: PROVIDER, group_display_name: 'Sales', permission_set: 'sales_reader', organization_id: ORG,
+      });
+    }],
+    ['an audit row about a provider row (its delete)', async (s) => {
+      await withAuditLog(s);
+      await residue(s.engine, 'sys_audit_log', { id: 'aud_provider_delete', object_name: 'sys_sso_provider', record_id: 'ssp_1', action: 'delete', organization_id: ORG });
+    }],
+  ];
+  it.each(facts)('a deployment whose providers are all gone still counts by %s: every earlier session ends, an ended one keeps its reason', async (_name, store) => {
+    const s = await stage();
+    await withLedger(s);
+    await store(s);
     // No account row left: the delete of their provider removed it.
     const ann = await ssoOnlyUser(s, 'ann@acme.example');
     await earlierSession(s, 'ses_ann', ann);
     await earlierSession(s, 'ses_ann_ended', ann, { revoked_at: new Date(0), revoke_reason: 'user_revoked' });
-    // A federated identity with no local password, still linked elsewhere.
-    const cara = await ssoOnlyUser(s, 'cara@acme.example');
-    await link(s, cara, 'google', 'google-sub-cara');
-    await (s.engine as any).getDriver('sys_user').update('sys_user', cara, { source: 'idp_provisioned' });
-    await earlierSession(s, 'ses_cara', cara);
-    // Signed in through a provider since sessions record it, now holding a password session too.
-    await s.signUp('dan@example.com');
-    const dan = await s.userIdOf('dan@example.com');
-    await earlierSession(s, 'ses_dan_sso_ended', dan, { sso_provider_id: PROVIDER, revoked_at: new Date(0), revoke_reason: 'sso_provider_deleted' });
     await s.signUp('eve@example.com');
     const eve = await s.userIdOf('eve@example.com');
 
     await boot(s.engine);
 
     expect(await live(s, ann)).toEqual([]);
+    expect(await live(s, eve)).toEqual([]);
     expect((await rows(s, 'sys_session', { id: 'ses_ann_ended' }))[0]?.revoke_reason).toBe('user_revoked');
-    expect(await live(s, cara)).toEqual([]);
-    expect(await live(s, dan)).toEqual([]);
-    expect((await live(s, eve)).length).toBe(1);
+    expect(JSON.parse(String((await ledgerRow(s))?.details))).toMatchObject({ outcome: 'renewed' });
   });
 
-  it('a deployment that never had single sign-on ends nothing, and records that it ran', async () => {
+  it('a deployment that never had single sign-on ends nothing and records that it ran: a social link, an idp_provisioned person, a SCIM mapping and other audit rows do not count', async () => {
     const s = await stage();
     await withLedger(s);
+    await withAuditLog(s);
     const ann = await ssoOnlyUser(s, 'ann@example.com');
     await earlierSession(s, 'ses_ann', ann);
+    await link(s, ann, 'google', 'google-sub-ann');
+    await (s.engine as any).getDriver('sys_user').update('sys_user', ann, { source: 'idp_provisioned' });
+    await residue(s.engine, 'sys_idp_group_mapping', {
+      id: 'map_scim_sales', source_kind: 'scim', source_id: 'scim_conn_1', group_display_name: 'Sales', permission_set: 'sales_reader', organization_id: ORG,
+    });
+    await residue(s.engine, 'sys_audit_log', { id: 'aud_user', object_name: 'sys_user', record_id: ann, action: 'update', organization_id: ORG });
+    await residue(s.engine, 'sys_audit_log', { id: 'aud_provider_login', object_name: 'sys_sso_provider', record_id: 'ssp_1', action: 'login', organization_id: ORG });
 
     await boot(s.engine);
 
     expect(await live(s, ann)).toEqual(['ses_ann']);
+    expect((await live(s, s.adminId)).length).toBe(1);
     expect(JSON.parse(String((await ledgerRow(s))?.details))).toEqual({ outcome: 'no-sso-sign-ins', revokedSessions: 0 });
   });
 
@@ -814,10 +878,10 @@ describe('every session a single sign-on provider vouched for ends when the prov
     await link(s, mia, PROVIDER, 'idp-sub-mia');
     await earlierSession(s, 'ses_mia_earlier', mia);
     const engine = s.engine as any;
-    const realFind = engine.find.bind(engine);
-    const spy = vi.spyOn(engine, 'find').mockImplementation(async (object: unknown, ...rest: unknown[]) => {
-      if (object === 'sys_account') throw new Error('driver unavailable');
-      return realFind(object, ...rest);
+    const realUpdate = engine.update.bind(engine);
+    const spy = vi.spyOn(engine, 'update').mockImplementation(async (object: unknown, ...rest: unknown[]) => {
+      if (object === 'sys_session') throw new Error('driver unavailable');
+      return realUpdate(object, ...rest);
     });
     const error = vi.fn();
     const warn = vi.fn();
