@@ -325,6 +325,7 @@ describe('a forced reset settles only on a read of the ways in that ends nothing
     const engine = await rig();
     let added = 0;
     const racing = onEveryRead(engine, 'sys_device_code', (query) => query?.where?.user_id === RESET, async () => {
+      if (added === 1_000) return;
       added += 1;
       await engine.insert(
         'sys_device_code',
@@ -342,6 +343,6 @@ describe('a forced reset settles only on a read of the ways in that ends nothing
 
     const outcome = await revokeSessionsAndApiKeys(racing as never, RESET);
 
-    expect(outcome).toMatchObject({ failed: 1, complete: false });
+    expect({ added: added < 1_000, outcome }).toMatchObject({ added: true, outcome: { failed: 1, complete: false } });
   }, 60_000);
 });
