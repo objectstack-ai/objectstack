@@ -4859,6 +4859,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Letzter Fehler",
         help: "Der Satz der Plattform zum neuesten Fehler: der Datensatz, die Versuche und die Art des Fehlers. Nie ein Feldwert eines Datensatzes und nie der eigene Text des Anbieters."
       },
+      sync_backlog: {
+        label: "Wartende Synchronisierungen",
+        help: "Veröffentlichte, noch nicht erledigte Datensatz-Synchronisierungen: wie weit die Suche dieser Quelle zurückliegt, während sie abgearbeitet werden. Leer, wenn keine warten. Ein abgeschlossener Abgleich der Quelle setzt den Wert auf null zurück."
+      },
+      sync_backlog_since: {
+        label: "Wartende gezählt seit",
+        help: "Wann die Zählung der Wartenden zuletzt bei null neu begann, am Ende eines Abgleichs der Quelle. Davor veröffentlichte Synchronisierungen werden nicht gezählt. Leer, bis ein Abgleich sie neu gestartet hat."
+      },
       created_at: {
         label: "Erstellt am"
       },

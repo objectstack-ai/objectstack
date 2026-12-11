@@ -4859,6 +4859,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Último erro",
         help: "A frase da plataforma sobre a falha mais recente: o registro, as tentativas e o tipo de erro. Nunca um valor de campo de um registro, nem o texto próprio do provedor."
       },
+      sync_backlog: {
+        label: "Sincronizações em espera",
+        help: "Sincronizações de registros publicadas e ainda não concluídas: quanto a busca desta fonte está atrasada enquanto são processadas. Vazio quando nenhuma aguarda. Uma reconciliação da fonte que se conclui reinicia a contagem em zero."
+      },
+      sync_backlog_since: {
+        label: "Em espera contadas desde",
+        help: "Quando a contagem em espera recomeçou do zero pela última vez, ao fim de uma reconciliação da fonte. Sincronizações publicadas antes disso não são contadas. Vazio até uma reconciliação reiniciá-la."
+      },
       created_at: {
         label: "Criado em"
       },
