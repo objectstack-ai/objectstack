@@ -6399,6 +6399,19 @@ function handlerOwnerHolder(declaringPackage: string | undefined): string {
     return declaringPackage === undefined || declaringPackage === 'sys_metadata' ? '' : declaringPackage;
 }
 
+/**
+ * The package a candidate declaration is KNOWN to belong to, or `undefined`:
+ * {@link HandlerOwnerCandidate.declaringPackage}, read through
+ * {@link handlerOwnerHolder}. Every check in {@link actionHandlerOwnerRefusal}
+ * that asks a row's package reads it here, so an object-embedded declaration
+ * (no stamp of its own, its object's package) answers the same package to
+ * each of them.
+ */
+function knownDeclaringPackage(row: HandlerOwnerCandidate): string | undefined {
+    const holder = handlerOwnerHolder(row.declaringPackage);
+    return holder === '' ? undefined : holder;
+}
+
 /** One snapshot of the engine's handler listing: the `OBJECT:KEY` entries, with the owner label of each. */
 interface HandlerListing { entries: Set<string>; ownerOf: Map<string, string | undefined> }
 
@@ -6674,18 +6687,19 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
     // [ADR-0150 D4, #31673, review 6729902179 F2] A call naming its package
     // runs a package's own handler (its slot, `app:<id>`, or an override bound
     // at that package's coordinate): a declaration KNOWN to belong to another
-    // package (its `_packageId` stamp) reaches a different handler under the
-    // same key and owns none of this one. A declaration whose package is not
-    // known, and every declaration reaching a shared handler (host code, a
-    // plugin), still owns it, as on the unqualified path.
+    // package (its own stamp, or for one embedded in an object that object's
+    // package — {@link knownDeclaringPackage}) reaches a different handler
+    // under the same key and owns none of this one. A declaration whose package
+    // is not known, and every declaration reaching a shared handler (host code,
+    // a plugin), still owns it, as on the unqualified path.
     const dispatchedOwner = packageOf.get(entry);
     const dispatchedPackage = packageId !== undefined && typeof dispatchedOwner === 'string' && dispatchedOwner.startsWith('app:')
         ? coordinateOf.get(entry)
         : undefined;
-    const ownsDispatched = (row: { action: any }): boolean => {
+    const ownsDispatched = (row: HandlerOwnerCandidate): boolean => {
         if (dispatchedPackage === undefined) return true;
-        const declared: unknown = row.action?._packageId;
-        return typeof declared !== 'string' || declared === '' || declared === dispatchedPackage;
+        const declared = knownDeclaringPackage(row);
+        return declared === undefined || declared === dispatchedPackage;
     };
 
     // A declaration owns the dispatched handler only when ITS OWN dispatch
@@ -6709,9 +6723,7 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
     };
     const ownDispatchReaches = (row: HandlerOwnerCandidate): boolean => {
         const keys = resolveActionHandlerKeys(row.action);
-        const declared = row.declaringPackage === undefined || row.declaringPackage === '' || row.declaringPackage === 'sys_metadata'
-            ? undefined
-            : row.declaringPackage;
+        const declared = knownDeclaringPackage(row);
         if ((packageId === undefined || declared === undefined || declared === packageId)
             && reachedHandlerEntry(registered, row.objectName, keys) === entry) return true;
         if (packageId !== undefined) {
