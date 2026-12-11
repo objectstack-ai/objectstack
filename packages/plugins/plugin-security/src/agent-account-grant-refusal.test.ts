@@ -66,10 +66,10 @@ afterEach(async () => {
 /**
  * `loader`: the kept items' loader, which the stand-in can lose. While it is
  * lost, `get` and `list` answer without the kept items and say nothing, and
- * `listDiagnosed` answers the same items and that the list is degraded, as
- * `MetadataManager`'s reads do.
+ * `getDiagnosed` / `listDiagnosed` answer the same and that the read is
+ * degraded, as `MetadataManager`'s reads do. `throws`: every list throws.
  */
-async function boot(kept: Array<Record<string, any>> = [], loader?: { lost: boolean }) {
+async function boot(kept: Array<Record<string, any>> = [], loader?: { lost: boolean; throws?: boolean }) {
   const engine = new ObjectQL();
   engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
   await engine.init();
@@ -105,8 +105,13 @@ async function boot(kept: Array<Record<string, any>> = [], loader?: { lost: bool
     list: async (type: string) => listed(type),
   };
   if (loader) {
-    metadata.listDiagnosed = async (type: string) =>
-      ({ items: listed(type), degraded: loader.lost, errors: loader.lost ? ['qa loader unavailable'] : [] });
+    const errors = () => (loader.lost ? ['qa loader unavailable'] : []);
+    metadata.listDiagnosed = async (type: string) => {
+      if (loader.throws) throw new Error('qa list unreadable');
+      return { items: listed(type), degraded: loader.lost, errors: errors() };
+    };
+    metadata.getDiagnosed = async (type: string, name: string) =>
+      ({ data: await (metadata.get as (t: string, n: string) => Promise<unknown>)(type, name), degraded: loader.lost, errors: errors() });
   }
   const services: Record<string, unknown> = {
     manifest: { register: vi.fn() },
@@ -572,6 +577,50 @@ describe('[#32600] a disabled package\'s set or position is judged on its defini
     const env = expectAccountRefusal(await refusalOf(() => move(h, 'sys_user_permission_set', created.id, 'u_bot')), 'permission_set', HR_SUPER);
     expect(env.fields[0].message).toContain('objects.crm_lead.viewAllRecords');
     expect((await rows(h, 'sys_user_permission_set', { id: created.id }))[0]?.user_id).toBe('u_person');
+  });
+
+  it('a breach in what was read refuses on every read of a disabled holder, whichever catalog read could not be read whole', async () => {
+    const OPS = 'com.acme.ops';
+    const TWIN = 'hr_shared';
+    async function arrange(loader: { lost: boolean; throws?: boolean }) {
+      const h = await boot([], loader);
+      const registry = (h.engine as any).registry;
+      registry.installPackage({ id: HR, name: HR, version: '1.0.0', type: 'app', namespace: 'hr' } as never, 'code');
+      registry.installPackage({ id: OPS, name: OPS, version: '1.0.0', type: 'app', namespace: 'ops' } as never, 'code');
+      registry.registerItem('permission', {
+        name: HR_SUPER, label: HR_SUPER, objects: { crm_lead: { allowRead: true, viewAllRecords: true } }, _packageId: HR,
+      } as any, 'name' as any, HR);
+      registry.registerItem('position', { name: HR_CHIEF, label: HR_CHIEF, permissionSets: [HR_SUPER], _packageId: HR } as any, 'name' as any, HR);
+      // A name two packages hold: the disabled holder's set breaches, the served one does not.
+      registry.registerItem('permission', {
+        name: TWIN, label: TWIN, objects: { crm_lead: { allowRead: true, viewAllRecords: true } }, _packageId: HR,
+      } as any, 'name' as any, HR);
+      registry.registerItem('permission', { name: TWIN, label: TWIN, objects: { crm_lead: { allowRead: true } }, _packageId: OPS } as any, 'name' as any, OPS);
+      const byColumn: any = await h.engine.insert(
+        'sys_user_permission_set', { user_id: 'u_person', permission_set: HR_SUPER, permission_set_package: HR, organization_id: ORG }, { context: SYS } as any,
+      );
+      const twoHolders: any = await h.engine.insert(
+        'sys_user_permission_set', { user_id: 'u_person', permission_set: TWIN, organization_id: ORG }, { context: SYS } as any,
+      );
+      const position: any = await assign(h, 'u_person', HR_CHIEF);
+      registry.disablePackage(HR);
+      return { h, byColumn, twoHolders, position };
+    }
+    // A list that reports a lost loader (a get as well), and a list that throws.
+    for (const fault of [{ lost: true }, { lost: false, throws: true }]) {
+      const loader = { lost: false };
+      const { h, byColumn, twoHolders, position } = await arrange(loader);
+      Object.assign(loader, fault);
+      expectAccountRefusal(await refusalOf(() => move(h, 'sys_user_permission_set', byColumn.id, 'u_bot')), 'permission_set', HR_SUPER);
+      expectAccountRefusal(await refusalOf(() => move(h, 'sys_user_permission_set', twoHolders.id, 'u_bot')), 'permission_set', TWIN);
+      const onPosition = await refusalOf(() => move(h, 'sys_user_position', position.id, 'u_bot'));
+      // Where a get also reports the lost loader, the ceiling door ahead of this one fails closed on its own
+      // read of the position (503); the move is refused either way.
+      if (fault.throws) expectAccountRefusal(onPosition, 'position', HR_CHIEF);
+      else expect(envelopeOf(onPosition).status).toBe(503);
+      expect((await rows(h, 'sys_user_permission_set', { user_id: 'u_bot' }))).toHaveLength(0);
+      expect((await rows(h, 'sys_user_position', { user_id: 'u_bot' }))).toHaveLength(0);
+    }
   });
 
   it('a disabled position kept in the metadata service reads its sets from its own package, as it will once enabled: a within-ceiling set moves onto the account', async () => {

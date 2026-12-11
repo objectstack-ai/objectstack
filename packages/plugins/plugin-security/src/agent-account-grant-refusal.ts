@@ -51,10 +51,11 @@
  * position. A refused read is judged over the disabled holders as well as the
  * served ones. A registry without those reads (a test stand-in) has no
  * disabled holder to show, and the write proceeds unjudged as before: the
- * clamp still holds. A metadata-service list that throws is the catalog read
- * that throws, below. One that reports it could not read every loader is
- * judged on what it read: a breach there refuses, and only where nothing
- * read breaches is it the catalog read that throws.
+ * clamp still holds. A catalog read that could not be read whole (one that
+ * throws, or a list that reports it lost a loader) leaves what was read to
+ * be judged, on every path that reads a disabled holder: a breach found there
+ * refuses, and only where nothing read breaches is it the catalog read that
+ * throws, below.
  *
  * For an INSERT (one dispatch per row) and an UPDATE (one dispatch per
  * matched row, with that row's stored image as `previous`). The holder is the
@@ -105,6 +106,7 @@ import {
   type SecurityCatalogEntry,
   type SecurityCatalogReader,
   type SecurityCatalogReferenceScope,
+  type SecurityCatalogResolution,
 } from '@objectstack/core';
 import type { FieldErrorCode } from '@objectstack/spec/api';
 import { classifyFilterToken, isPlainRecord } from '@objectstack/spec/data';
@@ -263,6 +265,15 @@ interface DisabledHolderItem {
 
 type Logger = { warn?: (msg: string, meta?: any) => void } | undefined;
 
+/**
+ * [#32600] A catalog read that could not be read whole: noted on `sources`, so
+ * what was read is still judged, and the loss matters only where it shows no
+ * breach (`judge`).
+ */
+function noteDegraded(sources: DisabledHolderSources, error: unknown): void {
+  sources.degraded ??= error instanceof Error ? error.message : String(error);
+}
+
 const hasOwn = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
 
 function idOf(value: unknown): string | undefined {
@@ -322,17 +333,22 @@ async function disabledHolderItems(
   };
   take(registry.listItems(type, undefined, { includeDisabledPackages: true }), 'registry');
   for (const item of out) fromRegistry.add(item.packageId);
-  if (typeof metadata?.listDiagnosed === 'function') {
-    const diagnosed = await metadata.listDiagnosed(type);
-    // A list that lost a loader is a partial catalog presented as a whole one:
-    // what it read is judged, and the loss matters only where nothing breaches.
-    if (diagnosed?.degraded === true) {
-      const errors = Array.isArray(diagnosed.errors) ? diagnosed.errors.join('; ') : '';
-      sources.degraded = `metadata list of '${type}' could not read every loader${errors ? `: ${errors}` : ''}`;
+  // A list that lost a loader is a partial catalog presented as a whole one,
+  // and one that throws gives nothing: either way what was read is judged, and
+  // the loss matters only where nothing breaches.
+  try {
+    if (typeof metadata?.listDiagnosed === 'function') {
+      const diagnosed = await metadata.listDiagnosed(type);
+      if (diagnosed?.degraded === true) {
+        const errors = Array.isArray(diagnosed.errors) ? diagnosed.errors.join('; ') : '';
+        noteDegraded(sources, `metadata list of '${type}' could not read every loader${errors ? `: ${errors}` : ''}`);
+      }
+      take(diagnosed?.items, 'metadata');
+    } else if (typeof metadata?.list === 'function') {
+      take(await metadata.list(type), 'metadata');
     }
-    take(diagnosed?.items, 'metadata');
-  } else if (typeof metadata?.list === 'function') {
-    take(await metadata.list(type), 'metadata');
+  } catch (error) {
+    noteDegraded(sources, error);
   }
   return out;
 }
@@ -360,18 +376,30 @@ async function setBreaches(
   scope: SecurityCatalogReferenceScope | undefined,
   sources: DisabledHolderSources,
 ): Promise<string[]> {
-  const answer = await resolveCatalogReference(catalog, 'permission', name, scope);
-  if (answer.status === 'resolved') return agentCeilingBreaches(answer.entry.definition);
+  let answer: SecurityCatalogResolution | undefined;
+  try {
+    answer = await resolveCatalogReference(catalog, 'permission', name, scope);
+  } catch (error) {
+    // An unread reference: the disabled holders in hand are judged as for "not found".
+    noteDegraded(sources, error);
+  }
+  if (answer?.status === 'resolved') return agentCeilingBreaches(answer.entry.definition);
   const disabled = await disabledHolderItems(sources, 'permission', name);
   const breaches = new Set<string>();
-  if (answer.status === 'not-found') {
+  if (answer === undefined || answer.status === 'not-found') {
     const named = typeof scope?.packageId === 'string' ? disabled.filter((h) => h.packageId === scope.packageId) : [];
     for (const holder of named.length > 0 ? named : disabled) {
       for (const breach of agentCeilingBreaches(holder.definition)) breaches.add(breach);
     }
     return [...breaches];
   }
-  for (const entry of await catalog.list('permission')) {
+  let served: SecurityCatalogEntry[] = [];
+  try {
+    served = await catalog.list('permission');
+  } catch (error) {
+    noteDegraded(sources, error);
+  }
+  for (const entry of served) {
     if (entry.name !== name) continue;
     for (const breach of agentCeilingBreaches(entry.definition)) breaches.add(breach);
   }
@@ -392,12 +420,19 @@ async function positionBreachingSets(
   name: string,
   sources: DisabledHolderSources,
 ): Promise<AgentAccountBreachingSet[]> {
-  const served: SecurityCatalogEntry | undefined = await catalog.resolve('position', name);
+  let served: SecurityCatalogEntry | undefined;
+  try {
+    served = await catalog.resolve('position', name);
+  } catch (error) {
+    // An unread position: the disabled holders' positions in hand are judged.
+    noteDegraded(sources, error);
+  }
   const entries: SecurityCatalogEntry[] = served
     ? [served]
     : (await disabledHolderItems(sources, 'position', name)).map(
-        (h): SecurityCatalogEntry =>
-          ({ type: 'position', name, definition: h.definition, source: h.source, packageId: h.packageId }) as never,
+        (h): SecurityCatalogEntry => ({
+          type: 'position', name, definition: h.definition, source: h.source, packageId: h.packageId,
+        }),
       );
   const out = new Map<string, Set<string>>();
   for (const entry of entries) {
