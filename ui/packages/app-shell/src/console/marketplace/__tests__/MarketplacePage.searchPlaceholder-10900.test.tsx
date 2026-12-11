@@ -27,7 +27,8 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 
-vi.mock('react-router-dom', () => ({
+vi.mock('react-router-dom', async () => ({
+  Link: (await import('./routerLinkStub.js')).Link,
   useNavigate: () => vi.fn(),
   useParams: () => ({}),
 }));

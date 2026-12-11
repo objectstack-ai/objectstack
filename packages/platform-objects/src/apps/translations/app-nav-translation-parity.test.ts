@@ -142,8 +142,12 @@ function navIds(app: { navigation?: unknown[] }): string[] {
 // `nav_authorized_assistants` is contributed into Account's Security group by
 // `@objectstack/plugin-auth` (`authorized-assistants-ui.ts`) on `kernel:ready`,
 // whether or not MCP is on — another package this one does not depend on.
+//
+// `nav_account_approval_delegations` is contributed into Account's Inbox group
+// by `@objectstack/plugin-approvals` (`approvals-plugin.ts`, at `init`): the
+// member's own out-of-office delegations. Same shape, same reason.
 const CONTRIBUTED_NAV_IDS: Readonly<Record<string, readonly string[]>> = {
-  account: ['nav_connect_agent', 'nav_authorized_assistants'],
+  account: ['nav_connect_agent', 'nav_authorized_assistants', 'nav_account_approval_delegations'],
 };
 
 /**

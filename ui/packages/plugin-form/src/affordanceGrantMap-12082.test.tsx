@@ -472,6 +472,8 @@ const HOME = new Set([
 const RESOLVER_DIR = 'packages/permissions/src/';
 
 const OUT_OF_FAMILY: Record<string, string> = {
+  'packages/app-shell/src/utils/managedByEditable.ts':
+    "chooses the Setup header badge's WORDS (Editable / Read-only, objectstack#39047) from what the object declares, principal-independent like managedByEmptyState below; it shows or hides no affordance — the buttons stay the listNew / edit rows",
   'packages/app-shell/src/utils/managedByEmptyState.ts':
     "chooses an empty list's COPY from the object's bucket ('entries appear automatically'), principal-independent by design; it shows or hides no affordance — the page's New button is the listNew row",
   'packages/app-shell/src/console/notification-settings/NotificationSettingsPage.tsx':
