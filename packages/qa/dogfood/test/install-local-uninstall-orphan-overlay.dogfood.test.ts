@@ -45,6 +45,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
 import { MarketplaceInstallLocalPlugin } from '@objectstack/cloud-connection';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
+import type { IDataEngine } from '@objectstack/spec/contracts';
 import { bootShowcase } from './showcase-boot.js';
 
 const SYS = { context: { isSystem: true } } as any;
@@ -89,13 +90,13 @@ describe('dogfood: after a marketplace uninstall, an old package-less customizat
   };
 
   const layRow = (name: string, label: string) =>
-    stack.kernel.getService<any>('objectql').insert('sys_metadata', {
+    stack.kernel.getService<IDataEngine>('objectql').insert('sys_metadata', {
       type: 'dashboard', name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge',
       state: 'active', version: 1, metadata: JSON.stringify({ name, label, widgets: [] }),
     }, SYS);
 
   const storedRows = async (name: string): Promise<string[]> =>
-    ((await stack.kernel.getService<any>('objectql').find('sys_metadata', { where: { type: 'dashboard', name }, ...SYS })) as any[])
+    ((await stack.kernel.getService<IDataEngine>('objectql').find('sys_metadata', { where: { type: 'dashboard', name } }, SYS)) as any[])
       .map((r) => `${r.state}:${r.package_id ?? 'null'}`).sort();
 
   const whose = (a: Answer): string => {
