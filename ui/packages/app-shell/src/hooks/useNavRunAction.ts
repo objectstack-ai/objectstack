@@ -16,17 +16,29 @@
  * `runAction` as {@link NAV_RUN_ACTION_PARAM} on the list href. When the shell
  * lands on that list, this hook reads the name back through the SAME constant
  * and hands it to the toolbar, which arms the matching action with
- * {@link useArmFromAddress} so it starts through the ordinary execute path —
+ * {@link useArmFromAddress} so it opens through the ordinary execute path —
  * param dialogs, confirms and entitlement gates all still apply.
  *
  * ## An address opens an action, never runs it
  *
- * What an address may do is OPEN the action: its own param dialog, its own
- * surface (`modal` / `form`), or a question the user must accept. An action that would open none of those — a
- * `script`, `api`, `flow` or `url` action with no params and no declared
- * `confirmText` — is asked first ({@link armFromAddress}), and nothing runs
- * before the user says yes. Every consumer of the param arms through that one
- * function, so no surface can arm an action the short way.
+ * The list deep link follows the same rule as a page address
+ * (objectstack#40228). What an address may do is OPEN the action: its own
+ * param dialog, its own surface (`modal` / `form`), or a question the user
+ * must accept. Two layers hold it:
+ *
+ * - This module arms the action ({@link armFromAddress}). An action that
+ *   would open none of those — a `script`, `api`, `flow` or `url` action with
+ *   no params and no declared `confirmText` — is armed with a question, so it
+ *   is asked first and nothing runs before the user says yes. Every consumer
+ *   of the param arms through that one function, so no surface can arm an
+ *   action the short way.
+ * - The renderer that receives the `autoTrigger` judges the exact payload it
+ *   would hand to `execute` with `addressOpens` in `@object-ui/components`
+ *   (over `asksBeforeRunning` from `@object-ui/core`, plus the kinds that only
+ *   open a surface; the param dialog counts only where a param collection
+ *   handler can show it). A payload that would run unasked is not run, and
+ *   the page stays as it is. Disabled, hidden and unknown actions open
+ *   nothing either.
  *
  * ## Why this is a hook and not two `window.location` reads (#5216)
  *
@@ -60,7 +72,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { NAV_RUN_ACTION_PARAM } from '@object-ui/layout';
-import { hasDeclaredVisibilityGate } from '@object-ui/components';
+import { hasDeclaredVisibilityGate, opensASurface } from '@object-ui/components';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
 import { useObjectTranslation } from '@object-ui/i18n';
 
@@ -114,21 +126,6 @@ export function useNavRunAction(armed: (requested: string) => boolean): string |
   return useConsumeOnce(requested, armed);
 }
 
-/**
- * Action kinds whose dispatch only OPENS something — a modal, or a form page —
- * and runs nothing by itself. Every other kind (and an undeclared one, which
- * the spec defaults to `script`) dispatches straight to its handler.
- *
- * The invariant this set rests on: a `modal` or `form` dispatch opens and
- * writes nothing — the runner's own executors hand the target to the modal
- * host or navigate to the form page, and the console's `modal` handler
- * (`useConsoleActionRuntime.modalActionHandler`) resolves the target and opens
- * it. A host that registers a `modal` / `form` handler that writes breaks it,
- * and such a kind must leave this set. Pinned in
- * `useOfferedNavRunAction.test.tsx` with the runner's own dispatch.
- */
-const OPENING_KINDS: ReadonlySet<string> = new Set(['modal', 'form']);
-
 /** The fields of an action {@link armFromAddress} reads. */
 interface AddressArmable {
   type?: unknown;
@@ -141,13 +138,15 @@ interface AddressArmable {
 /**
  * Does this action stop for the user before anything runs: a declared
  * confirmation, a param dialog to fill in, or a kind that only opens a
- * surface? The same three tests `ActionRunner.execute` applies, in its order.
+ * surface (`opensASurface`, `@object-ui/components`, the one definition the
+ * renderers' `addressOpens` also asks)? The same three tests
+ * `ActionRunner.execute` applies, in its order.
  */
 export function opensBeforeItRuns(action: AddressArmable): boolean {
   if (action.confirmText) return true;
   const defs = Array.isArray(action.actionParams) ? action.actionParams : action.params;
   if (Array.isArray(defs) && defs.length > 0) return true;
-  return action.operation === undefined && typeof action.type === 'string' && OPENING_KINDS.has(action.type);
+  return opensASurface(action);
 }
 
 /**

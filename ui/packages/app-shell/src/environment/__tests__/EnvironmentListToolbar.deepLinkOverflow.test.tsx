@@ -62,7 +62,16 @@ const CREATE = {
   label: 'Create Environment',
   type: 'api',
   locations: ['list'],
+  // The create action asks for a name first, as the shipped one does; a deep
+  // link opens that dialog and never runs an action that asks nothing first
+  // (`useAutoTriggerOnce`). The provider below fills the dialog in.
+  params: [{ name: 'displayName', type: 'text', label: 'Name' }],
 };
+/**
+ * The same create action with no dialog of its own (no params, no
+ * `confirmText`): the case the address must ask about before anything runs.
+ */
+const CREATE_NO_DIALOG = { ...CREATE, params: undefined };
 const FILLERS = [
   { name: 'a1', label: 'a1', type: 'api', order: -1, locations: ['list'] },
   { name: 'a2', label: 'a2', type: 'api', order: -1, locations: ['list'] },
@@ -109,6 +118,7 @@ function mountStack(actions: any[], onConfirm: (message: string) => Promise<bool
         // The user's answer to the question the address puts first; accepts by default.
         onConfirm={onConfirm}
         handlers={{ api: execute as any }}
+        onParamCollection={async () => ({ displayName: 'Production' })}
       >
         <EnvironmentListToolbar actions={actions} entitlements={SETUP_PRODUCTION} />
       </ActionProvider>
@@ -173,8 +183,8 @@ describe('an address opens an action, never runs it — whichever renderer recei
   // menu) is decided by viewport width; it must not change the outcome. Each
   // row holds the answer open and asserts nothing ran before it.
   const SHAPES: Array<[string, any[]]> = [
-    ['overflow menu (create action 4th)', [...FILLERS, CREATE]],
-    ['inline button (create action 1st)', [CREATE, ...FILLERS.slice(0, 2)]],
+    ['overflow menu (create action 4th)', [...FILLERS, CREATE_NO_DIALOG]],
+    ['inline button (create action 1st)', [CREATE_NO_DIALOG, ...FILLERS.slice(0, 2)]],
   ];
 
   it.each(SHAPES)('%s: asked first, nothing runs before the answer, runs once accepted', async (_label, actions) => {

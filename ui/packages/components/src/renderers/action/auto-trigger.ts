@@ -13,10 +13,29 @@
  * ## What the flag means
  *
  * A caller (a welcome-page CTA that deep-links into "create", say) marks an
- * action `autoTrigger: true` to have it run once on mount, through the exact
+ * action `autoTrigger: true` to have it OPENED once on mount, through the exact
  * same execute path as a click — so param dialogs, confirms and entitlement
  * gates all still apply. It is NOT persisted metadata: the flag only ever
  * exists on client-composed schemas, which makes hosts its only producers.
+ * Today its producers are the console's list deep link (`?runAction=`).
+ *
+ * ## It opens, it never runs
+ *
+ * The flag stands for an address, and an address opens a dialog or a
+ * confirmation; it never runs an action directly (the rule a page address
+ * follows, objectstack#40228). So the renderer's auto-trigger path builds the
+ * same payload a click builds and hands it to `execute` only when
+ * {@link addressOpens} answers true for THAT payload — the exact object
+ * `execute` receives, not the action the renderer was handed. It asks the
+ * runner's own test (`asksBeforeRunning`, `@object-ui/core`) plus the kinds
+ * whose dispatch only opens a surface (`modal` / `form`, {@link opensASurface}),
+ * and counts the param dialog only when the runner has a param collection
+ * handler to show it. An action that asks nothing (no params, no
+ * `confirmText`, not an opening kind), and a host
+ * `onClick` callback, are not run: nothing happens and the page stays as it
+ * is, and a development build says so on the console. The person still confirms or fills in the
+ * dialog, and cancelling it runs nothing. A disabled action does not open
+ * either; see {@link useAutoTriggerOnce}.
  *
  * ## Why this lives in a shared module (#4162)
  *
@@ -83,6 +102,7 @@
  */
 
 import { useEffect, useRef } from 'react';
+import { asksBeforeRunning, type ActionDef } from '@object-ui/core';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { toast } from '../../ui/sonner';
 import { hasDeclaredVisibilityGate } from './visibility-gate';
@@ -94,6 +114,64 @@ import { hasDeclaredVisibilityGate } from './visibility-gate';
  */
 export function hasAutoTrigger(action: unknown): boolean {
   return (action as { autoTrigger?: unknown } | null | undefined)?.autoTrigger === true;
+}
+
+/** The part of the runner {@link addressOpens} reads. */
+export interface ParamCollectionProbe {
+  hasParamCollectionHandler?: () => boolean;
+}
+
+/**
+ * Action kinds whose dispatch only OPENS something — a modal, or a form page —
+ * and runs nothing by itself. Every other kind (and an undeclared one, which
+ * the spec defaults to `script`) dispatches straight to its handler.
+ *
+ * The invariant this set rests on: a `modal` or `form` dispatch opens and
+ * writes nothing — the runner's own executors hand the target to the modal
+ * host or navigate to the form page, and the console's `modal` handler
+ * (`useConsoleActionRuntime.modalActionHandler`) resolves the target and opens
+ * it. A host that registers a `modal` / `form` handler that writes breaks it,
+ * and such a kind must leave this set. Pinned in app-shell's
+ * `useOfferedNavRunAction.test.tsx` with the runner's own dispatch.
+ */
+const OPENING_KINDS: ReadonlySet<string> = new Set(['modal', 'form']);
+
+/**
+ * Does dispatching this action only open a surface (a modal, a form page)?
+ * Only for an opening kind that names no `operation` of its own. One
+ * definition: the console's address arming (`armFromAddress`) and
+ * {@link addressOpens} both ask it, so the two layers cannot disagree.
+ */
+export function opensASurface(action: { type?: unknown; operation?: unknown }): boolean {
+  return action.operation === undefined && typeof action.type === 'string' && OPENING_KINDS.has(action.type);
+}
+
+/**
+ * Does the address open `def`, the exact payload a click hands to `execute`?
+ * Only when `execute` puts something in front of the person before anything
+ * runs: a confirmation, the param dialog, or the surface an opening kind
+ * dispatches to ({@link opensASurface}). The param dialog counts only when
+ * `runner` can collect params (`hasParamCollectionHandler`); without a handler
+ * `execute` skips the dialog and dispatches. A runner that does not answer
+ * counts as one that cannot collect.
+ *
+ * When the answer is no, a development build says so on the console: the link
+ * names an action, and nothing opens.
+ */
+export function addressOpens(def: ActionDef, runner: ParamCollectionProbe | null | undefined): boolean {
+  const canCollect = runner?.hasParamCollectionHandler?.() === true;
+  // The runner's own test, with the param half removed when nothing can collect.
+  const judged: ActionDef = canCollect
+    ? def
+    : { ...def, actionParams: undefined, params: Array.isArray(def.params) ? undefined : def.params };
+  if (asksBeforeRunning(judged) || opensASurface(def)) return true;
+  if (process.env.NODE_ENV !== 'production') {
+    const reason = asksBeforeRunning(def)
+      ? 'it has params but this surface has no param dialog, and no confirmation'
+      : 'the action has no params or confirmation';
+    console.warn(`[object-ui] runAction "${def.name ?? ''}" opens nothing: ${reason}.`);
+  }
+  return false;
 }
 
 /** The fields of an action this module reads. */
@@ -139,14 +217,22 @@ function reportRefused(action: AutoTriggerSubject, message: string): void {
  * @param isVisible The renderer's own evaluated `visible` verdict — the same
  *                  value its early return consults. Only consulted when the
  *                  action DECLARES a gate, exactly like that early return.
- * @param run       The renderer's click path. It may change identity freely (it
- *                  is rebuilt from `schema` on most renders); the ref is what
- *                  makes this once-only, so depending on it is safe.
+ * @param run       The renderer's click path in its open-only mode: it builds
+ *                  the click's payload and executes it only when
+ *                  `addressOpens` answers true for that payload (see "It
+ *                  opens, it never runs" above). It may change identity freely
+ *                  (it is rebuilt from `schema` on most renders); the ref is
+ *                  what makes this once-only, so depending on it is safe.
+ * @param isDisabled The renderer's disabled verdict (the host's and the
+ *                  action's declared gate). A disabled action does not open;
+ *                  the once-guard is not spent, so it opens once if it becomes
+ *                  enabled while still mounted with the flag.
  */
 export function useAutoTriggerOnce(
   action: AutoTriggerSubject,
   isVisible: boolean,
   run: () => void | Promise<void>,
+  isDisabled = false,
 ): void {
   const { t } = useObjectTranslation();
   const fired = useRef(false);
@@ -155,6 +241,7 @@ export function useAutoTriggerOnce(
   const hidden = hasDeclaredVisibilityGate(action.visible) && !isVisible;
   useEffect(() => {
     if (!armed || fired.current) return;
+    if (isDisabled && !hidden) return;
     if (hidden) {
       if (!refusalReported.current) {
         refusalReported.current = true;
@@ -172,5 +259,5 @@ export function useAutoTriggerOnce(
     void run();
     // `action` is read only on the refusal branch, for its display fields; the
     // guard refs make a re-run of this effect on a fresh action object a no-op.
-  }, [armed, hidden, run, t, action]);
+  }, [armed, hidden, isDisabled, run, t, action]);
 }

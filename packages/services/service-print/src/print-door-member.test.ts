@@ -104,7 +104,13 @@ describe('PrintService.handlePrintDoor — the print door for a kernel with no h
 });
 
 describe('PrintService.handlePrintDoor — a print answers the PDF as a download on both faces', () => {
-  const PDF = Buffer.from('%PDF-1.4 member\n\u00ff\u0000binary tail');
+  // Bytes that are not valid UTF-8 (a lone 0xff, a stray continuation byte, a
+  // lead byte cut short, an overlong NUL): a text round-trip anywhere on the
+  // way would replace them with U+FFFD and the equality below would fail.
+  const PDF = Buffer.concat([
+    Buffer.from('%PDF-1.4 member\n', 'latin1'),
+    Buffer.from([0xff, 0x00, 0x80, 0xc3, 0x28, 0xe2, 0x82, 0xc0, 0x80, 0xfe, 0x0d, 0x0a]),
+  ]);
 
   /** The door over a print service that answers `PDF`, for a caller whose bearer is `alice`. */
   function deps(): PrintRoutesDeps {
@@ -155,6 +161,8 @@ describe('PrintService.handlePrintDoor — a print answers the PDF as a download
     expect(viaMember.type).toBe('application/pdf');
     expect(viaMember.disposition).toBe(`attachment; filename="___.pdf"; filename*=UTF-8''${encodeURIComponent('报价单.pdf')}`);
     expect(viaMember.cache).toBe('no-store');
+    // objectstack#39179: the payload is not valid UTF-8, so only a byte-for-byte path keeps it.
+    expect(() => new TextDecoder('utf-8', { fatal: true }).decode(PDF)).toThrow(TypeError);
     expect(viaMember.bytes.equals(PDF), 'the PDF bytes cross the member byte for byte').toBe(true);
     expect(viaMember).toEqual(viaMount);
   });

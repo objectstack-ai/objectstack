@@ -236,13 +236,25 @@ export const RECORD_TRAIL_PARAM = 'from';
 
 /**
  * Deep link that opens an action on an object list (`?runAction=<actionName>`) — the wire
- * encoding of the spec-declared `ObjectNavItemSchema.runAction` nav slot.
+ * encoding of the spec-declared `ObjectNavItemSchema.runAction` nav slot. It
+ * opens the named toolbar action's param dialog, its own surface or a
+ * confirmation; an action with none of those is asked first (the address
+ * opens an action, never runs it — the page-address rule).
  *
  * Re-exported, not restated: `@object-ui/layout`'s `resolveHref` is the only
  * writer and owns the definition. Listed in {@link RESERVED_URL_PARAMS} below
  * so the collision check is complete — before objectui#5216 it was a bare
  * literal at both ends and this registry did not know the name existed.
  * Consume it with `useNavRunAction`, never by reading the raw string.
+ *
+ * On a page route (`/apps/:app/page/:name`, objectstack#40228) the same key
+ * names one of the page's own buttons: the `element:button` whose inline
+ * action's `name` it carries opens its param dialog or confirmation once the
+ * page has drawn it (an action with neither answers nothing: the address
+ * opens, it never runs), and the key leaves the address (`replace`). A name
+ * no drawn button carries (unknown, or hidden by its node's `visibleWhen`)
+ * opens nothing and says nothing. Each navigation that is not a replace carries its own request. Read there
+ * by `usePageActionAddress` (`views/pageActionAddress.ts`).
  */
 export { NAV_RUN_ACTION_PARAM };
 

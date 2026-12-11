@@ -306,7 +306,7 @@ const NavigationItemObject = z.looseObject({
   // schema STRIPS unknown keys, so an entry deep-linking into an action would
   // have validated clean through `objectui validate` with the deep link thrown
   // away (the objectstack#4115 failure class). Spec: `ObjectNavItemSchema.runAction`.
-  runAction: z.string().optional().describe('Deep link that opens an action (type: object) — name of an action on the target object that the list surface opens once on arrival. An address opens an action, never runs it: an action with a dialog of its own opens that dialog; one without asks the user first. Not combinable with recordId (a record detail page has no list toolbar to open it on); composes with viewName or filters. Encoded as the reserved ?runAction= search param.'),
+  runAction: z.string().optional().describe('Deep link that opens an action (type: object) — name of an action on the target object that the list surface opens once on arrival. An address opens an action, never runs it: an action with a dialog of its own opens that dialog; one without asks the user first. Not combinable with recordId (a record detail page has no list toolbar to open it from); composes with viewName or filters. Encoded as the reserved ?runAction= search param.'),
   dashboardName: z.string().optional().describe('Target dashboard name (type: dashboard)'),
   pageName: z.string().optional().describe('Target page name (type: page)'),
   reportName: z.string().optional().describe('Target report name (type: report); omitted, the entry opens the app\'s report index'),

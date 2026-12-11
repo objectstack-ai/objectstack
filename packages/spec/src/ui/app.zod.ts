@@ -688,7 +688,7 @@ export const ObjectNavItemSchema = lazySchema(() => strictObject(navItemSurface(
    *
    * List-surface semantics only, so it composes with `viewName`, `filters`,
    * or the default view — but not with `recordId` (a record detail has no
-   * list toolbar to open it on; rejected by `objectNavTargetExclusivity` so the
+   * list toolbar to open it from; rejected by `objectNavTargetExclusivity` so the
    * dead combination is unrepresentable rather than silently ignored).
    */
   runAction: z.string().optional().describe(

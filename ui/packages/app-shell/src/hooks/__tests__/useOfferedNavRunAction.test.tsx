@@ -49,6 +49,10 @@ const CREATE = {
   label: 'Create Account',
   type: 'api',
   locations: ['list'],
+  // The deep link opens, it never runs an action that asks nothing first
+  // (`useAutoTriggerOnce`); `mount` answers the confirmation yes, so the
+  // runs these pins count still happen.
+  confirmText: 'Create it?',
 };
 
 function land(name: string | null): void {

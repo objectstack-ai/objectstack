@@ -44,7 +44,16 @@ const CREATE = {
   type: 'api',
   variant: 'primary',
   locations: ['list'],
+  // The create action asks for a name first, as the shipped one does; a deep
+  // link opens that dialog and never runs an action that asks nothing first
+  // (`useAutoTriggerOnce`). The provider below fills the dialog in.
+  params: [{ name: 'displayName', type: 'text', label: 'Name' }],
 };
+/**
+ * The same create action with no dialog of its own (no params, no
+ * `confirmText`): the case the address must ask about before anything runs.
+ */
+const CREATE_NO_DIALOG = { ...CREATE, params: undefined };
 /** A perfectly ordinary second toolbar action — the one the old predicate counted. */
 const REFRESH = {
   name: 'refresh_environments',
@@ -116,6 +125,10 @@ function mountStack(opts: {
           return true;
         })}
         handlers={{ api: execute as any }}
+        onParamCollection={async () => {
+          events.push('runner:params');
+          return { displayName: 'Production' };
+        }}
       >
         <EnvironmentListToolbar
           actions={opts.actions}
@@ -142,11 +155,22 @@ describe('EnvironmentListToolbar — deep-link arming keys on the create action 
     // — React flushes passive effects child-before-parent, so the button's
     // auto-trigger effect runs first. Re-pinned here because this card moves the
     // predicate that feeds `autoTrigger`; the ordering machinery must not move.
-    // The runner's consumption is now the question an address puts first (an
+    // What the runner does first is OPEN the create action's param dialog (the
+    // address opens, it never runs); the run follows the dialog's answer.
+    deepLink();
+    const { execute } = mountStack({ actions: [CREATE], entitlements: SETUP_PRODUCTION });
+
+    await waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(runActionParam()).toBeNull());
+    expect(events).toEqual(['runner:params', 'parent:consumed+strip', 'runner:execute']);
+  });
+
+  it('keeps the #3803 ordering when the create action has no dialog of its own: the question comes first', async () => {
+    // The runner's consumption is then the question an address puts first (an
     // address opens an action, never runs it): it is asked before the parent
     // strips, and the action runs only after the user's answer.
     deepLink();
-    const { execute } = mountStack({ actions: [CREATE], entitlements: SETUP_PRODUCTION });
+    const { execute } = mountStack({ actions: [CREATE_NO_DIALOG], entitlements: SETUP_PRODUCTION });
 
     await waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(runActionParam()).toBeNull());
@@ -268,11 +292,11 @@ describe('EnvironmentListToolbar — the non-arming affordances read the same li
 });
 
 describe('EnvironmentListToolbar — an address opens an action, never runs it', () => {
-  it('the create action named by the address is asked first, and runs only once accepted', async () => {
+  it('the create action named by the address, with no dialog of its own, is asked first, and runs only once accepted', async () => {
     deepLink();
     let answer!: (yes: boolean) => void;
     const asked = vi.fn((_message: string) => new Promise<boolean>((resolve) => { answer = resolve; }));
-    const { execute } = mountStack({ actions: [CREATE], entitlements: SETUP_PRODUCTION, onConfirm: asked });
+    const { execute } = mountStack({ actions: [CREATE_NO_DIALOG], entitlements: SETUP_PRODUCTION, onConfirm: asked });
 
     await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
     expect(asked.mock.calls[0][0]).toContain('Set up your production environment');
@@ -286,7 +310,7 @@ describe('EnvironmentListToolbar — an address opens an action, never runs it',
   it('declined, nothing runs', async () => {
     deepLink();
     const { execute } = mountStack({
-      actions: [CREATE],
+      actions: [CREATE_NO_DIALOG],
       entitlements: SETUP_PRODUCTION,
       onConfirm: async () => false,
     });
