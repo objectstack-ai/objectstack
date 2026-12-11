@@ -63,7 +63,7 @@ function makeFakeEngine() {
         const dir = ord.order === 'desc' ? -1 : 1;
         out = [...out].sort((a, b) => (a[ord.field] < b[ord.field] ? -dir : a[ord.field] > b[ord.field] ? dir : 0));
       }
-      if (opts.limit) out = out.slice(0, opts.limit);
+      if (typeof opts.limit === 'number') out = out.slice(0, opts.limit);
       return out.map((r) => ({ ...r }));
     },
     async insert(object: string, data: any) { rows(object).push({ ...data }); return { ...data }; },
