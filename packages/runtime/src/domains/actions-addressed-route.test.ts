@@ -324,16 +324,27 @@ describe('a package\'s standalone action bound to another package\'s object that
     // crm's `lead` embeds `convert` (the object is crm's; the embedded row
     // carries no stamp of its own), and hr ships a standalone `convert` bound
     // to `lead`. The collector keeps both: the key is (package, object, name).
-    const lead = () => ({ name: 'lead', _packageId: CRM, fields: { name: { type: 'text' } }, actions: [act('convert', undefined)] });
-    // Each package binds its own handler for its own declaration: a call
-    // naming a package reaches that package's handler (`app:<id>`), as the
-    // engine's package-scoped listing reports it.
-    const pair = (hrExtra: Record<string, unknown> = {}) => {
-        const fixture = dispatcherWith([lead()], [act('convert', HR, { objectName: 'lead', ...hrExtra })]);
-        const unqualified = fixture.ql.listRegisteredActions;
-        fixture.ql.listRegisteredActions = (options?: { packageId?: string }) => (options?.packageId === undefined
-            ? unqualified()
-            : [{ objectName: 'lead', actionName: 'convert', package: `app:${options.packageId}`, coordinate: options.packageId }]);
+    const lead = (crmExtra: Record<string, unknown> = {}) =>
+        ({ name: 'lead', _packageId: CRM, fields: { name: { type: 'text' } }, actions: [act('convert', undefined, crmExtra)] });
+    // The engine's handler listing, as the real engine reports it. `own`: each
+    // package binds its own handler for its own declaration, so a call naming
+    // a package reaches that package's handler (`app:<id>`), and the
+    // unqualified listing — two packages hold the key, so a call naming none
+    // is refused — reports the entry the slot holds, the handler registered
+    // last. `shared`: host code's one handler, which a call naming either
+    // package reaches, reported with no package in both listings.
+    const pair = (
+        hrExtra: Record<string, unknown> = {},
+        { crmExtra = {}, handlers = 'own', last = HR }:
+            { crmExtra?: Record<string, unknown>; handlers?: 'own' | 'shared'; last?: string } = {},
+    ) => {
+        const fixture = dispatcherWith([lead(crmExtra)], [act('convert', HR, { objectName: 'lead', ...hrExtra })]);
+        fixture.ql.listRegisteredActions = (options?: { packageId?: string }) => {
+            if (handlers === 'shared') return [{ objectName: 'lead', actionName: 'convert' }];
+            return options?.packageId === undefined
+                ? [{ objectName: 'lead', actionName: 'convert', package: `app:${last}` }]
+                : [{ objectName: 'lead', actionName: 'convert', package: `app:${options.packageId}`, coordinate: options.packageId }];
+        };
         return fixture;
     };
 
@@ -365,6 +376,47 @@ describe('a package\'s standalone action bound to another package\'s object that
         expect((await refusalOf(bridge.runAction('convert', { namespace: 'hr', objectName: 'lead', recordId: 'r1' }))).status).toBe(403);
         expect((await post('/crm/lead/convert/r1')).status).toBe(200);
         expect(ran).toEqual([{ obj: 'lead', key: 'convert', packageId: CRM }]);
+    });
+
+    it('a package call that runs its own handler is judged by its own declaration, not by another package\'s gated declaration of the name on the object, whichever handler was registered last', async () => {
+        for (const last of [CRM, HR]) {
+            const { post, bridge, ran } = pair({}, { crmExtra: { requiredPermissions: ['crm_admin'] }, last });
+            const hr = await post('/hr/lead/convert/r1');
+            expect(hr.status, `${last}: ${JSON.stringify(hr.body)}`).toBe(200);
+            expect((await bridge.runAction('convert', { namespace: 'hr', objectName: 'lead', recordId: 'r1' })).ok, last).toBe(true);
+            const crm = await post('/crm/lead/convert/r1');
+            expect([crm.status, codeOf(crm)], `${last}: ${JSON.stringify(crm.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+            expect(ran, last).toEqual([
+                { obj: 'lead', key: 'convert', packageId: HR },
+                { obj: 'lead', key: 'convert', packageId: HR },
+            ]);
+        }
+    });
+
+    it('two packages\' declarations of the name on one object that reach one shared handler gate each other\'s call, in both directions', async () => {
+        const directions = [
+            { gated: 'crm', path: '/hr/lead/convert/r1', namespace: 'hr' },
+            { gated: 'hr', path: '/crm/lead/convert/r1', namespace: 'crm' },
+        ];
+        for (const { gated, path, namespace } of directions) {
+            const gate = { requiredPermissions: [`${gated}_admin`] };
+            const { post, bridge, ran } = pair(gated === 'hr' ? gate : {}, { crmExtra: gated === 'crm' ? gate : {}, handlers: 'shared' });
+            const refused = await post(path);
+            expect([refused.status, codeOf(refused)], `${path}: ${JSON.stringify(refused.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+            const err = await refusalOf(bridge.runAction('convert', { namespace, objectName: 'lead', recordId: 'r1' }));
+            expect([err.status, err.code], path).toEqual([403, 'PERMISSION_DENIED']);
+            expect(ran, path).toEqual([]);
+        }
+    });
+
+    it('CONTROL — two packages\' ungated declarations of the name on one object that reach one shared handler run it on either package\'s call', async () => {
+        const { post, ran } = pair({}, { handlers: 'shared' });
+        expect((await post('/hr/lead/convert/r1')).status).toBe(200);
+        expect((await post('/crm/lead/convert/r1')).status).toBe(200);
+        expect(ran).toEqual([
+            { obj: 'lead', key: 'convert', packageId: HR },
+            { obj: 'lead', key: 'convert', packageId: CRM },
+        ]);
     });
 
     it('list_actions lists both, each under its own namespace', async () => {

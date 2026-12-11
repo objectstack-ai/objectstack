@@ -2512,6 +2512,100 @@ describe('an addressed action call is judged as the item its resolved owner key 
                 expect([admitted.status, admitted.body?.data], `${order}: ${JSON.stringify(admitted.body)}`).toEqual([200, 'ran beta']);
             }
         });
+
+        it(`an action's gate is judged by the declaration that owns the handler that runs, beside a package's object-less item, on the bare route and routed at an object (${shape})`, async () => {
+            for (const [order, register] of bothOrders([gatedPackagedObjectLess, () => environmentItem(shape)])) {
+                for (const route of ['/actions/global/approve', '/actions/account/approve']) {
+                    freshEngine();
+                    register();
+                    const refused = await post(route, noGate);
+                    expect([refused.status, refused.body?.error?.code], `${order}, ${route}: ${JSON.stringify(refused.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+                    expect(ran, `${order}, ${route}`).toEqual([]);
+                }
+            }
+        });
+    }
+
+    /** Package A's `approve` on its own `account` (embedded in it, or standalone bound to it), and A's own handler unless `handler` is false. */
+    const alphaOnAccount = (shape: 'embedded' | 'standalone', gated: boolean, handler = true) => () => {
+        install(A);
+        const declaration = {
+            name: 'approve', label: 'alpha', type: 'script', target: 'approve', body,
+            ...(gated ? { requiredPermissions: ['owner_gate'] } : {}),
+        };
+        engine.registry.registerObject({
+            name: 'account', label: 'Account', fields: { name: { name: 'name', type: 'text', label: 'Name' } },
+            ...(shape === 'embedded' ? { actions: [declaration] } : {}),
+        } as never, A);
+        if (shape === 'standalone') engine.registry.registerItem('action', { ...declaration, objectName: 'account' } as never, 'name' as never, A);
+        if (handler) engine.registerAction('account', 'approve', () => { ran.push('alpha'); return 'ran alpha'; }, `app:${A}`);
+    };
+    /** Package B's standalone `approve` bound to A's `account`, and B's own handler unless `handler` is false. */
+    const betaOnAccount = (gated: boolean, handler = true) => () => {
+        install(B);
+        engine.registry.registerItem('action', {
+            name: 'approve', label: 'beta', type: 'script', objectName: 'account', target: 'approve', body,
+            ...(gated ? { requiredPermissions: ['owner_gate'] } : {}),
+        } as never, 'name' as never, B);
+        if (handler) engine.registerAction('account', 'approve', () => { ran.push('beta'); return 'ran beta'; }, `app:${B}`);
+    };
+    /** Host code's `account:approve` handler: no package owns it, so a call naming either package runs it. */
+    const sharedHandler = () => engine.registerAction('account', 'approve', () => { ran.push('host'); return 'ran host'; });
+
+    for (const shape of ['embedded', 'standalone'] as const) {
+        it(`a package call that runs its own handler is judged by its own declaration, not by another package's declaration of the name on the object (A ${shape})`, async () => {
+            for (const [order, register] of bothOrders([alphaOnAccount(shape, true), betaOnAccount(false)])) {
+                freshEngine();
+                register();
+                const own = await post('/actions/beta/account/approve', noGate);
+                expect([own.status, own.body?.data], `${order}: ${JSON.stringify(own.body)}`).toEqual([200, 'ran beta']);
+                expect(ran, order).toEqual(['beta']);
+            }
+        });
+
+        it(`CONTROL — with the gated and ungated packages swapped, each package call is judged by its own declaration (A ${shape})`, async () => {
+            for (const [order, register] of bothOrders([alphaOnAccount(shape, false), betaOnAccount(true)])) {
+                freshEngine();
+                register();
+                const alpha = await post('/actions/alpha/account/approve', noGate);
+                expect([alpha.status, alpha.body?.data], `${order}: ${JSON.stringify(alpha.body)}`).toEqual([200, 'ran alpha']);
+                const refused = await post('/actions/beta/account/approve', noGate);
+                expect([refused.status, refused.body?.error?.code], `${order}: ${JSON.stringify(refused.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+                const admitted = await post('/actions/beta/account/approve', ownerGate);
+                expect([admitted.status, admitted.body?.data], `${order}: ${JSON.stringify(admitted.body)}`).toEqual([200, 'ran beta']);
+                expect(ran, order).toEqual(['alpha', 'beta']);
+            }
+        });
+
+        it(`two packages' declarations of the name on one object that reach one shared handler gate each other's call, in both directions (A ${shape})`, async () => {
+            const directions = [
+                { gatedAlpha: true, route: '/actions/beta/account/approve' },
+                { gatedAlpha: false, route: '/actions/alpha/account/approve' },
+            ];
+            for (const { gatedAlpha, route } of directions) {
+                for (const [order, register] of bothOrders([alphaOnAccount(shape, gatedAlpha, false), betaOnAccount(!gatedAlpha, false), sharedHandler])) {
+                    freshEngine();
+                    register();
+                    const refused = await post(route, noGate);
+                    expect([refused.status, refused.body?.error?.code], `${order}, ${route}: ${JSON.stringify(refused.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+                    expect(ran, `${order}, ${route}`).toEqual([]);
+                    const admitted = await post(route, ownerGate);
+                    expect([admitted.status, admitted.body?.data], `${order}, ${route}: ${JSON.stringify(admitted.body)}`).toEqual([200, 'ran host']);
+                }
+            }
+        });
+
+        it(`CONTROL — two packages' ungated declarations of the name on one object that reach one shared handler run it on either package's call (A ${shape})`, async () => {
+            for (const [order, register] of bothOrders([alphaOnAccount(shape, false, false), betaOnAccount(false, false), sharedHandler])) {
+                for (const route of ['/actions/alpha/account/approve', '/actions/beta/account/approve']) {
+                    freshEngine();
+                    register();
+                    const answer = await post(route, noGate);
+                    expect([answer.status, answer.body?.data], `${order}, ${route}: ${JSON.stringify(answer.body)}`).toEqual([200, 'ran host']);
+                    expect(ran, `${order}, ${route}`).toEqual(['host']);
+                }
+            }
+        });
     }
 
     it('a declaration is an owner only of a handler its own dispatch reaches: the environment\'s item runs its own handler, gated by its own requirements alone', async () => {
