@@ -534,12 +534,12 @@ describe('[#36090] `_env` of a row stamped to an installed package that ships no
         try {
             protocol.admitEnvironmentQualifier({ type, name });
         } catch (refusal: any) {
-            if (refusal?.[MARK] !== true) return { status: refusal?.status, packages: refusal?.refusal?.candidates?.map((c: any) => c.packageId) };
+            if (refusal?.[MARK] !== true) return { status: refusal?.status, code: refusal?.code, reason: refusal?.refusal?.reason, packages: refusal?.refusal?.candidates?.map((c: any) => c.packageId) };
             const outcome: any = await read();
             const withheld = outcome.error === undefined && outcome.answer?.item == null;
             if (!withheld) {
                 const restated: any = refusal[JUDGE](outcome);
-                if (restated !== undefined) return { status: restated.status, packages: restated.refusal.candidates.map((c: any) => c.packageId) };
+                if (restated !== undefined) return { status: restated.status, code: restated.code, reason: restated.refusal.reason, packages: restated.refusal.candidates.map((c: any) => c.packageId) };
             }
         }
         const outcome: any = await read();
@@ -563,7 +563,7 @@ describe('[#36090] `_env` of a row stamped to an installed package that ships no
             stamped: await envDoor(protocol, type, 'stamped'),
             packageless: await envDoor(protocol, type, 'packageless'),
         });
-        const expected = { stamped: { status: 409, packages: [OTHER] }, packageless: { status: 200, packageId: null } };
+        const expected = { stamped: { status: 409, code: 'RESOURCE_CONFLICT', reason: 'not-held-by-qualifier', packages: [OTHER] }, packageless: { status: 200, packageId: null } };
         expect(await answers()).toEqual(expected);
         ({ engine, protocol } = await boot(stores, true));
         expect(await answers()).toEqual(expected);
