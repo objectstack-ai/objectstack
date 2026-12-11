@@ -1,17 +1,20 @@
 ---
-'@objectstack/service-automation': patch
-'@objectstack/trigger-record-change': patch
+'@objectstack/service-automation': minor
+'@objectstack/trigger-record-change': minor
+'@objectstack/spec': minor
 ---
 
-fix(automation): a record-change run keeps the guest origin of the write that fired it
+fix(automation)!: a record-change run keeps the guest origin of the write that fired it
 
-Clause-②: no
-Metadata-protocol: none
+Clause-②: yes (narrowing) — widened: the `'guest'` value of `RunIdentityContext.principalKind`, the optional `RunRecord.triggerOrigin` and `ExecutionLogEntry.trigger.metadata` members, and the read-only `sys_automation_run.trigger_origin` column
+Metadata-protocol: semantic
 
-A record-change run started by a guest's write (a public form submission, or a write through an anonymous door) keeps the guest origin beside its no-caller mark, and keeps it through a pause and the resume after it.
+<!-- adr-0087: not-required (no-migration-prescription) no authorable key of any metadata schema is added, removed or re-shaped and no stored row is converted: the new members live on the server-set run context, the run record and the run log, and what moves is the organization boundary a runAs system record-change run fired by a guest's write is judged at until a human decision; each fix is an author's choice made by hand -->
 
-A flow declared `runAs: 'system'` still runs its own elevated steps for such a write. Those steps are judged at the same organization boundary an elevated hook is judged at for that same submission: a read or write inside the guest's organization is allowed, one naming another organization is refused.
+**BREAKING** for an app whose record-change flow declared `runAs: 'system'` is fired by a guest's write (a public form submission, or a write through an anonymous door) and reads or writes records outside that guest's organization. No switch restores the old behaviour.
 
-The run shows its origin: run history carries `trigger.metadata.origin: 'guest'`, and the stored run row carries the new read-only `trigger_origin` column (`'guest'`, otherwise empty).
-
-A member's write and a system write start their runs exactly as before.
+- **The rule.** A record-change run started by a guest's write keeps the guest origin of that write, with the guest's organization facts, and keeps it through a pause and the resume after it. Until a human decision, the run's own elevated steps are judged at the same organization boundary an elevated hook is judged at for that same write. On a walled tenancy posture a read returns only the guest's organization's records (none, for a guest with no organization), and a write naming another organization is refused with `PERMISSION_DENIED` (403). Elevation still lifts the guest's other business rules for those steps.
+- **Sub-flow and map steps.** Such a run is a guest-origin run at a `subflow` or `map` step: it starts no child declared `runAs: 'system'`, and the system mark never admits it, as before.
+- **The run shows its origin.** Run history carries `trigger.metadata.origin: 'guest'`, and the stored run row carries the new read-only `sys_automation_run.trigger_origin` column (`'guest'`, otherwise empty).
+- **Unchanged.** A member's write and a system write start their runs exactly as before.
+- **Who moves, and the fix.** A guest-fired `runAs: 'system'` record-change flow that reads or writes another organization's records: keep that work inside the guest's organization, or start it from a schedule.
