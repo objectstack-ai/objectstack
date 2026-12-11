@@ -61,8 +61,10 @@
  *   {@link KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS} ids it holds, in its order.
  *
  * A related record the caller may not read, one that no longer exists, an
- * empty lookup, a member that is not a `lookup` / `master_detail` field (a
- * source registered in code meets no save) and a failed read all bring
+ * empty lookup, a member that is not a `lookup` / `master_detail` field or
+ * whose target the record tools serve to no caller (the save door and
+ * `os validate` refuse both, but a source registered in code through the
+ * service meets neither) and a failed read all bring
  * nothing, with no marker and no count: the answer then says no more than
  * the row itself says to a caller who may query the field. One hop only, and
  * nothing of it is stored in an index.
@@ -85,7 +87,12 @@ import {
   documentTitle,
   systemContext,
 } from './knowledge-service-top-level.js';
-import { type KnowledgeAdmissionDeps, declaredFields, documentTitleField } from './knowledge-source-admission.js';
+import {
+  FOLLOWED_FIELD_TYPES,
+  type KnowledgeAdmissionDeps,
+  declaredFields,
+  documentTitleField,
+} from './knowledge-source-admission.js';
 import type { KnowledgeSearchHost } from './knowledge-service-search.js';
 import { splitDocument } from './split/index.js';
 
@@ -349,9 +356,6 @@ async function neighboursOfAnswer(
   }
   return expansions.size > 0 ? expansions : undefined;
 }
-
-/** The field types a `source.expand.follow` member may name: a link to one record of another object. */
-const FOLLOWED_FIELD_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail']);
 
 /**
  * What following `field` of an object declared by `schema` reaches: the
