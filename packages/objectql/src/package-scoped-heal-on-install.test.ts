@@ -136,6 +136,8 @@ describe('[#38754, #33127 heal 1] a late install of a second holder: the package
     await protocol.getMetaItems({ type: 'dashboard' } as never);
     const before = await readers('dashboard', A);
     expect([before.slot, before.stamp]).toEqual(['env row', A]);
+    const slotBefore = registry.getPackageScopedItem('dashboard', 'welcome', A);
+    const bareBefore = registry.getItem('dashboard', 'welcome');
     // An artifact's run: B registers and announces, then a later member is refused.
     expect(() => registry.restoringOnRefusal(() => {
       install(B, 'dashboard');
@@ -143,6 +145,9 @@ describe('[#38754, #33127 heal 1] a late install of a second holder: the package
     })).toThrow('a later member of the artifact is refused');
     expect(registry.getPackage(B), 'the refused run took B back').toBeUndefined();
     expect(await readers('dashboard', A), 'refused: A alone again').toEqual(before);
+    // The slot holds the very entry it held before the run, not a copy (L2 N4).
+    expect(registry.getPackageScopedItem('dashboard', 'welcome', A), 'refused: A\'s slot, same entry').toBe(slotBefore);
+    expect(registry.getItem('dashboard', 'welcome'), 'refused: the bare slot, same entry').toBe(bareBefore);
     install(B, 'dashboard');
     expect(await readers('dashboard', A), 'installed again').toEqual(own(A));
     expect(await readers('dashboard', B), 'installed again').toEqual(own(B));

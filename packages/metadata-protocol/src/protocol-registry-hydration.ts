@@ -393,8 +393,9 @@ type EnvelopeRegistry = {
 
 /**
  * [#32820] The overlay types whose package-less row the heal rebuilds: the
- * three the narrowing declares (its changeset and ADR-0087 entry
- * `package-less-overlay-row-holder-slot-on-reenable`). A package-less
+ * three the narrowings declare (their changesets and ADR-0087 entries
+ * `package-less-overlay-row-holder-slot-on-reenable` and, [#38754], for the
+ * heal at an install, `package-less-overlay-row-holder-slot-on-install`). A package-less
  * `permission` row also wears its sole holder's envelope, but two holders of a
  * permission set are refused by the registry today; when that rule opens, the
  * heal widens to it only in a change that declares it (contract review s1).
