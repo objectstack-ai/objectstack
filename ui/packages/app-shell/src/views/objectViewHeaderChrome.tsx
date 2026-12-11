@@ -113,7 +113,7 @@ export function useObjectViewHeaderChrome({
     // page's own entries join it as host callbacks, the way the record page's
     // menu carries Favorite and Share.
     //
-    // A `?runAction=` deep link still runs once: the arrival's render consumes
+    // A `?runAction=` deep link still opens once: the arrival's render consumes
     // it before the header can fold, so no action in the folded face carries
     // `autoTrigger`. Not offered on the environment list, whose toolbar is
     // `EnvironmentListToolbar`, not this bar.

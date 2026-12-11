@@ -13,10 +13,25 @@
  * ## What the flag means
  *
  * A caller (a welcome-page CTA that deep-links into "create", say) marks an
- * action `autoTrigger: true` to have it run once on mount, through the exact
+ * action `autoTrigger: true` to have it OPENED once on mount, through the exact
  * same execute path as a click — so param dialogs, confirms and entitlement
  * gates all still apply. It is NOT persisted metadata: the flag only ever
  * exists on client-composed schemas, which makes hosts its only producers.
+ * Today its producers are the console's list deep link (`?runAction=`).
+ *
+ * ## It opens, it never runs
+ *
+ * The flag stands for an address, and an address opens a dialog or a
+ * confirmation; it never runs an action directly (the rule a page address
+ * follows, objectstack#40228). So the renderer's auto-trigger path builds the
+ * same payload a click builds and hands it to `execute` only when
+ * `asksBeforeRunning` (`@object-ui/core`, the runner's own test) answers true
+ * for THAT payload — the exact object `execute` receives, not the action the
+ * renderer was handed. An action that asks nothing (no params, no
+ * `confirmText`), and a host `onClick` callback, are not run: nothing happens
+ * and the page stays as it is. The person still confirms or fills in the
+ * dialog, and cancelling it runs nothing. A disabled action does not open
+ * either; see {@link useAutoTriggerOnce}.
  *
  * ## Why this lives in a shared module (#4162)
  *
@@ -139,14 +154,22 @@ function reportRefused(action: AutoTriggerSubject, message: string): void {
  * @param isVisible The renderer's own evaluated `visible` verdict — the same
  *                  value its early return consults. Only consulted when the
  *                  action DECLARES a gate, exactly like that early return.
- * @param run       The renderer's click path. It may change identity freely (it
- *                  is rebuilt from `schema` on most renders); the ref is what
- *                  makes this once-only, so depending on it is safe.
+ * @param run       The renderer's click path in its open-only mode: it builds
+ *                  the click's payload and executes it only when
+ *                  `asksBeforeRunning` answers true for that payload (see "It
+ *                  opens, it never runs" above). It may change identity freely
+ *                  (it is rebuilt from `schema` on most renders); the ref is
+ *                  what makes this once-only, so depending on it is safe.
+ * @param isDisabled The renderer's disabled verdict (the host's and the
+ *                  action's declared gate). A disabled action does not open;
+ *                  the once-guard is not spent, so it opens once if it becomes
+ *                  enabled while still mounted with the flag.
  */
 export function useAutoTriggerOnce(
   action: AutoTriggerSubject,
   isVisible: boolean,
   run: () => void | Promise<void>,
+  isDisabled = false,
 ): void {
   const { t } = useObjectTranslation();
   const fired = useRef(false);
@@ -155,6 +178,7 @@ export function useAutoTriggerOnce(
   const hidden = hasDeclaredVisibilityGate(action.visible) && !isVisible;
   useEffect(() => {
     if (!armed || fired.current) return;
+    if (isDisabled && !hidden) return;
     if (hidden) {
       if (!refusalReported.current) {
         refusalReported.current = true;
@@ -172,5 +196,5 @@ export function useAutoTriggerOnce(
     void run();
     // `action` is read only on the refusal branch, for its display fields; the
     // guard refs make a re-run of this effect on a fresh action object a no-op.
-  }, [armed, hidden, run, t, action]);
+  }, [armed, hidden, isDisabled, run, t, action]);
 }

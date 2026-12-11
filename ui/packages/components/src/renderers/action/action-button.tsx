@@ -19,7 +19,7 @@
 
 import React, { forwardRef, useCallback, useState } from 'react';
 import { ComponentRegistry } from '@object-ui/core';
-import type { ActionDef } from '@object-ui/core';
+import { asksBeforeRunning, type ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
 import { useAction, useRecordContext } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
@@ -155,7 +155,7 @@ const ActionButtonRenderer = forwardRef<
       ...rest
     } = props;
 
-    const { execute } = useAction();
+    const { execute: runnerExecute } = useAction();
     const [loading, setLoading] = useState(false);
     // Every read of the label below goes through this guard (see `renderableLabel`);
     // `data-obj-id` is the component id `SchemaRenderer` hands down.
@@ -220,7 +220,9 @@ const ActionButtonRenderer = forwardRef<
     const variant = toButtonVariant(schema.variant, 'default');
     const size = schema.size === 'md' ? 'default' : (schema.size || 'default');
 
-    const handleClick = useCallback(async () => {
+    // `fromAddress`: the auto-trigger's open-only mode (see `./auto-trigger`),
+    // which executes only a payload `asksBeforeRunning` says asks first.
+    const runAction = useCallback(async (fromAddress: boolean) => {
       if (loading) return;
       setLoading(true);
 
@@ -236,6 +238,8 @@ const ActionButtonRenderer = forwardRef<
         // has already run. Neither called nor forwarded, it was silently inert
         // here while the same action in the overflow menu ran (objectui#4202).
         if (typeof schema.onClick === 'function') {
+          // A host callback asks nothing first: an address never calls it.
+          if (fromAddress) return;
           await schema.onClick();
           return;
         }
@@ -420,17 +424,25 @@ const ActionButtonRenderer = forwardRef<
           objectName: (schema as any).objectName,
         };
 
+        // An address opens a dialog or a confirmation, never runs an action
+        // directly: `asksBeforeRunning` judges the exact object the runner
+        // receives (`runnerExecute`), the payload literal below.
+        const execute = (def: ActionDef) =>
+          fromAddress && !asksBeforeRunning(def) ? undefined : runnerExecute(def);
         await execute({ ...forwarded, ...localContext });
       } finally {
         setLoading(false);
       }
-    }, [schema, label, execute, loading, localContext, recordInScope]);
+    }, [schema, label, runnerExecute, loading, localContext, recordInScope]);
+    const handleClick = useCallback(() => runAction(false), [runAction]);
+    const openFromAddress = useCallback(() => runAction(true), [runAction]);
 
     // Client-side auto-trigger (#844): a caller (e.g. a welcome-page CTA that
-    // deep-links into "create") can mark an action `autoTrigger: true` to run
+    // deep-links into "create") can mark an action `autoTrigger: true` to open
     // it once as soon as the button receives it — the exact same execute path
     // as a click, so param dialogs / confirms / entitlement gates all still
-    // apply. The guard and the flag test live in `./auto-trigger` because this
+    // apply, in its open-only mode: an action that asks nothing first is not
+    // run, and a disabled one does not open. The guard and the flag test live in `./auto-trigger` because this
     // is no longer the only consumer: `action:menu` runs the same contract for
     // the actions that spill past `action:bar`'s `maxVisible` (#4162), and
     // once-ness written twice is two behaviours waiting to drift.
@@ -438,7 +450,18 @@ const ActionButtonRenderer = forwardRef<
     // It is handed this button's own `visible` verdict — the one the early
     // return below consults — because the action's declared gate outranks the
     // flag (objectui#4191): a hidden action is refused and reported, not run.
-    useAutoTriggerOnce(autoTriggerSubject, isVisible, handleClick);
+    useAutoTriggerOnce(
+      autoTriggerSubject,
+      isVisible,
+      openFromAddress,
+      Boolean(hostDisabled) || (
+        hasDeclaredVisibilityGate(schema.disabled)
+          ? isDisabled
+          : hasDeclaredVisibilityGate(schema.enabled)
+            ? !isEnabled
+            : false
+      ),
+    );
 
     // A declared boolean `visible: false` is a verdict, not a missing gate —
     // truthiness classified it as "ungated" and rendered the action for

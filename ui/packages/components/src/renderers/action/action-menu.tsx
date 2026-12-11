@@ -15,7 +15,7 @@
 
 import React, { forwardRef, useCallback, useMemo, useState } from 'react';
 import { ComponentRegistry } from '@object-ui/core';
-import type { ActionDef } from '@object-ui/core';
+import { asksBeforeRunning, type ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
 import { useAction } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
@@ -189,17 +189,30 @@ ActionMenuItem.displayName = 'ActionMenuItem';
  */
 const ActionAutoTrigger: React.FC<{
   action: UIActionSchema;
-  onExecute: (action: UIActionSchema) => Promise<void>;
+  onExecute: (action: UIActionSchema, fromAddress?: boolean) => Promise<void>;
   /** The row the menu is mounted over — the same context the item's gate reads. */
   record?: unknown;
-}> = ({ action, onExecute, record }) => {
+  /** The menu's host verdict: a disabled menu opens nothing. */
+  hostDisabled?: boolean;
+}> = ({ action, onExecute, record, hostDisabled }) => {
   // The item's own `visible` verdict, computed the same way `ActionMenuItem`
   // computes it: the action's declared gate outranks the flag (objectui#4191),
   // and the refusal branch lives in the shared hook so `action:button` refuses
   // identically.
-  const { isVisible } = useMenuActionVisible(action, record);
-  const run = useCallback(() => onExecute(action), [action, onExecute]);
-  useAutoTriggerOnce(action, isVisible, run);
+  const { recordData, isVisible } = useMenuActionVisible(action, record);
+  // The item's own disabled verdict, computed the way `ActionMenuItem` does.
+  const isDisabledPred = useCondition(toPredicateInput(action.disabled), recordData);
+  const isEnabled = useCondition(toPredicateInput(action.enabled), recordData);
+  const isDisabled = Boolean(hostDisabled) || (
+    hasDeclaredVisibilityGate(action.disabled)
+      ? isDisabledPred
+      : hasDeclaredVisibilityGate(action.enabled)
+        ? !isEnabled
+        : false
+  );
+  // The open-only mode of the menu's execute path (see `./auto-trigger`).
+  const run = useCallback(() => onExecute(action, true), [action, onExecute]);
+  useAutoTriggerOnce(action, isVisible, run, isDisabled);
   return null;
 };
 
@@ -250,7 +263,7 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
       [declaredSchema, menuKey],
     );
 
-    const { execute } = useAction();
+    const { execute: runnerExecute } = useAction();
     const [loading, setLoading] = useState(false);
     const moreActionsLabel = useMoreActionsLabel();
 
@@ -268,12 +281,15 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
     const variant = toButtonVariant(schema.variant as UIActionSchema['variant'], 'ghost');
     const size = schema.size || 'icon';
 
+    // `fromAddress`: the auto-trigger's open-only mode — see action-button.tsx.
     const handleExecute = useCallback(
-      async (action: UIActionSchema) => {
+      async (action: UIActionSchema, fromAddress = false) => {
         setLoading(true);
         try {
           // UI-local escape hatch: direct callback, bypass ActionEngine
           if (typeof action.onClick === 'function') {
+            // A host callback asks nothing first: an address never calls it.
+            if (fromAddress) return;
             await action.onClick();
             return;
           }
@@ -291,6 +307,11 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
           const paramsPayload: ActionDef = Array.isArray(action.params)
             ? { actionParams: action.params as any }
             : { params: readActionEntryParamValues(action, action.type, 'action:menu') };
+          // An address opens a dialog or a confirmation, never runs an action
+          // directly: `asksBeforeRunning` judges the exact object the runner
+          // receives (`runnerExecute`), the payload literal below.
+          const execute = (def: ActionDef) =>
+            fromAddress && !asksBeforeRunning(def) ? undefined : runnerExecute(def);
           await execute({
             type: action.type,
             name: action.name,
@@ -365,7 +386,7 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
           setLoading(false);
         }
       },
-      [execute],
+      [runnerExecute],
     );
 
     if (schema.visible && !isVisible) return null;
@@ -384,8 +405,9 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
         {/*
           `autoTrigger` is a property of the ACTION, so this renderer honours it
           for the actions it receives — an action does not lose its auto-trigger
-          for having sorted past `action:bar`'s `maxVisible` (#4162). Executing
-          is the whole consumption: the dropdown is deliberately NOT opened, so
+          for having sorted past `action:bar`'s `maxVisible` (#4162). Opening
+          (a param dialog or a confirmation; an action that asks nothing is
+          not run, see `./auto-trigger`) is the whole consumption: the dropdown is deliberately NOT opened, so
           a transport flag never moves what the user sees. Rendered outside
           `DropdownMenuContent` on purpose — see `ActionAutoTrigger`.
 
@@ -403,6 +425,7 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
             action={action}
             onExecute={handleExecute}
             record={data}
+            hostDisabled={hostDisabled}
           />
         ))}
         <DropdownMenu>

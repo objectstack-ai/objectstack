@@ -14,7 +14,7 @@
 
 import React, { forwardRef, useCallback, useState } from 'react';
 import { ComponentRegistry } from '@object-ui/core';
-import type { ActionDef } from '@object-ui/core';
+import { asksBeforeRunning, type ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
 import { useAction } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
@@ -106,7 +106,7 @@ const ActionIconRenderer = forwardRef<
       [declaredSchema, dataObjId],
     );
 
-    const { execute } = useAction();
+    const { execute: runnerExecute } = useAction();
     const [loading, setLoading] = useState(false);
 
     // The row bound the three canonical ways — see `usePredicateRecordContext`.
@@ -140,7 +140,8 @@ const ActionIconRenderer = forwardRef<
     const variant = toButtonVariant(schema.variant, 'ghost');
     const size = 'icon';
 
-    const handleClick = useCallback(async () => {
+    // `fromAddress`: the auto-trigger's open-only mode — see action-button.tsx.
+    const runAction = useCallback(async (fromAddress: boolean) => {
       if (loading) return;
       setLoading(true);
       try {
@@ -150,6 +151,8 @@ const ActionIconRenderer = forwardRef<
         // forwarded, a code-composed `onClick` was silently inert on this
         // surface (objectui#4202).
         if (typeof schema.onClick === 'function') {
+          // A host callback asks nothing first: an address never calls it.
+          if (fromAddress) return;
           await schema.onClick();
           return;
         }
@@ -244,11 +247,18 @@ const ActionIconRenderer = forwardRef<
           objectName: (schema as any).objectName,
         };
 
+        // An address opens a dialog or a confirmation, never runs an action
+        // directly: `asksBeforeRunning` judges the exact object the runner
+        // receives (`runnerExecute`), the payload literal below.
+        const execute = (def: ActionDef) =>
+          fromAddress && !asksBeforeRunning(def) ? undefined : runnerExecute(def);
         await execute({ ...forwarded, ...localContext });
       } finally {
         setLoading(false);
       }
-    }, [schema, execute, loading, localContext]);
+    }, [schema, runnerExecute, loading, localContext]);
+    const handleClick = useCallback(() => runAction(false), [runAction]);
+    const openFromAddress = useCallback(() => runAction(true), [runAction]);
 
     // Client-side auto-trigger (#844), through the one shared hook in
     // `./auto-trigger` (objectui#10274). `action:bar` renders an inline member
@@ -261,15 +271,27 @@ const ActionIconRenderer = forwardRef<
     // "execute once on mount by whichever renderer receives the action" (#4162),
     // so this renderer consumes it the way its two siblings do.
     //
-    // `run` is this icon's own click handler, so an auto-triggered run and a
-    // click reach the runner identically (confirm, param dialogs, toasts).
+    // `run` is this icon's own click path in its open-only mode, so an
+    // auto-triggered open and a click reach the runner identically (confirm,
+    // param dialogs, toasts), and an action that asks nothing first is not run.
     // `isVisible` is the verdict the early return below consults, so an icon
     // its author hid is refused and reported rather than run (objectui#4191).
     // That verdict carries this renderer's error policy on a faulting predicate
     // (fail-CLOSED since objectui#11212, as on `action:button`): the trigger
     // follows whatever this icon itself renders, and the policy is not decided
     // here.
-    useAutoTriggerOnce(schema, isVisible, handleClick);
+    useAutoTriggerOnce(
+      schema,
+      isVisible,
+      openFromAddress,
+      Boolean(hostDisabled) || (
+        hasDeclaredVisibilityGate(schema.disabled)
+          ? isDisabledPred
+          : hasDeclaredVisibilityGate(schema.enabled)
+            ? !isEnabled
+            : false
+      ),
+    );
 
     // Same gate, same reachability as action-button.tsx (objectui#3823): an
     // `action:icon` member of an `action:bar` gets the author's `visible`
