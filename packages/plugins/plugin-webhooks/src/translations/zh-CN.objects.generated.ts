@@ -118,7 +118,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "现在向此 Webhook 的地址发送一次测试投递吗？它不携带任何记录，接收方会将其视为测试（事件 webhook.test）。",
         outcomeMessages: {
           delivered: "测试已送达：接收方返回 {{ result.responseCode }}。",
-          not_delivered: "测试未送达：{{ result.error }} 每次尝试请见「HTTP 投递」。",
+          not_delivered: "测试未送达，每次尝试请见「HTTP 投递」。原因：{{ result.error }}",
           sending: "测试已发出，但接收方尚未应答。结果请见「HTTP 投递」。"
         }
       }

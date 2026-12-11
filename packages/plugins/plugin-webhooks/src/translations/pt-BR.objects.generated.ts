@@ -118,7 +118,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "Enviar agora uma entrega de teste para a URL deste webhook? Ela não contém nenhum registro, e o sistema de destino a recebe como um teste (evento webhook.test).",
         outcomeMessages: {
           delivered: "Teste entregue: o sistema de destino respondeu {{ result.responseCode }}.",
-          not_delivered: "Teste não entregue: {{ result.error }} Veja Entregas HTTP para cada tentativa.",
+          not_delivered: "Teste não entregue. Veja Entregas HTTP para cada tentativa. Motivo: {{ result.error }}",
           sending: "Teste enviado, mas o sistema de destino ainda não respondeu. Veja Entregas HTTP para o resultado."
         }
       }

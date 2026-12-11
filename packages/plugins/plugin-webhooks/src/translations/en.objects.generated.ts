@@ -118,7 +118,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "Send a test delivery to this webhook's URL now? It carries no record, and the receiving system sees it as a test (event webhook.test).",
         outcomeMessages: {
           delivered: "Test delivered: the receiving system answered {{ result.responseCode }}.",
-          not_delivered: "Test not delivered: {{ result.error }} See HTTP Deliveries for every attempt.",
+          not_delivered: "Test not delivered. See HTTP Deliveries for every attempt. Reason: {{ result.error }}",
           sending: "Test sent, but the receiving system has not answered yet. See HTTP Deliveries for the result."
         }
       }

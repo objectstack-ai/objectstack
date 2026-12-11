@@ -118,7 +118,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "この Webhook の URL にテスト配信を今すぐ送信しますか？レコードは含まれず、受信側ではテスト（イベント webhook.test）として扱われます。",
         outcomeMessages: {
           delivered: "テストを配信しました：受信側の応答は {{ result.responseCode }} です。",
-          not_delivered: "テストを配信できませんでした：{{ result.error }} すべての試行は「HTTP 配信」で確認できます。",
+          not_delivered: "テストを配信できませんでした。すべての試行は「HTTP 配信」で確認できます。理由：{{ result.error }}",
           sending: "テストを送信しましたが、受信側からまだ応答がありません。結果は「HTTP 配信」で確認できます。"
         }
       }

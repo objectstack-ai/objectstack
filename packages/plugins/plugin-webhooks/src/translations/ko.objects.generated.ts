@@ -118,7 +118,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "지금 이 웹훅의 URL로 테스트 전송을 보내시겠습니까? 레코드는 포함되지 않으며, 수신 시스템에는 테스트(이벤트 webhook.test)로 표시됩니다.",
         outcomeMessages: {
           delivered: "테스트가 전달되었습니다: 수신 시스템이 {{ result.responseCode }}(으)로 응답했습니다.",
-          not_delivered: "테스트가 전달되지 않았습니다: {{ result.error }} 모든 시도는 HTTP 전송에서 확인하세요.",
+          not_delivered: "테스트가 전달되지 않았습니다. 모든 시도는 HTTP 전송에서 확인하세요. 사유: {{ result.error }}",
           sending: "테스트를 보냈지만 수신 시스템이 아직 응답하지 않았습니다. 결과는 HTTP 전송에서 확인하세요."
         }
       }
