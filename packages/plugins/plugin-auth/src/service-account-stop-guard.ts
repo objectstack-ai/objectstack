@@ -8,9 +8,8 @@
  * `ban_expires`) is lifted through one door only:
  * `POST /api/v1/auth/service-account/resume`, which checks the account's
  * organization and its accountable owner (`service-account-lifecycle.ts`).
- * Every other writer of `sys_user` reaches the same columns, the vendor's
- * `admin/update-user` included, so the rule is judged where every writer
- * meets: the `sys_user` `beforeUpdate` row guard
+ * Every writer of `sys_user` reaches the same columns, so the rule is judged
+ * where every writer meets: the `sys_user` `beforeUpdate` row guard
  * (`registerServiceAccountRowGuard`, `service-account-identity.ts`), which
  * calls {@link judgeServiceAccountStopWrite} for an AI service account's row.
  *

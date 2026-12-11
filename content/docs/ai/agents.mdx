@@ -142,7 +142,14 @@ SKILL.md download (`GET /api/v1/mcp/skill`), and API-key minting.
     once the owner's account is active again or a new owner is named. An
     account is resumed only through `resume`: the platform administrator's
     unban (`admin/unban-user`) refuses an AI service account's own record
-    (`409 RESOURCE_CONFLICT`) and lifts nothing on it. A person
+    (`409 RESOURCE_CONFLICT`) and lifts nothing on it; the ban
+    (`admin/ban-user`) of its record takes no expiry (`400 INVALID_REQUEST`)
+    and leaves a suspension already in force as it is; and any other write
+    that would lift a suspension, give it an expiry or change the reason of
+    one in force is refused (`403 PERMISSION_DENIED`). An account's own ban
+    with an expiry does not outlast its owner's suspension: when the owner is
+    disabled, the expiry is removed, and a ban that has already expired counts
+    as none. A person
     who is still accountable for an account is not deleted: the delete is
     refused until a new owner is named. The OAuth applications and SCIM
     credentials the owner registered are ended too (see

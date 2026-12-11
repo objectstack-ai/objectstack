@@ -1721,7 +1721,7 @@ describe('an AI service account\'s stop is lifted only through resume, whichever
     await adminBan(h, hal.userId, 'Policy violation');
     const ctx = await h.manager.getAuthContext();
 
-    // What `POST /admin/update-user` writes for a vendor-role administrator, through the same adapter.
+    // A write of the account's ban columns through the auth adapter, as any vendor route makes one.
     for (const data of [
       { banned: false, banReason: null, banExpires: null },
       { banExpires: new Date(Date.now() + 2_000) },
