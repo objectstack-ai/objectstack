@@ -1500,6 +1500,76 @@ describe('a single-object save admits a `dynamic` roll-up over a child summary t
     }
   });
 
+  it('a summary that rolls up itself through a self master_detail is refused (L1 R1); CONTROL: the same over its amount registers', async () => {
+    const node = (field: string) => ({
+      name: 'hr_node',
+      fields: {
+        parent: { type: 'master_detail', reference: 'hr_node' },
+        cost: { type: 'currency' },
+        total: { type: 'summary', currencyConfig: { currencyMode: 'dynamic' }, summaryOperations: { object: 'hr_node', field, function: 'sum', relationshipField: 'parent' } },
+      },
+    });
+    const { engine } = await bootSealed();
+    const err = await refusalOf(() => save(engine, node('total')));
+    expect(envelopeOf(err)).toEqual(INVALID_METADATA);
+    expect(err?.name).toBe('RecordCurrencyFollowRefusedError');
+    expect(err?.message).toBe(stackFinding([node('total')]));
+    expect(err?.message).toContain("'hr_node.total' → 'hr_node.total': the summary rolls up itself");
+    expect(engine.registry.getObject('hr_node')).toBeUndefined();
+    expect(() => save(engine, node('cost'))).not.toThrow();
+  });
+
+  it('two objects whose `dynamic` summaries roll up each other are refused whichever registers second; CONTROL: the acyclic pair registers', async () => {
+    const A = (bReads = 'y') => ({
+      name: 'hr_a',
+      fields: {
+        b: { type: 'master_detail', reference: 'hr_b' },
+        amount: { type: 'currency' },
+        x: { type: 'summary', currencyConfig: { currencyMode: 'dynamic' }, summaryOperations: { object: 'hr_b', field: bReads, function: 'sum', relationshipField: 'a' } },
+      },
+    });
+    const B = (aReads = 'x') => ({
+      name: 'hr_b',
+      fields: {
+        a: { type: 'master_detail', reference: 'hr_a' },
+        cost: { type: 'currency' },
+        y: { type: 'summary', currencyConfig: { currencyMode: 'dynamic' }, summaryOperations: { object: 'hr_a', field: aReads, function: 'sum', relationshipField: 'b' } },
+      },
+    });
+    for (const order of [[A(), B()], [B(), A()]]) {
+      const { engine } = await bootSealed();
+      save(engine, order[0]);
+      const second = (order[1] as { name: string }).name;
+      const err = await refusalOf(() => save(engine, order[1]));
+      expect(envelopeOf(err), second).toEqual(INVALID_METADATA);
+      expect(err?.name, second).toBe('RecordCurrencyFollowRefusedError');
+      expect(err?.message, second).toContain('returns to where it started');
+      expect(engine.registry.getObject(second), second).toBeUndefined();
+    }
+    for (const order of [[A(), B('amount')], [B('amount'), A()]]) {
+      const { engine } = await bootSealed();
+      for (const o of order) save(engine, o);
+      expect(engine.registry.getObject('hr_a')).toBeDefined();
+      expect(engine.registry.getObject('hr_b')).toBeDefined();
+    }
+  });
+
+  it('a new roll-up over a stored `dynamic` summary whose own roll-up is refused (held grandfathered) is refused too (L2); CONTROL: over a healthy one it registers', async () => {
+    const { engine } = await bootSealed();
+    save(engine, { ...LINE, fields: { ...LINE.fields, qty: { type: 'number' } } });
+    // A stored row hydrated past the door: `total_cost` rolls up a plain number under `dynamic`.
+    const broken = { ...BUDGET, fields: { ...BUDGET.fields, total_cost: { ...linesOf({ currencyMode: 'dynamic' }), summaryOperations: { object: 'hr_budget_line', field: 'qty', function: 'sum', relationshipField: 'budget' } } } };
+    engine.registry.registerObject(broken as any);
+    const err = await refusalOf(() => save(engine, project('total_cost')));
+    expect(envelopeOf(err)).toEqual(INVALID_METADATA);
+    expect(err?.objectName).toBe('hr_project');
+    expect(err?.fieldName).toBe('approved_budget');
+    expect(err?.message).toContain("its chain reaches 'hr_budget.total_cost', a `dynamic` summary over 'hr_budget_line.qty'");
+    const healthy = await bootSealed();
+    for (const o of [LINE, BUDGET, project('total_cost')]) save(healthy.engine, o);
+    expect(healthy.engine.registry.getObject('hr_project')).toBeDefined();
+  });
+
   it('the child summary re-saved without its `dynamic` currency is refused, naming the registered roll-up over it', async () => {
     const { engine } = await bootSealed();
     for (const o of [LINE, BUDGET, project('total_cost')]) save(engine, o);

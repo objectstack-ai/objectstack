@@ -84,7 +84,10 @@
 import { StandardErrorCode } from '@objectstack/spec/api';
 import {
   isRecordCurrencyCodeField,
+  dynamicRollupChainDefectOf,
+  type DynamicRollupChainDefect,
   isTenantCurrencyRollupSource,
+  recordCurrencyDynamicRollupChainError,
   recordCurrencyDynamicRollupNotHomeError,
   recordCurrencyFollowedCodeError,
   recordCurrencyUnfollowedRollupError,
@@ -566,8 +569,11 @@ export interface RecordCurrencyFollowRegistryView {
  *   `min` / `max` / `avg` summary that itself declares `dynamic`
  *   (`isTenantCurrencyRollupSource`, `defineStack`'s own test; a stored home
  *   amount is one such field, seat ruling record 7000258793 admits every other,
- *   and seat word 7606566574 on #39070 admits the summary, one link only, as
- *   its own (d) is judged here too).
+ *   and seat word 7606566574 on #39070 admits the summary, as its own (d) is
+ *   judged here too). Such a summary's chain is then walked
+ *   (`dynamicRollupChainDefectOf`): one that returns to itself, or reaches a
+ *   lower link this door holds grandfathered with its own (d) refusal, ends at
+ *   no amount in the home currency and is refused (L1 R1 and L2 on PR #40722).
  *   The faces draw such a total in the organization's home currency, which
  *   its rows are not known to be in (ADR-0144 D8 rule 5). Judged at both ends, as (c) is; a child
  *   field the child does not hold is no verdict. A child amount in its own
@@ -640,6 +646,24 @@ function followPairKey(kind: 'follow' | 'sibling' | 'rollup' | 'dynamic', object
   return `${kind}\u0000${object}\u0000${field}\u0000${target}`;
 }
 
+/**
+ * [#39070, L1 R1 and L2 on PR #40722] What ends the chain of `dynamic`
+ * summaries under `object.field` at no amount in the home currency, read with
+ * `incoming` (named `name`, fields `own`) in its slot and every other object as
+ * served. Both arms refuse here: a cycle has no base, and a broken lower link
+ * reaches this door only as a pair it holds grandfathered (a stored row, R7),
+ * which is no base for a new roll-up either.
+ */
+function chainDefectOf(
+  object: string,
+  field: string,
+  name: string,
+  own: Record<string, unknown>,
+  view: RecordCurrencyFollowRegistryView,
+): DynamicRollupChainDefect | undefined {
+  return dynamicRollupChainDefectOf({ object, field }, (n) => (n === name ? own : fieldsOf(view.lookup(n))));
+}
+
 /** Every refusal {@link recordCurrencyFollowRefusal} weighs for `incoming`, in the order it asks. */
 function* followRefusalsOf(
   incoming: ObjectLike,
@@ -670,7 +694,16 @@ function* followRefusalsOf(
     if (!rollup || !declaresDynamicCurrency(def)) continue;
     const childFields = rollup.child === name ? own : fieldsOf(view.lookup(rollup.child));
     if (!childFields || !Object.prototype.hasOwnProperty.call(childFields, rollup.childField)) continue;
-    if (isTenantCurrencyRollupSource(childFields[rollup.childField])) continue;
+    if (isTenantCurrencyRollupSource(childFields[rollup.childField])) {
+      const defect = chainDefectOf(name, summaryField, name, own, view);
+      if (defect !== undefined) {
+        yield [followPairKey('dynamic', name, summaryField, `${rollup.child}.${rollup.childField}`), new RecordCurrencyFollowRefusedError(name, summaryField, recordCurrencyDynamicRollupChainError(
+          { object: name, field: summaryField, fn: rollup.fn, childObject: rollup.child, childField: rollup.childField },
+          defect,
+        ))];
+      }
+      continue;
+    }
     yield [followPairKey('dynamic', name, summaryField, `${rollup.child}.${rollup.childField}`), new RecordCurrencyFollowRefusedError(name, summaryField, recordCurrencyDynamicRollupNotHomeError(
       { object: name, field: summaryField, fn: rollup.fn, childObject: rollup.child, childField: rollup.childField },
       childFields,
@@ -738,7 +771,16 @@ function* followRefusalsOf(
       const childDef = Object.prototype.hasOwnProperty.call(own, rollup.childField) ? own[rollup.childField] : undefined;
       if (childDef === undefined) continue;
       if (declaresDynamicCurrency(def)) {
-        if (isTenantCurrencyRollupSource(childDef)) continue;
+        if (isTenantCurrencyRollupSource(childDef)) {
+          const defect = chainDefectOf(otherName, field, name, own, view);
+          if (defect !== undefined) {
+            yield [followPairKey('dynamic', otherName, field, `${name}.${rollup.childField}`), new RecordCurrencyFollowRefusedError(otherName, field, recordCurrencyDynamicRollupChainError(
+              { object: otherName, field, fn: rollup.fn, childObject: name, childField: rollup.childField },
+              defect,
+            ))];
+          }
+          continue;
+        }
         yield [followPairKey('dynamic', otherName, field, `${name}.${rollup.childField}`), new RecordCurrencyFollowRefusedError(otherName, field, recordCurrencyDynamicRollupNotHomeError(
           { object: otherName, field, fn: rollup.fn, childObject: name, childField: rollup.childField },
           own,

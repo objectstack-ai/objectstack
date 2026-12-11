@@ -24,6 +24,7 @@ import { describe, it, expect } from 'vitest';
 
 import { ObjectSchema } from './object.zod';
 import {
+  dynamicRollupChainDefectOf,
   isTenantCurrencyRollupSource,
   isTenantCurrencySummary,
   recordCurrencyDynamicRollupNotHomeError,
@@ -301,6 +302,61 @@ describe('a roll-up of a `dynamic` roll-up declares `dynamic` too (#39070)', () 
     expect(finding).toContain("'crm_probe_line.qty' is a 'number' field");
   });
 
+  it('refuses a summary that rolls up itself through a self `master_detail` (L1 R1): its chain ends at no home amount', () => {
+    const node = (total: Record<string, unknown>) => ({
+      name: 'crm_probe_node', label: 'Node',
+      fields: {
+        parent: { type: 'master_detail', label: 'Parent', reference: 'crm_probe_node' },
+        cost: { type: 'currency', label: 'Cost' },
+        total: {
+          type: 'summary', label: 'Total',
+          summaryOperations: { object: 'crm_probe_node', field: 'total', function: 'sum', relationshipField: 'parent' },
+          ...total,
+        },
+      },
+    });
+    const finding = stackRefusal([node({ currencyConfig: DYNAMIC })]);
+    expect(finding).toMatch(/^Object 'crm_probe_node' field 'total' currencyConfig: `currencyMode: 'dynamic'`/);
+    expect(finding).toContain("'crm_probe_node.total' → 'crm_probe_node.total': the summary rolls up itself");
+    // CONTROLS: the self-read with no currency is legal, and a `dynamic` self-hierarchy over the amount is admitted.
+    expect(() => buildStack([node({})])).not.toThrow();
+    expect(() => buildStack([node({
+      currencyConfig: DYNAMIC,
+      summaryOperations: { object: 'crm_probe_node', field: 'cost', function: 'sum', relationshipField: 'parent' },
+    })])).not.toThrow();
+  });
+
+  it('refuses two objects whose `dynamic` summaries roll up each other, at each link; admits the acyclic control', () => {
+    const pair = (bReads: string) => [
+      {
+        name: 'crm_probe_a', label: 'A',
+        fields: {
+          b: { type: 'master_detail', label: 'B', reference: 'crm_probe_b' },
+          amount: { type: 'currency', label: 'Amount' },
+          x: { type: 'summary', label: 'X', currencyConfig: DYNAMIC, summaryOperations: { object: 'crm_probe_b', field: 'y', function: 'sum', relationshipField: 'a' } },
+        },
+      },
+      {
+        name: 'crm_probe_b', label: 'B',
+        fields: {
+          a: { type: 'master_detail', label: 'A', reference: 'crm_probe_a' },
+          y: { type: 'summary', label: 'Y', currencyConfig: DYNAMIC, summaryOperations: { object: 'crm_probe_a', field: bReads, function: 'sum', relationshipField: 'b' } },
+        },
+      },
+    ];
+    let issues: unknown[] = [];
+    try {
+      buildStack(pair('x'));
+    } catch (error) {
+      issues = (error as { issues?: unknown[] }).issues ?? [];
+    }
+    expect(issues.map(String)).toEqual([
+      expect.stringContaining("the chain of `dynamic` summaries 'crm_probe_a.x' → 'crm_probe_b.y' → 'crm_probe_a.x' returns to where it started"),
+      expect.stringContaining("the chain of `dynamic` summaries 'crm_probe_b.y' → 'crm_probe_a.x' → 'crm_probe_b.y' returns to where it started"),
+    ]);
+    expect(() => buildStack(pair('amount'))).not.toThrow();
+  });
+
   it('refuses one over a child summary that declares no `currencyConfig`, prescribing `dynamic` on it', () => {
     const bare = expense({
       lines_total: {
@@ -337,6 +393,20 @@ describe('a roll-up of a `dynamic` roll-up declares `dynamic` too (#39070)', () 
     const rollup = { object: 'crm_probe_project', field: 'home_expense_total', fn: 'sum', childObject: 'crm_probe_expense', childField: 'lines_total' };
     const message = recordCurrencyDynamicRollupNotHomeError(rollup, { ...(expense().fields as Record<string, unknown>), lines_total: child }, child);
     expect(message).toContain("'crm_probe_expense.lines_total' is a summary in its own record's currency (`currencyMode: 'record'`), not the home currency");
+  });
+
+  it('the chain walk answers a cycle, a broken lower link, or nothing', () => {
+    const sum = (object: string, field: string, currencyConfig: unknown = DYNAMIC) => ({ type: 'summary', currencyConfig, summaryOperations: { object, field, function: 'sum' } });
+    const objects: Record<string, Record<string, unknown>> = {
+      a: { s: sum('a', 's'), t: sum('b', 'u'), ok: sum('b', 'amt'), bad: sum('b', 'v') },
+      b: { u: sum('a', 't'), amt: { type: 'currency' }, v: sum('b', 'n'), n: { type: 'number' } },
+    };
+    const of = (object: string) => objects[object];
+    expect(dynamicRollupChainDefectOf({ object: 'a', field: 's' }, of)).toEqual({ cycle: ['a.s', 'a.s'] });
+    expect(dynamicRollupChainDefectOf({ object: 'a', field: 't' }, of)).toEqual({ cycle: ['a.t', 'b.u', 'a.t'] });
+    expect(dynamicRollupChainDefectOf({ object: 'a', field: 'ok' }, of)).toBeUndefined();
+    expect(dynamicRollupChainDefectOf({ object: 'a', field: 'bad' }, of)).toEqual({ broken: 'b.v', child: 'b.n' });
+    expect(dynamicRollupChainDefectOf({ object: 'a', field: 'bad' }, (o) => (o === 'a' ? objects.a : undefined))).toBeUndefined();
   });
 
   it('the predicate reads one link: a summary\'s own declaration, never a `count` or a summary with no currency', () => {

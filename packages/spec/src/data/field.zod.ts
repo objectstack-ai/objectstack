@@ -751,7 +751,8 @@ function refuseSummaryWithoutField(
  * child amount by seat ruling record 7000258793). So does a roll-up of a child
  * `sum` / `min` / `max` / `avg` summary that itself declares `dynamic` (#39070,
  * seat word 7606566574): that summary's own roll-up is judged the same way, so
- * a chain of them totals amounts in the home currency.
+ * an acyclic chain of them totals amounts in the home currency, and a chain that
+ * returns to itself is refused.
  * Outside those two roll-ups a `summary` may declare only `fixed` (read by the
  * analytics layer); a `count` roll-up, every other `dynamic` config and every
  * other `record` roll-up are refused at the object door

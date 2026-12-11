@@ -484,8 +484,10 @@ A roll-up of such a roll-up declares `dynamic` the same way: a project's approve
 that sums its budget lines' `total_cost`, itself a `dynamic` roll-up of each line's cost
 items, is in the home currency too. The child roll-up must say so itself, with its own
 `currencyConfig: { currencyMode: 'dynamic' }`, and that roll-up is judged by the same rule,
-so every link of the chain ends at an amount in the home currency. A child roll-up that
-declares no currency carries none, and the refusal tells you to declare `dynamic` on it.
+so the chain ends at an amount in the home currency. A chain that never reaches one is
+refused: a roll-up that totals itself through a self `master_detail`, or two objects whose
+`dynamic` roll-ups total each other. A child roll-up that declares no currency carries none,
+and the refusal tells you to declare `dynamic` on it.
 
 `dynamic` on a roll-up of any other child field (a record-mode or `fixed` amount, a plain
 number, a formula, a `count`, a roll-up that declares no `dynamic` currency) is refused,

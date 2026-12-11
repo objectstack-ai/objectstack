@@ -2658,8 +2658,8 @@ function summaryRollupOf(field: unknown): { function?: unknown; object?: unknown
  *    mode (#33659 admitted a stored home amount, "a `dynamic`-mode currency
  *    field" by ADR-0144 D8 rule 5; seat ruling record 7000258793 admits every
  *    such field), or a child `sum` / `min` / `max` / `avg` summary that itself
- *    declares `dynamic` (#39070, seat word 7606566574; one link, whose own
- *    roll-up is judged the same way). Every row of it is in the organization's
+ *    declares `dynamic` (#39070, seat word 7606566574; its own roll-up is
+ *    judged the same way, and a chain that returns to itself is refused). Every row of it is in the organization's
  *    home currency (`localization.currency`), so its total is too, and the Console's roll-up
  *    faces draw a `dynamic` summary in that currency, as a metric tile over the
  *    same field does. Whether the child field is such an amount needs the

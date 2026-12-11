@@ -51,7 +51,9 @@ import { externalBindingDatasourceRefusal } from './data/external-binding-dataso
 import { InlineGridColumnSchema, summaryFunctionReadsField } from './data/field.zod';
 import {
   isRecordCurrencyCodeField,
+  dynamicRollupChainDefectOf,
   isTenantCurrencyRollupSource,
+  recordCurrencyDynamicRollupChainError,
   recordCurrencyDynamicRollupNotHomeError,
   recordCurrencyFollowedCodeError,
   recordCurrencyRecordRollupError,
@@ -5379,8 +5381,11 @@ function recordCurrencyPathOf(field: unknown): { via: string; code: string } | u
  * the home field "a `dynamic`-mode currency field", one such amount). A child
  * `sum` / `min` / `max` / `avg` summary that itself declares `dynamic` is
  * admitted too (`isTenantCurrencySummary`, #39070, seat word 7606566574): one
- * link only, since this pass judges that summary's own (d) as well, so a chain
- * of them bottoms out at such an amount. Declaring `dynamic` on the roll-up
+ * link only, since this pass judges that summary's own (d) as well, so an
+ * acyclic chain of them ends at such an amount. A chain that returns to a
+ * summary already on it (a summary rolling up itself through a self
+ * `master_detail`, or objects rolling up each other) ends at none and is
+ * refused (`dynamicRollupChainDefectOf`, L1 R1 on PR #40722). Declaring `dynamic` on the roll-up
  * says so without naming the code (D8 rule 5: "Metadata never names the home
  * currency"). Any other `dynamic` roll-up is refused: over a `record` or
  * `fixed` amount, a plain number, a formula, a `count` or a summary that
@@ -5451,6 +5456,16 @@ function collectRecordCurrencyPathErrors(config: ObjectStackDefinition): string[
       ) {
         if (!isTenantCurrencyRollupSource(childField)) {
           errors.push(recordCurrencyDynamicRollupNotHomeError(rollup, child, childField));
+        } else {
+          // [#39070, L1 R1] A chain of `dynamic` summaries that returns to
+          // itself ends at no amount in the home currency. A broken lower
+          // link is refused at that link by this same pass, so only a cycle
+          // is this link's to report.
+          const defect = dynamicRollupChainDefectOf(
+            { object: objectName, field: fieldName },
+            (name) => (declared.has(name) ? fieldsByObject.get(name) : undefined),
+          );
+          if (defect !== undefined && 'cycle' in defect) errors.push(recordCurrencyDynamicRollupChainError(rollup, defect));
         }
         continue;
       }
