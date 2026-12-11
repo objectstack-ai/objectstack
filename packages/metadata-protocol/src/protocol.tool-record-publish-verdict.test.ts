@@ -95,6 +95,9 @@ function harness(options: { canList?: boolean } = {}) {
         return null;
     };
     const packageRecord = (id: string) => (MANIFESTS[id] ? { manifest: { id, ...MANIFESTS[id] } } : undefined);
+    // Each collection listing of a type, registry and stored halves apart:
+    // what a write paid to read, by the type it listed.
+    const listed: Rec = { registry: [] as string[], stored: [] as string[] };
     const registry: Rec = {
         registerItem: () => {},
         registerObject: () => {},
@@ -106,7 +109,12 @@ function harness(options: { canList?: boolean } = {}) {
         isPackageDisabled: () => false,
         getArtifactItem: () => undefined,
     };
-    if (options.canList !== false) registry.listItems = (type: string) => registryItems(type);
+    if (options.canList !== false) {
+        registry.listItems = (type: string) => {
+            listed.registry.push(type);
+            return registryItems(type);
+        };
+    }
     const engine: Rec = {
         // The base app is a booted code package (read-only); the sibling app takes runtime writes.
         manifests: new Map([[BASE, {}]]),
@@ -117,6 +125,8 @@ function harness(options: { canList?: boolean } = {}) {
         },
         async find(table: string, opts?: { where?: Rec; limit?: number }) {
             if (table !== 'sys_metadata') return [];
+            // A listing names a type and no item: the stored half of a collection read.
+            if (typeof opts?.where?.type === 'string' && opts.where.name === undefined) listed.stored.push(opts.where.type);
             const hits = Array.from(rows.values()).filter((r) => matches(r, opts?.where ?? {}));
             return typeof opts?.limit === 'number' ? hits.slice(0, opts.limit) : hits;
         },
@@ -157,7 +167,12 @@ function harness(options: { canList?: boolean } = {}) {
     };
     const seedDraft = (type: string, name: string, packageId: string, body: Rec) => seedRow(type, name, packageId, 'draft', body);
     const stored = () => Array.from(rows.values()).map((r) => ({ type: r.type, name: r.name, package_id: r.package_id, state: r.state }));
-    return { protocol, seedDraft, seedRow, stored };
+    /** The listings of `types` this harness answered since it was built, `registry` and `stored` apart. */
+    const listings = (types: readonly string[]) => ({
+        registry: (listed.registry as string[]).filter((t) => types.includes(t)),
+        stored: (listed.stored as string[]).filter((t) => types.includes(t)),
+    });
+    return { protocol, seedDraft, seedRow, stored, listings };
 }
 
 const record = (name: string, binding: Rec, extra: Rec = {}): Rec => ({
@@ -347,5 +362,25 @@ describe('a tool record saved in an environment is judged at publish (ADR-0109 M
             item: { name: 'pair_flow', label: 'Pair flow', type: 'autolaunched', nodes: [{ id: 'start', type: 'start', label: 'Start' }], edges: [] },
         });
         expect(rulesOf(result.advisories)).not.toContain(TOOL_RECORD_BINDING_UNJUDGED);
+    });
+
+    // The read itself, not only its absent advisory: the tool targets are two
+    // collection listings (actions, flows), each a registry half and a stored
+    // half, paid on a `tool` write and on no other.
+    it('another write type pays no action or flow listing for tool targets; a tool write pays both', async () => {
+        const TARGET_TYPES = ['action', 'actions', 'flow', 'flows'];
+        const other = harness();
+        await other.protocol.saveMetaItem({
+            type: 'permission', name: 'pair_reader', packageId: PAIR,
+            item: { name: 'pair_reader', label: 'Pair reader', objects: {} },
+        });
+        expect(other.listings(TARGET_TYPES)).toEqual({ registry: [], stored: [] });
+
+        // CONTROL: the same harness reads both collections, both halves, on a tool write.
+        const tool = harness();
+        await tool.protocol.saveMetaItem({ type: 'tool', name: 'escalate_case', packageId: PAIR, item: CORRECTED });
+        const paid = tool.listings(TARGET_TYPES);
+        expect(new Set(paid.registry)).toEqual(new Set(['action', 'flow']));
+        expect(new Set(paid.stored.map((t) => t.replace(/s$/, '')))).toEqual(new Set(['action', 'flow']));
     });
 });
