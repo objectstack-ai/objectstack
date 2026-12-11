@@ -30,6 +30,7 @@ import React from 'react';
 import { ObjectGrid } from '../ObjectGrid';
 import { registerAllFields } from '@object-ui/fields';
 import { ActionProvider, RelatedRecordActionsProvider } from '@object-ui/react';
+import { MePermissionsProvider } from '@object-ui/permissions';
 
 registerAllFields();
 
@@ -237,5 +238,114 @@ describe('ObjectGrid — a pointer cell names a record whose name field is a loo
     const reads = dataSource.find.mock.calls.filter(([name]: [string]) => name === 'crm_opportunity');
     expect(reads).toHaveLength(1);
     expect(reads[0][1]).not.toHaveProperty('$expand');
+  });
+});
+
+/**
+ * A pointer to an object the viewer has no read path to is drawn without a
+ * record read. The audit log names `sys_jwks` rows (the signing key minted at
+ * first sign-in); that object declares `enable.apiEnabled: false`, so its
+ * effective operation set is empty and `GET /data/sys_jwks` answers
+ * `404 OBJECT_API_DISABLED` — the cell used to send that read on every visit
+ * and draw "record unavailable". The same holds for an object the policy
+ * denies `read` on. A readable object on the same page is still batched.
+ */
+describe('ObjectGrid — a pointer to an object the viewer cannot read sends no record read', () => {
+  const AUDIT_DEF = {
+    name: 'sys_audit_log',
+    label: 'Audit Log',
+    fields: {
+      action: { name: 'action', type: 'text', label: 'Action' },
+      object_name: { name: 'object_name', type: 'text', label: 'Object' },
+      record_id: { name: 'record_id', type: 'text', label: 'Record', referenceVia: 'object_name' },
+    },
+  };
+  const JWKS_DEF = { name: 'sys_jwks', label: 'JWKS Key', icon: 'key', fields: { id: { name: 'id', type: 'text' } } };
+  const SECRET_DEF = { name: 'hr_salary', label: 'Salary', fields: { name: { name: 'name', type: 'text' } } };
+
+  function source() {
+    const find = vi.fn(async (objectName: string, params?: any) => {
+      if (objectName !== 'crm_opportunity') return { data: [] };
+      const wanted: string[] = params?.$filter?.id?.$in ?? [];
+      return { data: OPPORTUNITIES.filter((r) => wanted.includes(r.id)) };
+    });
+    const getObjectSchema = vi.fn(async (objectName: string) => {
+      if (objectName === 'sys_audit_log') return AUDIT_DEF;
+      if (objectName === 'sys_jwks') return JWKS_DEF;
+      if (objectName === 'hr_salary') return SECRET_DEF;
+      if (objectName === 'crm_opportunity') return OPPORTUNITY_DEF;
+      throw new Error('unknown object');
+    });
+    return { find, getObjectSchema, findOne: vi.fn() } as any;
+  }
+
+  // The served shape of `/auth/me/permissions` for the dev admin on a fresh
+  // install: `sys_jwks` is readable by grant but serves no operation.
+  const PERMISSIONS: any = {
+    authenticated: true,
+    userId: 'u-admin',
+    positions: [],
+    permissionSets: [],
+    objects: {
+      '*': { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, viewAllRecords: true },
+      sys_jwks: { allowRead: true, apiOperations: [] },
+      hr_salary: { allowRead: false },
+      crm_opportunity: { allowRead: true, apiOperations: ['get', 'list'] },
+    },
+    fields: {},
+  };
+
+  function renderAudit(rows: Array<Record<string, unknown>>, dataSource: any) {
+    const schema: any = {
+      type: 'object-grid' as const,
+      objectName: 'sys_audit_log',
+      columns: ['action', 'object_name', 'record_id'],
+      data: { provider: 'value', items: rows },
+    };
+    return render(
+      <MePermissionsProvider initialPermissions={PERMISSIONS}>
+        <ActionProvider>
+          <RelatedRecordActionsProvider value={makeHost()}>
+            <ObjectGrid schema={schema} dataSource={dataSource} />
+          </RelatedRecordActionsProvider>
+        </ActionProvider>
+      </MePermissionsProvider>,
+    );
+  }
+
+  it('draws the object label, sends no read for a no-route or unreadable object, and still batches a readable one', async () => {
+    const dataSource = source();
+    const { container } = renderAudit(
+      [
+        { id: 'a-1', action: 'create', object_name: 'sys_jwks', record_id: 'kid-1' },
+        { id: 'a-2', action: 'update', object_name: 'hr_salary', record_id: 'sal-1' },
+        { id: 'a-3', action: 'update', object_name: 'crm_opportunity', record_id: 'opp-1' },
+        { id: 'a-4', action: 'update', object_name: 'crm_opportunity', record_id: 'opp-2' },
+      ],
+      dataSource,
+    );
+
+    await screen.findByRole('link', { name: 'Acme renewal' });
+    await screen.findByRole('link', { name: 'Globex expansion' });
+
+    const jwks = await screen.findByText('JWKS Key');
+    const jwksCell = jwks.closest('[data-record-pointer="unreached"]') as HTMLElement;
+    expect(jwksCell).not.toBeNull();
+    expect(jwksCell).toHaveAttribute('title', 'kid-1');
+    expect(jwksCell.querySelector('a')).toBeNull();
+    expect(jwksCell.querySelector('svg.lucide-key')).not.toBeNull();
+
+    const salary = await screen.findByText('Salary');
+    expect(salary.closest('[data-record-pointer="unreached"]')).toHaveAttribute('title', 'sal-1');
+
+    expect(container.querySelector('[data-record-pointer="unreadable"]')).toBeNull();
+    expect(screen.queryByText(/record unavailable/)).toBeNull();
+
+    const readObjects = dataSource.find.mock.calls.map(([name]: [string]) => name);
+    expect(readObjects).not.toContain('sys_jwks');
+    expect(readObjects).not.toContain('hr_salary');
+    const targetReads = dataSource.find.mock.calls.filter(([name]: [string]) => name === 'crm_opportunity');
+    expect(targetReads).toHaveLength(1);
+    expect(targetReads[0][1].$filter.id.$in.sort()).toEqual(['opp-1', 'opp-2']);
   });
 });
