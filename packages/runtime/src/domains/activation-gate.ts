@@ -230,6 +230,16 @@ export const ASSIGNMENT_RULE_ACTIVATION_SUBJECT: ActivationSubject = {
 };
 
 /**
+ * [#40504] The human sentence for a non-boolean `enabled`: it names the
+ * expected type (boolean) and the received one, whatever the value is (a
+ * number, a string, an array, `null`) — the refusal itself is unchanged.
+ */
+export function toggleEnabledTypeMessage(received: unknown): string {
+    const kind = received === null ? 'null' : Array.isArray(received) ? 'an array' : `a ${typeof received}`;
+    return `\`enabled\` must be a boolean (JSON true or false), not ${kind}`;
+}
+
+/**
  * The activation body every `_activation` door reads: `{ enabled: boolean }`
  * (`ActivationRequestSchema`, `@objectstack/spec/api`), closed, `enabled`
  * required — the rule the flow toggle (`ToggleFlowRequestSchema`) follows too.
@@ -296,7 +306,7 @@ export function readActivationBody(
         ]);
     }
     if (typeof enabled !== 'boolean') {
-        return invalidBody('`enabled` must be a boolean (JSON true/false, not a string)', [
+        return invalidBody(toggleEnabledTypeMessage(enabled), [
             { field: 'enabled', code: 'invalid_type', message: 'expected a boolean' },
         ]);
     }
