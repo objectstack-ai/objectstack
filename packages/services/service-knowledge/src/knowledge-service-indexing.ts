@@ -141,6 +141,7 @@ export interface KnowledgeIndexingHost {
   readonly runningBuildIds: KnowledgeService['runningBuildIds'];
   readonly schemaFor: KnowledgeService['schemaFor'];
   readonly storedCounts: KnowledgeService['storedCounts'];
+  readonly syncBacklog: KnowledgeService['syncBacklog'];
   readonly syncStateIdentity: KnowledgeService['syncStateIdentity'];
   readonly syncStateRecorded: KnowledgeService['syncStateRecorded'];
   readonly syncStateWriteFailed: KnowledgeService['syncStateWriteFailed'];
@@ -1350,7 +1351,7 @@ export async function reconcileOf(
   this: Pick<
     KnowledgeIndexingHost,
     'clearRepairedFailures' | 'options' | 'readIndexStateOf' | 'rebuildOf' | 'reconcileExclusion' |
-    'reconcileUnlistedReported'
+    'reconcileUnlistedReported' | 'syncBacklog'
   >,
   entry: KnowledgeSourceEntry,
 ): Promise<KnowledgeReconcileEntry> {
@@ -1380,6 +1381,11 @@ export async function reconcileOf(
     // completed re-read every row, so the syncs that failed before it began
     // are repaired or no longer apply.
     if (record.status === 'done') await this.clearRepairedFailures(entry, record.startedAt);
+    // [#38489] A walk that completed and purged covers the syncs queued before
+    // it began: the source's backlog restarts at zero, no message read.
+    if (record.status === 'done' && record.result?.ok !== false && typeof record.result?.purged === 'number') {
+      await this.syncBacklog.reset(entry.key);
+    }
     return { sourceId: entry.face, record };
   } catch (err) {
     const message = `the reconcile failed for it (${operatorText(err)}).`;

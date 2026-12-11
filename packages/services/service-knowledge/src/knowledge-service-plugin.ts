@@ -1009,7 +1009,12 @@ export class KnowledgeServicePlugin implements Plugin {
         );
         return queued;
       }
-      await service.recordSyncFailure(message.data, err, { attempt: message.attempts, maxAttempts: retry.maxAttempts });
+      await service.recordSyncFailure(
+        message.data,
+        err,
+        { attempt: message.attempts, maxAttempts: retry.maxAttempts },
+        message.timestamp,
+      );
       const report =
         `KnowledgeServicePlugin: the sync of record '${named?.recordId ?? '?'}' of source '${named?.source ?? '?'}' ` +
         `failed its last attempt (${message.attempts} of ${retry.maxAttempts}: ${raw}) ` +
@@ -1512,6 +1517,8 @@ export class KnowledgeServicePlugin implements Plugin {
       } catch {
         // best-effort
       }
+      // [#38489] The worker is gone: write the backlog counts this node still holds.
+      await this.service?.flushSyncBacklog();
     }
     if (!this.subscriptionId) return;
     try {
