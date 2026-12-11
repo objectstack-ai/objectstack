@@ -113,7 +113,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "Manager",
-        help: "This user's direct manager. Forms the reporting chain the `own_and_reports` hierarchy scope walks."
+        help: "This user's direct manager. Forms the reporting chain that approval routing and managers' record access follow."
       },
       primary_business_unit_id: {
         label: "Primary Business Unit",
@@ -177,6 +177,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
               member: "Member",
               external: "External"
             }
+          },
+          businessUnitId: {
+            label: "Business Unit",
+            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+          },
+          positions: {
+            label: "Positions",
+            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
           }
         }
       },
@@ -223,7 +231,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "Email",
             "user.phoneNumber": "Phone Number",
-            permissionSet: "Permission Set",
+            permissionSetLabel: "Permission Set",
             temporaryPassword: "Temporary password: copy it now, it is shown only once and never stored"
           }
         }
@@ -318,14 +326,9 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "Impersonate User",
-        confirmText: "Start an impersonation session for this user? Use only for legitimate support cases — actions will be logged.",
-        successMessage: "Now impersonating user"
-      },
       set_user_manager: {
         label: "Set Manager",
-        description: "Set this user's manager. The reporting chain drives approval routing and the own_and_reports record scope.",
+        description: "Set this user's manager. The reporting chain decides who approves this user's requests and lets managers see the records of the people who report to them.",
         successMessage: "Manager updated",
         params: {
           managerId: {
@@ -334,9 +337,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      impersonate_user: {
+        label: "Impersonate User",
+        confirmText: "Start an impersonation session for this user? Use only for legitimate support cases — actions will be logged.",
+        successMessage: "Now impersonating user"
+      },
       remove_user_manager: {
         label: "Remove Manager",
-        confirmText: "Remove this user's manager? They will report to no one until a manager is set again; approval routing and the own_and_reports record scope follow the change.",
+        confirmText: "Remove this user's manager? They will report to no one until a manager is set again; approval routing and the records their managers can see follow the change.",
         successMessage: "Manager removed"
       },
       list_platform_admins: {
@@ -751,6 +759,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
               member: "Member",
               external: "External"
             }
+          },
+          businessUnitId: {
+            label: "Business Unit",
+            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+          },
+          positions: {
+            label: "Positions",
+            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
           }
         }
       },
@@ -863,6 +879,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
               member: "Member",
               external: "External"
             }
+          },
+          businessUnitId: {
+            label: "Business Unit",
+            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+          },
+          positions: {
+            label: "Positions",
+            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
           }
         }
       },
@@ -1035,6 +1059,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
               member: "Member",
               external: "External"
             }
+          },
+          businessUnitId: {
+            label: "Business Unit",
+            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+          },
+          positions: {
+            label: "Positions",
+            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
           }
         }
       },
@@ -1113,11 +1145,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "By Organization"
-      },
       all_teams: {
         label: "All"
+      },
+      by_org: {
+        label: "By Organization"
       }
     },
     _actions: {
@@ -1249,7 +1281,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "Org Chart"
+        label: "Org Chart",
+        emptyState: {
+          title: "No business units yet",
+          message: "Business units are your divisions, departments and offices. Add the top unit first, then the units under it; sharing rules can then share records with a unit and the units below it."
+        }
       },
       active: {
         label: "Active"
@@ -1328,7 +1364,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         help: "User who owns this API key"
       },
       active_organization_id: {
-        label: "Active Organization",
+        label: "Organization",
         help: "Organization this key authenticates into — inherited from the minter at creation and established as the request’s active organization"
       },
       scopes: {

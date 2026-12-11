@@ -1241,6 +1241,19 @@ export function PackageDetailSheet({
 /* Main page                                                                   */
 /* -------------------------------------------------------------------------- */
 
+
+/**
+ * objectstack#40311 — the list's phone face. Below the 768 px app breakpoint
+ * (the one the object list's card rows switch at) each row is a bordered card
+ * and each value cell a line that names its column (`data-label`, drawn by
+ * CSS so the cell's text stays the value alone); an empty cell (no update
+ * column off the marketplace, no actions) draws no line.
+ */
+const PHONE_CARD_ROW = 'max-md:flex max-md:flex-col max-md:rounded-md max-md:border max-md:p-3';
+const PHONE_CARD_CELL =
+  'max-md:flex max-md:items-center max-md:justify-between max-md:gap-3 max-md:p-0 max-md:py-0.5 max-md:empty:hidden '
+  + 'max-md:before:shrink-0 max-md:before:text-xs max-md:before:text-muted-foreground max-md:before:content-[attr(data-label)]';
+
 export function PackagesPage() {
   const locale = useMetadataLocale();
   // A package's name in the reader's language (objectstack#35513): the
@@ -1772,9 +1785,12 @@ export function PackagesPage() {
           </div>
         ) : (
           // objectstack#34722 — the administrator's columns: Name, Version,
-          // Status, Source, Update.
-          <Table data-testid="pkg-installed-apps-table">
-            <TableHeader>
+          // Status, Source, Update. objectstack#40311 — below the 768 px app
+          // breakpoint the same rows stack as cards (the phone list layout
+          // other Setup lists use), each value under its column's name, so no
+          // column is cut off and nothing scrolls sideways.
+          <Table data-testid="pkg-installed-apps-table" className="max-md:block">
+            <TableHeader className="max-md:hidden">
               <TableRow>
                 <TableHead>{t('engine.packages.col.name', locale)}</TableHead>
                 <TableHead className="w-24">{t('engine.packages.col.version', locale)}</TableHead>
@@ -1786,7 +1802,7 @@ export function PackagesPage() {
                 )}
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody className="max-md:flex max-md:flex-col max-md:gap-2 max-md:p-3 max-md:[&_tr:last-child]:border">
               {appGroups.flatMap(({ row, modules, matchedModules }) => {
                 const open = matchedModules || expandedApps.has(row.id);
                 const line = (r: PackageListRow, module: boolean) => {
@@ -1795,14 +1811,18 @@ export function PackagesPage() {
                   return (
                     <TableRow
                       key={rowId}
-                      className={cn(p ? 'cursor-pointer' : undefined, module ? 'bg-muted/30' : undefined)}
+                      className={cn(
+                        PHONE_CARD_ROW,
+                        p ? 'cursor-pointer' : undefined,
+                        module ? 'bg-muted/30 max-md:ml-6' : undefined,
+                      )}
                       onClick={p ? () => openDetail(p) : undefined}
                       id={module ? moduleRowDomId(moduleIdBase, rowId) : undefined}
                       data-testid={`pkg-row-${rowId}`}
                       data-module-of={module ? row.id : undefined}
                     >
-                      <TableCell className="font-medium">
-                        <div className={cn('flex items-center gap-2', module ? 'pl-8' : undefined)}>
+                      <TableCell className="font-medium max-md:p-0 max-md:pb-1">
+                        <div className={cn('flex items-center gap-2', module ? 'pl-8 max-md:pl-0' : undefined)}>
                           {!module && modules.length > 0 ? (
                             <Button
                               variant="ghost"
@@ -1843,8 +1863,10 @@ export function PackagesPage() {
                           </div>
                         </div>
                       </TableCell>
-                      <TableCell>{p?.manifest.version || install?.version || '—'}</TableCell>
-                      <TableCell>
+                      <TableCell className={PHONE_CARD_CELL} data-label={t('engine.packages.col.version', locale)}>
+                        {p?.manifest.version || install?.version || '—'}
+                      </TableCell>
+                      <TableCell className={PHONE_CARD_CELL} data-label={t('engine.packages.col.status', locale)}>
                         {install?.notLoaded ? (
                           <MarketplaceNotLoaded marker={install.notLoaded} />
                         ) : p ? (
@@ -1853,17 +1875,20 @@ export function PackagesPage() {
                           '—'
                         )}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className={PHONE_CARD_CELL} data-label={t('engine.packages.col.source', locale)}>
                         <SourceBadge source={source} />
                       </TableCell>
-                      <TableCell>
+                      <TableCell
+                        className={PHONE_CARD_CELL}
+                        data-label={t('engine.packages.installedApps.col.update', locale)}
+                      >
                         {/* Only a marketplace app has a catalog to update from. */}
                         {module || source !== 'marketplace' ? null : (
                           <InstalledAppUpdateCell rowId={rowId} read={updateRead} />
                         )}
                       </TableCell>
                       {showActionsColumn && (
-                        <TableCell className="text-right">
+                        <TableCell className="text-right max-md:flex max-md:justify-end max-md:p-0 max-md:pt-1 max-md:empty:hidden">
                           {actionEntry && (
                             <MarketplaceRowActions
                               entry={actionEntry}

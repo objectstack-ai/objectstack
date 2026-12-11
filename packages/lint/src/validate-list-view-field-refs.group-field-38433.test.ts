@@ -207,13 +207,22 @@ describe('[#38654] a grid list view grouped by a dotted path', () => {
     expect(findings.map((f) => f.rule)).toEqual([LIST_VIEW_FIELD_UNKNOWN]);
   });
 
+  it('[#38794] an empty head (`.name`) is refused too: it names no field, and the engine refuses it', () => {
+    const findings = validateListViewFieldRefs(stackWith(groupedBy('.name')));
+    expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+      [LIST_VIEW_FIELD_DOTTED, 'error', 'views[0].list.grouping.fields[0].field'],
+    ]);
+    expect(findings[0].message).toContain('400 INVALID_FIELD');
+    expect(findings[0].hint).toContain('Group by a stored single-valued field of "grp_task"');
+  });
+
   it('an absent `type` is a grid and is judged', () => {
     const { type: _type, ...untyped } = groupedBy('account.name');
     expect(dotted(untyped).map((f) => f.path)).toEqual(['views[0].list.grouping.fields[0].field']);
   });
 
-  it.each(['kanban', 'gallery', 'calendar', 'timeline', 'gantt', 'map'])(
-    'CONTROL — a `%s` list view is not judged: no door fails its view (a refused board count read is absorbed)',
+  it.each(['calendar', 'timeline', 'gantt', 'map'])(
+    'CONTROL — a `%s` list view is not judged: it does not read grouping',
     (type) => {
       expect(dotted({ ...groupedBy('account.name'), type })).toEqual([]);
     },
@@ -261,5 +270,77 @@ describe('[#38654] a grid list view grouped by a dotted path', () => {
     for (const fact of ['grouping level\'s `field`', '`assertGroupByTargetsAreStored`', 'group by that relation itself']) {
       expect(text, fact).toContain(fact);
     }
+  });
+});
+
+// [#38794] A kanban board takes `grouping.fields[0].field` as its swimlane and a
+// gallery buckets its cards by every level; both read the name as a FLAT key
+// of the fetched row, so a dotted name drops every card into one empty group
+// (measured on the showcase: one "Uncategorized" swimlane, one "(empty)"
+// gallery group, no warning). Refused with the grid's rule and condition.
+describe('[#38794] a kanban or gallery list view grouped by a dotted path', () => {
+  const kanban = (fields: AnyRec[]): AnyRec => ({
+    ...groupedBy('status'),
+    type: 'kanban',
+    kanban: { groupByField: 'status' },
+    grouping: { fields },
+  });
+  const gallery = (fields: AnyRec[]): AnyRec => ({ ...groupedBy('status'), type: 'gallery', grouping: { fields } });
+  const dotted = (listView: AnyRec) =>
+    validateListViewFieldRefs(stackWith(listView)).filter((f) => f.rule === LIST_VIEW_FIELD_DOTTED);
+
+  it.each([
+    ['kanban', kanban, 'one "Uncategorized" swimlane'],
+    ['gallery', gallery, 'one "(empty)" group'],
+  ] as const)('a `%s` grouped by `account.name` is refused, naming its own effect and the relation', (_k, view, effect) => {
+    const findings = validateListViewFieldRefs(stackWith(view([{ field: 'account.name' }])));
+    expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+      [LIST_VIEW_FIELD_DOTTED, 'error', 'views[0].list.grouping.fields[0].field'],
+    ]);
+    expect(findings[0].message).toContain(effect);
+    expect(findings[0].message).not.toContain('400 INVALID_FIELD');
+    expect(findings[0].hint).toContain('Group by "account" itself');
+    for (const line of [findings[0].message, findings[0].hint]) {
+      expect(line).not.toContain('\n');
+      expect(line.length, line).toBeLessThanOrEqual(200);
+    }
+  });
+
+  it.each([
+    ['kanban', kanban],
+    ['gallery', gallery],
+  ] as const)('CONTROL — a `%s` grouped by the relation itself is quiet', (_k, view) => {
+    expect(validateListViewFieldRefs(stackWith(view([{ field: 'account' }])))).toEqual([]);
+  });
+
+  it.each([
+    ['kanban', kanban],
+    ['gallery', gallery],
+  ] as const)('a `%s` grouped by an empty head (`.name`) is refused', (_k, view) => {
+    expect(dotted(view([{ field: '.name' }])).map((f) => f.path)).toEqual(['views[0].list.grouping.fields[0].field']);
+  });
+
+  it('a gallery judges every level; a board only its swimlane, level 0, which is all it reads', () => {
+    const levels = [{ field: 'status' }, { field: 'account.name' }];
+    expect(dotted(gallery(levels)).map((f) => f.path)).toEqual(['views[0].list.grouping.fields[1].field']);
+    expect(dotted(kanban(levels))).toEqual([]);
+  });
+
+  it('a head that resolves to nothing stays `list-view-field-unknown`, reported once', () => {
+    const findings = validateListViewFieldRefs(stackWith(gallery([{ field: 'acount.name' }])));
+    expect(findings.map((f) => f.rule)).toEqual([LIST_VIEW_FIELD_UNKNOWN]);
+  });
+
+  it('fails `validate`, and is refused at the runtime `view` save door', () => {
+    const { errors } = splitBySeverity(runAuthoringRules('validate', { normalized: stackWith(kanban([{ field: 'account.name' }])) }));
+    expect(errors.map((f) => f.rule)).toContain(LIST_VIEW_FIELD_DOTTED);
+    const item = { name: 'grp_task', object: 'grp_task', list: gallery([{ field: 'account.name' }]) };
+    const refused = runRuntimeAuthoringRules({ type: 'view', item, context: { objects: OBJECTS } });
+    expect(refused.errors.map((f) => f.rule)).toEqual([LIST_VIEW_FIELD_DOTTED]);
+  });
+
+  it('`os explain` names the gallery and the board', () => {
+    const text = explainRule(LIST_VIEW_FIELD_DOTTED)!.paragraphs.join('\n');
+    for (const fact of ['gallery', 'kanban board', 'flat key', '`.name`']) expect(text, fact).toContain(fact);
   });
 });

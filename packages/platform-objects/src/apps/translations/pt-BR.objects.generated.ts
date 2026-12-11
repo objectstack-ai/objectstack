@@ -113,7 +113,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "Gestor",
-        help: "O gestor direto deste usuário. Forma a cadeia hierárquica que o escopo de hierarquia `own_and_reports` percorre."
+        help: "O gestor direto deste usuário. Forma a cadeia hierárquica que o roteamento de aprovações e o acesso dos gestores aos registros seguem."
       },
       primary_business_unit_id: {
         label: "Unidade de negócios principal",
@@ -177,6 +177,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
               member: "Membro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidade de negócio",
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+          },
+          positions: {
+            label: "Cargos",
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
@@ -223,7 +231,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "E-mail",
             "user.phoneNumber": "Número de telefone",
-            permissionSet: "Conjunto de permissões",
+            permissionSetLabel: "Conjunto de permissões",
             temporaryPassword: "Senha temporária: copie-a agora, ela é mostrada apenas uma vez e nunca é armazenada"
           }
         }
@@ -318,14 +326,9 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "Personificar usuário",
-        confirmText: "Iniciar uma sessão de personificação para este usuário? Use apenas em casos legítimos de suporte — as ações serão registradas.",
-        successMessage: "Personificando o usuário agora"
-      },
       set_user_manager: {
         label: "Definir gestor",
-        description: "Defina o gestor deste usuário. A cadeia hierárquica orienta o roteamento de aprovações e o escopo de registros own_and_reports.",
+        description: "Defina o gestor deste usuário. A cadeia hierárquica decide quem aprova as solicitações deste usuário e permite que os gestores vejam os registros de quem se reporta a eles.",
         successMessage: "Gestor atualizado",
         params: {
           managerId: {
@@ -334,9 +337,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      impersonate_user: {
+        label: "Personificar usuário",
+        confirmText: "Iniciar uma sessão de personificação para este usuário? Use apenas em casos legítimos de suporte — as ações serão registradas.",
+        successMessage: "Personificando o usuário agora"
+      },
       remove_user_manager: {
         label: "Remover gestor",
-        confirmText: "Remover o gestor deste usuário? Ele não se reportará a ninguém até que um gestor seja definido novamente; o roteamento de aprovações e o escopo de registros own_and_reports acompanham a mudança.",
+        confirmText: "Remover o gestor deste usuário? Ele não se reportará a ninguém até que um gestor seja definido novamente; o roteamento de aprovações e os registros que seus gestores podem ver acompanham a mudança.",
         successMessage: "Gestor removido"
       },
       list_platform_admins: {
@@ -751,6 +759,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
               member: "Membro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidade de negócio",
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+          },
+          positions: {
+            label: "Cargos",
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
@@ -863,6 +879,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
               member: "Membro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidade de negócio",
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+          },
+          positions: {
+            label: "Cargos",
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
@@ -1035,6 +1059,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
               member: "Membro",
               external: "Externo"
             }
+          },
+          businessUnitId: {
+            label: "Unidade de negócio",
+            helpText: "Opcional. A unidade de negócio à qual a pessoa se junta ao aceitar. Escolha junto com pelo menos um cargo. Só são listadas as unidades onde você pode alocar pessoas."
+          },
+          positions: {
+            label: "Cargos",
+            helpText: "Opcional. Os cargos que a pessoa ocupa ao aceitar. Escolha junto com uma unidade de negócio. Só são listados os cargos que você pode atribuir."
           }
         }
       },
@@ -1113,11 +1145,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "Por organização"
-      },
       all_teams: {
         label: "Todas"
+      },
+      by_org: {
+        label: "Por organização"
       }
     },
     _actions: {
@@ -1249,7 +1281,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "Organograma"
+        label: "Organograma",
+        emptyState: {
+          title: "Ainda não há unidades de negócios",
+          message: "Unidades de negócios são suas divisões, departamentos e escritórios. Adicione primeiro a unidade do topo e depois as que ficam abaixo dela; assim as regras de compartilhamento poderão compartilhar registros com uma unidade e as unidades abaixo dela."
+        }
       },
       active: {
         label: "Ativas"
@@ -1328,7 +1364,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         help: "Usuário proprietário desta chave de API"
       },
       active_organization_id: {
-        label: "Organização ativa",
+        label: "Organização",
         help: "Organização em que esta chave se autentica — herdada de quem a criou e estabelecida como a organização ativa da solicitação"
       },
       scopes: {

@@ -113,7 +113,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "Vorgesetzter",
-        help: "Der direkte Vorgesetzte dieses Benutzers. Bildet die Berichtskette, die der Hierarchiebereich `own_and_reports` durchläuft."
+        help: "Der direkte Vorgesetzte dieses Benutzers. Bildet die Berichtskette, der das Genehmigungsrouting und der Datensatzzugriff der Vorgesetzten folgen."
       },
       primary_business_unit_id: {
         label: "Primäre Geschäftseinheit",
@@ -177,6 +177,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
               member: "Mitglied",
               external: "Extern"
             }
+          },
+          businessUnitId: {
+            label: "Geschäftseinheit",
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+          },
+          positions: {
+            label: "Positionen",
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },
@@ -223,7 +231,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "E-Mail",
             "user.phoneNumber": "Telefonnummer",
-            permissionSet: "Berechtigungssatz",
+            permissionSetLabel: "Berechtigungssatz",
             temporaryPassword: "Temporäres Passwort: Kopieren Sie es jetzt; es wird nur einmal angezeigt und nie gespeichert"
           }
         }
@@ -318,14 +326,9 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "Als Benutzer agieren",
-        confirmText: "Eine Identitätsübernahme-Sitzung für diesen Benutzer starten? Nur für berechtigte Supportfälle verwenden – Aktionen werden protokolliert.",
-        successMessage: "Sie agieren jetzt als dieser Benutzer"
-      },
       set_user_manager: {
         label: "Vorgesetzten festlegen",
-        description: "Legen Sie den Vorgesetzten dieses Benutzers fest. Die Berichtskette steuert das Routing von Genehmigungen und den Datensatzbereich own_and_reports.",
+        description: "Legen Sie den Vorgesetzten dieses Benutzers fest. Die Berichtskette bestimmt, wer die Anträge dieses Benutzers genehmigt, und lässt Vorgesetzte die Datensätze ihrer Mitarbeitenden sehen.",
         successMessage: "Vorgesetzter aktualisiert",
         params: {
           managerId: {
@@ -334,9 +337,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      impersonate_user: {
+        label: "Als Benutzer agieren",
+        confirmText: "Eine Identitätsübernahme-Sitzung für diesen Benutzer starten? Nur für berechtigte Supportfälle verwenden – Aktionen werden protokolliert.",
+        successMessage: "Sie agieren jetzt als dieser Benutzer"
+      },
       remove_user_manager: {
         label: "Vorgesetzten entfernen",
-        confirmText: "Den Vorgesetzten dieses Benutzers entfernen? Bis erneut ein Vorgesetzter festgelegt wird, berichtet er an niemanden; das Genehmigungsrouting und der Datensatzbereich own_and_reports folgen der Änderung.",
+        confirmText: "Den Vorgesetzten dieses Benutzers entfernen? Bis erneut ein Vorgesetzter festgelegt wird, berichtet er an niemanden; das Genehmigungsrouting und die Datensätze, die seine Vorgesetzten sehen, folgen der Änderung.",
         successMessage: "Vorgesetzter entfernt"
       },
       list_platform_admins: {
@@ -751,6 +759,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
               member: "Mitglied",
               external: "Extern"
             }
+          },
+          businessUnitId: {
+            label: "Geschäftseinheit",
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+          },
+          positions: {
+            label: "Positionen",
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },
@@ -863,6 +879,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
               member: "Mitglied",
               external: "Extern"
             }
+          },
+          businessUnitId: {
+            label: "Geschäftseinheit",
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+          },
+          positions: {
+            label: "Positionen",
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },
@@ -1035,6 +1059,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
               member: "Mitglied",
               external: "Extern"
             }
+          },
+          businessUnitId: {
+            label: "Geschäftseinheit",
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+          },
+          positions: {
+            label: "Positionen",
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },
@@ -1113,11 +1145,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "Nach Organisation"
-      },
       all_teams: {
         label: "Alle"
+      },
+      by_org: {
+        label: "Nach Organisation"
       }
     },
     _actions: {
@@ -1249,7 +1281,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "Organigramm"
+        label: "Organigramm",
+        emptyState: {
+          title: "Noch keine Geschäftseinheiten",
+          message: "Geschäftseinheiten sind Ihre Sparten, Abteilungen und Standorte. Legen Sie zuerst die oberste Einheit an, dann die Einheiten darunter; Freigaberegeln können Datensätze danach für eine Einheit und die Einheiten darunter freigeben."
+        }
       },
       active: {
         label: "Aktiv"
@@ -1328,7 +1364,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         help: "Benutzer, dem dieser API-Schlüssel gehört"
       },
       active_organization_id: {
-        label: "Aktive Organisation",
+        label: "Organisation",
         help: "Organisation, in der sich dieser Schlüssel authentifiziert – wird beim Anlegen vom Ersteller übernommen und als aktive Organisation der Anfrage festgelegt"
       },
       scopes: {

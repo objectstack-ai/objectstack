@@ -88,6 +88,8 @@ import {
   type TranslationBundle,
 } from '@objectstack/spec/system';
 
+import { PLAIN_TEXT_READING_OF_TYPE, fieldValuePlainText } from '@objectstack/spec/data';
+
 import { enMessages } from './translations/messages.js';
 import { ensureJudgedColumnsProjected, isRecord } from './served-fields.js';
 
@@ -271,6 +273,36 @@ type IntlListFormatConstructor = new (
 ) => { format(list: readonly string[]): string };
 
 /**
+ * [#40138] Whether a field's DECLARED type stores markup that has a plain-text
+ * reading (`richtext`, `html`, `markdown`): an own key of the reading table, so
+ * an inherited name (`constructor`) is never taken for a type.
+ */
+export function hasPlainTextReading(type: unknown): type is string {
+  return typeof type === 'string' && Object.prototype.hasOwnProperty.call(PLAIN_TEXT_READING_OF_TYPE, type);
+}
+
+/**
+ * [#40138] One side of a field change as a sentence carries it. A side of a
+ * `richtext` / `html` / `markdown` field is the words a reader sees, never its
+ * markup (`fieldValuePlainText`, the reading objectui's change line draws), and
+ * one that reads as nothing is the writer's empty marker. Read HERE, at
+ * composition, and never into the stored code: objectui reads the code's side
+ * through that same reading when it draws the change, and the reading is not
+ * stable applied twice (`&lt;T&gt;` stored as words would draw as nothing), so
+ * the code keeps the value's text as written and every row, written before
+ * #40138 or after, is read exactly once on each face.
+ */
+function wordsOf(field: unknown, text: string): string {
+  const type = (field as { type?: unknown } | undefined)?.type;
+  if (!hasPlainTextReading(type)) return text;
+  const words = fieldValuePlainText(text, type);
+  return words.trim() === '' ? WRITER_EMPTY_TEXT : words;
+}
+
+/** The text the writer stores for an empty side (`audit-writers.ts` `summaryValueOf`). */
+const WRITER_EMPTY_TEXT = '∅';
+
+/**
  * The summary `message` reads as in `locale`, or `undefined` when that locale
  * has no template for it. A locale whose bundle answers only the field-less
  * `activityUpdated` (an app's own locale, written before the named-field
@@ -312,7 +344,7 @@ export function composeActivitySummary(
           ? (optionLabelOn(fields?.[field], value.option) ?? value.text)
           : typeof value.boolean === 'boolean'
             ? (translate(`messages.${booleanMessageKey(value.boolean)}`) ?? value.text)
-            : value.text;
+            : wordsOf(fields?.[field], value.text);
       return message.changes
         .map(
           (c) =>

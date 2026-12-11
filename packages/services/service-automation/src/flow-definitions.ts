@@ -42,6 +42,7 @@ import type { SuspensionModule } from './engine-suspension.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import type { EnablementModule } from './engine-enablement.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 /**
  * The `AutomationEngine` members the moved bodies read, each typed as the class
@@ -74,12 +75,12 @@ import type { EnablementModule } from './engine-enablement.js';
 export interface FlowDefinitionsHost {
     readonly functionResolver: EngineCollaborators['functionResolver'];
     readonly connectorProviders: ExtensionsModule['connectorProviders'];
-    readonly logger: AutomationEngine['logger'];
+    readonly logger: EngineCollaborators['logger'];
     readonly canonicalizeFlow: FlowCatalogModule['canonicalizeFlow'];
     readonly registrationCheckRefusals: FlowCatalogModule['registrationCheckRefusals'];
     readonly detectCycles: FlowCatalogModule['detectCycles'];
     readonly flows: AutomationEngine['flows'];
-    readonly isPackagedFlow: AutomationEngine['isPackagedFlow'];
+    readonly isPackagedFlow: FlowSlotsModule['isPackagedFlow'];
     readonly packagedSubflowCallers: EnablementModule['packagedSubflowCallers'];
     readonly refuseUnderReachingCallers: EnablementModule['refuseUnderReachingCallers'];
     readonly withdrawFlow: AutomationEngine['withdrawFlow'];
@@ -104,14 +105,14 @@ export interface FlowDefinitionsHost {
     readonly flowLedgerDisabled: EnablementModule['flowLedgerDisabled'];
     readonly rejudgeSubflowCallers: EnablementModule['rejudgeSubflowCallers'];
     readonly refuseCustomerAuthoredToggle: EnablementModule['refuseCustomerAuthoredToggle'];
-    readonly packagedFlowOwner: AutomationEngine['packagedFlowOwner'];
+    readonly packagedFlowOwner: FlowSlotsModule['packagedFlowOwner'];
     readonly refuseEnableOntoDisabledSubflow: EnablementModule['refuseEnableOntoDisabledSubflow'];
     readonly parkedRunsOf: SuspensionModule['parkedRunsOf'];
     readonly activateFlowTrigger: ExtensionsModule['activateFlowTrigger'];
-    readonly flowSlotName: AutomationEngine['flowSlotName'];
-    readonly flowSlotPackage: AutomationEngine['flowSlotPackage'];
-    readonly flowSlotKeysOf: AutomationEngine['flowSlotKeysOf'];
-    readonly isSharedFlowKey: AutomationEngine['isSharedFlowKey'];
+    readonly flowSlotName: FlowSlotsModule['flowSlotName'];
+    readonly flowSlotPackage: FlowSlotsModule['flowSlotPackage'];
+    readonly flowSlotKeysOf: FlowSlotsModule['flowSlotKeysOf'];
+    readonly isSharedFlowKey: FlowSlotsModule['isSharedFlowKey'];
 }
 
 /**
@@ -127,7 +128,7 @@ export interface FlowCatalogWriteHost {
     readonly flowVersionHistory: FlowCatalogModule['flowVersionHistory'];
     readonly forgetFlow: EnablementModule['forgetFlow'];
     readonly flowRefusals: FlowCatalogModule['flowRefusals'];
-    readonly logger: AutomationEngine['logger'];
+    readonly logger: EngineCollaborators['logger'];
 }
 
 /** The body of {@link AutomationEngine.resolveFunction}, moved unedited; that method's docblock is its contract. */

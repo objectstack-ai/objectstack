@@ -113,7 +113,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "상사",
-        help: "이 사용자의 직속 상사입니다. `own_and_reports` 계층 범위가 따라가는 보고 체계를 이룹니다."
+        help: "이 사용자의 직속 상사입니다. 승인 라우팅과 상사의 부하 직원 레코드 열람은 이 보고 체계를 따릅니다."
       },
       primary_business_unit_id: {
         label: "주 사업부",
@@ -177,6 +177,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
               member: "구성원",
               external: "외부"
             }
+          },
+          businessUnitId: {
+            label: "사업부",
+            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 하나 이상의 직위와 함께 선택하세요. 사람을 배치할 수 있는 사업부만 표시됩니다."
+          },
+          positions: {
+            label: "직위",
+            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 사업부와 함께 선택하세요. 할당할 수 있는 직위만 표시됩니다."
           }
         }
       },
@@ -223,7 +231,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "이메일",
             "user.phoneNumber": "전화번호",
-            permissionSet: "권한 세트",
+            permissionSetLabel: "권한 세트",
             temporaryPassword: "임시 비밀번호: 지금 복사하세요. 한 번만 표시되며 저장되지 않습니다"
           }
         }
@@ -318,14 +326,9 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "사용자 가장",
-        confirmText: "이 사용자로 가장 세션을 시작하시겠습니까? 정당한 지원 사례에만 사용하세요. 작업이 기록됩니다.",
-        successMessage: "지금 사용자로 가장 중"
-      },
       set_user_manager: {
         label: "상사 설정",
-        description: "이 사용자의 상사를 설정합니다. 보고 체계는 승인 라우팅과 own_and_reports 레코드 범위를 결정합니다.",
+        description: "이 사용자의 상사를 설정합니다. 보고 체계에 따라 이 사용자의 요청을 누가 승인할지 정해지고, 상사는 부하 직원의 레코드를 볼 수 있습니다.",
         successMessage: "상사 업데이트됨",
         params: {
           managerId: {
@@ -334,9 +337,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      impersonate_user: {
+        label: "사용자 가장",
+        confirmText: "이 사용자로 가장 세션을 시작하시겠습니까? 정당한 지원 사례에만 사용하세요. 작업이 기록됩니다.",
+        successMessage: "지금 사용자로 가장 중"
+      },
       remove_user_manager: {
         label: "상사 제거",
-        confirmText: "이 사용자의 상사를 제거하시겠습니까? 상사를 다시 지정할 때까지 이 사용자는 아무에게도 보고하지 않으며, 승인 라우팅과 own_and_reports 레코드 범위도 이 변경을 따릅니다.",
+        confirmText: "이 사용자의 상사를 제거하시겠습니까? 상사를 다시 지정할 때까지 이 사용자는 아무에게도 보고하지 않으며, 승인 라우팅과 상사가 볼 수 있는 레코드도 이 변경을 따릅니다.",
         successMessage: "상사가 제거되었습니다"
       },
       list_platform_admins: {
@@ -751,6 +759,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
               member: "구성원",
               external: "외부"
             }
+          },
+          businessUnitId: {
+            label: "사업부",
+            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 하나 이상의 직위와 함께 선택하세요. 사람을 배치할 수 있는 사업부만 표시됩니다."
+          },
+          positions: {
+            label: "직위",
+            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 사업부와 함께 선택하세요. 할당할 수 있는 직위만 표시됩니다."
           }
         }
       },
@@ -863,6 +879,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
               member: "구성원",
               external: "외부"
             }
+          },
+          businessUnitId: {
+            label: "사업부",
+            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 하나 이상의 직위와 함께 선택하세요. 사람을 배치할 수 있는 사업부만 표시됩니다."
+          },
+          positions: {
+            label: "직위",
+            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 사업부와 함께 선택하세요. 할당할 수 있는 직위만 표시됩니다."
           }
         }
       },
@@ -1035,6 +1059,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
               member: "구성원",
               external: "외부"
             }
+          },
+          businessUnitId: {
+            label: "사업부",
+            helpText: "선택 사항. 초대를 수락하면 소속될 사업부입니다. 하나 이상의 직위와 함께 선택하세요. 사람을 배치할 수 있는 사업부만 표시됩니다."
+          },
+          positions: {
+            label: "직위",
+            helpText: "선택 사항. 초대를 수락하면 맡게 될 직위입니다. 사업부와 함께 선택하세요. 할당할 수 있는 직위만 표시됩니다."
           }
         }
       },
@@ -1113,11 +1145,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "조직별"
-      },
       all_teams: {
         label: "전체"
+      },
+      by_org: {
+        label: "조직별"
       }
     },
     _actions: {
@@ -1249,7 +1281,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "조직도"
+        label: "조직도",
+        emptyState: {
+          title: "아직 사업부가 없습니다",
+          message: "사업부는 회사의 사업 부문, 부서, 사무소입니다. 최상위 사업부를 먼저 추가한 뒤 그 아래 사업부를 추가하세요. 그러면 공유 규칙으로 레코드를 한 사업부와 그 하위 사업부에 공유할 수 있습니다."
+        }
       },
       active: {
         label: "활성"
@@ -1328,7 +1364,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         help: "이 API 키를 소유한 사용자"
       },
       active_organization_id: {
-        label: "활성 조직",
+        label: "소속 조직",
         help: "이 키가 인증하는 조직입니다. 생성 시 발급자에게서 상속되며, 요청의 활성 조직으로 설정됩니다"
       },
       scopes: {

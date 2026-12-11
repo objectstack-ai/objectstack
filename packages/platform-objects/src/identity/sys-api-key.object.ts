@@ -347,7 +347,9 @@ export const SysApiKey = ObjectSchema.create({
     //    keeping it that way is what stops this fix from creating a fresh
     //    instance of the very silent-empty class it exists to remove.
     active_organization_id: Field.lookup('sys_organization', {
-      label: 'Active Organization',
+      // [#39047] The key's organization is fixed when it is minted, so the
+      // column names whose key it is, not a "current" selection.
+      label: 'Organization',
       required: false,
       readonly: true,
       description:

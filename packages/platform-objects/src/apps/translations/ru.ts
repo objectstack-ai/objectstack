@@ -99,11 +99,9 @@ export const ru: TranslationData = {
         nav_api_keys: { label: 'API-ключи' },
         nav_access_directory: { label: 'Должности и разрешения' },
 
-        // Центр согласований = the Approvals Inbox component (#7234) — the
-        // surface with decision actions. The three below are the engine's raw
-        // tables; the first and last read as plugin-approvals' ru object plural
-        // labels.
-        nav_approvals_inbox: { label: 'Центр согласований' },
+        // Approvals: the engine's tables, kept as the admin view. The inbox left
+        // Setup for the approvals app; its key is tombstoned in
+        // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'Запросы на согласование' },
         nav_approval_actions: { label: 'История действий' },
         // `Делегирования согласований` matches sys_approval_delegation's object
@@ -164,7 +162,6 @@ export const ru: TranslationData = {
         group_overview: { label: 'Обзор' },
         nav_app_builder: { label: 'Конструктор приложений' },
         nav_metadata_directory: { label: 'Все типы метаданных' },
-        nav_packages: { label: 'Пакеты' },
         group_data_model: { label: 'Модель данных' },
         nav_objects: { label: 'Объекты' },
         group_ux: { label: 'Пользовательский интерфейс' },
@@ -273,11 +270,11 @@ export const ru: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: 'Подключение к облаку',
-      subtitle: 'Подключите эту среду выполнения к плоскости управления ObjectStack, чтобы просматривать частные пакеты вашей организации и устанавливать их здесь.',
+      description: 'Подключите эту среду выполнения к плоскости управления ObjectStack, чтобы просматривать частные пакеты вашей организации и устанавливать их здесь.',
     },
     connect_agent: {
       label: 'Подключить ИИ-ассистента',
-      subtitle: 'Находите данные и выполняйте задачи в этой системе прямо из Claude, Doubao и других ИИ-ассистентов.',
+      description: 'Находите данные и выполняйте задачи в этой системе прямо из Claude, Doubao и других ИИ-ассистентов.',
     },
     authorized_assistants: {
       label: 'Разрешённые ИИ-ассистенты',

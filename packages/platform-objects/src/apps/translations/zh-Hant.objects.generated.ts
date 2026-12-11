@@ -113,7 +113,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "經理",
-        help: "該使用者的直屬上級。構成 `own_and_reports` 層級範圍所遍歷的彙報鏈。"
+        help: "該使用者的直屬上級。核准路由和經理查看下屬記錄都沿這條彙報鏈進行。"
       },
       primary_business_unit_id: {
         label: "主屬業務單位",
@@ -177,6 +177,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
               member: "成員",
               external: "外部成員"
             }
+          },
+          businessUnitId: {
+            label: "業務單位",
+            helpText: "選填。對方接受邀請後加入的業務單位。需和至少一個職位一起選。只列出你可以安置人員的單位。"
+          },
+          positions: {
+            label: "職位",
+            helpText: "選填。對方接受邀請後擔任的職位。需和業務單位一起選。只列出你可以分配的職位。"
           }
         }
       },
@@ -223,7 +231,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "電子郵件",
             "user.phoneNumber": "手機號",
-            permissionSet: "權限集",
+            permissionSetLabel: "權限集",
             temporaryPassword: "臨時密碼：請立即複製，它只顯示一次，不會被儲存"
           }
         }
@@ -318,14 +326,9 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "模擬使用者",
-        confirmText: "要為該使用者啟動模擬工作階段嗎？僅限合法支援場景使用——所有操作都會被記錄。",
-        successMessage: "已開始模擬該使用者"
-      },
       set_user_manager: {
         label: "設定經理",
-        description: "設定該使用者的經理。彙報鏈決定核准路由與 own_and_reports 記錄範圍。",
+        description: "設定該使用者的經理。彙報鏈決定由誰核准該使用者的申請，並讓經理能查看下屬的記錄。",
         successMessage: "已更新經理",
         params: {
           managerId: {
@@ -334,9 +337,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      impersonate_user: {
+        label: "模擬使用者",
+        confirmText: "要為該使用者啟動模擬工作階段嗎？僅限合法支援場景使用——所有操作都會被記錄。",
+        successMessage: "已開始模擬該使用者"
+      },
       remove_user_manager: {
         label: "移除經理",
-        confirmText: "要移除此使用者的經理嗎?在重新設定經理之前,此使用者不向任何人匯報;審批路由與 own_and_reports 記錄範圍會隨之變更。",
+        confirmText: "要移除此使用者的經理嗎？在重新設定經理之前，此使用者不向任何人彙報；核准路由和經理能查看的記錄會隨之變更。",
         successMessage: "已移除經理"
       },
       list_platform_admins: {
@@ -682,7 +690,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       name: {
         label: "名稱",
-        help: "組織自身的名稱。可在此記錄頂部用「重新命名組織」修改。控制台顯示的產品名稱是另一項設定，在 系統設定 → 公司設定 → 品牌 中設定。"
+        help: "組織自身的名稱。可在此記錄頂部用「重新命名組織」修改。控制台顯示的產品名稱是另一項設定，在 系統設定 → 公司設定 → 品牌外觀 中設定。"
       },
       slug: {
         label: "識別碼",
@@ -751,6 +759,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
               member: "成員",
               external: "外部成員"
             }
+          },
+          businessUnitId: {
+            label: "業務單位",
+            helpText: "選填。對方接受邀請後加入的業務單位。需和至少一個職位一起選。只列出你可以安置人員的單位。"
+          },
+          positions: {
+            label: "職位",
+            helpText: "選填。對方接受邀請後擔任的職位。需和業務單位一起選。只列出你可以分配的職位。"
           }
         }
       },
@@ -863,6 +879,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
               member: "成員",
               external: "外部成員"
             }
+          },
+          businessUnitId: {
+            label: "業務單位",
+            helpText: "選填。對方接受邀請後加入的業務單位。需和至少一個職位一起選。只列出你可以安置人員的單位。"
+          },
+          positions: {
+            label: "職位",
+            helpText: "選填。對方接受邀請後擔任的職位。需和業務單位一起選。只列出你可以分配的職位。"
           }
         }
       },
@@ -1035,6 +1059,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
               member: "成員",
               external: "外部成員"
             }
+          },
+          businessUnitId: {
+            label: "業務單位",
+            helpText: "選填。對方接受邀請後加入的業務單位。需和至少一個職位一起選。只列出你可以安置人員的單位。"
+          },
+          positions: {
+            label: "職位",
+            helpText: "選填。對方接受邀請後擔任的職位。需和業務單位一起選。只列出你可以分配的職位。"
           }
         }
       },
@@ -1113,11 +1145,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "依組織"
-      },
       all_teams: {
         label: "全部"
+      },
+      by_org: {
+        label: "依組織"
       }
     },
     _actions: {
@@ -1249,7 +1281,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "組織架構"
+        label: "組織架構",
+        emptyState: {
+          title: "還沒有業務單位",
+          message: "業務單位就是你的事業部、部門和辦公據點。先新增最上層的單位，再新增它下面的單位；之後共用規則可以把記錄共用給某個單位及其下級單位。"
+        }
       },
       active: {
         label: "啟用"
@@ -1328,7 +1364,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         help: "擁有該 API 金鑰的使用者"
       },
       active_organization_id: {
-        label: "目前組織",
+        label: "所屬組織",
         help: "該金鑰驗證進入的組織——建立時繼承自簽發者，並被設為請求的目前組織"
       },
       scopes: {

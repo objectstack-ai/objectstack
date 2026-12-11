@@ -106,6 +106,7 @@ import { ConnectorInstances } from './connector-instances.js';
 import { isSlotKeySpelling, qualifiedFlowKey } from './flow-slots.js';
 import { isTimeTriggeredKind, type ConnectorInstanceResolution } from './engine-registration.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 /** Depth bound for the alias → canonical hop in {@link ExtensionsModule.resolveCanonicalDescriptor}. */
 const MAX_ALIAS_HOPS = 4;
@@ -186,8 +187,8 @@ export class ExtensionsModule {
      * @param hookSecretResolver the connector doors' hook-secret resolver, read by {@link ExtensionsModule.deriveTriggerBinding}.
      * @param flowRefusals the engine's refused-registration records, read by the arming gate ({@link ExtensionsModule.activateFlowTrigger}).
      * @param flowShadowing the engine's shadowing receipts, read by {@link ExtensionsModule.getFlowRuntimeStates}.
-     * @param flowSlots the engine's slot table, read by {@link ExtensionsModule.triggerRun}.
-     * @param sharedSlotTriggerWarned the engine's record of the shared-slot declines said, written by the arming gate.
+     * @param flowSlots the slot module's slot table, read by {@link ExtensionsModule.triggerRun}.
+     * @param warnSharedSlotOnce records a shared-slot decline as said (`true` the first time), asked by the arming gate.
      * @param policyDisabledReason the enablement module's record of the flows the scheduled-work policy refused: the reason recorded for one flow, read by the arming gate.
      * @param recordPolicyDisabled records a flow the policy refused, with its reason (the arming gate).
      * @param clearPolicyDisabled drops a flow's policy refusal once it gets past the gate.
@@ -230,8 +231,8 @@ export class ExtensionsModule {
         private readonly hookSecretResolver: ConnectorDoorsModule['hookSecretResolver'],
         private readonly flowRefusals: () => ReadonlyMap<string, unknown>,
         private readonly flowShadowing: FlowCatalogModule['readFlowShadowing'],
-        private readonly flowSlots: () => AutomationEngine['flowSlots'],
-        private readonly sharedSlotTriggerWarned: () => AutomationEngine['sharedSlotTriggerWarned'],
+        private readonly flowSlots: () => ReturnType<FlowSlotsModule['readFlowSlots']>,
+        private readonly warnSharedSlotOnce: FlowSlotsModule['warnSharedSlotOnce'],
         private readonly policyDisabledReason: EnablementModule['policyDisabledReason'],
         private readonly recordPolicyDisabled: EnablementModule['notePolicyDisabled'],
         private readonly clearPolicyDisabled: EnablementModule['clearPolicyDisabled'],
@@ -242,19 +243,19 @@ export class ExtensionsModule {
         private readonly declineOntoSubflowRetriedCallout: EnablementModule['declineOntoSubflowRetriedCallout'],
         private readonly execute: AutomationEngine['execute'],
         private readonly executeKey: RunModule['executeKey'],
-        private readonly flowKeyNow: AutomationEngine['flowKeyNow'],
-        private readonly flowSlotName: AutomationEngine['flowSlotName'],
-        private readonly flowSlotPackage: AutomationEngine['flowSlotPackage'],
-        private readonly isDisabledHolderSlot: AutomationEngine['isDisabledHolderSlot'],
-        private readonly loneSharedFlowKey: AutomationEngine['loneSharedFlowKey'],
-        private readonly settleFlowName: AutomationEngine['settleFlowName'],
+        private readonly flowKeyNow: FlowSlotsModule['flowKeyNow'],
+        private readonly flowSlotName: FlowSlotsModule['flowSlotName'],
+        private readonly flowSlotPackage: FlowSlotsModule['flowSlotPackage'],
+        private readonly isDisabledHolderSlot: FlowSlotsModule['isDisabledHolderSlot'],
+        private readonly loneSharedFlowKey: FlowSlotsModule['loneSharedFlowKey'],
+        private readonly settleFlowName: FlowSlotsModule['settleFlowName'],
         private readonly readScheduledWorkPolicy: DispatchModule['readScheduledWorkPolicy'],
         private readonly describeUnboundReason: EnablementModule['describeUnboundReason'],
         private readonly seedRunVariables: FlowEvaluation['seedRunVariables'],
         private readonly evaluateCondition: AutomationEngine['evaluateCondition'],
         private readonly subflowTargets: EnablementModule['subflowTargets'],
-        private readonly resolveConnectorInstanceFor: AutomationEngine['resolveConnectorInstanceFor'],
-        private readonly flowCallerPackage: AutomationEngine['flowCallerPackage'],
+        private readonly resolveConnectorInstanceFor: FlowSlotsModule['resolveConnectorInstanceFor'],
+        private readonly flowCallerPackage: FlowSlotsModule['flowCallerPackage'],
     ) {}
 
     /** The engine's logger, off the collaborators holder. */
@@ -851,7 +852,7 @@ export class ExtensionsModule {
         // holds under two packages (the other's body refused, M1) still holds
         // the bare key, which would read as the name's one holder: it is not
         // armed, behind this warning, and runs when called by its package.
-        // [#33893] Both served (`AutomationEngine#loneSharedFlowKey`): beside a disabled
+        // [#33893] Both served (`FlowSlotsModule#loneSharedFlowKey`): beside a disabled
         // co-holder the slot is the name's one served holder, filed under its
         // qualified key, and is armed; the warning names no refused body.
         // Filed under its qualified key, it is declined only once another
@@ -859,8 +860,7 @@ export class ExtensionsModule {
         // re-sync has not registered yet is no refusal.
         const slotName = this.flowSlotName(flowName);
         if (this.loneSharedFlowKey(slotName) === flowName && (flowName === slotName || this.flowRefusals().has(slotName))) {
-            if (!this.sharedSlotTriggerWarned().has(flowName)) {
-                this.sharedSlotTriggerWarned().add(flowName);
+            if (this.warnSharedSlotOnce(flowName)) {
                 this.logger().warn(
                     `Flow '${flowName}' is registered but NOT armed on trigger '${resolved.triggerType}' — another `
                         + `package holds a flow named '${this.flowSlotName(flowName)}' whose body was refused, so this `

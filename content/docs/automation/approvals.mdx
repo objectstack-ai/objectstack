@@ -382,7 +382,11 @@ missing. A **reject** never requires it: the run leaves down the `reject` edge,
 where nothing reads the outputs. Enforcement has no elevation bypass — a
 one-click email action link and an `auto_approve` SLA escalation both fail
 rather than advance into a node that would resolve nobody, leaving the request
-pending and visibly overdue. Without the flag your only backstop is
+pending and visibly overdue. An SLA escalation that cannot apply its automatic
+decision takes the `notify` action instead: the pending approvers (and the
+submitter, unless `notifySubmitter: false`) receive `approval.sla_breached`,
+and the timeline gains a line after the `escalate` row saying the automatic
+decision was not applied and why. Without the flag your only backstop is
 `onEmptyApprovers` — the next node opens, resolves nobody, and lands on the
 organization's administrators long after the approver who could have filled it in
 has gone.
@@ -1327,7 +1331,10 @@ the line; an edit or a rollback to other content does not, and neither does a
 run that recorded no checksum: one that finished before runs kept it, whose body
 could not be hashed, that was parked before runs kept it and whose pause pinned
 none, that resumed on another body because the one it started on could no
-longer be found, or that failed after a resume and can still be restored.
+longer be found, or that failed after a resume and whose record keeps the pause
+that resume consumed. That covers a run that failed after its own resume, an
+ancestor whose pause a stranded descendant's failure consumed, and a run whose
+pause was too large to keep and is recorded only as a notice that it was dropped.
 `false` means not known to have stopped, including a run that cannot be read. So on a
 flow that starts a child run, a decided request's line names the later steps of
 its own run but never says the approval ended. `outcome` is left out when nothing past

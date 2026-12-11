@@ -50,6 +50,7 @@ const de = {
     remove: '{{label}} entfernen',
     selectFirst: 'Zuerst {{fields}} auswählen',
     selectRecord: 'Datensatz auswählen',
+    multipleSelection: '(Mehrfachauswahl)',
     recordCount: '{{count}} Datensätze',
     recordCount_one: '{{count}} Datensatz',
     recordCount_other: '{{count}} Datensätze',
@@ -3655,6 +3656,13 @@ const de = {
     unauthorized: "Sie sind nicht berechtigt, diese Aktion auszuführen.",
     forbidden: "Zugriff verweigert.",
     unknown: "Ein unerwarteter Fehler ist aufgetreten.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "Neue {{object}}-Datensätze können hier nicht erstellt werden: Die App erlaubt das Erstellen von {{object}}-Datensätzen nicht. Wenden Sie sich an Ihren Administrator, falls Sie es benötigen.",
+      update: "{{object}}-Datensätze können hier nicht geändert werden: Die App erlaubt das Bearbeiten von {{object}}-Datensätzen nicht. Wenden Sie sich an Ihren Administrator, falls Sie es benötigen.",
+      delete: "{{object}}-Datensätze können hier nicht gelöscht werden: Die App erlaubt das Löschen von {{object}}-Datensätzen nicht. Wenden Sie sich an Ihren Administrator, falls Sie es benötigen.",
+    },
   },
   refusalDetails: {
     more: "Mehr",
@@ -4260,6 +4268,7 @@ const de = {
     description: "Bitte geben Sie die erforderlichen Informationen ein, um fortzufahren.",
     selectPlaceholder: "{{label}} auswählen",
     requiredError: "{{label}} ist erforderlich",
+    placementIncomplete: "Wählen Sie auch {{label}}: Eine Zuordnung braucht eine Geschäftseinheit und mindestens eine Position – oder keins von beiden.",
     unresolvedParam: 'Dieser Parameter kann nicht angezeigt werden: Das zugrunde liegende Feld fehlt in den Objektmetadaten, daher lässt sich das benötigte Steuerelement nicht erzeugen. Bitten Sie eine Administratorin oder einen Administrator, die Aktionsdefinition zu korrigieren.',
     carryOverHint: 'Unverändert übernommen (schreibgeschützt)',
     preflight: {
@@ -4829,6 +4838,10 @@ const de = {
   shareRecipientAccess: {
     cannotOpen: 'Kann {{object}} nicht öffnen',
     remedy: 'Dieser Benutzer kann keinen Datensatz von {{object}} öffnen: Keiner seiner Berechtigungssätze gewährt Lesezugriff auf {{object}}, daher bewirkt eine Freigabe von Datensätzen nichts. Weisen Sie ihm einen Berechtigungssatz zu, der Lesezugriff auf {{object}} gewährt.',
+  },
+  sharingRuleRef: {
+    deleted: 'Gelöschte Regel',
+    deletedHint: 'Zu diesem Wert gibt es keine Freigaberegel mehr: Die Regel wurde gelöscht. Gespeicherter Wert: {{value}}',
   },
   cloudWorkspaceTimezoneNotice: {
     seeded: "Die Zeitzone der Umgebung wurde beim Erstellen anhand Ihres Browsers auf {{zone}} festgelegt. Sie können sie ändern, unter Setup → Unternehmenseinstellungen → Sprache und Region.",

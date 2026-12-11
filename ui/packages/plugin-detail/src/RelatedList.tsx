@@ -34,7 +34,7 @@ import {
   RecordHeaderBarContext,
   toast,
 } from '@object-ui/components';
-import { SchemaRenderer, ActionCtxReact, useCapabilityGate, useCondition, toPredicateInput, useSettledSchema, useFilterScope, useResolvedFilter, usePredicateScope, classifyLoadError, answeredLoadFailure, declaredUserMessage, extractWriteErrorMessage, isExternalWriteRefusal, type LoadErrorKind, type RelatedRowActionDef } from '@object-ui/react';
+import { SchemaRenderer, ActionCtxReact, useCapabilityGate, useCondition, toPredicateInput, useSettledSchema, useFilterScope, useResolvedFilter, usePredicateScope, classifyLoadError, answeredLoadFailure, apiMethodRefusalMessage, declaredUserMessage, extractWriteErrorMessage, isExternalWriteRefusal, type LoadErrorKind, type RelatedRowActionDef } from '@object-ui/react';
 import {
   Plus,
   ExternalLink,
@@ -117,7 +117,7 @@ import { RelatedCardMenu, RelatedPanelHandle } from './RelatedCardMenu';
 import { normalizeSortSpec } from './relatedListSort';
 import { dependsOnFromParent } from './relatedParentScope';
 import { useRelatedCardTitleField } from './relatedCardTitle';
-import { detectStatusField, errorCodeIs } from '@object-ui/types';
+import { detectStatusField } from '@object-ui/types';
 
 export interface RelatedListProps {
   title: string;
@@ -1352,9 +1352,6 @@ export const RELATED_TAB_WINDOW = 50;
 
 /** How far below the view the next window is asked for, as the list page asks (`LOAD_MORE_THRESHOLD_PX`). */
 const RELATED_TAB_LOAD_AHEAD = '320px';
-
-/** The ADR-0112 code the data door answers (405) for an operation an object's API does not serve. */
-const OBJECT_API_METHOD_NOT_ALLOWED = 'OBJECT_API_METHOD_NOT_ALLOWED';
 
 /**
  * objectstack#35892 — the end of the related tab's rows: in view (or within
@@ -2849,27 +2846,15 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       const serverReason = typeof raw === 'string' ? raw : typeof raw?.message === 'string' ? raw.message : 'Failed to add';
       // An object whose API does not serve the write the link uses answers
       // `405 OBJECT_API_METHOD_NOT_ALLOWED` with an English sentence for
-      // developers. A person reads, in their language, what could not be done
-      // here and why, then any hint the app marked for them (`userMessage`).
-      // The object is the one the refusal names, else the one written.
-      const methodRefused = errorCodeIs(err, OBJECT_API_METHOD_NOT_ALLOWED)
-        || errorCodeIs(err?.details, OBJECT_API_METHOD_NOT_ALLOWED);
-      let reason = serverReason;
-      if (methodRefused) {
-        const refusedName = typeof err?.details?.object === 'string' && err.details.object !== ''
-          ? err.details.object
-          : (add.linkField ? api : add.picker.object);
-        const object = objectLabel({
-          name: refusedName,
-          label: refusedName === api ? (objectSchema?.label ?? refusedName) : refusedName,
-        });
-        const hint = declaredUserMessage(err);
-        const sentence = t('detail.addRefusedApiMethod', {
-          object,
-          defaultValue: 'Existing {{object}} records cannot be linked here: the app does not allow this kind of change to {{object}}. Ask your administrator if you need it.',
-        });
-        reason = hint ? `${sentence} ${hint}` : sentence;
-      }
+      // developers. A person reads the shared reader's sentence instead: in
+      // their language, what could not be done here and why, then any hint
+      // the app marked for them. The object is the one the refusal names,
+      // else the one written.
+      const reason = apiMethodRefusalMessage(err, t, {
+        change: 'link',
+        object: add.linkField ? api : add.picker.object,
+        label: (name) => objectLabel({ name, label: name === api ? (objectSchema?.label ?? name) : name }),
+      }) ?? serverReason;
       // objectstack#35726 — the batch refusal names the op it is for
       // (`failedOperation.index`, which the client SDK carries on
       // `err.details`, the flat refusal body). Name the picked record at that

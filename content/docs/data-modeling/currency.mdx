@@ -257,9 +257,11 @@ that column. A `count` column never carries `currencyField`. See the
 - **A `summary` declaring `currencyMode: 'dynamic'`** (or a `currencyConfig` with no
   `currencyMode`) is admitted only for a `sum`, `avg`, `min` or `max` of an amount in the
   home currency, a child `currency` field in `dynamic` mode, a stored home amount
-  included (see [Totals in the home currency](#totals-in-the-home-currency)), and naming
-  no currency code. One over any other child field (a record-mode or `fixed` amount, a
-  plain number, a formula, another roll-up) is refused, naming the child's amounts in the
+  included, or a child `sum`, `avg`, `min` or `max` roll-up that itself declares
+  `currencyMode: 'dynamic'` (see [Totals in the home currency](#totals-in-the-home-currency)),
+  and naming no currency code. One over any other child field (a record-mode or `fixed`
+  amount, a plain number, a formula, a `count`, a roll-up that declares no `dynamic`
+  currency) is refused, naming the child's amounts in the
   home currency: `defineStack` (`os validate` and the build) refuses it, and on a running
   server a save or publish through the metadata API refuses it with
   **`INVALID_METADATA` / 422** and the same message, whichever object is saved second,
@@ -476,9 +478,21 @@ actual_cost: {
 The Console then draws the total in `localization.currency` on the record page and in the
 list cell (`$250.00` under a USD home currency, `CN¥1,800.00` under CNY), the same currency
 a dashboard metric over `amount_home` shows. Without the declaration the roll-up stays a
-bare number. `dynamic` on a roll-up of any other child field (a record-mode or `fixed`
-amount, a plain number, a formula, another roll-up) is refused, because the amounts it
-reads are not known to be in the home currency: by `defineStack` (`os validate` and the build), and
+bare number.
+
+A roll-up of such a roll-up declares `dynamic` the same way: a project's approved budget
+that sums its budget lines' `total_cost`, itself a `dynamic` roll-up of each line's cost
+items, is in the home currency too. The child roll-up must say so itself, with its own
+`currencyConfig: { currencyMode: 'dynamic' }`, and that roll-up is judged by the same rule,
+so the chain ends at an amount in the home currency. A chain that never reaches one is
+refused: a roll-up that totals itself through a self `master_detail`, or two objects whose
+`dynamic` roll-ups total each other. A child roll-up that declares no currency carries none,
+and the refusal tells you to declare `dynamic` on it.
+
+`dynamic` on a roll-up of any other child field (a record-mode or `fixed` amount, a plain
+number, a formula, a `count`, a roll-up that declares no `dynamic` currency) is refused,
+because the amounts it reads are not known to be in the home currency: by `defineStack`
+(`os validate` and the build), and
 by a save or publish through the metadata API on a running server (see
 [Roll-ups and datasets](#roll-ups-and-datasets)).
 
