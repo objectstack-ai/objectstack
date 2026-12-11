@@ -273,9 +273,8 @@ is not object-level `ownership` (`'user' | 'business_unit' | 'org' | 'none'`).
 `place: [{ field: 'tax_id', group: 'basic', after: 'industry' }, { list: 'acme_contract', after: 'crm_opportunity' }]`
 puts the extension's own fields, groups (`{ group: { key, label }, after }`) and child lists
 after (or `before`) a named item, where the target declares `fieldGroups` / `relatedLists`.
-⛔ A child list on another package's object (`acme_contract` looking up `crm_account`) builds
-only when both packages are one artifact: `composeStacks([crmStack, acmeStack], { manifest: 'preserve' })`.
-Built alone it is refused `object-reference-unknown`; manifest `dependencies` does not resolve it.
+⛔ A child list on another package's object builds only with both packages in one artifact
+(`composeStacks(stacks, { manifest: 'preserve' })`); `dependencies` does not resolve its lookup.
 
 **A `fieldPatches` patch** (`SKILL.md` trap 3) carries display keys only:
 `label`, `description`, `inlineHelpText`,
@@ -284,7 +283,7 @@ values and rules stay the owner's. A key the tenant edited keeps the tenant's
 text; between two extensions the higher `priority` wins. A patch naming a field
 or option value the target lacks is refused at install and by `os validate`, and
 a `picklist`-bound field's options are never patchable. Example:
-`defineObjectExtension({ extend: 'crm_account', fieldPatches: { industry: { label: 'Sector' }, type: { options: { customer: { label: 'Client' } } } } })`.
+`fieldPatches: { industry: { label: 'Sector' }, type: { options: { customer: { label: 'Client' } } } }`.
 Translate patched text in the patching package's `translations`, under the
 owner's keys (`objects.crm_account.fields.industry.label`, `.help`,
 `.options.<value>`): the owner's translation of the replaced text never applies, a
@@ -294,8 +293,7 @@ serves the patch text.
 **An object an installed package ships** is extended from the
 base's paired `.custom` package (`hotcrm.custom`; **objectstack-platform**
 § Customizing an installed package), never replaced: it takes no `overrides`
-declaration. Every field the pair adds ends in `__c` (`region__c`). The suffix is
-reserved to the pair, so a `__c` field in any other package, or an unsuffixed
+declaration. Every field the pair adds ends in `__c` (`region__c`). A `__c` field in any other package, or an unsuffixed
 field in a `.custom` extension, is refused at save, publish and install and by
 `os validate` / `os build`.
 Only the pair's extension also writes `fieldGroups`, `relatedLists` and `actionLayout`
