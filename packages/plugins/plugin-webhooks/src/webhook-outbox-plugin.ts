@@ -959,7 +959,7 @@ export class WebhookOutboxPlugin implements Plugin {
         }
         try {
             const tenantId = verdict.tenantId;
-            const answer = await sendWebhookTest({ engine, messaging, webhookId, tenantId, subscriptionsObject });
+            const answer = await sendWebhookTest({ engine, messaging, webhookId, tenantId, subscriptionsObject, logger: ctx.logger });
             if (answer.status === 200) {
                 ctx.logger.info?.('[webhook-outbox] test sent', {
                     webhookId,

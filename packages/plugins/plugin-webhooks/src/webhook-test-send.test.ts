@@ -55,12 +55,23 @@ import {
 import { SysWebhook } from './sys-webhook.object.js';
 import { serializeHeaders } from './webhook-headers.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
-import { WEBHOOK_TEST_DEDUP_PREFIX, WEBHOOK_TEST_LABEL, sendWebhookTest } from './webhook-test-send.js';
+import {
+    WEBHOOK_TEST_DEDUP_PREFIX,
+    WEBHOOK_TEST_LABEL,
+    WEBHOOK_TEST_NO_ORGANIZATION_MESSAGE,
+    sendWebhookTest,
+} from './webhook-test-send.js';
 
 const SYSTEM = { context: { isSystem: true } };
 const OTHER_ORG = 'org_other';
 const SECRET = 'whsec_40711_receiver_key';
 const silent = { info() {}, warn() {}, error() {}, debug() {} } as any;
+
+/** A logger that keeps what the send reports, to pin that a swallowed fault reaches the server log. */
+function capturingLogger() {
+    const warnings: Array<{ message: string; meta?: Record<string, unknown> }> = [];
+    return { warnings, warn(message: string, meta?: Record<string, unknown>) { warnings.push({ message, meta }); } };
+}
 
 // ── a real receiver ──────────────────────────────────────────────────────────
 
@@ -300,9 +311,13 @@ describe('[#40711] a test send goes through the outbox, the egress guard and the
             },
         });
 
-        const result = await sendWebhookTest({ engine: readsBackFail, messaging: path.messaging, webhookId: id, tenantId: DEFAULT_ORGANIZATION_ID, waitMs: 300 });
+        const logger = capturingLogger();
+
+        const result = await sendWebhookTest({ engine: readsBackFail, messaging: path.messaging, webhookId: id, tenantId: DEFAULT_ORGANIZATION_ID, waitMs: 300, logger });
 
         expect(result.status).toBe(200);
+        // Reported once, however many reads failed while the door waited.
+        expect(logger.warnings).toEqual([{ message: expect.stringMatching(/could not be read back/), meta: { deliveryId: (result.body as any).data.id, error: 'read-back failed' } }]);
         expect((result.body as any).data).toMatchObject({ outcome: 'sending', status: 'pending', attempts: 0 });
         // Control: the delivery was queued and sent; only the read-back failed.
         const deliveryId = (result.body as any).data.id;
@@ -311,6 +326,30 @@ describe('[#40711] a test send goes through the outbox, the egress guard and the
 });
 
 describe('[#40711] what the test send refuses, and that a refusal enqueues nothing', () => {
+    it('a caller admitted with no active organization: 403, nothing is read or sent', async () => {
+        const path = await bootDeliveryPath();
+        const id = await insertWebhook(path.engine, {});
+        const engine = path.engine as any;
+        let reads = 0;
+        const counting = new Proxy(engine, {
+            get(target, prop, receiver) {
+                if (prop !== 'findOne') return Reflect.get(target, prop, receiver);
+                return (...args: unknown[]) => { reads += 1; return target.findOne(...args); };
+            },
+        });
+
+        for (const tenantId of [undefined, '']) {
+            const result = await sendWebhookTest({ engine: counting, messaging: path.messaging, webhookId: id, tenantId });
+            expect(result).toEqual({ status: 403, body: { success: false, error: { code: 'PERMISSION_DENIED', message: WEBHOOK_TEST_NO_ORGANIZATION_MESSAGE } } });
+        }
+        expect(reads).toBe(0);
+        expect(await path.deliveries()).toEqual([]);
+        expect(received).toHaveLength(0);
+        // Control: the same webhook, from its own organization, sends.
+        expect((await send(path, id)).status).toBe(200);
+        expect(received).toHaveLength(1);
+    });
+
     it('an unknown webhook id: 404', async () => {
         const path = await bootDeliveryPath();
         const result = await send(path, 'wh_nope');
@@ -356,10 +395,16 @@ describe('[#40711] what the test send refuses, and that a refusal enqueues nothi
         const path = await bootDeliveryPath();
         const id = await insertWebhook(path.engine, {});
         await path.driver.update('sys_webhook', id, { signing_secret: 'secret:sec_gone' });
+        const logger = capturingLogger();
 
-        const result = await send(path, id);
+        const result = await send(path, id, { logger });
 
         expect(result.status).toBe(409);
+        // The answer names the remedy; the cause reaches the server log.
+        expect(logger.warnings).toHaveLength(1);
+        expect(logger.warnings[0]!.message).toMatch(/signing secret could not be read back/);
+        expect(logger.warnings[0]!.meta).toMatchObject({ webhookId: id });
+        expect(typeof logger.warnings[0]!.meta!.error).toBe('string');
         expect((result.body as any).error.code).toBe('RESOURCE_CONFLICT');
         expect((result.body as any).error.message).toMatch(/^Webhook 'orders_hook' cannot send, so no test was sent: its stored signing secret could not be read back/);
         expect((result.body as any).error.message).not.toContain('sec_gone');

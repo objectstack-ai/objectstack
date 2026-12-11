@@ -449,7 +449,8 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * `errors.comment_doors_*`, `errors.webhook_redeliver_*`, `errors.webhook_test_*`,
  * `errors.approvals_act_*` or `errors.automation_hooks_*` override is
  * consulted. Their English is byte-identical to the fixed sentences the doors
- * answered before they were localized.
+ * answered before they were localized; the `webhook_test_*` pair was localized
+ * from the start and never had an unlocalized sentence.
  *
  * The keys from `auth_service_unavailable` to `share_links_unconfigured` are
  * the remaining `501`s of the dispatcher's domain modules (`auth.ts`,
@@ -868,7 +869,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     webhook_redeliver_member_missing:
       'Webhook の再配信は利用できません。登録されている webhooks サービスは handleRedeliver を実装していません。',
     webhook_test_service_unregistered:
-      'Webhook のテスト送信は利用できません。webhooks サービスが登録されていません。@objectstack/plugin-webhooks は再配信の拒否ガードをインストールした後にこのサービスを登録します。これにはデータエンジンと @objectstack/service-messaging が必要です。不足しているものは起動ログに示されます。',
+      'Webhook のテスト送信は利用できません。webhooks サービスが登録されていません。@objectstack/plugin-webhooks は再配信の拒否フックをインストールした後にこのサービスを登録します。これにはデータエンジンと @objectstack/service-messaging が必要です。不足しているものは起動ログに示されます。',
     webhook_test_member_missing:
       'Webhook のテスト送信は利用できません。登録されている webhooks サービスは handleTest を実装していません。',
     approvals_act_service_unregistered:

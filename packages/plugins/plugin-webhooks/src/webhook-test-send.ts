@@ -68,6 +68,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { IDataEngine } from '@objectstack/spec/contracts';
+import { DEFAULT_HTTP_TIMEOUT_MS } from '@objectstack/service-messaging';
 import type { EnqueueHttpInput } from '@objectstack/service-messaging';
 import {
     WEBHOOK_OBJECT,
@@ -75,7 +76,7 @@ import {
     readLegacySecret,
     resolveWebhookSecret,
 } from './webhook-secret.js';
-import { readLegacyHeaders, resolveWebhookHeaders } from './webhook-headers.js';
+import { WebhookHeadersUnresolvableError, readLegacyHeaders, resolveWebhookHeaders } from './webhook-headers.js';
 
 /** The label a test delivery carries: its `X-Objectstack-Event` header and its `type`. */
 export const WEBHOOK_TEST_LABEL = 'webhook.test';
@@ -91,11 +92,12 @@ export const WEBHOOK_TEST_DEDUP_PREFIX = 'webhook-test:';
 export const WEBHOOK_TEST_INTERNAL_ERROR_MESSAGE =
     'The webhook test could not be sent because of a server error. The server log has the cause.';
 
+/** The refusal for a caller admitted with no active organization. */
+export const WEBHOOK_TEST_NO_ORGANIZATION_MESSAGE =
+    'Sending a webhook test needs an active organization: switch to the organization that owns the webhook and try again.';
+
 /** The longest the door waits for the first attempt, whatever the webhook's timeout says. */
 export const WEBHOOK_TEST_WAIT_CAP_MS = 20_000;
-
-/** The dispatcher's request timeout when a webhook sets none (`http-sender.ts`, `DEFAULT_HTTP_TIMEOUT_MS`). */
-const DISPATCHER_DEFAULT_TIMEOUT_MS = 15_000;
 
 /** Added to the timeout: the dispatcher's claim and the row's write-back. */
 const WAIT_MARGIN_MS = 2_000;
@@ -117,6 +119,11 @@ const RETIRED_WEBHOOK_METHODS: ReadonlySet<string> = new Set(['GET']);
  */
 const SYSTEM_CTX = { isSystem: true } as const;
 
+/** The slice of a plugin logger the test send reports faults to. */
+export interface WebhookTestLogger {
+    warn?(message: string, meta?: Record<string, unknown>): void;
+}
+
 /** The slice of the messaging service the test send uses. */
 export interface WebhookTestOutbox {
     isHttpDeliveryReady(): boolean;
@@ -132,6 +139,13 @@ export interface WebhookTestSendInput {
     readonly tenantId: string | undefined;
     /** The subscriptions object, when a host renamed it (the auto-enqueuer's option). */
     readonly subscriptionsObject?: string;
+    /**
+     * Where a fault the answer does not carry is reported: a credential read
+     * that throws something other than its typed refusal, and a read-back of
+     * the delivery row that throws. The answer stays what it is; the cause
+     * reaches the server log.
+     */
+    readonly logger?: WebhookTestLogger;
     /** Test seams: the clock, the id source, the wait bound and the sleep between reads. */
     readonly now?: () => Date;
     readonly newId?: () => string;
@@ -153,12 +167,12 @@ export interface WebhookTestResult {
 export type WebhookTestAnswer =
     | { readonly status: 200; readonly body: { success: true; data: WebhookTestResult } }
     | {
-        readonly status: 404 | 409 | 503;
+        readonly status: 403 | 404 | 409 | 503;
         readonly body: { success: false; error: { code: string; message: string } };
     };
 
 const refusal = (
-    status: 404 | 409 | 503,
+    status: 403 | 404 | 409 | 503,
     code: string,
     message: string,
 ): WebhookTestAnswer => ({ status, body: { success: false, error: { code, message } } });
@@ -174,6 +188,13 @@ const refusal = (
 export async function sendWebhookTest(input: WebhookTestSendInput): Promise<WebhookTestAnswer> {
     const { engine, messaging, webhookId, tenantId } = input;
     const object = input.subscriptionsObject ?? WEBHOOK_OBJECT;
+
+    // The test door sends only for a webhook of the caller's active
+    // organization: with no organization admitted there is no scope to read
+    // in, so the caller is refused before anything is read or sent.
+    if (typeof tenantId !== 'string' || tenantId.length === 0) {
+        return refusal(403, 'PERMISSION_DENIED', WEBHOOK_TEST_NO_ORGANIZATION_MESSAGE);
+    }
 
     if (!messaging.isHttpDeliveryReady()) {
         return refusal(503, 'SERVICE_UNAVAILABLE',
@@ -212,12 +233,16 @@ export async function sendWebhookTest(input: WebhookTestSendInput): Promise<Webh
     try {
         signingSecret = await resolveWebhookSecret(engine, row as { id: string }, object);
     } catch (err) {
-        return refusal(409, 'RESOURCE_CONFLICT', unresolvableMessage(name, 'signing secret', err, isWebhookSecretUnresolvable(err)));
+        const typed = isWebhookSecretUnresolvable(err);
+        if (!typed) reportCredentialFault(input.logger, row.id, 'signing secret', err);
+        return refusal(409, 'RESOURCE_CONFLICT', unresolvableMessage(name, 'signing secret', err, typed));
     }
     try {
         headers = await resolveWebhookHeaders(engine, row as { id: string }, object);
     } catch (err) {
-        return refusal(409, 'RESOURCE_CONFLICT', unresolvableMessage(name, 'custom headers', err, isHeadersUnresolvable(err)));
+        const typed = isHeadersUnresolvable(err);
+        if (!typed) reportCredentialFault(input.logger, row.id, 'custom headers', err);
+        return refusal(409, 'RESOURCE_CONFLICT', unresolvableMessage(name, 'custom headers', err, typed));
     }
     // [#7799, #7986] A credential still in the retired cleartext form is
     // refused at delivery, never read: the auto-enqueuer parks such a webhook,
@@ -261,8 +286,8 @@ export async function sendWebhookTest(input: WebhookTestSendInput): Promise<Webh
     });
 
     const waitMs = input.waitMs
-        ?? Math.min((timeoutMs ?? DISPATCHER_DEFAULT_TIMEOUT_MS) + WAIT_MARGIN_MS, WEBHOOK_TEST_WAIT_CAP_MS);
-    const result = await readFirstAttempt(engine, deliveryId, tenantId, waitMs, input.sleep ?? defaultSleep);
+        ?? Math.min((timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS) + WAIT_MARGIN_MS, WEBHOOK_TEST_WAIT_CAP_MS);
+    const result = await readFirstAttempt(engine, deliveryId, tenantId, waitMs, input.sleep ?? defaultSleep, input.logger);
     return { status: 200, body: { success: true, data: result } };
 }
 
@@ -279,10 +304,12 @@ async function readFirstAttempt(
     tenantId: string | undefined,
     waitMs: number,
     sleep: (ms: number) => Promise<void>,
+    logger: WebhookTestLogger | undefined,
 ): Promise<WebhookTestResult> {
     const deadline = Date.now() + waitMs;
     const scope = { tenantId };
     let row: Record<string, unknown> | null = null;
+    let readBackReported = false;
     for (;;) {
         try {
             row = (await engine.findOne(
@@ -290,7 +317,14 @@ async function readFirstAttempt(
                 { where: { id: deliveryId }, ...scope },
                 { context: SYSTEM_CTX },
             )) as Record<string, unknown> | null;
-        } catch {
+        } catch (err) {
+            if (!readBackReported) {
+                readBackReported = true;
+                logger?.warn?.('[webhook-outbox] test sent, but its delivery row could not be read back', {
+                    deliveryId,
+                    error: err instanceof Error ? err.message : String(err),
+                });
+            }
             row = null;
         }
         if (row && attemptFinished(row)) break;
@@ -325,7 +359,7 @@ function parseDefinition(definitionJson: unknown): Record<string, unknown> {
 }
 
 function isHeadersUnresolvable(err: unknown): boolean {
-    return err instanceof Error && err.name === 'WebhookHeadersUnresolvableError';
+    return err instanceof WebhookHeadersUnresolvableError;
 }
 
 function unresolvableMessage(name: string, credential: string, err: unknown, typed: boolean): string {
@@ -333,6 +367,14 @@ function unresolvableMessage(name: string, credential: string, err: unknown, typ
     if (typed) return lead + (err as Error).message;
     return lead + `its stored ${credential} could not be read back, so every delivery of this webhook is held `
         + `rather than sent without it. Re-enter the webhook's ${credential}, or clear the field if it should have none.`;
+}
+
+/** A credential read that threw something other than its typed refusal: the cause goes to the server log. */
+function reportCredentialFault(logger: WebhookTestLogger | undefined, webhookId: string, credential: string, err: unknown): void {
+    logger?.warn?.(`[webhook-outbox] test refused: the webhook's ${credential} could not be read back`, {
+        webhookId,
+        error: err instanceof Error ? err.message : String(err),
+    });
 }
 
 function legacyCleartextMessage(name: string, credential: string): string {

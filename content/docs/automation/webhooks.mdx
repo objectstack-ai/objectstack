@@ -715,7 +715,7 @@ The plugin mounts exactly **two** custom endpoints:
 | POST   | `/api/v1/webhooks/redeliver` | `{ deliveryId }`  | Re-queue a delivery that was **attempted** and failed. A row that was never attempted cannot be redelivered. |
 | POST   | `/api/v1/webhooks/test`      | `{ webhookId }`   | Send one test delivery to a stored webhook's URL and answer how its first attempt went. Setup's **Send Test** button on a webhook record calls it. |
 
-It delegates to `messaging.redeliverHttp(deliveryId)` and is guarded by the
+The redeliver endpoint delegates to `messaging.redeliverHttp(deliveryId)` and is guarded by the
 better-auth session **and by webhook-administration access**: the caller must be
 allowed to edit `sys_webhook` (the security service's object-level `update`
 admission, decided server-side before the request body is read). A signed-in
@@ -744,7 +744,9 @@ events are delivered signed once it is fixed.
 
 `POST /api/v1/webhooks/test` admits the same caller as redeliver (signed in,
 webhook administration, the webhook read only in the caller's active
-organization, so another organization's webhook is `404`). It is not a
+organization, so another organization's webhook is `404`). It sends only for a
+webhook of the caller's active organization: a caller with no active
+organization is answered `403` `PERMISSION_DENIED` before anything is read. It is not a
 hand-built request: it enqueues one delivery on the same outbox an event uses,
 so the egress guard (§7), the HMAC signature (§6), the webhook's custom headers,
 its timeout and the retry schedule all apply, and the attempt is recorded in
