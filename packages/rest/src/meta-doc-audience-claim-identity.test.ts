@@ -479,3 +479,43 @@ describe('a doc\'s audience is judged by the books of its own package: the envir
         expect((await readGated(holder, { package: ALPHA })).statusCode).toBe(200);
     });
 });
+
+/**
+ * The environment's own page, bound to no package, that no environment book
+ * claims: a package's public manual reaches it in each way a book can place a
+ * page bound to no package. That manual is not one of the page's own books, so
+ * the page keeps the `org` default on every door.
+ */
+const LOOSE_DOC = { name: GATED_NAME, label: 'environment ops', content: GATED_BODY, group: 'shared', tags: ['ops'] };
+const betaPublicReaching = (form: string) => ({
+    name: 'beta_manual', label: 'Beta manual', audience: 'public', _packageId: BETA,
+    groups: [
+        form === 'pinned page' ? { key: 'start', label: 'Start', pages: [GATED_NAME] }
+            : form === 'name rule' ? { key: 'start', label: 'Start', include: 'alpha_*' }
+                : form === 'tag rule' ? { key: 'start', label: 'Start', include: { tag: 'ops' } }
+                    : { key: 'shared', label: 'Shared' },
+    ],
+});
+const LOOSE_FORMS = ['pinned page', 'name rule', 'tag rule', 'explicit group placement'];
+
+describe.each(LOOSE_FORMS)('a doc\'s audience is judged by its own books: a package\'s public book reaches the environment\'s unclaimed doc by a %s', (form) => {
+    it('an anonymous caller is refused it at the bare address, and the list and the tree leave it out', async () => {
+        const rest = setup({ books: [betaPublicReaching(form)], docs: [LOOSE_DOC], anonymous: true });
+        const res = await readGated(rest);
+        expect(envelope(res)).toEqual({ status: 401, code: 'UNAUTHENTICATED' });
+        expect(JSON.stringify(res.body ?? null)).not.toContain(GATED_BODY);
+        const list = await call(rest, '/:type', { type: 'doc' }, { include: 'content' });
+        expect(listedGated(list.body)).toEqual([]);
+        expect(JSON.stringify(list.body ?? null)).not.toContain(GATED_BODY);
+        const tree = await bookTree(rest, 'beta_manual');
+        expect([tree.statusCode, treeLabels(tree.body)]).toEqual([200, []]);
+    });
+
+    it('CONTROL: a signed-in member reads it, and the package\'s tree lists it to them', async () => {
+        const rest = setup({ books: [betaPublicReaching(form)], docs: [LOOSE_DOC] });
+        const res = await readGated(rest);
+        expect([res.statusCode, res.body?.item?.label]).toEqual([200, 'environment ops']);
+        const tree = await bookTree(rest, 'beta_manual');
+        expect([tree.statusCode, treeLabels(tree.body)]).toEqual([200, ['environment ops']]);
+    });
+});
