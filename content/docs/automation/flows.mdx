@@ -448,15 +448,18 @@ that is not `email`-typed, another channel, and a flow with no triggering
 record.
 
 In a node whose `channels` include `email`, an address a **value expression
-computes** must belong to a user, written bare or as `user:ADDRESS`: an
-envelope that evaluates to a user's address reaches that user, and one that
-evaluates to an address no user holds
+computes** must belong to a member of the notification's organization (to a
+user, when the notification has none), written bare or as `user:ADDRESS`: an
+envelope that evaluates to a member's address reaches that member, and one
+that evaluates to any other address
 fails the node, pointing to `{ emailField }` — an expression over record text
 would otherwise let whoever typed that text choose who the flow mails. A node
 that does not name `email` (`inbox` alone, the default) mails nobody, so its
 computed recipients resolve as before. An address **written out** in the flow
 (`recipients: ['ops@example.com']`) is the author's constant and is sent as
-written.
+written: on the `email` channel to the address itself, and on any other
+channel to the member of the notification's organization who holds it, the
+node failing when no member does.
 
 **A CRUD node's filter: each operand computes before the query, and the query
 placeholders stay.** In a `get_record`, `update_record` or `delete_record`

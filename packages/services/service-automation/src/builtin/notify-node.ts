@@ -402,18 +402,20 @@ type OrganizationOf = () => Promise<string | undefined>;
  * holder is any user, as before.
  */
 async function holderOf(data: IDataEngine, address: string, organizationId: string | undefined): Promise<Holder> {
+    // With an organization, an address no member holds gets the one answer,
+    // whether or not any user of the install holds it: the step says nothing
+    // about users outside the notification's organization.
+    const none: Holder = { why: organizationId === undefined ? 'no user holds' : `no member of organization '${organizationId}' holds` };
     const user = await data.findOne(USER_OBJECT, { where: { email: address }, fields: ['id'] }, RECIPIENT_READ);
     const id = toStr(user?.id);
-    if (id === undefined) return { why: 'no user holds' };
+    if (id === undefined) return none;
     if (organizationId === undefined) return { id };
     const membership = await data.find(
         MEMBER_OBJECT,
         { where: { organization_id: organizationId, user_id: id }, fields: ['user_id'], limit: 1 },
         RECIPIENT_READ,
     );
-    return Array.isArray(membership) && membership.length > 0
-        ? { id }
-        : { why: `no member of organization '${organizationId}' holds` };
+    return Array.isArray(membership) && membership.length > 0 ? { id } : none;
 }
 
 /** {@link holderOf}'s answer: the holder's id, or why there is none, as a failure says it. */
@@ -961,7 +963,7 @@ export function registerNotifyNode(engine: AutomationEngine, ctx: PluginContext)
                     // Studio form keeps its recipients picker, and the marker
                     // rides `NotifyConfigSchema` (`LEDGER_DECLARED_NODE_CONFIG_SCHEMAS`).
                     recipients: {
-                        description: 'Who the notification goes to: a user id or an audience selector (such as team:ID) as a string, or a list of them — each entry a string or a CEL value envelope { dialect: \'cel\', source } evaluated per run; an entry that evaluates to a list adds each of its recipients, and with channels: email an address it evaluates to must be a user\'s. An email address written out is sent as written: with channels: email to the address itself, and otherwise to the user who holds it, the node failing when no user does — as it does for an address an entry evaluates to. When channels name email and another channel, an address no user holds is mailed alone: the other channels deliver to a user, so they are not handed it. A single-brace {token} is refused. To mail a person who is not a user, use { emailField: \'FIELD\' } as the whole value, naming an email field of the record that triggered the flow, with channels: email; at most 5 such emails go to one address per hour.',
+                        description: 'Who the notification goes to: a user id or an audience selector (such as team:ID) as a string, or a list of them — each entry a string or a CEL value envelope { dialect: \'cel\', source } evaluated per run; an entry that evaluates to a list adds each of its recipients, and with channels: email an address it evaluates to must be held by a member of the notification\'s organization (by a user, when the notification has none). An email address written out is sent as written: with channels: email to the address itself, and otherwise to the member who holds it, the node failing when no member does — as it does for an address an entry evaluates to. When channels name email and another channel, an address no member holds is mailed alone: the other channels deliver to a member, so they are not handed it. A single-brace {token} is refused. To mail a person who is not a user, use { emailField: \'FIELD\' } as the whole value, naming an email field of the record that triggered the flow, with channels: email; at most 5 such emails go to one address per hour.',
                     },
                     // The form edits the bare-string spelling of these two
                     // template slots; the contract (`NotifyConfigSchema`) also

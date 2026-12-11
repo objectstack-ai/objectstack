@@ -267,7 +267,7 @@ describe('#25647 — a computed recipient address must be a user', () => {
         );
         expect(run.success).toBe(false);
         expect(step?.error?.message).toContain('recipients[0] evaluated to an email address — source: `record.contact_text`');
-        expect(step?.error?.message).toContain('no user holds it');
+        expect(step?.error?.message).toContain("no member of organization 'org_1' holds it");
         expect(step?.error?.message).toContain("`recipients: { emailField: 'FIELD' }`");
         expect(await stack.outbox.list()).toHaveLength(0);
     });
@@ -280,7 +280,7 @@ describe('#25647 — a computed recipient address must be a user', () => {
         const { run, step } = await runOnce(stack, { recipients: [CEL(source)], channels: 'email' }, onCreate('lead_1', LEAD));
         expect(run.success).toBe(false);
         expect(step?.error?.message).toContain(`recipients[0] evaluated to an email address — source: \`${source}\``);
-        expect(step?.error?.message).toContain('no user holds it');
+        expect(step?.error?.message).toContain("no member of organization 'org_1' holds it");
         expect(await stack.outbox.list()).toHaveLength(0);
         await stack.dispatcher.tick();
         expect(stack.mailed).toHaveLength(0);
