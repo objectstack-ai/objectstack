@@ -3303,7 +3303,7 @@ function isPersonalizationOverlayRow(item: any, spec: any): boolean {
  * One per `persistViewPatch` call site in app-shell's `ObjectView` — the ONLY
  * production writer of these rows, read off the tree when it was written:
  * `rowHeight` (the density toggle, spec-canonical since #2890), `sort` and
- * `hiddenFields` (the fourth, `columnState`, left the stored view row with
+ * `hiddenFields` (the fourth, the column layout key, left the stored view row with
  * objectstack#36403: a row at rest is served without it, so an entry for it
  * would narrow nothing). Plus `inlineEdit`, which no console call
  * site wrote after objectui#5144 (triage's ruling E: the inline-edit toggle

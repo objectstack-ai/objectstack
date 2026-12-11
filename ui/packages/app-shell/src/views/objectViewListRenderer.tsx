@@ -819,7 +819,7 @@ export function useObjectViewListRenderer({
                 ? (viewDef.fieldOrder ?? listSchema.fieldOrder)
                 : undefined,
             // The reader's draft column order and widths (a stored view row
-            // carries no `columnState` since objectstack#36403).
+            // carries no column layout since objectstack#36403).
             // `{}` when there is none: this host keeps the layout, so the
             // grid's own per-browser fallback must not stand in for it (and a
             // Discard must reach the grid).

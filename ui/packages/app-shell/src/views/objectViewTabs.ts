@@ -493,7 +493,7 @@ export function setDefaultViewPatches(
  * top level) and the tab's `visibility`. A view-config save is a
  * whole-document PUT, so these are carried forward at the envelope's top
  * level; dropping them would erase the default flag and the pin the row held.
- * (`columnState` is no longer one of them: objectstack#36403 retired it from
+ * (The column layout is no longer one of them: objectstack#36403 retired it from
  * the stored view row.)
  *
  * objectui#11013 — read off the spec, not retyped: the keys of

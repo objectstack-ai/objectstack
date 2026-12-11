@@ -297,6 +297,8 @@ export function applySkillsWrite(dir: string, catalog: SkillsCatalog, plan: Skil
     }
   } catch (error) {
     const stuck = undoSwap(done);
+    // The undo has run: the journal must not be replayed over steps it already reversed.
+    forgetSwapJournal(staging);
     if (stuck.length === 0) removeStaging(staging);
     else {
       (error as Error).message += ` Restoring the previous skills failed too (${stuck.join('; ')}); `
@@ -345,6 +347,17 @@ function writeSwapJournal(staging: string, dir: string, steps: SwapStep[]): void
   const tmp = join(staging, `${SKILLS_SWAP_JOURNAL}.tmp`);
   writeFileSync(tmp, `${JSON.stringify(journal)}\n`);
   renameSync(tmp, join(staging, SKILLS_SWAP_JOURNAL));
+}
+
+/** Drop `staging`'s journal and progress, best effort: a staging directory without them is only removed. */
+function forgetSwapJournal(staging: string): void {
+  for (const name of [SKILLS_SWAP_JOURNAL, SKILLS_SWAP_PROGRESS]) {
+    try {
+      rmSync(join(staging, name), { force: true });
+    } catch {
+      // A journal that will not go is still replayed: no worse than before the undo.
+    }
+  }
 }
 
 /** A staging directory's journal, its steps resolved under `dir`; `null` when it has none or it does not read. */
