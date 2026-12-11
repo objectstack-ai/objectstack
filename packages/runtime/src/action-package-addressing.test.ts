@@ -2647,8 +2647,18 @@ describe('an addressed action call is judged as the item its resolved owner key 
         } as never, 'name' as never, id);
         if (handler) engine.registerAction('account', 'approve', () => { ran.push(label); return `ran ${label}`; }, `app:${id}`);
     };
-    const betaHolder = holderOnAccount(B, 'beta');
-    const gammaOnAccount = holderOnAccount(GAMMA, 'gamma');
+    /** Package `id`'s own handler under `account:approve`, ran as `label`. */
+    const holderHandler = (id: string, label: string) => () =>
+        engine.registerAction('account', 'approve', () => { ran.push(label); return `ran ${label}`; }, `app:${id}`);
+    /** B's and C's declarations and handlers as separate registration steps, so every order of the five is walked. */
+    const holderSteps: Array<[string, () => unknown]> = [
+        ['B decl', holderOnAccount(B, 'beta', false)], ['B handler', holderHandler(B, 'beta')],
+        ['C decl', holderOnAccount(GAMMA, 'gamma', false)], ['C handler', holderHandler(GAMMA, 'gamma')],
+    ];
+    /** B's declaration and handler as separate steps, beside host code's handler. */
+    const betaBesideHost: Array<[string, () => unknown]> = [
+        ['B decl', holderOnAccount(B, 'beta', false)], ['B handler', holderHandler(B, 'beta')], ['host', sharedHandler],
+    ];
     /**
      * Package A's `account` and A's gated declaration reaching the `account:approve`
      * handler key, with no handler of A's own: under the name `approve` or the
@@ -2677,7 +2687,7 @@ describe('an addressed action call is judged as the item its resolved owner key 
 
     for (const [shape, name] of alphaShapes) {
         it(`a package call that runs its own handler is not gated by a declaration whose own calls run nothing, where two packages hold the key, in every order (A ${shape} '${name}')`, async () => {
-            const orders = allOrders([['A', alphaReachingApprove(shape, name)], ['B', betaHolder], ['C', gammaOnAccount]]);
+            const orders = allOrders([['A', alphaReachingApprove(shape, name)], ...holderSteps]);
             for (const [order, register] of orders) {
                 freshEngine();
                 register();
@@ -2701,7 +2711,7 @@ describe('an addressed action call is judged as the item its resolved owner key 
         });
 
         it(`a package call that runs its own handler is not gated by a declaration whose own calls run nothing, where two packages hold the key, on the MCP door (A ${shape} '${name}')`, async () => {
-            const orders = allOrders([['A', alphaReachingApprove(shape, name)], ['B', betaHolder], ['C', gammaOnAccount]]);
+            const orders = allOrders([['A', alphaReachingApprove(shape, name)], ...holderSteps]);
             for (const [order, register] of orders) {
                 freshEngine();
                 register();
@@ -2717,7 +2727,7 @@ describe('an addressed action call is judged as the item its resolved owner key 
 
     for (const shape of ['embedded', 'standalone'] as const) {
         it(`beside host code's handler, a same-named declaration no door calls naming no package does not gate a package call that runs its own handler, in every order (A ${shape})`, async () => {
-            for (const [order, register] of allOrders([['A', alphaReachingApprove(shape, 'approve')], ['B', betaHolder], ['host', sharedHandler]])) {
+            for (const [order, register] of allOrders([['A', alphaReachingApprove(shape, 'approve')], ...betaBesideHost])) {
                 freshEngine();
                 register();
                 // A's bare address is refused before any dispatch: two packages declare the name on `account`.
@@ -2736,10 +2746,10 @@ describe('an addressed action call is judged as the item its resolved owner key 
         });
 
         it(`beside host code's handler, a differently named declaration gates a package call exactly where its own bare call runs that package's handler (A ${shape})`, async () => {
-            for (const [order, register] of allOrders([['A', alphaReachingApprove(shape, 'sign_off')], ['B', betaHolder], ['host', sharedHandler]])) {
+            for (const [order, register] of allOrders([['A', alphaReachingApprove(shape, 'sign_off')], ...betaBesideHost])) {
                 freshEngine();
                 register();
-                const betaLast = order.indexOf('B') > order.indexOf('host');
+                const betaLast = order.indexOf('B handler') > order.indexOf('host');
                 const runs = betaLast ? 'beta' : 'host';
                 // A's bare call names no package and runs the handler registered last under the key.
                 const bare = await post('/actions/account/sign_off', ownerGate);

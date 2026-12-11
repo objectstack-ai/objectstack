@@ -6570,7 +6570,11 @@ const PLANE_AUTHORED_HANDLER_PACKAGE = 'metadata-service';
  *    handler under it, or on the object-less key a package beside a shared
  *    handler), and nothing where no door makes that call (another enabled
  *    package declares its name on its owner key, so its bare address is
- *    refused);
+ *    refused); so at a key one package and host code hold, where the call
+ *    naming no package runs whichever handler was registered last, a
+ *    handler-less declaration under another name owns that package's handler
+ *    exactly while its own bare call runs it, and one under the package's
+ *    own name owns none, its bare address being refused before dispatch;
  *  - two objects that each declare a same-named action are not coupled while
  *    each has its own entry: each declaration's dispatch stops at its own
  *    object's key before the object-less one;
