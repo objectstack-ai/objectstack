@@ -296,8 +296,8 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_queue: {
-    label: "Queue",
-    pluralLabel: "Queues",
+    label: "Work Queue",
+    pluralLabel: "Work Queues",
     description: "A named group of people that unassigned records can wait in until one of them takes the record.",
     fields: {
       label: {
