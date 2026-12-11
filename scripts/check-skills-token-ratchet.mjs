@@ -1113,7 +1113,11 @@ export const CEILINGS = new Map([
   //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 27) / 4) == ceil(8958 / 4)
   // 2240 -> 2238 (2026-12-09, #40526): § Object Definition no longer lists RLS among what
   // widens a `private` object (a read policy only narrows); the row follows the measurement down.
-  ['skills/objectstack-data/SKILL.md', 2238],
+  // 2238 -> 2236 (cards #39730, #38425): trap 3 names the validation rule beside the field
+  // under `__c`, and the Validation row of § Where to go names `closedStates`; § Validation
+  // Patterns gives back the aside on entry states, which `rules/validation.md` § State Machine
+  // Validation keeps. 8972 -> 8961 bytes; the row follows the measurement down.
+  ['skills/objectstack-data/SKILL.md', 2236],
   // 5997 -> 6008 (the formula skills follow-ups of PRs #34443 and #34447): the
   // `label(record.f)` row teaches a multi-select (`multiple: true`) reading each
   // selected label in stored order, joined with `, `, and the built-ins line
@@ -2229,7 +2233,18 @@ export const CEILINGS = new Map([
   // it, ceiling +83, the measured remainder, pinned AT the measurement. Raise path
   // 「A:先削重复,余额按实测提高」 (ruling record 6513306068).
   //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(16648 / 4)
-  ['skills/objectstack-data/rules/validation.md', 4162],
+  // 4162 -> 4578 (card #38425, the owed teaching of the object key `closedStates`, ADR-0162):
+  // GAINS § Closing a Record: the declaration with one fragment, what is refused and with
+  // which code, the field and value rules, lines closed with their master, no tie to a state
+  // machine, what a system context still writes and how a document is reopened, write order,
+  // publishing closing stored records at once, and what the lock read tells every reader.
+  // PAID DOWN FIRST inside the file: the insert note's second statement that an omitted field
+  // reads as `null`, and the opening sentence of § Uniqueness restating its heading and the
+  // "No `unique` type" bullet. -143 bytes cut, +1806 added: 16648 -> 18311 bytes (+1663) ->
+  // 4578 tokens, no headroom to absorb any of it, ceiling +416, the measured remainder, pinned
+  // AT the measurement. Raise path 「A:先削重复,余额按实测提高」 (ruling record 6513306068).
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(18311 / 4)
+  ['skills/objectstack-data/rules/validation.md', 4578],
 
   // objectstack-platform
   ['skills/objectstack-platform/references/plugin-hooks.md', 2413], // -215 to the measurement (was 2628)

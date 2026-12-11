@@ -3,7 +3,7 @@
 - [Available Rule Types](#available-rule-types) · [Expression Syntax](#expression-syntax) · [Script Validation](#script-validation)
 - [Uniqueness — Use Unique Indexes](#uniqueness--use-unique-indexes) · [State Machine Validation](#state-machine-validation)
 - [Format](#format-validation) · [Cross-Field](#cross-field-validation) · [JSON Schema](#json-schema-validation) · [Conditional](#conditional-validation)
-- [External / Custom Validation → Lifecycle Hooks](#external--custom-validation--lifecycle-hooks) · [Messages](#messages--record-values-in-holes) · [Validation Properties](#validation-properties)
+- [External / Custom Validation → Lifecycle Hooks](#external--custom-validation--lifecycle-hooks) · [Messages](#messages--record-values-in-holes) · [Validation Properties](#validation-properties) · [Closing a Record](#closing-a-record)
 
 Unmarked blocks are fragments; `check:skill-examples` skips them.
 
@@ -79,14 +79,12 @@ condition: P`record.status == 'approved' && isBlank(record.approver_id)`
 ```
 
 > On **insert**, an optional field omitted from the payload reads as `null`
-> in the predicate — `record.due_date == null` matches an omitted field the
-> same as an explicit `null`. Use `isBlank(v)` to catch `null` and
-> empty strings together.
+> in the predicate. Use `isBlank(v)` to catch `null` and empty strings
+> together.
 
 ## Uniqueness — Use Unique Indexes
 
-Uniqueness — including composite
-uniqueness — is declared as a unique **index** on the object:
+Declared on the object, composite included:
 
 ```typescript
 indexes: [
@@ -421,3 +419,38 @@ export const SalesOrder = ObjectSchema.create({
   `uiReadonly: false` does not.
 - `uiReadonly` beside `readonly: true` is refused. Only read-only has a `ui`
   twin: there is no `uiVisibleWhen`.
+
+## Closing a Record
+
+A finished document (a paid invoice, an approved order) is closed by
+`closedStates` on its object, never by hooks guarding it and its lines:
+
+```typescript
+// on `invoice`; `invoice_line`, its `master_detail` line, declares nothing
+closedStates: { status: ['paid'] },   // state field → the values that close
+```
+
+Every caller's update or delete of a closed record, the state field included,
+and every create, update, delete or move of a `master_detail` line under it,
+is refused with `409 RECORD_LOCKED` whatever the caller's grants; the sentence
+to show is the error's `userMessage`.
+
+- Each key is a stored, single-value `select` with inline `options` (no
+  `picklist`), each value one of its options. Any one key closes the record.
+- Lines close with their master, one level deep; `lookup` rows stay open. A
+  line object may declare `closedStates` of its own.
+- No tie to a `state_machine`: that rule says which moves are legal,
+  `closedStates` when a caller's writes stop.
+- **A system context still writes**, and is the way to reopen: a
+  `type: 'script'` action, or a flow or hook declared `runAs: 'system'`. A
+  declarative `operation: 'update'` action, and a flow or hook acting as the
+  caller (their default), are refused: set the field in the closing write (a
+  `beforeUpdate` hook), or run as system.
+- Line edits go before the closing write; a caller creates the document
+  open, adds its lines and closes it last.
+- Publishing a declaration closes at once every stored record already in a
+  listed state.
+- The lock read (`GET /api/v1/data/:object/:id/lock`) tells every reader that
+  a record is closed: do not list a state field some readers must not learn.
+
+Guide: https://objectstack.ai/docs/data-modeling/closed-states

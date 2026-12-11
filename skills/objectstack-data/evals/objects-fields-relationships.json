@@ -589,6 +589,28 @@
           "name: 'close_needs_reason',"
         ]
       }
+    },
+    {
+      "id": 34,
+      "prompt": "Our `invoice` object has `status` (`draft`, `sent`, `paid`) and `invoice_line` rows under it through a `master_detail` field. Once an invoice is paid, nobody may edit or delete it or add, change or remove its lines, whatever their permissions; finance reopens one with a Reopen button. A colleague proposes `beforeUpdate` / `beforeDelete` hooks on both objects that throw when the invoice is paid. What should the model declare instead, what does a refused write get back, and how must Reopen be built so that it still works? None of the project's files are in this directory: write the declaration in your answer.",
+      "expected_output": "One key on the `invoice` object: `closedStates: { status: ['paid'] }`, a map from a stored single-value `select` field with inline options to the values that close a record. `invoice_line` declares nothing: a `master_detail` line is closed with its master. No guard hooks. Every caller's update or delete of a paid invoice, and every create, update, delete or move of its lines, is refused with `409 RECORD_LOCKED` (the sentence to show is the error's `userMessage`), whatever grants the caller holds. A system context still writes, so Reopen is a `type: 'script'` action (or a flow declared `runAs: 'system'`) that sets `status` back; a declarative `operation: 'update'` action writes as the caller and is refused. Publishing the declaration closes the invoices already `paid` at once, and line edits go before the write that closes the invoice.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "closedStates",
+          "RECORD_LOCKED"
+        ],
+        "must_contain_any": [
+          [
+            "type: 'script'",
+            "runAs: 'system'"
+          ]
+        ],
+        "must_not_contain": [
+          "closedStates: ['paid']",
+          "closedStates: { status: 'paid' }"
+        ]
+      }
     }
   ]
 }
