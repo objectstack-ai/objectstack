@@ -44,7 +44,7 @@
  */
 
 import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { resolveArtifactLockLayer, type ItemAddress } from './item-lock.js';
 import type { ObjectStackProtocolImplementation, ShippingPackages } from './protocol.js';
 
@@ -77,7 +77,7 @@ export function lookupArtifactItem(
     type: string, name: string, currentPackageId?: string, member?: string, owner?: ArtifactOwnerKey,
 ): unknown {
     const artifact = lookupArtifactItemByName.call(this, type, name, currentPackageId, member);
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     if (owner === undefined || singular !== 'action') return artifact;
     // [ADR-0150 D4, #33456] An action is keyed `(package, object, name)`: an
     // artifact bound to another owner key is another item, and lends this one
@@ -124,7 +124,7 @@ function lookupArtifactItemByName(
 ): unknown {
     const registry = (this.engine as any)?.registry;
     if (!registry) return undefined;
-    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    const singular = pluralToSingular(type);
     // Prefer the artifact-only lookup: it scans composite
     // (`<packageId>:<name>`) entries first, so an overlay row hydrated
     // into the plain key (getMetaItems / loadMetaFromDb) can never
@@ -164,7 +164,7 @@ export function shippedArtifactsOf(
         if (artifact !== undefined && artifact !== null && !shipped.includes(artifact)) shipped.push(artifact);
     };
     add(this.lookupArtifactItem(type, name, undefined, member));
-    if ((PLURAL_TO_SINGULAR[type] ?? type) === 'object') return shipped;
+    if (pluralToSingular(type) === 'object') return shipped;
     const packages = shipping ?? this.shippingPackagesOf(type);
     for (const packageId of new Set([...(packages.byName.get(name) ?? []), ...packages.anyName])) {
         const own = this.lookupArtifactItem(type, name, packageId, member) as { _packageId?: unknown } | undefined;
@@ -192,7 +192,7 @@ export function shippingPackagesOf(
         }
     };
     if (typeof registry.listItems === 'function') {
-        for (const spelling of new Set([PLURAL_TO_SINGULAR[type] ?? type, type])) {
+        for (const spelling of new Set([pluralToSingular(type), type])) {
             for (const entry of listing(() => registry.listItems(spelling))) {
                 const { _packageId: id, name } = (entry ?? {}) as { _packageId?: unknown; name?: unknown };
                 if (!isPackage(id)) continue;
