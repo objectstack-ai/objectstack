@@ -13,7 +13,7 @@ Skills-docs: follow-up owed — skills/objectstack-data/references/data-hooks.md
 
 - **Why.** A read event carries no row: the condition gate binds the read's request (`{ ast, options }`) as `record` and leaves `previous` unbound, so a `record.<field>` or `previous` read faulted and rejected every read it gated at run time (and a `has(record.<field>)` test was always false, so the hook never ran), while `os validate` and the publish door accepted it.
 - **Still accepted.** `record.ast` and `record.options`: the read's request, which evaluates on both read events; this rule leaves them to the existing field-existence check, unchanged (it accepts them on `object: '*'` and reads them as unknown fields on a named target). A condition on a write event, a read-event condition that reads no record field, and a source that does not parse (the syntax check refuses it).
-- **Reworded.** A bare name was already refused; on a read-event hook its finding no longer prescribes the `record.<field>` spelling, and a hook on read events alone no longer gets a null-guard finding for a read this rule refuses.
+- **Reworded.** A bare name was already refused; on a read-event hook its finding no longer prescribes the `record.<field>` spelling.
 
 Fix: drop the condition and decide inside the hook body, which reads the request (`ctx.input`) and the reader (`ctx.user`); for a hook on a read event and a write event, move the read event into a hook of its own and keep the condition on the write event.
 

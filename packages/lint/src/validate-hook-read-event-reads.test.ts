@@ -20,7 +20,6 @@ const task = {
   fields: {
     status: { type: 'text', label: 'Status' },
     title: { type: 'text', label: 'Title', required: true },
-    amount: { type: 'number', label: 'Amount' },
   },
 };
 const caseObject = { name: 'crm_case', label: 'Case', fields: { status: { type: 'text', label: 'Status' } } };
@@ -134,15 +133,5 @@ describe('[#33529] one coherent finding per read on a read-event hook', () => {
     const found = allFindings(hookWith(['beforeUpdate'], "status == 'open'"));
     expect(found).toHaveLength(1);
     expect(found[0].message).toContain('Write `record.status`');
-  });
-
-  it('a nullable field read on a read-event hook earns the read-event finding and no null-guard prescription', () => {
-    const found = allFindings(hookWith(['beforeFind'], 'record.amount > 5'));
-    expect(found).toHaveLength(1);
-    expect(found[0].message).toContain('a read event');
-  });
-
-  it('CONTROL: the same read on a write event keeps its null-guard finding', () => {
-    expect(allFindings(hookWith(['beforeUpdate'], 'record.amount > 5')).some((i) => i.message.includes('nullable'))).toBe(true);
   });
 });

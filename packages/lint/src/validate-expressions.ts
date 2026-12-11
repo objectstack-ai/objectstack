@@ -120,12 +120,7 @@ import { bulkConfirmTemplateRoots } from '@objectstack/spec/ui';
 // is a `template` slot too, judged in its own module by the same judge.
 import { actionCopyTemplateIssues } from './validate-action-copy-templates.js';
 import { actionRefusalTemplateIssues, hookRefusalTemplateIssues } from './validate-hook-refusal-templates.js';
-import {
-  hookHasReadEvent,
-  hookReadEventConditionIssues,
-  hookRunsOnlyOnReads,
-  readEventBareReferenceMessage,
-} from './validate-hook-read-event-reads.js';
+import { hookHasReadEvent, hookReadEventConditionIssues, readEventBareReferenceMessage } from './validate-hook-read-event-reads.js';
 import {
   ruleMessages,
   ruleMessageTemplateIssues,
@@ -4914,16 +4909,12 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       nullable: flowHookNullableIndex,
       beforeStamp: hookRunsBeforeStamp(hook.events),
     };
-    // [#33529] On a read event the bare-reference finding is worded for it, and
-    // a hook on read events alone gets no null-guard finding: its every field
-    // read is refused by `hookReadEventConditionIssues`, so a guard prescription
-    // would keep a read that faults.
+    // [#33529] On a read event the bare-reference finding is worded for it.
     const readEventHookEvents = hookHasReadEvent(hook.events) ? (hook.events as string[]) : undefined;
-    const nullGuardsJudged = !hookRunsOnlyOnReads(hook.events);
     if (typeof hook.object === 'string') {
       check(`hook '${hookName}' (${hook.object}) condition`, hook.condition, hook.object, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }), undefined, undefined, readEventHookEvents);
       // #4763 — the third instance the issue found lived on exactly this path.
-      if (nullGuardsJudged) checkNullGuards(
+      checkNullGuards(
         `hook '${hookName}' (${hook.object}) condition`,
         `hook '${hookName}' condition`,
         hook.condition,
@@ -4958,7 +4949,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     for (const target of targets) {
       const mark = issues.length;
       check(`hook '${hookName}' (${target}) condition`, hook.condition, target, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }), undefined, undefined, readEventHookEvents);
-      if (nullGuardsJudged) checkNullGuards(
+      checkNullGuards(
         `hook '${hookName}' (${target}) condition`,
         `hook '${hookName}' condition`,
         hook.condition,

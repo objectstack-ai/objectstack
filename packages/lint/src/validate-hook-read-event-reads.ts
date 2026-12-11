@@ -66,12 +66,6 @@ export function hookHasReadEvent(rawEvents: unknown): boolean {
   return eventsOf(rawEvents).readEvents.length > 0;
 }
 
-/** Is every one of this hook's events a read event (and there is at least one)? */
-export function hookRunsOnlyOnReads(rawEvents: unknown): boolean {
-  const { readEvents, writeEvents } = eventsOf(rawEvents);
-  return readEvents.length > 0 && writeEvents.length === 0;
-}
-
 const ticked = (names: readonly string[], joiner: string): string => names.map((e) => `\`${e}\``).join(joiner);
 
 const WHAT_A_READ_EVENT_BINDS =
