@@ -451,13 +451,22 @@ function makeMemoryEngine(
     calls,
     async find(object: string, q: any = {}, _opts?: any) {
       if (object !== 'sys_member') return [];
-      // [#40957] The pass reads in keyset pages: honour the seek (`id > last`,
-      // alone or AND-ed) and the `id` order, as every driver does.
-      const seek = q?.where?.id?.$gt ?? q?.where?.$and?.find((p: any) => p?.id)?.id?.$gt;
-      let out = rows.map((r) => ({ ...r }));
-      if (q?.orderBy?.[0]?.field === 'id') out.sort((a, b) => (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
-      if (seek !== undefined) out = out.filter((r) => String(r.id) > String(seek));
-      return q?.limit ? out.slice(0, q.limit) : out;
+      // [#40957] The pass reads in keyset pages: honour the `where` (equality,
+      // the seek `$gt`, `$and`) and the `id` order, as every driver does.
+      const matches = (r: Record<string, unknown>, where: any): boolean =>
+        Object.entries(where ?? {}).every(([k, v]: [string, any]) =>
+          k === '$and'
+            ? (v as any[]).every((part) => matches(r, part))
+            : v && typeof v === 'object' && '$gt' in v
+              ? String(r[k]) > String(v.$gt)
+              : r[k] === v,
+        );
+      const byId = q?.orderBy?.[0]?.field === 'id';
+      const out = rows
+        .filter((r) => matches(r, q?.where))
+        .sort((a, b) => (!byId ? 0 : String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+      const page = typeof q?.limit === 'number' ? out.slice(0, q.limit) : out;
+      return page.map((r) => ({ ...r }));
     },
     async update(object: string, patch: any, options?: any) {
       assertEngineUpdateDispatch(patch, options);
