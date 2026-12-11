@@ -13,14 +13,21 @@
  *
  *  - **its ban holds**: the expiry is cleared and nothing else, so the ban
  *    lasts, with its own reason, until it is resumed;
- *  - **its ban has lapsed and its owner is disabled** (banned by an
- *    administrator, deactivated by the directory, or gone): it is suspended
- *    with the reason the owner's state names, as the door that disabled the
- *    owner suspends it today (`service-account-owner-leaves.ts`);
- *  - **its ban has lapsed and its owner is active**: it is left as it is. Its
- *    ban no longer holds, so the account runs, as an account whose owner is
- *    active may; lifting the flag would be a resume, which only the resume
- *    door writes. The count is logged.
+ *  - **its ban has lapsed and its owner is not accountable**: the owner is
+ *    gone, holds no membership that holds now in the account's organization,
+ *    or is disabled (banned by an administrator, deactivated by the
+ *    directory). It is suspended with the reason the owner's state names, as
+ *    the door that disabled the owner, or the owner's leaving, suspends it
+ *    today (`service-account-owner-leaves.ts`); the resume door refuses on the
+ *    same two checks, in the same order (`service-account-lifecycle.ts`);
+ *  - **its ban has lapsed and its owner is accountable** (a member of the
+ *    account's organization whose account is active): it is left as it is.
+ *    Its ban no longer holds, so the account runs, as an account whose owner
+ *    is accountable may; lifting the flag would be a resume, which only the
+ *    resume door writes. The count is logged;
+ *  - **its ban has lapsed and it is retired** (no membership that holds now,
+ *    so no organization to judge its owner in, and the resume door refuses
+ *    it): it is left as it is and counted.
  *
  * Every write it makes is one the row guard admits from any writer (clearing
  * the expiry of a stop in force; stopping an account whose ban has lapsed),
@@ -37,7 +44,7 @@
  * passes it over). It never throws into boot.
  */
 
-import { isUserBanInForce } from '@objectstack/core';
+import { isGrantActive, isUserBanInForce } from '@objectstack/core';
 import { DATA_MIGRATION_FLAG_OBJECT } from '@objectstack/spec/system';
 import { authSystemWriteContext } from './auth-actor-attribution.js';
 import {
@@ -58,6 +65,7 @@ import { SCIM_DEACTIVATION_BAN_REASON } from './user-ban-write.js';
 export const SERVICE_ACCOUNT_TIMED_BAN_HEAL_MIGRATION_ID = 'adr-0151-service-account-timed-ban-heal';
 
 const USER_OBJECT = 'sys_user';
+const MEMBER_OBJECT = 'sys_member';
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 const ACCOUNT_FIELDS = ['id', 'principal_kind', 'accountable_user_id', 'banned', 'ban_reason', 'ban_expires'];
 const OWNER_FIELDS = ['id', 'banned', 'ban_reason', 'ban_expires'];
@@ -75,10 +83,12 @@ export interface TimedBanHealSummary {
   scanned: number;
   /** A ban in force whose expiry was cleared. */
   madeLasting: string[];
-  /** A lapsed ban whose owner is disabled: suspended. */
+  /** A lapsed ban whose owner is not accountable (gone, not a member of its organization, or disabled): suspended. */
   suspended: string[];
-  /** A lapsed ban whose owner is active: left as it is. */
+  /** A lapsed ban whose owner is accountable: left as it is. */
   leftLapsed: string[];
+  /** A lapsed ban on a retired account (no membership that holds now): left as it is. */
+  retired: string[];
   /** The writes that failed, with the error each raised. */
   failed: { accountId: string; error: string }[];
 }
@@ -105,17 +115,37 @@ const isEmptyValue = (v: unknown): boolean => v === undefined || v === null || v
 const idOf = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/** `userId`'s memberships that hold now (ADR-0091 validity window), in `organizationId` or in every organization. */
+async function activeMemberships(
+  engine: TimedBanHealEngine,
+  userId: string,
+  nowMs: number,
+  organizationId?: string,
+): Promise<Record<string, unknown>[]> {
+  const rows = rowsOf(await engine.find(MEMBER_OBJECT, {
+    where: { user_id: userId, ...(organizationId !== undefined ? { organization_id: organizationId } : {}) },
+    context: SYSTEM_CTX,
+  }));
+  return rows.filter((m) => isGrantActive(m as never, nowMs));
+}
+
 /**
- * The suspension reason for an account whose owner is disabled, or
- * `undefined` when the owner is active: the reason the door that disabled the
- * owner writes today.
+ * The suspension reason for an account whose owner is not accountable in
+ * `organizationId`, the account's organization, or `undefined` when the owner
+ * is: the reason the door that disabled the owner, or the owner's leaving,
+ * writes today. Judged as the resume door judges it: a member of the
+ * account's organization first, then an active account.
  */
 async function ownerSuspensionReason(
   engine: TimedBanHealEngine,
   ownerId: string | undefined,
+  organizationId: string,
   nowMs: number,
 ): Promise<string | undefined> {
   if (!ownerId) return SERVICE_ACCOUNT_OWNER_LEFT_REASON;
+  if ((await activeMemberships(engine, ownerId, nowMs, organizationId)).length === 0) {
+    return SERVICE_ACCOUNT_OWNER_LEFT_REASON;
+  }
   const [owner] = rowsOf(await engine.find(USER_OBJECT, {
     where: { id: ownerId },
     fields: OWNER_FIELDS,
@@ -140,7 +170,7 @@ export async function healServiceAccountTimedBans(
 ): Promise<TimedBanHealSummary> {
   const nowMs = opts.nowMs ?? Date.now();
   const pageSize = opts.pageSize ?? DEFAULT_PAGE_SIZE;
-  const summary: TimedBanHealSummary = { scanned: 0, madeLasting: [], suspended: [], leftLapsed: [], failed: [] };
+  const summary: TimedBanHealSummary = { scanned: 0, madeLasting: [], suspended: [], leftLapsed: [], retired: [], failed: [] };
   const context = await authSystemWriteContext();
   let after: string | undefined;
   for (;;) {
@@ -155,6 +185,9 @@ export async function healServiceAccountTimedBans(
       const accountId = idOf(account.id);
       if (!accountId || !isAgentAccountRow(account)) continue;
       summary.scanned += 1;
+      // The expiry is filtered here, not in the query: "no expiry" is stored as
+      // null, an empty string or no value at all, which one where-clause does
+      // not match on every driver, and `scanned` counts every agent row read.
       if (isEmptyValue(account.ban_expires)) continue;
       try {
         if (isUserBanInForce(account as never, nowMs)) {
@@ -162,7 +195,13 @@ export async function healServiceAccountTimedBans(
           summary.madeLasting.push(accountId);
           continue;
         }
-        const reason = await ownerSuspensionReason(engine, idOf(account.accountable_user_id), nowMs);
+        const [membership] = await activeMemberships(engine, accountId, nowMs);
+        const organizationId = idOf(membership?.organization_id);
+        if (organizationId === undefined) {
+          summary.retired.push(accountId);
+          continue;
+        }
+        const reason = await ownerSuspensionReason(engine, idOf(account.accountable_user_id), organizationId, nowMs);
         if (reason === undefined) {
           summary.leftLapsed.push(accountId);
           continue;
@@ -217,8 +256,9 @@ export async function runOneTimeServiceAccountTimedBanHeal(
   if (summary.leftLapsed.length > 0) {
     logger?.info?.(
       `[auth] ${summary.leftLapsed.length} AI service account(s) stored with a timed ban that has lapsed were left `
-        + 'as they are: each one\'s accountable owner is active, so it runs. Lifting its ban flag is a resume '
-        + '(POST /api/v1/auth/service-account/resume); suspend it there if it should stay stopped.',
+        + 'as they are: each one\'s accountable owner is a member of its organization whose account is active, so it '
+        + 'runs. Lifting its ban flag is a resume (POST /api/v1/auth/service-account/resume); to stop one, suspend it '
+        + '(POST /api/v1/auth/service-account/suspend).',
       { accountIds: summary.leftLapsed },
     );
   }
@@ -233,6 +273,7 @@ export async function runOneTimeServiceAccountTimedBanHeal(
       madeLasting: summary.madeLasting.length,
       suspended: summary.suspended.length,
       leftLapsed: summary.leftLapsed.length,
+      retired: summary.retired.length,
     },
     new Date().toISOString(),
   );

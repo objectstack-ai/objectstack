@@ -1928,6 +1928,40 @@ describe('an AI service account stored with a timed ban is re-judged once per de
     ]);
   }, 60_000);
 
+  it('(k) a lapsed ban whose owner holds no membership in the account\'s organization is suspended as the owner\'s leaving; a retired account is left', async () => {
+    const h = await boot();
+    const gil = await member(h, 'gil_heal');
+    const hal = await member(h, 'hal_heal');
+    const past = new Date(Date.now() - 60_000);
+    const rawLeft = await agentAccount(h, gil.userId, 'usr_agent_heal_g_left', AGENT_ORG, { banReason: 'Cooling off', banExpires: past });
+    await agentAccount(h, hal.userId, 'usr_agent_heal_h_retired', AGENT_ORG, { banReason: 'Cooling off', banExpires: past });
+    // The owner's membership ends with no door suspending anything (a row from before the owner-leaves trigger):
+    // the owner's account stays active, so only the membership says they are no longer accountable here.
+    await h.engine.delete('sys_member', { where: { id: `mem_${gil.userId}_${AGENT_ORG}` }, ...SYSTEM } as never);
+    // A retired account: no membership that holds now.
+    await h.engine.delete('sys_member', { where: { id: 'mem_usr_agent_heal_h_retired' }, ...SYSTEM } as never);
+    expect(await keyDoor(h, rawLeft), 'a lapsed ban admits the key').toBe('admitted');
+
+    const pass = await runOneTimeServiceAccountTimedBanHeal(h.engine, quietLogger());
+    expect(pass.status).toBe('ran');
+    expect(pass.summary).toMatchObject({
+      scanned: 2,
+      madeLasting: [],
+      suspended: ['usr_agent_heal_g_left'],
+      leftLapsed: [],
+      retired: ['usr_agent_heal_h_retired'],
+      failed: [],
+    });
+    expect(await accountBan(h, 'usr_agent_heal_g_left')).toEqual({ banned: true, ban_reason: SERVICE_ACCOUNT_OWNER_LEFT_REASON });
+    expect(await accountBanExpiry(h, 'usr_agent_heal_g_left')).toBeNull();
+    expect(await keyDoor(h, rawLeft)).toBe('refused:owner_banned');
+    // The resume door judges the same owner the same way: nobody accountable in the organization.
+    expect(await platformResume(h, 'usr_agent_heal_g_left')).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+    // The retired account's row is as it was.
+    expect(await accountBan(h, 'usr_agent_heal_h_retired')).toEqual({ banned: true, ban_reason: 'Cooling off' });
+    expect(await accountBanExpiry(h, 'usr_agent_heal_h_retired')).not.toBeNull();
+  }, 60_000);
+
   it('(k) a pass with a failed write records nothing and logs it at error; the next boot runs it again and finishes', async () => {
     const h = await boot();
     const dee = await member(h, 'dee_heal');
