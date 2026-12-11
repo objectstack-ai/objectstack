@@ -367,7 +367,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_delegation: {
     label: "Genehmigungsvertretung",
     pluralLabel: "Genehmigungsvertretungen",
-    description: "Während jemand abwesend ist, gehen ihm persönlich zugewiesene Genehmigungen an seine Vertretung.",
+    description: "Während jemand abwesend ist, gehen ihm persönlich zugewiesene Genehmigungen an seine Vertretung. Jede Person richtet ihre eigene unter Konto → Posteingang → Abwesenheit ein.",
     fields: {
       id: {
         label: "Vertretungs-ID"
@@ -410,6 +410,13 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       active: {
         label: "Aktiv",
+        emptyState: {
+          title: "Keine Vertretungen",
+          message: "Legen Sie eine Abwesenheitsvertretung an, damit Genehmigungen während Ihrer Abwesenheit an eine Vertretung gehen."
+        }
+      },
+      mine: {
+        label: "Meine Vertretungen",
         emptyState: {
           title: "Keine Vertretungen",
           message: "Legen Sie eine Abwesenheitsvertretung an, damit Genehmigungen während Ihrer Abwesenheit an eine Vertretung gehen."

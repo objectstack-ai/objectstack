@@ -367,7 +367,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_delegation: {
     label: "تفويض الموافقة",
     pluralLabel: "تفويضات الموافقة",
-    description: "أثناء غياب شخص ما، تذهب الموافقات المسندة إليه شخصيًا إلى مفوَّضه.",
+    description: "أثناء غياب شخص ما، تذهب الموافقات المسندة إليه شخصيًا إلى مفوَّضه. يضبط كل شخص تفويضاته بنفسه من الحساب ← صندوق الوارد ← خارج المكتب.",
     fields: {
       id: {
         label: "معرّف التفويض"
@@ -410,6 +410,13 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       active: {
         label: "نشطة",
+        emptyState: {
+          title: "لا توجد تفويضات",
+          message: "أعلِن تفويضًا للغياب كي تُوجَّه الموافقات إلى بديل أثناء غيابك."
+        }
+      },
+      mine: {
+        label: "تفويضاتي",
         emptyState: {
           title: "لا توجد تفويضات",
           message: "أعلِن تفويضًا للغياب كي تُوجَّه الموافقات إلى بديل أثناء غيابك."

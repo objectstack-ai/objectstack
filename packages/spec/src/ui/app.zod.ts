@@ -661,10 +661,14 @@ export const ObjectNavItemSchema = lazySchema(() => strictObject(navItemSurface(
     'URL filter conditions — targets the /:objectName/data bare surface via filter[<field>]=<value> params instead of a saved view. Values support template vars {current_user_id}, {current_org_id}. Mutually exclusive with recordId/viewName.',
   ),
   /**
-   * Deep-link auto-run (#4848): after landing on the object's LIST surface,
-   * the shell runs this declared action once — the entry navigates AND opens
-   * the action (e.g. a create dialog) in one click, instead of dropping the
-   * user on the list to find the toolbar button themselves.
+   * Deep-link open (#4848): after landing on the object's LIST surface, the
+   * shell opens this declared action's dialog or confirmation on arrival —
+   * the entry navigates AND opens the action (e.g. a create dialog) in one
+   * click, instead of dropping the user on the list to find the toolbar
+   * button themselves. The person still fills in the dialog or confirms; an
+   * action with no params and no `confirmText` opens nothing and is not run,
+   * the rule a page address follows (an address opens a dialog or a
+   * confirmation, it never runs an action directly).
    *
    * This is the declared form of the `?runAction=<actionName>` URL contract
    * that cloud#844 shipped as two private string halves (objectui's
@@ -684,11 +688,11 @@ export const ObjectNavItemSchema = lazySchema(() => strictObject(navItemSurface(
    *
    * List-surface semantics only, so it composes with `viewName`, `filters`,
    * or the default view — but not with `recordId` (a record detail has no
-   * list toolbar to auto-run; rejected by `objectNavTargetExclusivity` so the
+   * list toolbar to open it from; rejected by `objectNavTargetExclusivity` so the
    * dead combination is unrepresentable rather than silently ignored).
    */
   runAction: z.string().optional().describe(
-    'Auto-run this declared action once on arrival at the object\'s list surface (deep-link "navigate = run action"). Must name an action defined in the stack; validated by defineStack and lint. Not combinable with recordId.',
+    'Opens the action\'s dialog or confirmation on arrival at the object\'s list surface (deep-link "navigate = open action"); an action with no params and no confirmText opens nothing. Must name an action defined in the stack; validated by defineStack and lint. Not combinable with recordId.',
   ),
 }));
 
@@ -726,9 +730,10 @@ export function objectNavTargetExclusivity(
         + 'Remove the extra field(s); runtime precedence would silently ignore them.',
     });
   }
-  // `runAction` is a LIST-surface contract (#4848): the consumer auto-runs the
-  // action from the list toolbar on arrival. A `recordId` entry lands on a
-  // record detail instead, so the declared auto-run would silently do nothing —
+  // `runAction` is a LIST-surface contract (#4848): the consumer opens the
+  // action's dialog or confirmation from the list toolbar on arrival. A
+  // `recordId` entry lands on a record detail instead, so the declared open
+  // would silently do nothing —
   // the exact dead affordance the declared reference exists to make impossible.
   if (item.runAction && item.recordId) {
     ctx.addIssue({

@@ -16,8 +16,20 @@
  * `runAction` as {@link NAV_RUN_ACTION_PARAM} on the list href. When the shell
  * lands on that list, this hook reads the name back through the SAME constant
  * and hands it to the toolbar, which marks the matching action `autoTrigger` so
- * it runs through the ordinary execute path — param dialogs, confirms and
+ * it OPENS through the ordinary execute path — param dialogs, confirms and
  * entitlement gates all still apply.
+ *
+ * ## The address opens, it never runs
+ *
+ * The list deep link follows the page-address rule (objectstack#40228): an
+ * address opens a dialog or a confirmation, never runs an action directly.
+ * The renderer that receives the `autoTrigger` decides, on the exact payload
+ * it would hand to `execute`, with `addressOpens` in `@object-ui/components`
+ * (over `asksBeforeRunning` from `@object-ui/core`; the param dialog counts
+ * only where a param collection handler can show it): an action with no
+ * params and no `confirmText` is not run, and the page stays as it is. Disabled,
+ * hidden and unknown actions open nothing either. This hook only decides
+ * which action is offered the request and when the name leaves the address.
  *
  * ## Why this is a hook and not two `window.location` reads (#5216)
  *
