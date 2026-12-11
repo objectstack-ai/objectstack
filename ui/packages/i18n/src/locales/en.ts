@@ -5266,6 +5266,7 @@ const en = {
     description: 'Please provide the required information to continue.',
     selectPlaceholder: 'Select {{label}}',
     requiredError: '{{label}} is required',
+    placementIncomplete: 'Pick {{label}} too: a placement needs a business unit and at least one position, or neither.',
     lookupPlaceholder: 'Record id for {{label}}',
     lookupHelpText: 'No reference object is configured for this parameter, so the record picker is unavailable. Enter a record id, or ask an administrator to fix the action parameter.',
     unresolvedParam: 'This parameter cannot be shown: the field it is backed by is missing from the object metadata, so the control it needs cannot be built. Ask an administrator to fix the action definition.',

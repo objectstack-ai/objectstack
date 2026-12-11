@@ -4261,6 +4261,7 @@ const ja = {
     description: "続行するために必要な情報を入力してください。",
     selectPlaceholder: "{{label}} を選択",
     requiredError: "{{label}} は必須です",
+    placementIncomplete: "{{label}}も選択してください。配置には事業部門と1つ以上の役職の両方が必要です（どちらも選ばない場合は不要）。",
     unresolvedParam: 'このパラメーターは表示できません。参照元のフィールドがオブジェクトのメタデータに存在しないため、必要なコントロールを生成できません。管理者にアクション定義の修正を依頼してください。',
     carryOverHint: 'そのまま引き継ぎ（読み取り専用）',
     preflight: {

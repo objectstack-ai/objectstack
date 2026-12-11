@@ -4258,6 +4258,7 @@ const ko = {
     description: "계속하려면 필요한 정보를 입력하세요.",
     selectPlaceholder: "{{label}} 선택",
     requiredError: "{{label}}은(는) 필수입니다",
+    placementIncomplete: "{{label}}도 선택하세요. 배치에는 사업부와 하나 이상의 직위가 모두 필요하며, 둘 다 비워 둘 수도 있습니다.",
     unresolvedParam: '이 매개변수는 표시할 수 없습니다. 기반이 되는 필드가 개체 메타데이터에 없어 필요한 컨트롤을 만들 수 없습니다. 관리자에게 작업 정의를 수정하도록 요청하세요.',
     carryOverHint: '그대로 전달됨(읽기 전용)',
     preflight: {

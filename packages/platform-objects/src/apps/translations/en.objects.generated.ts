@@ -177,6 +177,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
               member: "Member",
               external: "External"
             }
+          },
+          businessUnitId: {
+            label: "Business Unit",
+            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+          },
+          positions: {
+            label: "Positions",
+            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
           }
         }
       },
@@ -751,6 +759,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
               member: "Member",
               external: "External"
             }
+          },
+          businessUnitId: {
+            label: "Business Unit",
+            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+          },
+          positions: {
+            label: "Positions",
+            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
           }
         }
       },
@@ -863,6 +879,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
               member: "Member",
               external: "External"
             }
+          },
+          businessUnitId: {
+            label: "Business Unit",
+            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+          },
+          positions: {
+            label: "Positions",
+            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
           }
         }
       },
@@ -1035,6 +1059,14 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
               member: "Member",
               external: "External"
             }
+          },
+          businessUnitId: {
+            label: "Business Unit",
+            helpText: "Optional. The business unit the person joins when they accept. Pick it together with at least one position. Only units you may place people into are listed."
+          },
+          positions: {
+            label: "Positions",
+            helpText: "Optional. The positions the person holds when they accept. Pick them together with a business unit. Only positions you may assign are listed."
           }
         }
       },

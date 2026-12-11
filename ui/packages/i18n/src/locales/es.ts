@@ -4350,6 +4350,7 @@ const es = {
     description: "Ingrese la información requerida para continuar.",
     selectPlaceholder: "Seleccionar {{label}}",
     requiredError: "{{label}} es obligatorio",
+    placementIncomplete: "Elija también {{label}}: una ubicación necesita una unidad de negocio y al menos un puesto, o ninguno de los dos.",
     unresolvedParam: 'No se puede mostrar este parámetro: el campo en el que se basa no está en los metadatos del objeto, por lo que no se puede construir el control necesario. Pide a un administrador que corrija la definición de la acción.',
     carryOverHint: 'Se conserva sin cambios (solo lectura)',
     preflight: {
