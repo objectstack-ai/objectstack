@@ -94,6 +94,9 @@ cube door already refuses each one. So is a `derived` `sum` or `difference` that
 `ratio` or `product` is not judged. `os validate`, `os build`, `os lint` and a dataset save
 report `measure-record-mode-ungrouped-refused` and `measure-derived-unit-mixed-refused`.
 Add a dimension over the `unitField` and select it with the measure, for one row per unit.
+A measure along an `include` path is judged on the object the path reaches: a sum of
+`order.qty` needs a dimension over `order.unit_code`, and two quantities reached by
+different paths are two records, so their units are compared as different unit fields.
 
 ## See also
 

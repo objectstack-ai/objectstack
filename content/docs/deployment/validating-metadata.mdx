@@ -299,7 +299,9 @@ when the dataset declares no dimension over that code or unit field, because
 every query of it would add 100 USD to 100 EUR. Add the dimension and select it
 with the measure, or, for one total in the home currency, point the measure at
 the amount's home field (`currencyConfig.homeAmount.field`); an amount whose
-currency follows its parent takes the home field only. A `derived` `sum` or
+currency follows its parent takes the home field only. A measure along an `include`
+path is judged on the object the path reaches, so a sum of `order.amount` needs a
+dimension over `order.currency_code`. A `derived` `sum` or
 `difference` combining such a quantity with a measure in another unit is
 refused under `measure-derived-unit-mixed-refused`. The analytics service
 refuses the same dataset with `400 DATASET_INVALID`, the whole dataset at once.

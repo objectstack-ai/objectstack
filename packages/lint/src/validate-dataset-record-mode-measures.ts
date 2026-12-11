@@ -10,13 +10,21 @@
  *
  * ## `measure-record-mode-ungrouped-refused`
  *
- * A dataset measure `sum` / `avg` / `min` / `max` over a bare field of the
- * dataset's object that is
+ * A dataset measure `sum` / `avg` / `min` / `max` over a field of the
+ * dataset's object, or over a relationship path along its `include`
+ * (`order.amount`), that is
  *
- * - a `currencyConfig.currencyMode: 'record'` amount, when the dataset declares
- *   no dimension whose `field` is the amount's `currencyField`; or
- * - a `unitConfig.unitMode: 'record'` quantity (on a `number`), when the
- *   dataset declares no dimension whose `field` is the quantity's `unitField`.
+ * - a `currencyConfig.currencyMode: 'record'` amount, when no dimension the
+ *   dataset declares groups by the amount's `currencyField` on the object that
+ *   declares the amount; or
+ * - a `unitConfig.unitMode: 'record'` quantity (on a `number`), when no
+ *   dimension groups by the quantity's `unitField` on that object.
+ *
+ * "Groups by" is the cube doors' test, as the compile leg asks it: a
+ * dimension whose path resolves to the same object and column
+ * (`order.currency_code` for `order.amount`). Paths are walked by
+ * {@link resolveFieldPath} over the served graph, the hop the analytics
+ * resolver takes (a lookup's `reference`).
  *
  * Every query of such a measure must group by the code or unit field, and a
  * query can only group by a dimension the dataset declares, so the measure can
@@ -31,20 +39,25 @@
  * unit, or a value that declares no unit). A `ratio` or `product`, a `count`
  * operand and an operand this rule cannot resolve are not judged. A derived
  * `sum` / `difference` operand resolves to its own operands' common unit
- * field, so a derived measure built on one is judged at the next level.
+ * field, so a derived measure built on one is judged at the next level. A
+ * record unit is keyed by path and unit field (`order.unit_code`).
  *
  * ## Skips — the compile leg's "cannot answer, do not block"
  *
  * - A dataset whose `object` this stack does not define.
- * - A measure over a dotted path: the compile leg answers for the base object
- *   only, and this leg keeps its accept set, never a wider one.
+ * - A measure over a path the dataset's `include` does not declare (the
+ *   compile refuses it first, `dataset-field-undeclared`'s ground), or one the
+ *   graph cannot walk.
+ * - A dataset any of whose dimensions the graph cannot resolve: that
+ *   dimension might be the grouping, so nothing is refused on a guess (an
+ *   amount whose code follows its parent excepted: no dimension groups it).
  * - A field the object does not declare (`dataset-field-unknown`'s finding),
  *   or one that two packages' extensions tie on (registration order decides).
  *
  * ⛔ The verdicts are the compile leg's, in its words: change one, change both.
  */
 
-import { objectsAsServed, recordsOf } from './object-graph.js';
+import { indexServedObjectGraph, joinablePrefixes, objectsAsServed, recordsOf, resolveFieldPath } from './object-graph.js';
 
 /** Stable diagnostic id for a raw record-mode measure no declared dimension can group. */
 export const MEASURE_RECORD_MODE_UNGROUPED_REFUSED = 'measure-record-mode-ungrouped-refused';
@@ -128,37 +141,59 @@ export function validateDatasetRecordModeMeasures(stack: unknown): DatasetRecord
   const datasets = recordsOf(stack.datasets);
   if (datasets.length === 0) return findings;
   const index = fieldIndex(stack);
+  const graph = indexServedObjectGraph(stack, { tied: 'drop' });
 
   datasets.forEach((ds, di) => {
     const object = strName(ds.object);
-    const fields = object ? index.get(object) : undefined;
-    if (!object || !fields) return;
+    if (!object || !index.get(object)) return;
     const dsName = strName(ds.name) ?? `#${di}`;
-    const grouped = new Set(recordsOf(ds.dimensions).flatMap((d) => strName(d.field) ?? []));
+    const joinable = joinablePrefixes(ds.include);
+
+    /** The object and column a member's `field` reads, or `undefined` when the path is undeclared or unwalkable. */
+    const columnOf = (field: string): { object: string; column: string; prefix: string } | undefined => {
+      const dot = field.lastIndexOf('.');
+      if (dot >= 0 && !joinable.has(field.slice(0, dot))) return undefined;
+      const verdict = resolveFieldPath(graph, object, field);
+      return verdict?.kind === 'ok'
+        ? { object: verdict.object, column: verdict.field, prefix: dot >= 0 ? field.slice(0, dot + 1) : '' }
+        : undefined;
+    };
+    const dimensionColumns = recordsOf(ds.dimensions).flatMap((d) => {
+      const field = strName(d.field);
+      return field ? [columnOf(field)] : [];
+    });
+    /** A dimension the graph cannot place might be the grouping: refuse nothing on a guess. */
+    const groupingKnown = dimensionColumns.every((c) => c !== undefined);
+    const groups = (on: string, column: string): boolean =>
+      dimensionColumns.some((c) => c?.object === on && c.column === column);
     const measures = recordsOf(ds.measures);
 
-    /** The bare declared field a raw value aggregate reads, with its record modes. */
-    const rawField = (m: AnyRec): { field: string; modes: RecordModes } | undefined => {
+    /** The declared column a raw value aggregate reads, with its record modes. */
+    const rawField = (m: AnyRec): { field: string; object: string; column: string; prefix: string; modes: RecordModes } | undefined => {
       if (m.derived !== undefined || m.duration !== undefined) return undefined;
       const field = strName(m.field);
       const aggregate = strName(m.aggregate);
-      if (!field || field.includes('.') || !aggregate || !VALUE_AGGREGATES.has(aggregate)) return undefined;
-      const modes = fields.get(field);
-      return modes ? { field, modes } : undefined;
+      if (!field || !aggregate || !VALUE_AGGREGATES.has(aggregate)) return undefined;
+      const target = columnOf(field);
+      const modes = target ? index.get(target.object)?.get(target.column) : undefined;
+      return target && modes ? { field, ...target, modes } : undefined;
     };
 
     // ── measure-record-mode-ungrouped-refused ──
     measures.forEach((m, k) => {
       const raw = rawField(m);
       if (!raw) return;
-      const { field, modes } = raw;
+      const { field, object: on, column, prefix, modes } = raw;
+      // A parent's code is refused whatever the dimensions are; every other verdict needs them all placed.
+      if (!groupingKnown && !modes.codeField?.includes('.')) return;
       const aggregate = strName(m.aggregate);
       const site = { where: `dataset "${dsName}" › measure "${strName(m.name) ?? `#${k}`}"`, path: `datasets[${di}].measures[${k}].field` };
       const { codeField, homeField, unitField } = modes;
-      if (codeField !== undefined && (codeField.includes('.') || !grouped.has(codeField))) {
+      if (codeField !== undefined && (codeField.includes('.') || !groups(on, codeField))) {
+        const codePath = `${prefix}${codeField}`;
         const homeHint = homeField !== undefined
-          ? `point the measure at "${homeField}", the home-currency amount of "${field}", for one total in the home currency`
-          : `for one total in the home currency, declare \`currencyConfig.homeAmount\` on "${field}" and point the measure at its home field`;
+          ? `point the measure at "${prefix}${homeField}", the home-currency amount of "${field}", for one total in the home currency`
+          : `for one total in the home currency, declare \`currencyConfig.homeAmount\` on "${column}" of object "${on}" and point the measure at its home field`;
         findings.push({
           severity: 'error',
           rule: MEASURE_RECORD_MODE_UNGROUPED_REFUSED,
@@ -167,24 +202,25 @@ export function validateDatasetRecordModeMeasures(stack: unknown): DatasetRecord
             ? `takes the ${aggregate} of "${field}", a record-currency amount whose currency is its parent's "${codeField}", `
               + 'which no dimension makes one currency, so every query of this measure is refused (400 DATASET_INVALID)'
             : `takes the ${aggregate} of "${field}", a record-currency amount whose currency is each record's "${codeField}", `
-              + `and the dataset declares no dimension over "${codeField}", so every query of this measure is refused `
+              + `and the dataset declares no dimension over "${codePath}", so every query of this measure is refused `
               + '(400 DATASET_INVALID)',
           hint: codeField.includes('.')
             ? `${homeHint.charAt(0).toUpperCase()}${homeHint.slice(1)}.`
-            : `Add a dimension over "${codeField}" for one row per currency, or ${homeHint}.`,
+            : `Add a dimension over "${codePath}" for one row per currency, or ${homeHint}.`,
         });
         return;
       }
-      if (unitField !== undefined && !grouped.has(unitField)) {
+      if (unitField !== undefined && !groups(on, unitField)) {
+        const unitPath = `${prefix}${unitField}`;
         findings.push({
           severity: 'error',
           rule: MEASURE_RECORD_MODE_UNGROUPED_REFUSED,
           ...site,
           message:
             `takes the ${aggregate} of "${field}", a quantity whose unit is each record's "${unitField}" `
-            + `(unitMode: 'record'), and the dataset declares no dimension over "${unitField}", so every query of `
+            + `(unitMode: 'record'), and the dataset declares no dimension over "${unitPath}", so every query of `
             + 'this measure is refused (400 DATASET_INVALID)',
-          hint: `Add a dimension over "${unitField}" to the dataset, for one row per unit.`,
+          hint: `Add a dimension over "${unitPath}" to the dataset, for one row per unit.`,
         });
       }
     });
@@ -216,7 +252,11 @@ export function validateDatasetRecordModeMeasures(stack: unknown): DatasetRecord
         }
       } else {
         const raw = rawField(m);
-        if (raw) r = raw.modes.unitField !== undefined ? { kind: 'record', unitField: raw.modes.unitField } : { kind: 'none' };
+        if (raw) {
+          r = raw.modes.unitField !== undefined
+            ? { kind: 'record', unitField: `${raw.prefix}${raw.modes.unitField}` }
+            : { kind: 'none' };
+        }
       }
       resolving.delete(name);
       memo.set(name, r);

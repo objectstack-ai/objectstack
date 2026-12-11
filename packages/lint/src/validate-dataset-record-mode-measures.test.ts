@@ -48,7 +48,24 @@ const OBJECTS = [
       plain: { type: 'number' },
     },
   },
-  { name: 'acme_order', label: 'Order', sharingModel: 'private', fields: { currency_code: { type: 'text' } } },
+  {
+    name: 'acme_order',
+    label: 'Order',
+    sharingModel: 'private',
+    fields: {
+      currency_code: { type: 'text' },
+      unit_code: { type: 'text' },
+      account: { type: 'lookup', reference: 'acme_account' },
+      amount: {
+        type: 'currency',
+        currencyConfig: { currencyMode: 'record', currencyField: 'currency_code', homeAmount: { field: 'amount_home', rateDate: 'unit_code' } },
+      },
+      account_amount: { type: 'currency', currencyConfig: { currencyMode: 'record', currencyField: 'account.currency_code' } },
+      amount_home: { type: 'currency' },
+      qty: { type: 'number', unitConfig: { unitMode: 'record', unitField: 'unit_code' } },
+    },
+  },
+  { name: 'acme_account', label: 'Account', sharingModel: 'private', fields: { currency_code: { type: 'text' } } },
 ];
 
 const dim = (field: string) => ({ name: field, field, type: 'string' });
@@ -110,7 +127,7 @@ describe('measure-record-mode-ungrouped-refused', () => {
     ))).toEqual([]);
   });
 
-  it('CONTROL: a count, a count_distinct, a home amount, a fixed-unit or plain number, a dotted path and an undeclared field are silent', () => {
+  it('CONTROL: a count, a count_distinct, a home amount, a fixed-unit or plain number and an undeclared field are silent', () => {
     expect(validateDatasetRecordModeMeasures({
       ...stackOf([
         { name: 'lines', aggregate: 'count' },
@@ -127,6 +144,79 @@ describe('measure-record-mode-ungrouped-refused', () => {
   it('CONTROL: a dataset over an object this stack does not define is not judged', () => {
     const stack = stackOf([{ name: 'total', aggregate: 'sum', field: 'amount' }]);
     expect(validateDatasetRecordModeMeasures({ ...stack, datasets: [{ ...stack.datasets[0], object: 'elsewhere' }] })).toEqual([]);
+  });
+});
+
+describe('along a relationship path (`order.amount`, `order.qty`)', () => {
+  const along = (measures: unknown[], dimensions: unknown[] = [dim('region')], include: string[] = ['order']) => ({
+    name: 'record_mode_probe',
+    objects: OBJECTS,
+    datasets: [{ ...datasetOf(measures, dimensions), include }],
+  });
+
+  it.each(['sum', 'avg', 'min', 'max'])('a %s over a joined record-currency amount with no dimension over its code names both fixes on the path', (aggregate) => {
+    const [f, ...rest] = findings(along([{ name: 'order_total', aggregate, field: 'order.amount' }]), MEASURE_RECORD_MODE_UNGROUPED_REFUSED);
+    expect(rest).toEqual([]);
+    expect(f).toMatchObject({ severity: 'error', path: 'datasets[0].measures[0].field' });
+    expect(f!.message).toContain(`takes the ${aggregate} of "order.amount"`);
+    expect(f!.message).toContain('no dimension over "order.currency_code"');
+    expect(f!.hint).toContain('Add a dimension over "order.currency_code"');
+    expect(f!.hint).toContain('point the measure at "order.amount_home"');
+  });
+
+  it('a joined record-unit quantity with no dimension over its unit names the path', () => {
+    const [f] = findings(along([{ name: 'order_qty', aggregate: 'sum', field: 'order.qty' }]), MEASURE_RECORD_MODE_UNGROUPED_REFUSED);
+    expect(f!.hint).toContain('Add a dimension over "order.unit_code"');
+  });
+
+  it("a dimension over the base object's code does not group a joined amount", () => {
+    const [f] = findings(along([{ name: 'order_total', aggregate: 'sum', field: 'order.amount' }], [dim('currency_code')]), MEASURE_RECORD_MODE_UNGROUPED_REFUSED);
+    expect(f!.message).toContain('no dimension over "order.currency_code"');
+  });
+
+  it('a joined amount whose code follows its own parent is refused whatever the dataset declares', () => {
+    const [f] = findings(
+      along([{ name: 'order_total', aggregate: 'sum', field: 'order.account_amount' }], [dim('order.currency_code')], ['order.account']),
+      MEASURE_RECORD_MODE_UNGROUPED_REFUSED,
+    );
+    expect(f!.message).toContain('its parent\'s "account.currency_code"');
+    expect(f!.hint).not.toContain('Add a dimension');
+  });
+
+  it('a derived sum of a joined quantity and a base quantity is refused: two records, two units', () => {
+    const [f] = findings(along(
+      [
+        { name: 'order_qty', aggregate: 'sum', field: 'order.qty' },
+        { name: 'line_qty', aggregate: 'sum', field: 'qty' },
+        { name: 'both', derived: { op: 'sum', of: ['order_qty', 'line_qty'] } },
+      ],
+      [dim('order.unit_code'), dim('unit_code')],
+    ), MEASURE_DERIVED_UNIT_MIXED_REFUSED);
+    expect(f).toMatchObject({ path: 'datasets[0].measures[2].derived' });
+    expect(f!.message).toContain('each record\'s "order.unit_code"');
+    expect(f!.message).toContain('each record\'s "unit_code"');
+  });
+
+  it('CONTROL: grouped by the joined code and unit, the home amount, a count and a same-path derived sum are silent', () => {
+    expect(validateDatasetRecordModeMeasures(along(
+      [
+        { name: 'order_total', aggregate: 'sum', field: 'order.amount' },
+        { name: 'order_qty', aggregate: 'sum', field: 'order.qty' },
+        { name: 'order_qty_max', aggregate: 'max', field: 'order.qty' },
+        { name: 'order_home', aggregate: 'sum', field: 'order.amount_home' },
+        { name: 'order_count', aggregate: 'count_distinct', field: 'order.amount' },
+        { name: 'qty_twice', derived: { op: 'sum', of: ['order_qty', 'order_qty_max'] } },
+      ],
+      [dim('order.currency_code'), dim('order.unit_code'), dim('region')],
+    ))).toEqual([]);
+  });
+
+  it('CONTROL: a path the dataset does not include is not judged here (the compile refuses it first)', () => {
+    expect(validateDatasetRecordModeMeasures(along([{ name: 'order_total', aggregate: 'sum', field: 'order.amount' }], [dim('region')], []))).toEqual([]);
+  });
+
+  it('CONTROL: a dimension the graph cannot place stands the rule down', () => {
+    expect(validateDatasetRecordModeMeasures(along([{ name: 'order_total', aggregate: 'sum', field: 'order.amount' }], [dim('order.no_such_field')]))).toEqual([]);
   });
 });
 

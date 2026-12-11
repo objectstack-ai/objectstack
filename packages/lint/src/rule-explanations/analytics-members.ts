@@ -152,7 +152,8 @@ export const MEASURE_RECORD_MODE_UNGROUPED_REFUSED_EXPLANATION: RuleExplanation 
       'parent\'s column, so only the home field gives one total.',
     'The dataset compile refuses the same dataset with `400 DATASET_INVALID`, and then the whole dataset, its ' +
       'other measures included, stops answering. This rule makes the same refusal where the author is standing. ' +
-      'A measure over a dotted path is not judged here or at compile; the query door still refuses it ungrouped.',
+      'A measure along an `include` path is judged on the object the path reaches: a sum of `order.amount` needs ' +
+      'a dimension over `order.currency_code`, and a dimension over the base object\'s own code does not group it.',
   ],
 };
 

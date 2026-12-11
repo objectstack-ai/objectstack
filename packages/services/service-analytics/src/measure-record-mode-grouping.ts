@@ -16,13 +16,21 @@
  *
  * ## Guard A — a raw measure no selection can serve
  *
- * A `sum` / `avg` / `min` / `max` measure over a bare field of the dataset's
- * object that is
+ * A `sum` / `avg` / `min` / `max` measure over a field of the dataset's
+ * object, or over a relationship path (`order.amount`) along a declared
+ * `include`, that is
  *
- * - a `currencyMode: 'record'` amount, when the dataset declares no dimension
- *   whose `field` is the amount's code field; or
- * - a `unitMode: 'record'` quantity, when the dataset declares no dimension
- *   whose `field` is the quantity's unit field.
+ * - a `currencyMode: 'record'` amount, when no dimension the dataset declares
+ *   groups by the amount's code field on the object that declares the amount;
+ *   or
+ * - a `unitMode: 'record'` quantity, when no dimension groups by the
+ *   quantity's unit field on that object.
+ *
+ * "Groups by" is the cube doors' own test: a dimension whose column resolves
+ * to the same object and the same column (`order.currency_code` for
+ * `order.amount`; `currency_code` for a base `amount`). Each path is resolved
+ * to its object by the compile's own hop walk over `include`
+ * ({@link ObjectOfPath}).
  *
  * Every selection of such a measure needs that grouping (the cube doors), and
  * a selection can only group by a dimension the dataset declares, so the
@@ -46,15 +54,17 @@
  * `sum` / `avg` / `min` / `max` over a field the hook answers for resolves to
  * its record unit field, or to "no record unit"; a derived `sum` /
  * `difference` resolves to its operands' common record unit field, or to
- * "no record unit" when none of them has one. `count`, `count_distinct`, a
- * duration, a `ratio`, a `product`, a dotted field and a field the hook cannot
- * answer for resolve to nothing and are not compared.
+ * "no record unit" when none of them has one. A record unit is keyed by the
+ * relationship path and the unit field (`order.unit_code`): two paths reach
+ * two different records, whose units may differ. `count`, `count_distinct`, a
+ * duration, a `ratio`, a `product` and a field the hook cannot answer for
+ * resolve to nothing and are not compared.
  *
  * ## Not judged ("cannot answer, do not block")
  *
  * - No hook (a host with no `sourceFieldMeta`), or a field it cannot resolve.
- * - A relationship-path measure field (`account.amount`): the hooks answer for
- *   the base object only, as for the currency guards.
+ * - A relationship-path field whose path the compile did not resolve to an
+ *   object (no {@link ObjectOfPath} answer).
  * - A duration measure, which counts time.
  */
 
@@ -76,10 +86,37 @@ export interface DeclaredRecordUnit {
 type DeclaredCurrencyOf = ((objectName: string, field: string) => DeclaredCurrency | undefined) | undefined;
 type DeclaredRecordUnitOf = ((objectName: string, field: string) => DeclaredRecordUnit | undefined) | undefined;
 
-/** The bare field of the base object a raw amount aggregate reads, or `undefined` when it is not one. */
-const rawAggregateField = (m: DatasetMeasure): string | undefined =>
-  !m.derived && !m.duration && m.field && !m.field.includes('.') && AMOUNT_AGGREGATES.has(m.aggregate ?? '')
-    ? m.field
+/**
+ * The object a declared relationship PATH (`order`, `order.account`) reaches,
+ * as the compile's hop walk over `include` resolved it; `undefined` when it
+ * did not resolve one. The base object is the empty path.
+ */
+export type ObjectOfPath = (path: string) => string | undefined;
+
+/** A column a dataset member reads: the object that declares it, the column, and the path prefix it was written with. */
+interface MemberColumn {
+  readonly object: string;
+  readonly column: string;
+  /** `''` for a base column, `'order.'` for `order.amount`. */
+  readonly prefix: string;
+}
+
+/** Locate a member's `field` on the object it lives on, or `undefined` when its path did not resolve. */
+function columnOf(dataset: Dataset, field: string, objectOfPath: ObjectOfPath | undefined): MemberColumn | undefined {
+  const dot = field.lastIndexOf('.');
+  if (dot < 0) return { object: dataset.object, column: field, prefix: '' };
+  const object = objectOfPath?.(field.slice(0, dot));
+  return object ? { object, column: field.slice(dot + 1), prefix: field.slice(0, dot + 1) } : undefined;
+}
+
+/** The column a raw amount aggregate reads, or `undefined` when the measure is not one or its path did not resolve. */
+const rawAggregateColumn = (
+  dataset: Dataset,
+  m: DatasetMeasure,
+  objectOfPath: ObjectOfPath | undefined,
+): MemberColumn | undefined =>
+  !m.derived && !m.duration && m.field && AMOUNT_AGGREGATES.has(m.aggregate ?? '')
+    ? columnOf(dataset, m.field, objectOfPath)
     : undefined;
 
 /**
@@ -90,45 +127,56 @@ export function assertRecordModeMeasuresGroupable(
   dataset: Dataset,
   declaredCurrency: DeclaredCurrencyOf,
   declaredRecordUnit: DeclaredRecordUnitOf,
+  objectOfPath?: ObjectOfPath,
 ): void {
-  const grouped = new Set(dataset.dimensions.map((d) => d.field));
+  const grouped = new Set(
+    dataset.dimensions.flatMap((d) => {
+      const c = columnOf(dataset, d.field, objectOfPath);
+      return c ? [`${c.object}\u0000${c.column}`] : [];
+    }),
+  );
+  const groups = (object: string, column: string): boolean => grouped.has(`${object}\u0000${column}`);
   for (const m of dataset.measures) {
-    const field = rawAggregateField(m);
-    if (!field) continue;
+    const target = rawAggregateColumn(dataset, m, objectOfPath);
+    if (!target) continue;
+    const { object, column, prefix } = target;
+    const field = `${prefix}${column}`;
 
-    const currency = declaredCurrency?.(dataset.object, field);
+    const currency = declaredCurrency?.(object, column);
     const codeField = currency?.currencyField;
-    if (codeField !== undefined && (codeField.includes('.') || !grouped.has(codeField))) {
+    if (codeField !== undefined && (codeField.includes('.') || !groups(object, codeField))) {
       const home = currency?.homeAmountField;
+      const codePath = `${prefix}${codeField}`;
       const homeRemedy = home !== undefined
-        ? `point the measure at "${home}", the home-currency amount object "${dataset.object}" declares for `
-          + `"${field}" (\`homeAmount.field\`), for one total in the home currency`
+        ? `point the measure at "${prefix}${home}", the home-currency amount object "${object}" declares for `
+          + `"${column}" (\`homeAmount.field\`), for one total in the home currency`
         : `for one total in the home currency, point the measure at the home field of "${field}" (the field its `
-          + `\`currencyConfig.homeAmount.field\` names on object "${dataset.object}"; declare \`homeAmount\` there `
+          + `\`currencyConfig.homeAmount.field\` names on object "${object}"; declare \`homeAmount\` there `
           + 'first if it has none)';
       const head = `[dataset-compiler] dataset "${dataset.name}" measure "${m.name}" takes the ${m.aggregate} of `
-        + `field "${field}", a record-currency amount of object "${dataset.object}" whose currency is `;
+        + `field "${field}", a record-currency amount of object "${object}" whose currency is `;
       throw datasetInvalidError(
         codeField.includes('.')
           ? `${head}its parent's "${codeField}" (a \`MASTER_DETAIL.CODE\` pointer). No dimension makes it one `
-            + `currency: a dimension over "${codeField}" groups by the parent's column, not by a code this record `
+            + `currency: a dimension over "${codePath}" groups by the parent's column, not by a code this record `
             + `stores, so every query of this measure would combine amounts in different currencies and is `
             + `refused. Instead, ${homeRemedy}.`
-          : `${head}each record's "${codeField}", and the dataset declares no dimension over "${codeField}", so `
+          : `${head}each record's "${codeField}", and the dataset declares no dimension over "${codePath}", so `
             + 'every query of this measure would combine amounts in different currencies and is refused. Either '
-            + `${homeRemedy}; or add a dimension over "${codeField}" to the dataset, and select it with the `
+            + `${homeRemedy}; or add a dimension over "${codePath}" to the dataset, and select it with the `
             + 'measure for one row per currency.',
       );
     }
 
-    const unitField = declaredRecordUnit?.(dataset.object, field)?.unitField;
-    if (unitField !== undefined && !grouped.has(unitField)) {
+    const unitField = declaredRecordUnit?.(object, column)?.unitField;
+    if (unitField !== undefined && !groups(object, unitField)) {
+      const unitPath = `${prefix}${unitField}`;
       throw datasetInvalidError(
         `[dataset-compiler] dataset "${dataset.name}" measure "${m.name}" takes the ${m.aggregate} of field `
-        + `"${field}", a quantity of object "${dataset.object}" whose unit is each record's "${unitField}" `
-        + `(unitMode: 'record'), and the dataset declares no dimension over "${unitField}", so every query of `
+        + `"${field}", a quantity of object "${object}" whose unit is each record's "${unitField}" `
+        + `(unitMode: 'record'), and the dataset declares no dimension over "${unitPath}", so every query of `
         + 'this measure would combine quantities in different units (10 KGM and 10 LBR summed to 20) and is '
-        + `refused. Add a dimension over "${unitField}" to the dataset, and select it with the measure for one `
+        + `refused. Add a dimension over "${unitPath}" to the dataset, and select it with the measure for one `
         + 'row per unit.',
       );
     }
@@ -146,7 +194,11 @@ const unitWords = (r: ResolvedUnit): string =>
  * Guard B (module header): refuse the first derived `sum` / `difference` that
  * combines a record-unit quantity with a measure not in that unit field.
  */
-export function assertDerivedMeasureUnitsCoherent(dataset: Dataset, declaredRecordUnit: DeclaredRecordUnitOf): void {
+export function assertDerivedMeasureUnitsCoherent(
+  dataset: Dataset,
+  declaredRecordUnit: DeclaredRecordUnitOf,
+  objectOfPath?: ObjectOfPath,
+): void {
   if (!declaredRecordUnit) return;
   const byName = new Map(dataset.measures.map((m) => [m.name, m]));
   const memo = new Map<string, ResolvedUnit | undefined>();
@@ -175,9 +227,13 @@ export function assertDerivedMeasureUnitsCoherent(dataset: Dataset, declaredReco
         }
       }
     } else {
-      const field = rawAggregateField(m);
-      const declared = field ? declaredRecordUnit(dataset.object, field) : undefined;
-      if (declared) r = declared.unitField !== undefined ? { kind: 'record', unitField: declared.unitField } : { kind: 'none' };
+      const target = rawAggregateColumn(dataset, m, objectOfPath);
+      const declared = target ? declaredRecordUnit(target.object, target.column) : undefined;
+      if (target && declared) {
+        r = declared.unitField !== undefined
+          ? { kind: 'record', unitField: `${target.prefix}${declared.unitField}` }
+          : { kind: 'none' };
+      }
     }
     resolving.delete(m.name);
     memo.set(m.name, r);

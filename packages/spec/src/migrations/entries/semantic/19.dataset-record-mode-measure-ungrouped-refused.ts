@@ -12,11 +12,12 @@ import type { SemanticMigration } from '../../types.js';
 export const entry: SemanticMigration = {
   id: 'dataset-record-mode-measure-ungrouped-refused',
   surface:
-    'datasets[].measures[]: a `sum` / `avg` / `min` / `max` over a bare field of the dataset\'s object '
-    + 'declared `currencyConfig: { currencyMode: \'record\', currencyField }` when the dataset declares no '
-    + 'dimension whose `field` is that `currencyField` (and always when `currencyField` is a path to the '
-    + 'parent\'s code), or declared `unitConfig: { unitMode: \'record\', unitField }` when it declares no '
-    + 'dimension over that `unitField`; and a `derived` `sum` / `difference` combining such a quantity with a '
+    'datasets[].measures[]: a `sum` / `avg` / `min` / `max` over a field of the dataset\'s object, or along a '
+    + 'relationship path it `include`s (`order.amount`), declared `currencyConfig: { currencyMode: \'record\', '
+    + 'currencyField }` when no declared dimension groups by that `currencyField` on the object that declares the '
+    + 'amount (`order.currency_code` for `order.amount`; and always when `currencyField` is a path to the '
+    + 'parent\'s code), or declared `unitConfig: { unitMode: \'record\', unitField }` when no declared dimension '
+    + 'groups by that `unitField` on its object; and a `derived` `sum` / `difference` combining such a quantity with a '
     + 'measure in another unit field, a `fixed` unit or no unit. Rule ids `measure-record-mode-ungrouped-refused` '
     + 'and `measure-derived-unit-mixed-refused`',
   replacement:
@@ -46,6 +47,7 @@ export const entry: SemanticMigration = {
     + '`os validate` at `datasets[0].measures[0].field` and its save answers 422; `queryDataset` answers '
     + '`400 DATASET_INVALID` naming the measure, `currency_code` and the home field. With a dimension over '
     + '`currency_code` added, or the measure pointed at the home field, all three pass. A `count`, a `fixed`-unit '
-    + 'or plain number, and a measure over a dotted path are unchanged',
+    + 'quantity and a plain number are unchanged. Along an `include` path the same holds with the path written in: a sum of '
+    + '`order.amount` needs a dimension over `order.currency_code`, or the measure over `order.amount_home`',
   relevantWhen: { kind: 'stack-declares', keys: ['datasets'] },
 };

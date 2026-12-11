@@ -816,6 +816,10 @@ export function compileDataset(
     return typeof resolved === 'string' ? { object: resolved, table: resolved } : resolved;
   };
   const joins: Record<string, CubeJoin> = {};
+  // The object each declared relationship PATH reaches, for the record-mode
+  // measure guards (`measure-record-mode-grouping.ts`), which judge a dotted
+  // measure on the object that declares its column.
+  const objectOfPath = new Map<string, string>([['', dataset.object]]);
   for (const path of include) {
     const segments = path.split('.');
     if (segments.length > MAX_JOIN_HOPS) {
@@ -849,6 +853,7 @@ export function compileDataset(
         joins[alias] = { name: target.table };
       }
       fromObject = target.object;
+      objectOfPath.set(prefix, target.object);
     }
   }
 
@@ -963,8 +968,9 @@ export function compileDataset(
   // [ADR-0144 "At build", ADR-0158 U7 R1] …and a raw measure over a record-mode
   // amount or quantity that no declared dimension can group, and a derived sum
   // across units: declared aggregates are judged where they are declared.
-  assertRecordModeMeasuresGroupable(dataset, options?.declaredCurrency, options?.declaredRecordUnit);
-  assertDerivedMeasureUnitsCoherent(dataset, options?.declaredRecordUnit);
+  const pathObject = (path: string): string | undefined => objectOfPath.get(path);
+  assertRecordModeMeasuresGroupable(dataset, options?.declaredCurrency, options?.declaredRecordUnit, pathObject);
+  assertDerivedMeasureUnitsCoherent(dataset, options?.declaredRecordUnit, pathObject);
 
   const cube: Cube = {
     name: dataset.name,
