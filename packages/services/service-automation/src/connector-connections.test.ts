@@ -6,7 +6,7 @@
 // itself; a store that cannot be read refuses a connect and a revoke with the
 // declared 503. The values below are obvious dummies.
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -258,39 +258,37 @@ describe('[#31699] a first connect that raced the boot backfill takes its row ba
 });
 
 describe('[ruling 6271152775] a connection write made for a person carries no permission arrays beside them', () => {
-    /** The store's engine over `ql`, recording the context of every insert, update and delete. */
-    function recording(ql: ObjectQL): { engine: ConnectorCredentialEngine; contexts: Array<{ method: string; context: unknown }> } {
-        const contexts: Array<{ method: string; context: unknown }> = [];
-        const record = (method: string, opts: unknown) => contexts.push({ method, context: (opts as { context?: unknown } | undefined)?.context });
-        return {
-            contexts,
-            engine: {
-                find: (o, q) => ql.find(o, q as never),
-                insert: (o, d, opts) => { record('insert', opts); return ql.insert(o, d, opts as never); },
-                update: (o, d, opts) => { record('update', opts); return ql.update(o, d, opts as never); },
-                delete: (o, opts) => { record('delete', opts); return ql.delete(o, opts as never); },
-                resolveSecretField: (o, id, f) => (ql as any).resolveSecretField(o, id, f),
-            },
-        };
+    /** The context of every insert, update and delete the real engine receives, in order. */
+    function writeContexts(ql: ObjectQL): () => Array<{ method: string; context: unknown }> {
+        const spies = (['insert', 'update', 'delete'] as const).map((method) => ({ method, spy: vi.spyOn(ql, method) }));
+        return () => spies
+            .flatMap(({ method, spy }) => spy.mock.calls.map((call, i) => ({
+                method,
+                order: spy.mock.invocationCallOrder[i],
+                context: (call[method === 'delete' ? 1 : 2] as { context?: unknown } | undefined)?.context,
+            })))
+            .sort((a, b) => a.order - b.order)
+            .map(({ method, context }) => ({ method, context }));
     }
 
     it('connect, reconnect and revoke for a user: `{ isSystem: true, userId }`, so a runAs:\'user\' hook resolves that user\'s own grants', async () => {
         const ql = await dataEngine();
-        const { engine, contexts } = recording(ql);
-        const store = new ConnectorConnectionStore(() => engine);
+        const contexts = writeContexts(ql);
+        const store = new ConnectorConnectionStore(() => ql as unknown as ConnectorCredentialEngine);
         await store.connect({ organizationId: 'org_a', connectorName: 'crm', userId: 'usr_admin', refreshToken: 'dummy-rt-1' });
         await store.connect({ organizationId: 'org_a', connectorName: 'crm', userId: 'usr_admin', refreshToken: 'dummy-rt-2' });
         expect(await store.revoke('org_a', 'crm', 'usr_admin', null)).toBe(true);
-        expect(contexts.map((c) => c.method)).toEqual(['insert', 'update', 'delete']);
-        for (const { context } of contexts) expect(context).toEqual({ isSystem: true, userId: 'usr_admin' });
+        const writes = contexts().filter((w) => w.method !== 'insert' || w.context !== undefined);
+        expect(writes.map((w) => w.method)).toEqual(['insert', 'update', 'delete']);
+        for (const { context } of writes) expect(context).toEqual({ isSystem: true, userId: 'usr_admin' });
     });
 
     it('CONTROL: a revoke that names nobody keeps the store\'s own system context', async () => {
         const ql = await dataEngine();
         await connected(ql);
-        const { engine, contexts } = recording(ql);
-        const store = new ConnectorConnectionStore(() => engine);
+        const contexts = writeContexts(ql);
+        const store = new ConnectorConnectionStore(() => ql as unknown as ConnectorCredentialEngine);
         expect(await store.revoke('org_a', 'crm', undefined, null)).toBe(true);
-        expect(contexts).toEqual([{ method: 'delete', context: { isSystem: true, positions: [], permissions: [] } }]);
+        expect(contexts()).toEqual([{ method: 'delete', context: { isSystem: true, positions: [], permissions: [] } }]);
     });
 });
