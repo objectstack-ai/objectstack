@@ -3442,6 +3442,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/objectql/src/package-uninstall-lent-envelope-heal.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/objectql/src/plugin-governance-scoped-metadata.test.ts",
       "verb": "findOne",
       "pinned": 1
