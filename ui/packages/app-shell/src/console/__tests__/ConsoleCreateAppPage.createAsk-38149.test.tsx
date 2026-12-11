@@ -17,6 +17,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // The source under test reaches `celAuthoring`'s dynamic `@objectstack/lint`
 // import; its first load is paid here, at collection (`check:test-source-alias`).
 import '@objectstack/lint';
+// It also reaches `ToolBindingFields`' dynamic `@objectstack/metadata-core` import:
+// paid here, at collection, never inside a test's clock.
+import '@objectstack/metadata-core';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MetadataClient } from '@object-ui/data-objectstack';
 

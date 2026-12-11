@@ -45,6 +45,8 @@ import '@objectstack/lint';
 // It also reaches `import('@object-ui/plugin-detail')` (the command palette's lazy
 // detail surfaces): paid here, at collection, never inside a test's clock.
 import '@object-ui/plugin-detail';
+// And `ToolBindingFields`' lazy `@objectstack/metadata-core` load: same reason.
+import '@objectstack/metadata-core';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 await loadStudioCatalogue('zh');
 
