@@ -34,9 +34,9 @@ export const entry: SemanticMigration = {
     + 'saved and compiled clean, so the author learned it only when a chart failed in front of someone else; '
     + 'ADR-0144 and ADR-0158 rule that refusal at build. The derived half is different: a derived `sum` / '
     + '`difference` across units DID answer once its operands\' unit dimensions were selected, and its number '
-    + 'was wrong, because it adds the bare numbers (10 KGM + 10 LBR answers 20, in no unit). Refusing it is '
-    + 'ruling 7622364296 on objectstack#36083, not an ADR sentence, and it takes away an answer that was served '
-    + 'before. ⚠️ The refusal is the WHOLE dataset: after upgrade a '
+    + 'was wrong, because it adds the bare numbers (10 KGM + 10 LBR answers 20, in no unit). Refusing it is the '
+    + 'maintainer\'s ruling, not an ADR sentence (ADR-0158 U7 R1 covers raw aggregates only), and it takes away '
+    + 'an answer that was served before. ⚠️ The refusal is the WHOLE dataset: after upgrade a '
     + 'dataset carrying such a measure no longer compiles, so its other measures stop being served with it, and '
     + 'it drops out of the dataset catalogue, until the measure is fixed',
   acceptanceCriteria:
