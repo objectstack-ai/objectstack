@@ -118,7 +118,8 @@ const PLATFORM_SETTING_OBJECT = 'sys_platform_setting';
 
 /**
  * [#40808] The prefix of a namespace {@link SettingsService.recordOnce} keeps
- * its rows under. `registerManifest` refuses any namespace under it, so no
+ * its rows under. `registerManifest` refuses any namespace under it, in any
+ * letter case, so no
  * manifest can register one: the settings door answers `SETTINGS_UNKNOWN_NAMESPACE` for it,
  * and Setup neither lists nor writes it.
  */
@@ -1488,9 +1489,13 @@ export class SettingsService {
    * The one refusal is the reserved {@link INTERNAL_RECORD_NAMESPACE_PREFIX}
    * (#40808): a namespace under it holds platform records written by
    * {@link recordOnce}, and a manifest there would give those records a door.
+   * The prefix is compared in any letter case (#40923): a store whose text
+   * comparison ignores case (MySQL's default collation) would address the
+   * record's row from a manifest spelled `INTERNAL:auth` all the same.
    */
   registerManifest(manifest: SettingsManifest): void {
-    if (typeof manifest?.namespace === 'string' && manifest.namespace.startsWith(INTERNAL_RECORD_NAMESPACE_PREFIX)) {
+    if (typeof manifest?.namespace === 'string'
+      && manifest.namespace.toLowerCase().startsWith(INTERNAL_RECORD_NAMESPACE_PREFIX)) {
       throw new Error(
         `SettingsService.registerManifest: '${manifest.namespace}' is under the reserved `
           + `'${INTERNAL_RECORD_NAMESPACE_PREFIX}' prefix, which holds platform records and takes no manifest.`,
