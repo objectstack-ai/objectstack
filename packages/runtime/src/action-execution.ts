@@ -6390,6 +6390,15 @@ export interface ActionHandlerOwnerRefusal {
  */
 interface HandlerOwnerCandidate { action: any; objectName: string; declaringPackage?: string }
 
+/**
+ * The holder half of a declaration's identity in {@link actionHandlerOwnerRefusal}:
+ * its package, or `''` for a package-less declaration (the environment's own,
+ * host code's or a plugin's; a `sys_metadata` stamp is package-less too).
+ */
+function handlerOwnerHolder(declaringPackage: string | undefined): string {
+    return declaringPackage === undefined || declaringPackage === 'sys_metadata' ? '' : declaringPackage;
+}
+
 /** One snapshot of the engine's handler listing: the `OBJECT:KEY` entries, with the owner label of each. */
 interface HandlerListing { entries: Set<string>; ownerOf: Map<string, string | undefined> }
 
@@ -6528,9 +6537,11 @@ const PLANE_AUTHORED_HANDLER_PACKAGE = 'metadata-service';
  * by `domains/action-handler-owner-gates.test.ts` and
  * `action-package-addressing.test.ts`:
  *
- *  - a declaration is one identity — its owning object key and its name — so
- *    the same declaration reaching the population twice (object-embedded and
- *    as a standalone copy) is the invoked one, not a second owner;
+ *  - a declaration is one identity — its holder (its package, or none), its
+ *    owning object key and its name — so the same declaration reaching the
+ *    population twice (object-embedded and as a standalone copy) is the
+ *    invoked one, not a second owner, while another holder's declaration
+ *    under the same object key and name is a second owner;
  *  - two objects that each declare a same-named action are not coupled while
  *    each has its own entry: each declaration's dispatch stops at its own
  *    object's key before the object-less one;
@@ -6621,6 +6632,11 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
     const invokedOwnerKey = typeof ownerKey === 'string'
         ? (isObjectLessActionKey(ownerKey) ? GLOBAL_ACTION_OBJECT_KEY : ownerKey)
         : (embeddedInRouted ? objectName : standaloneActionOwnerKey(action));
+    // The holder is part of the identity (ADR-0150 D4: the key is `(package,
+    // objectName, name)`): another holder's declaration under the same owner
+    // key and name is a different declaration, never "the invoked one", so a
+    // handler it owns is judged by its gates too.
+    const invokedHolder = handlerOwnerHolder(actionDeclaringPackage(action, obj));
     const invokedIdentity = `${invokedOwnerKey}:${action?.name}`;
 
     const { rows: population, planeError } = await collectHandlerOwnerCandidates(deps, requestContext, {
@@ -6704,7 +6720,7 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
     const owners = new Map<string, HandlerOwnerCandidate[]>();
     for (const row of population) {
         const identity = `${row.objectName}:${row.action.name}`;
-        if (identity === invokedIdentity) continue;
+        if (identity === invokedIdentity && handlerOwnerHolder(row.declaringPackage) === invokedHolder) continue;
         if (!ownsDispatched(row)) continue;
         if (!dispatchesThroughHandlerRegistry(row.action)) continue;
         if (!ownDispatchReaches(row)) continue;

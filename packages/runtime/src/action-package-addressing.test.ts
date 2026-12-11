@@ -2443,6 +2443,77 @@ describe('an addressed action call is judged as the item its resolved owner key 
         });
     }
 
+    /** The environment's own `approve` bound to `account`: registered and stored, with no handler of its own. */
+    const environmentItemOnObject = (shape: 'body' | 'target', exposed = false) => {
+        const def = {
+            name: 'approve', label: 'env', type: 'script', objectName: 'account', ...(shape === 'target' ? { target: 'approve' } : {}),
+            ...(exposed ? { ai: { exposed: true, description: 'Approve the record this action is invoked on, for an agent.' } } : {}),
+        };
+        engine.registry.registerItem('action', { ...def, ...(shape === 'body' ? { body } : {}) } as never, 'name' as never);
+        storedRows = [{ id: 'env-approve', type: 'action', name: 'approve', state: 'active', package_id: null, metadata: JSON.stringify(def) }];
+    };
+    /** Package B's object-less `approve` gated on `owner_gate`, and B's own handler for it. */
+    const gatedPackagedObjectLess = () => {
+        install(B);
+        engine.registry.registerItem('action', {
+            name: 'approve', label: 'beta', type: 'script', target: 'approve', requiredPermissions: ['owner_gate'], body,
+        } as never, 'name' as never, B);
+        engine.registerAction('global', 'approve', () => { ran.push('beta'); return 'ran beta'; }, `app:${B}`);
+    };
+
+    for (const shape of ['body', 'target'] as const) {
+        it(`an action's gate is judged by the declaration that owns the handler that runs, on the object the addressed item is bound to (${shape})`, async () => {
+            for (const [order, register] of bothOrders([packagedObject, () => environmentItemOnObject(shape)])) {
+                for (const route of ['/actions/_env/account/approve', '/actions/account/approve']) {
+                    freshEngine();
+                    register();
+                    const refused = await post(route, noGate);
+                    expect([refused.status, refused.body?.error?.code], `${order}, ${route}: ${JSON.stringify(refused.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+                    expect(ran, `${order}, ${route}`).toEqual([]);
+                }
+            }
+        });
+
+        it(`CONTROL — a caller the declaration owning the handler admits runs the call on the object the addressed item is bound to (${shape})`, async () => {
+            for (const [order, register] of bothOrders([packagedObject, () => environmentItemOnObject(shape)])) {
+                for (const route of ['/actions/_env/account/approve', '/actions/account/approve']) {
+                    freshEngine();
+                    register();
+                    const admitted = await post(route, ownerGate);
+                    expect([admitted.status, admitted.body?.data], `${order}, ${route}: ${JSON.stringify(admitted.body)}`).toEqual([200, 'ran alpha']);
+                    expect(ran, `${order}, ${route}`).toEqual(['alpha']);
+                }
+            }
+        });
+
+        it(`an action's gate is judged by the declaration that owns the handler that runs, on the MCP door too (${shape})`, async () => {
+            for (const [order, register] of bothOrders([packagedObject, () => environmentItemOnObject(shape, true)])) {
+                freshEngine();
+                register();
+                const answer: any = await invokeBusinessAction(deps, { request: {} } as any, 'approve', { objectName: 'account' }, {
+                    driver: engine, ec: noGate, getMeta: () => undefined,
+                    readObjects: () => readMergedItems(protocol, 'object'),
+                    readActions: () => readMergedItems(protocol, 'action'),
+                    callData: async () => ({}),
+                } as any).catch((error: any) => ({ thrown: [error?.status, error?.code] }));
+                expect(answer?.thrown, `${order}: ${JSON.stringify(answer)}`).toEqual([403, 'PERMISSION_DENIED']);
+                expect(ran, order).toEqual([]);
+            }
+        });
+
+        it(`an action's gate is judged by the declaration that owns the handler that runs, beside a package's object-less item (${shape})`, async () => {
+            for (const [order, register] of bothOrders([gatedPackagedObjectLess, () => environmentItem(shape)])) {
+                freshEngine();
+                register();
+                const refused = await post('/actions/_env/global/approve', noGate);
+                expect([refused.status, refused.body?.error?.code], `${order}: ${JSON.stringify(refused.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+                expect(ran, order).toEqual([]);
+                const admitted = await post('/actions/_env/global/approve', ownerGate);
+                expect([admitted.status, admitted.body?.data], `${order}: ${JSON.stringify(admitted.body)}`).toEqual([200, 'ran beta']);
+            }
+        });
+    }
+
     it('a declaration is an owner only of a handler its own dispatch reaches: the environment\'s item runs its own handler, gated by its own requirements alone', async () => {
         for (const [order, register] of bothOrders([packagedObject, environmentItemWithHandler])) {
             freshEngine();
