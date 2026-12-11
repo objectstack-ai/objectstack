@@ -4796,6 +4796,8 @@ const fr = {
   },
   notifications: {
     regionLabel: "Notifications",
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: "Fermer la notification",
     groupCount: "{{count}} notifications",
     groupUnread: "{{count}} non lues",
     groupUnread_one: "{{count}} non lue",
@@ -5410,8 +5412,8 @@ const fr = {
       details: "Détails",
     },
     uninstall: {
-      confirm: "Désinstaller {{manifestId}} v{{version}} de ce runtime ?\n\nL'application sera retirée immédiatement du noyau en cours d'exécution, avec ses jeux d'autorisations et leurs attributions, et le manifeste en cache sera supprimé. Les enregistrements stockés dans ses objets restent dans la base de données.",
-      confirmNotLoaded: "Désinstaller {{manifestId}} v{{version}} de ce runtime ?\n\nLe manifeste en cache sera supprimé. Ce runtime n'a pas chargé le paquet, donc aucune partie n'est en cours d'exécution.",
+      confirm: "Désinstaller {{name}} v{{version}} de ce runtime ?\n\nL'application sera retirée immédiatement du noyau en cours d'exécution, avec ses jeux d'autorisations et leurs attributions, et le manifeste en cache sera supprimé. Les enregistrements stockés dans ses objets restent dans la base de données.",
+      confirmNotLoaded: "Désinstaller {{name}} v{{version}} de ce runtime ?\n\nLe manifeste en cache sera supprimé. Ce runtime n'a pas chargé le paquet, donc aucune partie n'est en cours d'exécution.",
       successInList: "{{manifestId}} supprimé : l'application a été retirée du noyau en cours d'exécution, avec ses jeux d'autorisations et leurs attributions. Les enregistrements stockés dans ses objets restent dans la base de données.",
       successNotLoaded: "{{manifestId}} supprimé. Il n'était pas chargé, aucun redémarrage n'est nécessaire.",
     },
@@ -5426,8 +5428,8 @@ const fr = {
         unreadableDeclaration: "{{packageId}} déclare ses dépendances sous une forme que l’installation ne peut pas lire. Écrivez-les sous forme de correspondance entre ID de paquet et plage de versions, puis republiez le paquet.",
       },
       protocolCheckSkipped: {
-        noRange: "{{packageId}} n’indique pas quel protocole de plateforme il prend en charge : il a donc été installé sous le protocole {{protocolVersion}} sans vérification de compatibilité et risque de ne pas fonctionner sur cette version de la plateforme. Une version du paquet qui déclare le protocole pris en charge (engines.protocol) est vérifiée à l’installation.",
-        unparsedRange: "{{packageId}} déclare son protocole de plateforme comme {{requiredRange}}, que ce runtime ne sait pas lire : il a donc été installé sous le protocole {{protocolVersion}} sans vérification de compatibilité et risque de ne pas fonctionner sur cette version de la plateforme. Une version du paquet qui déclare une plage lisible (engines.protocol) est vérifiée à l’installation.",
+        noRange: "{{name}} n’indique pas quelle version de la plateforme il prend en charge ; il a donc été installé sans vérification de compatibilité et pourrait ne pas fonctionner entièrement ici. Si quelque chose ne fonctionne pas, demandez une version à jour à son éditeur.",
+        unparsedRange: "{{name}} indique la version de plateforme qu’il prend en charge sous une forme que ce système ne sait pas lire ({{requiredRange}}) ; il a donc été installé sans vérification de compatibilité et pourrait ne pas fonctionner entièrement ici. Si quelque chose ne fonctionne pas, demandez une version à jour à son éditeur.",
       },
     },
   },

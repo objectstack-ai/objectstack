@@ -4703,6 +4703,8 @@ const ko = {
   },
   notifications: {
     regionLabel: "알림",
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: "알림 닫기",
     groupCount: "알림 {{count}}건",
     groupUnread: "읽지 않음 {{count}}건",
     groupUnread_one: "읽지 않음 {{count}}건",
@@ -5307,8 +5309,8 @@ const ko = {
       details: "세부 정보",
     },
     uninstall: {
-      confirm: "이 런타임에서 {{manifestId}} v{{version}}을(를) 제거하시겠습니까?\n\n앱이 실행 중인 커널에서 즉시 제거되며, 앱의 권한 세트와 그 부여 내역도 함께 제거됩니다. 캐시된 매니페스트도 삭제됩니다. 앱의 객체에 저장된 레코드는 데이터베이스에 남습니다.",
-      confirmNotLoaded: "이 런타임에서 {{manifestId}} v{{version}}을(를) 제거하시겠습니까?\n\n캐시된 매니페스트가 삭제됩니다. 이 런타임은 이 패키지를 로드하지 않았으므로 실행 중인 부분이 없습니다.",
+      confirm: "이 런타임에서 {{name}} v{{version}}을(를) 제거하시겠습니까?\n\n앱이 실행 중인 커널에서 즉시 제거되며, 앱의 권한 세트와 그 부여 내역도 함께 제거됩니다. 캐시된 매니페스트도 삭제됩니다. 앱의 객체에 저장된 레코드는 데이터베이스에 남습니다.",
+      confirmNotLoaded: "이 런타임에서 {{name}} v{{version}}을(를) 제거하시겠습니까?\n\n캐시된 매니페스트가 삭제됩니다. 이 런타임은 이 패키지를 로드하지 않았으므로 실행 중인 부분이 없습니다.",
       successInList: "{{manifestId}} 제거됨. 앱이 실행 중인 커널에서 제거되었으며, 권한 세트와 그 부여 내역도 함께 제거되었습니다. 앱의 객체에 저장된 레코드는 데이터베이스에 남습니다.",
       successNotLoaded: "{{manifestId}} 제거됨. 로드되지 않았으므로 재시작할 필요가 없습니다.",
     },
@@ -5323,8 +5325,8 @@ const ko = {
         unreadableDeclaration: "{{packageId}}의 종속성 선언 형식을 읽을 수 없습니다. 패키지 ID에서 버전 범위로의 맵으로 작성한 뒤 패키지를 다시 게시하세요.",
       },
       protocolCheckSkipped: {
-        noRange: "{{packageId}}은(는) 지원하는 플랫폼 프로토콜을 명시하지 않아 호환성 검사 없이 프로토콜 {{protocolVersion}}에서 설치되었으며, 이 플랫폼 버전에서 작동하지 않을 수 있습니다. 지원 프로토콜(engines.protocol)을 명시한 패키지 빌드는 설치 시 검사됩니다.",
-        unparsedRange: "{{packageId}}은(는) 플랫폼 프로토콜을 {{requiredRange}}(으)로 명시했지만 이 런타임이 읽을 수 없어 호환성 검사 없이 프로토콜 {{protocolVersion}}에서 설치되었으며, 이 플랫폼 버전에서 작동하지 않을 수 있습니다. 읽을 수 있는 범위(engines.protocol)를 명시한 패키지 빌드는 설치 시 검사됩니다.",
+        noRange: "{{name}}은(는) 지원하는 플랫폼 버전을 밝히지 않아 호환성 확인 없이 설치되었으며, 일부가 제대로 작동하지 않을 수 있습니다. 작동하지 않는 기능이 있으면 게시자에게 업데이트된 버전을 요청하세요.",
+        unparsedRange: "{{name}}이(가) 밝힌 지원 플랫폼 버전({{requiredRange}})을 이 시스템이 읽을 수 없어 호환성 확인 없이 설치되었으며, 일부가 제대로 작동하지 않을 수 있습니다. 작동하지 않는 기능이 있으면 게시자에게 업데이트된 버전을 요청하세요.",
       },
     },
   },

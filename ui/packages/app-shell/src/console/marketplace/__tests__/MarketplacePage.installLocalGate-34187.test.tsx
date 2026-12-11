@@ -22,10 +22,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 
-vi.mock('react-router-dom', () => {
+vi.mock('react-router-dom', async () => {
   const navigate = () => {};
   const params = {};
-  return { useNavigate: () => navigate, useParams: () => params };
+  return { useNavigate: () => navigate, useParams: () => params, Link: (await import('./routerLinkStub.js')).Link };
 });
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({

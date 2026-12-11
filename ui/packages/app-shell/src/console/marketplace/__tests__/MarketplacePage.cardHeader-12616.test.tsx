@@ -36,10 +36,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
 
-vi.mock('react-router-dom', () => {
+vi.mock('react-router-dom', async () => {
   const navigate = () => {};
   const params = {};
-  return { useNavigate: () => navigate, useParams: () => params };
+  return { useNavigate: () => navigate, useParams: () => params, Link: (await import('./routerLinkStub.js')).Link };
 });
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
@@ -117,6 +117,15 @@ function renderPage() {
   );
 }
 
+/**
+ * The card's title element. The catalog card's title text sits in the link to
+ * the package page (objectstack#39802), so its title is the link's parent.
+ */
+function titleOf(card: HTMLElement, title: string): HTMLElement {
+  const text = within(card).getByText(title);
+  return text.tagName === 'A' ? (text.parentElement as HTMLElement) : text;
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -132,7 +141,7 @@ describe.each([
     renderPage();
 
     const card = await screen.findByTestId(testId);
-    const titleEl = within(card).getByText(title);
+    const titleEl = titleOf(card, title);
     expect(titleEl.textContent).toBe(title);
     expect(titleEl).toHaveClass('line-clamp-2', 'text-sm');
     expect(titleEl).not.toHaveClass('truncate');
@@ -143,7 +152,7 @@ describe.each([
     renderPage();
 
     const card = await screen.findByTestId(testId);
-    const titleEl = within(card).getByText(title);
+    const titleEl = titleOf(card, title);
     const badge = within(card).getByText(badgeText);
     const column = titleEl.parentElement as HTMLElement;
     const row = column.parentElement as HTMLElement;
@@ -187,5 +196,21 @@ describe.each([
     const grid = card.parentElement as HTMLElement;
     expect(grid).toHaveClass('grid', GRID_TRACK);
     expect(grid.className).not.toMatch(/\blg:grid-cols-/);
+  });
+});
+
+describe('Marketplace catalog card opens as a link (objectstack#39802)', () => {
+  it('the title is a link to the package page whose hit area covers the card, so it opens in a new tab and takes focus', async () => {
+    await boot();
+    renderPage();
+
+    const card = await screen.findByTestId('marketplace-card-app.objectstack.hotcrm');
+    const link = within(card).getByRole('link', { name: HOTCRM.display_name });
+    expect(link).toHaveAttribute('href', `/system/marketplace/${HOTCRM.id}`);
+    expect(link).toHaveClass('after:absolute', 'after:inset-0');
+    expect(card).toHaveClass('relative');
+    // The card itself is no longer a pseudo-link: the anchor is the one control.
+    expect(card).not.toHaveAttribute('role');
+    expect(card).not.toHaveAttribute('tabindex');
   });
 });

@@ -981,7 +981,10 @@ export function SettingsView() {
       </div>
 
       {dirtyKeys.length > 0 ? (
-        <div className="fixed bottom-0 inset-x-0 bg-background/95 backdrop-blur border-t shadow-lg z-40">
+        // objectstack#39802 — sticky to the bottom of the settings pane, not
+        // fixed across the viewport: a fixed bar ran under the sidebar and
+        // covered its account footer.
+        <div className="sticky bottom-0 bg-background/95 backdrop-blur border-t shadow-lg z-40">
           <div className="max-w-3xl mx-auto px-6 py-3 flex items-center justify-between">
             {/* i18next's plural mechanism, NOT an English `change(s)`: the
                 count picks the pack's own plural slot, and the base key serves

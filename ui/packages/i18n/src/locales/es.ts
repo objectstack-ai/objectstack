@@ -4800,6 +4800,8 @@ const es = {
   },
   notifications: {
     regionLabel: "Notificaciones",
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: "Cerrar notificación",
     groupCount: "{{count}} notificaciones",
     groupUnread: "{{count}} sin leer",
     groupUnread_one: "{{count}} sin leer",
@@ -5414,8 +5416,8 @@ const es = {
       details: "Detalles",
     },
     uninstall: {
-      confirm: "¿Desinstalar {{manifestId}} v{{version}} de este runtime?\n\nLa aplicación se retirará de inmediato del kernel en ejecución, junto con sus conjuntos de permisos y sus asignaciones, y el manifiesto en caché será eliminado. Los registros almacenados en sus objetos permanecen en la base de datos.",
-      confirmNotLoaded: "¿Desinstalar {{manifestId}} v{{version}} de este runtime?\n\nEl manifiesto en caché será eliminado. Este runtime no cargó el paquete, así que ninguna parte de él está en ejecución.",
+      confirm: "¿Desinstalar {{name}} v{{version}} de este runtime?\n\nLa aplicación se retirará de inmediato del kernel en ejecución, junto con sus conjuntos de permisos y sus asignaciones, y el manifiesto en caché será eliminado. Los registros almacenados en sus objetos permanecen en la base de datos.",
+      confirmNotLoaded: "¿Desinstalar {{name}} v{{version}} de este runtime?\n\nEl manifiesto en caché será eliminado. Este runtime no cargó el paquete, así que ninguna parte de él está en ejecución.",
       successInList: "{{manifestId}} eliminado: la aplicación se retiró del kernel en ejecución, junto con sus conjuntos de permisos y sus asignaciones. Los registros almacenados en sus objetos permanecen en la base de datos.",
       successNotLoaded: "{{manifestId}} eliminado. No estaba cargado, así que no es necesario reiniciar.",
     },
@@ -5430,8 +5432,8 @@ const es = {
         unreadableDeclaration: "{{packageId}} declara sus dependencias en una forma que la instalación no puede leer. Escríbalas como un mapa de ID de paquete a rango de versiones y vuelva a publicar el paquete.",
       },
       protocolCheckSkipped: {
-        noRange: "{{packageId}} no indica qué protocolo de plataforma admite, por lo que se instaló con el protocolo {{protocolVersion}} sin comprobar la compatibilidad y es posible que no funcione en esta versión de la plataforma. Una compilación del paquete que declare el protocolo que admite (engines.protocol) se comprueba al instalarla.",
-        unparsedRange: "{{packageId}} declara su protocolo de plataforma como {{requiredRange}}, que este entorno de ejecución no puede leer, por lo que se instaló con el protocolo {{protocolVersion}} sin comprobar la compatibilidad y es posible que no funcione en esta versión de la plataforma. Una compilación del paquete que declare un rango legible (engines.protocol) se comprueba al instalarla.",
+        noRange: "{{name}} no indica qué versión de la plataforma admite, así que se instaló sin comprobar la compatibilidad y puede que no funcione del todo aquí. Si algo no funciona, pide al editor una versión actualizada.",
+        unparsedRange: "{{name}} indica la versión de plataforma que admite de una forma que este sistema no puede leer ({{requiredRange}}), así que se instaló sin comprobar la compatibilidad y puede que no funcione del todo aquí. Si algo no funciona, pide al editor una versión actualizada.",
       },
     },
   },

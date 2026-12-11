@@ -4962,6 +4962,8 @@ const zh = {
   },
   notifications: {
     regionLabel: '通知',
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: '关闭通知',
     empty: '暂无通知',
     emptyUnread: '已读完所有通知',
     filterUnread: '未读',
@@ -5566,8 +5568,8 @@ const zh = {
         details: '详情',
     },
     uninstall: {
-        confirm: '从本运行时卸载 {{manifestId}} v{{version}}？\n\n该应用将立即从运行中的内核中移除，其权限集及相应授权也一并移除，缓存的清单也将被删除。其对象中已存储的记录仍保留在数据库中。',
-        confirmNotLoaded: '从本运行时卸载 {{manifestId}} v{{version}}？\n\n磁盘上的清单缓存将被移除。本运行时并未加载该包，因此它没有任何部分在运行。',
+        confirm: '从本运行时卸载 {{name}} v{{version}}？\n\n该应用将立即从运行中的内核中移除，其权限集及相应授权也一并移除，缓存的清单也将被删除。其对象中已存储的记录仍保留在数据库中。',
+        confirmNotLoaded: '从本运行时卸载 {{name}} v{{version}}？\n\n磁盘上的清单缓存将被移除。本运行时并未加载该包，因此它没有任何部分在运行。',
         successInList: '已移除 {{manifestId}}：该应用已从运行中的内核中移除，其权限集及相应授权也已一并移除。其对象中已存储的记录仍保留在数据库中。',
         successNotLoaded: '已移除 {{manifestId}}。该包未被加载，无需重启运行时。',
     },
@@ -5583,8 +5585,8 @@ const zh = {
         },
         // objectstack#30326 — the install answer's data.protocolCheckSkipped: installed, the protocol range unchecked.
         protocolCheckSkipped: {
-          noRange: '{{packageId}} 未声明它支持的平台协议版本，因此已在平台协议 {{protocolVersion}} 下安装，未做兼容性检查，可能无法在当前平台版本上正常运行。声明了所支持协议（engines.protocol）的软件包版本会在安装时接受检查。',
-          unparsedRange: '{{packageId}} 声明的平台协议为 {{requiredRange}}，本运行时无法识别，因此已在平台协议 {{protocolVersion}} 下安装，未做兼容性检查，可能无法在当前平台版本上正常运行。声明了可识别协议范围（engines.protocol）的软件包版本会在安装时接受检查。',
+          noRange: '{{name}} 没有说明它支持哪个平台版本，因此安装时没有检查兼容性，可能无法完全正常使用。如有功能无法使用，请向发布方索取更新版本。',
+          unparsedRange: '{{name}} 说明的平台版本（{{requiredRange}}）本系统无法识别，因此安装时没有检查兼容性，可能无法完全正常使用。如有功能无法使用，请向发布方索取更新版本。',
         },
     },
   },
