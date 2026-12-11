@@ -3730,6 +3730,13 @@ const fr = {
     unauthorized: "Vous n'êtes pas autorisé à effectuer cette action.",
     forbidden: "Accès refusé.",
     unknown: "Une erreur inattendue s'est produite.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "Impossible de créer ici de nouveaux enregistrements {{object}} : l'application n'autorise pas la création d'enregistrements {{object}}. Demandez à votre administrateur si vous en avez besoin.",
+      update: "Impossible de modifier ici les enregistrements {{object}} : l'application n'autorise pas la modification des enregistrements {{object}}. Demandez à votre administrateur si vous en avez besoin.",
+      delete: "Impossible de supprimer ici les enregistrements {{object}} : l'application n'autorise pas la suppression des enregistrements {{object}}. Demandez à votre administrateur si vous en avez besoin.",
+    },
   },
   refusalDetails: {
     more: "Plus",

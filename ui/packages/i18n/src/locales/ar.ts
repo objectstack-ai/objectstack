@@ -3969,6 +3969,13 @@ const ar = {
     unauthorized: "ليس لديك صلاحية لتنفيذ هذا الإجراء.",
     forbidden: "تم رفض الوصول.",
     unknown: "حدث خطأ غير متوقع.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "لا يمكن إنشاء سجلات {{object}} جديدة هنا: لا يسمح التطبيق بإنشاء سجلات {{object}}. اطلب ذلك من المسؤول إذا كنت بحاجة إليه.",
+      update: "لا يمكن تغيير سجلات {{object}} هنا: لا يسمح التطبيق بتعديل سجلات {{object}}. اطلب ذلك من المسؤول إذا كنت بحاجة إليه.",
+      delete: "لا يمكن حذف سجلات {{object}} هنا: لا يسمح التطبيق بحذف سجلات {{object}}. اطلب ذلك من المسؤول إذا كنت بحاجة إليه.",
+    },
   },
   refusalDetails: {
     more: "المزيد",

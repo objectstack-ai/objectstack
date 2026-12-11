@@ -3654,6 +3654,13 @@ const de = {
     unauthorized: "Sie sind nicht berechtigt, diese Aktion auszuführen.",
     forbidden: "Zugriff verweigert.",
     unknown: "Ein unerwarteter Fehler ist aufgetreten.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "Neue {{object}}-Datensätze können hier nicht erstellt werden: Die App erlaubt das Erstellen von {{object}}-Datensätzen nicht. Wenden Sie sich an Ihren Administrator, falls Sie es benötigen.",
+      update: "{{object}}-Datensätze können hier nicht geändert werden: Die App erlaubt das Bearbeiten von {{object}}-Datensätzen nicht. Wenden Sie sich an Ihren Administrator, falls Sie es benötigen.",
+      delete: "{{object}}-Datensätze können hier nicht gelöscht werden: Die App erlaubt das Löschen von {{object}}-Datensätzen nicht. Wenden Sie sich an Ihren Administrator, falls Sie es benötigen.",
+    },
   },
   refusalDetails: {
     more: "Mehr",
