@@ -43,8 +43,10 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { bindSecurityCatalogReader, type SecurityCatalogEntry, type SecurityCatalogReader } from '@objectstack/core';
+import { AutomationEngine } from '@objectstack/service-automation';
 import { ApprovalService, requestVisibilitySourceOf } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
+import { registerApprovalNode } from './approval-node.js';
 import { relaxTenantColumns } from './pre-18-tenant-column.testkit.js';
 
 const SYSTEM = { isSystem: true, positions: [], permissions: [] } as any;
@@ -289,5 +291,71 @@ describe('the platform slot across organizations (#34409)', () => {
       await expect(svc.decide(inB.id, { decision: 'approve' } as any, as('u_revoked'))).rejects.toThrow(/^REQUEST_NOT_FOUND: /);
       expect((await stored(inB.id)).status).toBe('pending');
     });
+  });
+
+  // The flow engine itself, not the stand-in: the host's code flow, declared
+  // `runAs: 'system'`, pauses on the slot in organization B; a platform
+  // administrator narrowed to organization A decides it, and the run goes on
+  // to the node after the decision and ends. (Under the default `runAs:
+  // 'user'` the nodes after a decision act with the decider's permissions,
+  // which this file does not judge.)
+  describe('decided by a platform administrator outside organization B, a system run continues', () => {
+    const quiet = { warn: () => {}, info: () => {}, error: () => {}, debug: () => {} } as any;
+    let automation: AutomationEngine;
+    let runner: ApprovalService;
+    const reached: Array<{ recordId: unknown }> = [];
+
+    beforeAll(() => {
+      automation = new AutomationEngine(quiet);
+      runner = new ApprovalService({ engine: engine as any, clock: { now: () => new Date(now += 1000) }, logger: quiet });
+      runner.attachAutomation(automation as any);
+      registerApprovalNode(automation as any, runner, quiet);
+      (automation as any).registerNodeExecutor({
+        type: 'mark',
+        descriptor: { type: 'mark', supportsPause: false },
+        async execute(_node: any, variables: any) {
+          reached.push({ recordId: variables?.get?.('record')?.id ?? variables?.record?.id });
+          return { success: true };
+        },
+      });
+      automation.setPackagedFlowSource((name) => (name === 'host_system_review' ? 'com.host.review' : undefined));
+      automation.registerFlow('host_system_review', {
+        name: 'host_system_review', label: 'Host System Review', type: 'autolaunched', runAs: 'system',
+        nodes: [
+          { id: 'start', type: 'start', label: 'Start' },
+          { ...ARMED_NODE, config: { approvers: PLATFORM, behavior: 'first_response' } },
+          { id: 'after', type: 'mark', label: 'After the decision' },
+          { id: 'ok', type: 'end', label: 'Approved' },
+          { id: 'no', type: 'end', label: 'Rejected' },
+        ],
+        edges: [
+          { id: 'e1', source: 'start', target: 'review' },
+          { id: 'e2', source: 'review', target: 'after', label: 'approve' },
+          { id: 'e3', source: 'review', target: 'no', label: 'reject' },
+          { id: 'e4', source: 'after', target: 'ok' },
+        ],
+      } as any, { source: 'package', packageId: 'com.host.review' });
+    });
+
+    for (const [envelope, ctx] of [['the transport envelope', () => asPlatform('u_root')], ['a bare envelope', () => as('u_root')]] as const) {
+      it(`answers normally and the run reaches the node after the decision, on ${envelope}`, async () => {
+        const key = `run_on_${envelope.length}`;
+        const record = { id: `D_${key}`, title: key, organization_id: ORG_B };
+        await engine.insert('crm_deal', record, { context: SYSTEM } as any);
+        const started: any = await automation.execute('host_system_review', {
+          object: 'crm_deal', record, userId: 'u_sub_b', organizationId: ORG_B, tenantId: ORG_B,
+        } as any);
+        expect(started.status, 'the run pauses on the slot').toBe('paused');
+        const [pending] = await engine.find('sys_approval_request', { where: { record_id: record.id, status: 'pending' }, context: SYSTEM });
+        expect(pending.organization_id).toBe(ORG_B);
+        const before = reached.length;
+
+        const out: any = await runner.decide(pending.id, { decision: 'approve' } as any, ctx());
+        expect([out.finalized, out.resumed]).toEqual([true, true]);
+        expect(out.request).toMatchObject({ id: pending.id, organization_id: ORG_B, status: 'approved' });
+        expect(reached.slice(before)).toEqual([{ recordId: record.id }]);
+        expect((await automation.getRun(started.runId ?? pending.flow_run_id))?.status).toBe('completed');
+      });
+    }
   });
 });
