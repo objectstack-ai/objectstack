@@ -1307,6 +1307,12 @@ const ar = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "قابل للتعديل",
+    },
+    readOnly: {
+      short: "للقراءة فقط",
+    },
     systemWritable: {
       short: "مضمَّن · قابل للتعديل",
       title: "تحدده المنصة وقابل للكتابة من المسؤول",

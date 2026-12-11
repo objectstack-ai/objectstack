@@ -1216,6 +1216,12 @@ const es = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "Editable",
+    },
+    readOnly: {
+      short: "Solo lectura",
+    },
     systemWritable: {
       short: "Integrado · editable",
       title: "Definido por la plataforma, editable por el administrador",

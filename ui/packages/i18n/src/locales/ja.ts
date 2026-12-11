@@ -1182,6 +1182,12 @@ const ja = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "編集可",
+    },
+    readOnly: {
+      short: "読み取り専用",
+    },
     systemWritable: {
       short: "組み込み · 編集可",
       title: "プラットフォーム定義・管理者が編集可能",

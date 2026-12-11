@@ -1246,6 +1246,12 @@ const ru = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "Можно изменять",
+    },
+    readOnly: {
+      short: "Только чтение",
+    },
     systemWritable: {
       short: "Встроенный · можно изменять",
       title: "Определено платформой, доступно администратору для записи",

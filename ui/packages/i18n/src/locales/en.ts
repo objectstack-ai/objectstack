@@ -1492,6 +1492,14 @@ const en = {
     },
   },
   managedByBadge: {
+    // objectstack#39047: the badge names Editable or Read-only; the bucket's
+    // `short` labels below stay published, unread.
+    editable: {
+      short: 'Editable',
+    },
+    readOnly: {
+      short: 'Read-only',
+    },
     config: {
       short: 'Configured here',
       title: 'Administrator configuration',
