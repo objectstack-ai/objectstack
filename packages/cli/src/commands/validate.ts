@@ -21,7 +21,7 @@ import { authoringRuleUnionStack } from '../utils/stack-collections.js';
 // `os compile` — ⛔ the loop is not re-written here; see that module's header.
 import { artifactPackages, runPerPackageAuthoringRules } from '../utils/artifact-packages.js';
 import { stackFilterJudge } from '../utils/authoring-filter-judge.js';
-import { runAuthoringRules, splitBySeverity, authoringRulesFor } from '@objectstack/lint';
+import { runAuthoringRules, splitBySeverity } from '@objectstack/lint';
 import { resolveJsxGateManifest, printJsxGateNotices } from '../utils/sdui-manifest.js';
 import {
   preflightDeclaredCapabilities,
@@ -735,8 +735,8 @@ export default class Validate extends Command {
       //
       //    Which rules run, on which stack tier, and why any of them is scoped
       //    is declared in `lint/authoring-rules.ts`. Do not add a call site here.
-      const registered = authoringRulesFor('validate');
-      if (!flags.json) printStep(`Running author-time rules (${registered.length})...`);
+      // No count on the step line (#37886): nothing acts on it.
+      if (!flags.json) printStep('Running author-time rules...');
       //    [ADR-0130 D4 / option B, #17069] Judged on the SAME folded stack
       //    `os build` judges (`compile.ts` step 3b), through the one helper
       //    both doors call. Under option B every definition lives in
