@@ -1778,6 +1778,8 @@ describe('AuthPlugin', () => {
     const OLD_SKIP = process.env.OS_SKIP_MEMBERSHIP_BACKFILL;
     let hookCapture: ReturnType<typeof createHookCapture>;
     let ql: any;
+    // The membership decisions' rows in the deployment ledger; other one-time boot steps record their own.
+    const membershipRows = () => ql.tables.sys_migration.filter((r: any) => String(r.id).startsWith('adr-0093-'));
 
     const makeQl = () => {
       const tables: Record<string, any[]> = {
@@ -1868,7 +1870,7 @@ describe('AuthPlugin', () => {
       ql.tables.sys_organization.length = 0;
       await hookCapture.trigger('kernel:ready');
       expect(ql.tables.sys_organization).toHaveLength(0);
-      expect(ql.tables.sys_migration).toHaveLength(0);
+      expect(membershipRows()).toHaveLength(0);
 
       // A background seed inserts a member-less user, and the organization
       // appears before the seed settles.
@@ -1879,7 +1881,7 @@ describe('AuthPlugin', () => {
 
       const seededMember = ql.tables.sys_member.find((m: any) => m.user_id === 'seeded_u2');
       expect(seededMember).toMatchObject({ user_id: 'seeded_u2', role: 'member' });
-      expect(ql.tables.sys_migration.map((r: any) => r.id)).toEqual(['adr-0093-membership-backfill']);
+      expect(membershipRows().map((r: any) => r.id)).toEqual(['adr-0093-membership-backfill']);
     });
 
     it('a restart after memberships are removed re-binds nobody — the admin included', async () => {
@@ -1887,7 +1889,7 @@ describe('AuthPlugin', () => {
       await hookCapture.trigger('kernel:ready');
       ql.tables.sys_user.push({ id: 'member_u4' });
       ql.tables.sys_member.push({ id: 'm_u4', organization_id: 'x', user_id: 'member_u4', role: 'member' });
-      expect(ql.tables.sys_migration.map((r: any) => r.id).sort()).toEqual([
+      expect(membershipRows().map((r: any) => r.id).sort()).toEqual([
         'adr-0093-default-org-owner-bind',
         'adr-0093-membership-backfill',
       ]);
@@ -1901,7 +1903,7 @@ describe('AuthPlugin', () => {
       await hookCapture.trigger('app:seeded');
 
       expect(ql.tables.sys_member).toHaveLength(0);
-      expect(ql.tables.sys_migration).toHaveLength(2);
+      expect(membershipRows()).toHaveLength(2);
     });
 
     const fireBootstrapWrite = async (opCtx: any) => {
@@ -1922,7 +1924,7 @@ describe('AuthPlugin', () => {
       ql.tables.sys_organization.length = 0;
       await hookCapture.trigger('kernel:ready');
       expect(ql.tables.sys_organization).toHaveLength(0);
-      expect(ql.tables.sys_migration).toHaveLength(0);
+      expect(membershipRows()).toHaveLength(0);
 
       // The declared owner's verified account lands: the bootstrap creates the
       // organization, and that moment runs the pass — no restart, no
@@ -1940,7 +1942,7 @@ describe('AuthPlugin', () => {
         await vi.waitFor(() => {
           expect(ql.tables.sys_member.find((m: any) => m.user_id === 'early_u5')).toMatchObject({ role: 'member' });
         });
-        expect(ql.tables.sys_migration.map((r: any) => r.id).sort()).toEqual([
+        expect(membershipRows().map((r: any) => r.id).sort()).toEqual([
           'adr-0093-default-org-owner-bind',
           'adr-0093-membership-backfill',
         ]);
