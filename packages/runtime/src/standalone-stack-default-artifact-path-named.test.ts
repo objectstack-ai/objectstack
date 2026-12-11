@@ -69,8 +69,8 @@ describe('createStandaloneStack — the default artifact path is named on fallba
     return { dir, artifactPath };
   }
 
-  function fallbackLines(warn: ReturnType<typeof vi.spyOn>): string[] {
-    return warn.mock.calls.map((c) => String(c[0])).filter((l) => FALLBACK_LINE.test(l));
+  function fallbackLines(warn: { mock: { calls: unknown[][] } }): string[] {
+    return warn.mock.calls.map((c: unknown[]) => String(c[0])).filter((l: string) => FALLBACK_LINE.test(l));
   }
 
   it('a stale default artifact is refused naming its path, its origin, and keeping AppPlugin\'s refusal as cause', async () => {

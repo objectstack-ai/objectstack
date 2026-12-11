@@ -866,13 +866,14 @@ function constructArtifactAppPlugin<T>(build: () => T, artifactPath: string, sou
         return build();
     } catch (err) {
         const original = err instanceof Error ? err.message : String(err);
-        const wrapped = new Error(
+        const wrapped: Error & { cause?: unknown; code?: unknown } = new Error(
             `[StandaloneStack] the compiled artifact at '${artifactPath}' (${source}) was refused: ${original} `
             + `— recompile it ('os compile') or remove it if it is a leftover build output.`,
-            { cause: err },
         );
+        // Assigned, not the `{ cause }` constructor option: this package's lib target predates it.
+        wrapped.cause = err;
         const code = (err as { code?: unknown } | null)?.code;
-        if (code !== undefined) (wrapped as Error & { code?: unknown }).code = code;
+        if (code !== undefined) wrapped.code = code;
         throw wrapped;
     }
 }
