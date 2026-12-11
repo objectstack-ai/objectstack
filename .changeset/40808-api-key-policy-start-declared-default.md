@@ -5,7 +5,7 @@
 
 fix(auth): a fresh install no longer shows the API key policy start date as "modified", and Reset returns to the recorded date
 
-Clause-②: yes
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 The date the API-key lifecycle policy took effect (the anchor of the one-year grace for keys created with no expiry, and of the inactivity clock for keys never used) is still recorded once, by the first boot that runs the policy. It is now kept in an internal settings record, not on the `auth.api_key_policy_started_at` setting's global rung, and the setting serves it as its default. So on a fresh install Setup → API key policy shows the date with no "modified" badge.
