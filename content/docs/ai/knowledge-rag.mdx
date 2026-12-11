@@ -226,6 +226,33 @@ publish gate (`knowledge-source-affinity-field-not-caller-target`). The
 rules, and every refusal, are in
 [the protocol](/docs/protocol/knowledge#ordering-for-the-asker).
 
+### Bringing the neighbouring passages
+
+A passage can stop mid-thought: the clause it quotes goes on in the next one.
+Declare `expand.window` on the source, and each hit brings the passages just
+before and after its own, in the same document:
+
+```ts
+source: {
+  kind: 'object',
+  object: 'policy',
+  content: ['title', 'body'],
+  split: { strategy: 'markdown' },
+  expand: { window: 1 }, // one passage on each side of each hit
+},
+```
+
+They ride beside the hit as its `neighbours` on a `search_knowledge` answer,
+each with its `offset` (`-1` is the passage before, `1` the one after), its text
+and its `headingPath`. They are not hits: `topK` does not count them, and a
+passage already in the answer is not brought twice. They are cut again from
+the record as it reads now, and only when that record is what the index holds;
+otherwise, and on a store that cuts its own passages, the hit is answered as
+before, without them. `window` is a whole number from 1 to 9, refused on a
+`whole` split (a document is one passage there). A source without `expand`
+answers exactly as before, and adding it rebuilds nothing. The rules are in
+[the protocol](/docs/protocol/knowledge#neighbouring-passages).
+
 ## Searching inside chosen records
 
 Pass `scope` to search only inside some records: the records a source indexes, or a parent record that source reaches through a lookup it lists in `metadataFields`.
@@ -254,7 +281,7 @@ An AI client searches through one tool, `search_knowledge`, defined once by the 
 | `groupBy` | One hit per value of a field the source lists in `metadataFields`, such as `policy`: "which policies", not "which clauses". Implies `"record"`; refused with `"chunk"`. A source of indexed records that does not list the field answers nothing for that call; a file or web source still answers, one hit per document, with no `groupValue`. |
 | `scope` | Only inside these records: a list of `{ object, ids }`, as `KnowledgeSearchOptions.scope` reads it above. At most 10 entries of at most 500 ids. |
 
-Each hit carries `sourceId`, `documentId`, `title`, `snippet`, `score`, and for an indexed record `record: { object, id }`, which the record tools read. It also carries `headingPath`, the headings its passage sits under, where the document has headings, and under `groupBy` the group's value as `groupValue`: the value as the index stores it (a string, a number, or a list for a multi-value lookup), absent on a hit of a file or web source. A hit of an indexed record carries `metadata` too: the values of the fields its source lists in `metadataFields` now, by field name, as the index stores them (a stored field the source no longer lists, and a null value, are left out), so a clause's hit names its policy without a record read. Source admission has already required the caller to be able to query every one of those fields before the source is searched. The answer also lists the searchable `sources`, and in `refused` any source that could not be searched.
+Each hit carries `sourceId`, `documentId`, `title`, `snippet`, `score`, and for an indexed record `record: { object, id }`, which the record tools read. It also carries `headingPath`, the headings its passage sits under, where the document has headings, and under `groupBy` the group's value as `groupValue`: the value as the index stores it (a string, a number, or a list for a multi-value lookup), absent on a hit of a file or web source. A hit of an indexed record carries `metadata` too: the values of the fields its source lists in `metadataFields` now, by field name, as the index stores them (a stored field the source no longer lists, and a null value, are left out), so a clause's hit names its policy without a record read. Source admission has already required the caller to be able to query every one of those fields before the source is searched. A hit of a source that declares `expand.window` carries `neighbours`: the passages beside its own, each `{ offset, snippet, headingPath? }` ([above](#bringing-the-neighbouring-passages)). The answer also lists the searchable `sources`, and in `refused` any source that could not be searched.
 
 The tool is stricter than the service in a few places, so that a mistake is reported instead of being answered as "nothing matched":
 
