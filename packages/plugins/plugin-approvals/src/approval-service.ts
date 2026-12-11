@@ -7634,6 +7634,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       q?: string;
     } | undefined,
     context: ExecutionContext,
+    reach?: ReadonlySet<string>,
   ): Promise<{ where: any; tenantOrg: string | null }> {
     const f: any = {};
     if (filter?.object) f.object_name = filter.object;
@@ -7646,7 +7647,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // SYSTEM_CTX to bypass RLS on the engine (the approver-visibility rule
     // spans three identity forms, which RLS can't model cleanly).
     // `organizationId` is not on the envelope — see isOverrideActor().
-    const tenantOrg = (context as any)?.organizationId ?? context?.tenantId ?? null;
+    const tenantOrg = ApprovalService.requestTenantOrg(context);
     if (tenantOrg) f.organization_id = tenantOrg;
     // Status pushes down whole: `$in` for arrays (all bundled drivers
     // support it), equality for a single value. Set before the free-text arms
@@ -7681,10 +7682,24 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // The text the row SHOWS this caller — title, process label, object
       // label, requester name — each resolved to the machine values it names
       // first, as this caller is served it. See `servedTextArms`.
-      arms.push(...await this.servedTextArms(q, { ...f }, context));
+      // [#34409] Its scope is the organization the list serves: the caller's,
+      // widened by the platform slot's reach (`reach`, from the list's and the
+      // count's own `platformSlotScope`), so a request the list serves without
+      // a term is found by the text it shows.
+      const scope = { ...f };
+      if (reach) widenOrgScope(scope, tenantOrg, reach);
+      arms.push(...await this.servedTextArms(q, scope, context));
       f.$or = arms;
     }
     return { where: f, tenantOrg };
+  }
+
+  /**
+   * The organization a request read is narrowed to: the caller context's
+   * tenant identifier, or `null` for a SYSTEM caller (every row).
+   */
+  private static requestTenantOrg(context: ExecutionContext): string | null {
+    return (context as any)?.organizationId ?? context?.tenantId ?? null;
   }
 
   /**
@@ -8241,21 +8256,28 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * caller asks them: the approver filter with the caller's own id folded to
    * the addresses they act under (`foldOwnApproverId`), and the platform
    * slot's reach outside the caller's organization (`platformSlotReach`),
-   * already applied to the filter's organization narrowing. One reading for
-   * both doors, so the count agrees with the list it paginates.
+   * already applied to the filter's organization narrowing and to the scope
+   * its free-text arms resolve labels over. One reading for both doors, so
+   * the count agrees with the list it paginates.
    */
   private async platformSlotScope(
-    filter: { approverId?: string | string[] } | undefined,
-    where: Record<string, any>,
-    tenantOrg: string | null,
+    filter: Parameters<IApprovalService['listRequests']>[0],
+    context: ExecutionContext,
     caller: ActingCaller | null,
-  ): Promise<{ approverTargets: string[]; reach: Awaited<ReturnType<typeof platformSlotReach>> }> {
+  ): Promise<{
+    where: any;
+    tenantOrg: string | null;
+    approverTargets: string[];
+    reach: Awaited<ReturnType<typeof platformSlotReach>>;
+  }> {
     const sent = (Array.isArray(filter?.approverId) ? filter!.approverId : filter?.approverId ? [filter.approverId] : [])
       .map(t => String(t).trim())
       .filter(Boolean);
-    const reach = await platformSlotReach(this.engine, caller, tenantOrg, ApprovalService.APPROVER_INDEX_CAP);
+    const tenantOrg = ApprovalService.requestTenantOrg(context);
+    const reach = await platformSlotReach(this.engine, caller, tenantOrg, ApprovalService.APPROVER_INDEX_CAP, this.logger);
+    const { where } = await this.buildRequestWhere(filter, context, reach.all);
     widenOrgScope(where, tenantOrg, reach.all);
-    return { approverTargets: foldOwnApproverId(sent, caller), reach };
+    return { where, tenantOrg, approverTargets: foldOwnApproverId(sent, caller), reach };
   }
 
   /**
@@ -8287,9 +8309,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     } | undefined,
     context: ExecutionContext,
   ): Promise<ApprovalRequestRow[]> {
-    const { where, tenantOrg } = await this.buildRequestWhere(filter, context);
     const caller = await this.actors.actingCaller(context);
-    const { approverTargets, reach } = await this.platformSlotScope(filter, where, tenantOrg, caller);
+    const { where, tenantOrg, approverTargets, reach } = await this.platformSlotScope(filter, context, caller);
 
     // Every filter now pushes into the engine (issue #1745): approver via
     // the normalized index, status arrays via $in — so the page window is
@@ -8342,9 +8363,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     filter: Parameters<IApprovalService['listRequests']>[0],
     context: ExecutionContext,
   ): Promise<number> {
-    const { where, tenantOrg } = await this.buildRequestWhere(filter, context);
     const caller = await this.actors.actingCaller(context);
-    const { approverTargets, reach } = await this.platformSlotScope(filter, where, tenantOrg, caller);
+    const { where, tenantOrg, approverTargets, reach } = await this.platformSlotScope(filter, context, caller);
 
     const ids = await this.approverIdsWithinReach(approverTargets, tenantOrg, reach.pending);
     if (ids) {

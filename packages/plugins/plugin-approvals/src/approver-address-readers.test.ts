@@ -160,11 +160,11 @@ const SLOT_SITES: Readonly<Record<string, { role: SiteRole; why: string }>> = {
   },
   'approval-service/platform-slot-reach.ts · platformSlotReach · acted_as: PLATFORM_ADMIN_ADDRESS': {
     role: 'slot-vs-slot',
-    why: 'the decisions taken under that fixed slot, for the same reach; no caller identity is compared',
+    why: 'the acts (decisions, comments) taken under that fixed slot, for the same reach; no caller identity is compared',
   },
   'approval-service/platform-slot-reach.ts · platformSlotReachesRequest · acted_as: PLATFORM_ADMIN_ADDRESS': {
     role: 'slot-vs-slot',
-    why: 'the by-id form of the same reach: was a decision on this request taken under the fixed slot',
+    why: 'the by-id form of the same reach: was an act on this request taken under the fixed slot',
   },
   'display-label-backfill.ts · backfillApprovalDisplayLabels · acted_as: { $null: false }': {
     role: 'slot-vs-slot',

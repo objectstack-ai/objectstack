@@ -571,7 +571,9 @@ deployment declares in `OS_PLATFORM_OWNER_EMAIL`. It takes no `value` and no
   "My Pending" and decides it as an ordinary approver, and the decision records
   that person. The approvals inbox serves these requests from every
   organization, whichever one the caller is working in, together with those
-  already decided under the slot, each row naming its organization; nothing
+  already acted on under the slot (decided, or commented on as the slot), each
+  row naming its organization, and a search term finds them by the text the row
+  shows; nothing
   else crosses, and the record itself stays in its organization. The steps
   after a decision act as the decider, and a platform administrator deciding
   from another organization holds no permissions there, so a flow whose steps

@@ -18,8 +18,9 @@
 // organization:
 //
 //   - the requests whose pending slate holds the slot (a mixed slate too), and
-//   - the requests decided under the slot (`acted_as` is the slot), so a
-//     reviewer keeps sight of what the platform decided, as a position's
+//   - the requests acted on under the slot (an action whose `acted_as` is the
+//     slot: a decision, a comment, any act its holder took as the slot), so
+//     a reviewer keeps sight of what the platform handled, as a position's
 //     holders do.
 //
 // At the list, the count, the open by id (the timeline and attachments
@@ -38,7 +39,7 @@ const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] };
 /**
  * The requests outside the caller's active organization that the platform
  * slot reaches for this caller: `pending` waits on the slot now, `all` adds
- * those decided under it. Both empty for a caller not in platform standing,
+ * those acted on under it. Both empty for a caller not in platform standing,
  * and for a read with no active organization (nothing is walled off there).
  */
 export interface PlatformSlotReach {
@@ -53,41 +54,64 @@ function reachApplies(caller: ActingCaller | null | undefined, tenantOrg: string
   return Boolean(tenantOrg) && caller?.platformAdmin === true;
 }
 
+/** Where a window read says it was cut short. */
+export interface ReachLogger { warn?: (message: string, meta?: Record<string, unknown>) => void }
+
 /**
  * {@link PlatformSlotReach} for `caller` in a read narrowed to `tenantOrg`.
- * Two index reads, each in the window `cap`: the pending-approver index for
- * the slot, and the action trail for decisions taken under it. A row of the
- * caller's own organization is left out: the ordinary rule already serves it.
+ * Two index reads, each pushed down whole, organization included: the
+ * pending-approver index for the slot (`(approver, organization_id)`), and
+ * the action trail for acts taken under it (`(acted_as, organization_id)`),
+ * each outside `tenantOrg` (the ordinary rule already serves its rows), newest
+ * first, in the window `cap`. A read that fills its window keeps the newest
+ * rows and says so at `warn`, as the approver-index probe does; the list and
+ * the count read the same ordered window, so they agree.
+ *
+ * The answer is a set of request ids that joins the list's filter as an
+ * `$in`, not a semi-join: the engine's one semi-join leaf (`ReadableIds`,
+ * ADR-0139) stands for the ids of an object's records the caller may read,
+ * with no filter of its own and no other column, and both indexes key the
+ * request by `request_id`, not by their own `id`.
  */
 export async function platformSlotReach(
   engine: ApprovalEngine,
   caller: ActingCaller | null | undefined,
   tenantOrg: string | null,
   cap: number,
+  logger?: ReachLogger,
 ): Promise<PlatformSlotReach> {
   if (!reachApplies(caller, tenantOrg)) return NO_REACH;
-  const outside = (rows: unknown): string[] => (Array.isArray(rows) ? rows : [])
-    .filter((r: any) => r?.request_id != null && r.organization_id !== tenantOrg)
-    .map((r: any) => String(r.request_id));
-  const [waiting, decided] = await Promise.all([
+  const window = { orderBy: [{ field: 'created_at', order: 'desc' as const }], limit: cap, context: SYSTEM_CTX };
+  const ids = (object: string, found: unknown): string[] => {
+    const rows: any[] = Array.isArray(found) ? found : [];
+    if (rows.length >= cap) {
+      logger?.warn?.('[approvals] platform slot reach hit its window — older requests outside the organization are not served', {
+        object, cap,
+      });
+    }
+    return rows.filter((r) => r?.request_id != null).map((r) => String(r.request_id));
+  };
+  const [waitingRows, actedRows] = await Promise.all([
     engine.find('sys_approval_approver', {
-      where: { approver: PLATFORM_ADMIN_ADDRESS },
-      fields: ['request_id', 'organization_id'], limit: cap, context: SYSTEM_CTX,
+      where: { approver: PLATFORM_ADMIN_ADDRESS, organization_id: { $ne: tenantOrg } },
+      fields: ['request_id'], ...window,
     }),
     engine.find('sys_approval_action', {
-      where: { acted_as: PLATFORM_ADMIN_ADDRESS },
-      fields: ['request_id', 'organization_id'], limit: cap, context: SYSTEM_CTX,
+      where: { acted_as: PLATFORM_ADMIN_ADDRESS, organization_id: { $ne: tenantOrg } },
+      fields: ['request_id'], ...window,
     }),
   ]);
-  const pending = new Set(outside(waiting));
-  return { pending, all: new Set([...pending, ...outside(decided)]) };
+  const waiting = ids('sys_approval_approver', waitingRows);
+  const acted = ids('sys_approval_action', actedRows);
+  const pending = new Set(waiting);
+  return { pending, all: new Set([...pending, ...acted]) };
 }
 
 /**
  * Does the slot reach the stored request `raw`, which the read narrowed to
  * `tenantOrg` did not find, for `caller`? The by-id form of
  * {@link platformSlotReach}: its pending slate holds the slot, or an action on
- * it was taken under the slot.
+ * it was taken under the slot (a decision, a comment, any act as the slot).
  */
 export async function platformSlotReachesRequest(
   engine: ApprovalEngine,

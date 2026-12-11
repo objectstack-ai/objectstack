@@ -36,7 +36,15 @@
  *   the run is stranded and repairable, and nothing is written to the record;
  * - an approver filter naming the caller's own id is the caller's acting
  *   addresses: it serves the slot's requests, in the caller's organization
- *   and outside it, with no identity list built by the client;
+ *   and outside it, and what waits on the caller's email or on a position
+ *   they hold, in the list and the count, with no identity list built by the
+ *   client;
+ * - a free-text term finds organization B's slot request by the title the
+ *   row shows, with a field-visibility authority wired (the snapshot arm
+ *   withheld), in the list and the count;
+ * - the reach reads outside the caller's organization in the index itself,
+ *   newest first, so rows of the caller's own organization never fill its
+ *   window, and a window that fills says so;
  * - CONTROL: organization B's ordinary request stays absent from the same
  *   administrator's list, answers as missing on the bare envelope, and its
  *   override decision answers as before (the decision lands, the echo is
@@ -53,6 +61,7 @@ import { AutomationEngine, registerCrudNodes } from '@objectstack/service-automa
 import { strandedDecisionDetails } from '@objectstack/types';
 import { ApprovalService, requestVisibilitySourceOf } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
+import { platformSlotReach } from './approval-service/platform-slot-reach.js';
 import { registerApprovalNode } from './approval-node.js';
 import { relaxTenantColumns } from './pre-18-tenant-column.testkit.js';
 
@@ -69,13 +78,14 @@ const as = (userId: string, org = ORG_A, permissions: string[] = []) =>
 const asPlatform = (userId: string, org = ORG_A) =>
   ({ ...as(userId, org, ['admin_full_access']), posture: 'PLATFORM_ADMIN' }) as any;
 
-const USERS = ['u_root', 'u_revoked', 'u_member_a', 'u_admin_a', 'u_sub_a', 'u_sub_b', 'u_member_b']
+const USERS = ['u_root', 'u_revoked', 'u_member_a', 'u_reviewer_a', 'u_admin_a', 'u_sub_a', 'u_sub_b', 'u_member_b']
   .map((id) => ({ id, email: `${id}@example.com` }));
 /** The platform administrators are members of organization A only, never of B. */
 const MEMBERS: Array<[string, string, string]> = [
   ['u_root', ORG_A, 'member'],
   ['u_revoked', ORG_A, 'member'],
   ['u_member_a', ORG_A, 'member'],
+  ['u_reviewer_a', ORG_A, 'member'],
   ['u_admin_a', ORG_A, 'admin'],
   ['u_sub_a', ORG_A, 'member'],
   ['u_sub_b', ORG_B, 'member'],
@@ -139,13 +149,13 @@ describe('the platform slot across organizations (#34409)', () => {
   let now = Date.parse('2026-12-11T09:00:00.000Z');
 
   /** Open a request on `approvers` in `org`, by the host's code flow. */
-  const open = async (key: string, org: string, approvers: any[]) => {
+  const open = async (key: string, org: string, approvers: any[], title = key) => {
     const submitter = org === ORG_A ? 'u_sub_a' : 'u_sub_b';
-    await engine.insert('crm_deal', { id: `D_${key}`, title: key, organization_id: org }, { context: SYSTEM } as any);
+    await engine.insert('crm_deal', { id: `D_${key}`, title, organization_id: org }, { context: SYSTEM } as any);
     const opened = await svc.openNodeRequest({
       object: 'crm_deal', recordId: `D_${key}`, runId: `run_${key}`, nodeId: 'review', flowName: 'host_review',
       config: { approvers, behavior: 'first_response' } as any,
-      submitterId: submitter, record: { id: `D_${key}`, title: key }, organizationId: org, node: ARMED_NODE,
+      submitterId: submitter, record: { id: `D_${key}`, title }, organizationId: org, node: ARMED_NODE,
     }, as(submitter, org));
     if ('autoApproved' in opened) throw new Error(`node ${key} auto-approved instead of opening`);
     return opened;
@@ -247,6 +257,64 @@ describe('the platform slot across organizations (#34409)', () => {
       }
       // CONTROL: a member who holds no slot is served nothing by naming their own id.
       expect(await listed(as('u_member_a'), { status: 'pending', approverId: ['u_member_a'] })).toEqual([]);
+    });
+
+    it('an approver filter naming the caller\'s own id serves what waits on their email and on a position they hold, in the list and the count', async () => {
+      const byEmail = await open('own_id_email', ORG_A, [{ type: 'user', value: 'u_reviewer_a@example.com' }]);
+      // Nobody holds `a_reviewer`, so the slot keeps the position's literal address
+      // (beside a named member, so the slate is not empty and is not rescued).
+      const byPosition = await open('own_id_position', ORG_A, [{ type: 'position', value: 'a_reviewer' }, { type: 'user', value: 'u_member_a' }]);
+      const reviewer = () => ({ ...as('u_reviewer_a'), positions: ['a_reviewer'] });
+      expect((await stored(byEmail.id)).pending_approvers).toContain('u_reviewer_a@example.com');
+      expect((await stored(byPosition.id)).pending_approvers).toContain('position:a_reviewer');
+
+      const filter = { status: 'pending', approverId: ['u_reviewer_a'] };
+      expect((await listed(reviewer(), filter)).sort()).toEqual([byEmail.id, byPosition.id].sort());
+      expect(await svc.countRequests(filter as any, reviewer())).toBe(2);
+      // CONTROL: the same reviewer without the position is served the email's request alone.
+      expect(await listed(as('u_reviewer_a'), filter)).toEqual([byEmail.id]);
+      expect(await svc.countRequests(filter as any, as('u_reviewer_a'))).toBe(1);
+    });
+
+    it('a free-text term finds organization B\'s slot request by the title it shows, in the list and the count', async () => {
+      const inB = await open('text_b', ORG_B, PLATFORM, 'Quokka harbour expansion');
+      const inA = await open('text_a', ORG_A, PLATFORM, 'Quokka depot refit');
+      // A field-visibility authority is wired, as the security plugin wires one,
+      // so the snapshot arm is withheld from a search across objects and the
+      // title is found only as it is served to the caller.
+      const dealFields = (object: string, context?: any) =>
+        (context?.isSystem ? undefined : object === 'crm_deal' ? ['id', 'title', 'organization_id'] : undefined);
+      svc.attachFieldVisibility({
+        async getReadableFields(object: string, context?: any) { return dealFields(object, context); },
+        async getQueryableFields(object: string, context?: any) { return dealFields(object, context); },
+      } as any);
+      try {
+        for (const ctx of [() => asPlatform('u_root'), () => as('u_root')]) {
+          const filter = { status: 'pending', q: 'Quokka' };
+          expect((await listed(ctx(), filter)).sort()).toEqual([inA.id, inB.id].sort());
+          expect(await svc.countRequests(filter as any, ctx())).toBe(2);
+          expect(await listed(ctx(), { status: 'pending', q: 'harbour' })).toEqual([inB.id]);
+        }
+        // CONTROL: a member of organization A finds nothing of organization B by the same term.
+        expect(await listed(as('u_member_a'), { status: 'pending', q: 'harbour' })).toEqual([]);
+      } finally {
+        svc.attachFieldVisibility(undefined as any);
+      }
+    });
+
+    it('the reach reads outside the caller\'s organization in the index, so rows of that organization never fill its window', async () => {
+      const inB = await open('window_b', ORG_B, PLATFORM);
+      const inA = [];
+      for (const n of [1, 2, 3]) inA.push((await open(`window_a_${n}`, ORG_A, PLATFORM)).id);
+      const caller = await (svc as any).actors.actingCaller(as('u_root'));
+      expect(caller.platformAdmin).toBe(true);
+      const warned: unknown[] = [];
+      const reach = await platformSlotReach(engine as any, caller, ORG_A, 2, { warn: (...a: unknown[]) => { warned.push(a); } });
+      expect(reach.pending.has(inB.id), 'the newest rows of organization A do not crowd B out').toBe(true);
+      for (const id of inA) expect(reach.all.has(id)).toBe(false);
+      // A window that fills keeps the newest rows and says so.
+      expect(reach.pending.size).toBe(2);
+      expect(warned.length).toBeGreaterThan(0);
     });
   });
 
