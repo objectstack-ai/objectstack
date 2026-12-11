@@ -136,6 +136,9 @@ export class RunModule {
      */
     private readonly entryFlowChecksums = new WeakMap<ExecutionLogEntry, string>();
 
+    /** [#38708] The runs this process is advancing: the engine's one map, on its collaborators ({@link EngineCollaborators.advancingRuns}). */
+    private readonly advancingRuns: Map<string, SuspendedRun>;
+
     /**
      * @param options the engine's construction options; `maxLogSize` and `runSummaryLog` are read.
      * @param collaborators the engine's holder of its logger and user-grants resolver, read at call time.
@@ -171,6 +174,7 @@ export class RunModule {
         private readonly executeNode: ExtensionsModule['executeNode'],
         private readonly warnIfNodeTypeVocabularyNeverSealed: ExtensionsModule['warnIfNodeTypeVocabularyNeverSealed'],
     ) {
+        this.advancingRuns = collaborators.advancingRuns;
         this.maxLogSize = options?.maxLogSize ?? DEFAULT_MAX_EXECUTION_LOG_SIZE;
         this.runSummaryLog = options?.runSummaryLog ?? 'info';
     }
@@ -1186,7 +1190,7 @@ export class RunModule {
         const logged = recordLog.call(host, entry, context, consumedSuspension);
         // [#38708] The run parked again or ended: its ring entry answers
         // `getRun` from here, not the advancing mark its resume set.
-        this.collaborators.advancingRuns.delete(logged.id);
+        this.advancingRuns.delete(logged.id);
         // The body a finished run ran, beside its ring entry (see {@link RunModule.getRunFlowChecksum}).
         const checksum = runRecordFlowChecksum(context, logged.id, consumedSuspension);
         if (checksum !== undefined && isTerminalRunStatus(logged.status)) this.entryFlowChecksums.set(logged, checksum);
@@ -1308,7 +1312,7 @@ export class RunModule {
             runRecordToLogEntry: (...a) => this.runRecordToLogEntry(...a),
             logger: this.logger,
             suspendedRunToLogEntry: (...a) => this.suspendedRunToLogEntry(...a),
-            advancingRuns: this.collaborators.advancingRuns,
+            advancingRuns: this.advancingRuns,
         };
         return getRun.call(host, runId, options);
     }
