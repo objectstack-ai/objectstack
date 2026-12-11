@@ -95,7 +95,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "Instantánea",
-        help: "Instantánea del registro en el momento del envío."
+        help: "Instantánea del registro tomada al iniciarse la ejecución: la copia propia de la ejecución, la misma en cada solicitud de la ejecución"
+      },
+      prior_values_json: {
+        label: "Valores anteriores",
+        help: "Los valores que tenían los campos afectados por la aprobación antes de la actualización que la inició, y el registro al abrirse esta solicitud"
       },
       flow_run_id: {
         label: "Flow Run",

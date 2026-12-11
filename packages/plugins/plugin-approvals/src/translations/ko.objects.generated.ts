@@ -95,7 +95,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "스냅숏",
-        help: "제출 시점의 레코드 스냅숏"
+        help: "실행이 시작될 때 찍은 레코드 스냅숏: 실행 자체의 사본으로, 해당 실행의 모든 요청에서 동일함"
+      },
+      prior_values_json: {
+        label: "이전 값",
+        help: "승인을 시작한 업데이트 이전에 승인 대상 필드가 가졌던 값과, 이 요청이 열릴 때의 레코드"
       },
       flow_run_id: {
         label: "플로 실행",

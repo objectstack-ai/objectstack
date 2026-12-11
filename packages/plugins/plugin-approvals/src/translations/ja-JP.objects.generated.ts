@@ -95,7 +95,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "スナップショット",
-        help: "送信時のレコードスナップショット"
+        help: "実行開始時に取得したレコードのスナップショット：実行自身のコピーで、その実行のすべてのリクエストで同一"
+      },
+      prior_values_json: {
+        label: "変更前の値",
+        help: "承認を開始した更新の前に、承認の対象となる項目が持っていた値と、このリクエストが開かれた時点のレコード"
       },
       flow_run_id: {
         label: "Flow Run",

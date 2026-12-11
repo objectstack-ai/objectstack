@@ -95,7 +95,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "Momentaufnahme",
-        help: "Momentaufnahme des Datensatzes zum Zeitpunkt der Einreichung"
+        help: "Momentaufnahme des Datensatzes beim Start des Laufs: die eigene Kopie des Laufs, auf jeder Anfrage des Laufs dieselbe"
+      },
+      prior_values_json: {
+        label: "Vorherige Werte",
+        help: "Die Werte, die die von der Genehmigung betroffenen Felder vor der Aktualisierung hatten, die sie gestartet hat, und der Datensatz beim Öffnen dieser Anfrage"
       },
       flow_run_id: {
         label: "Ablaufausführung",

@@ -95,7 +95,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "لقطة",
-        help: "لقطة السجل وقت الإرسال"
+        help: "لقطة السجل المأخوذة عند بدء التشغيل: نسخة التشغيل الخاصة، وهي نفسها في كل طلب من طلبات التشغيل"
+      },
+      prior_values_json: {
+        label: "القيم السابقة",
+        help: "القيم التي كانت للحقول المعنية بالموافقة قبل التحديث الذي بدأها، والسجل عند فتح هذا الطلب"
       },
       flow_run_id: {
         label: "تشغيل التدفق",
