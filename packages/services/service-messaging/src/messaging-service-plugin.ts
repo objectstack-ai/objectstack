@@ -2,7 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { Plugin, PluginContext, RequestAuthService, TenancyPostureSource } from '@objectstack/core';
-import { CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR, resolveLocalizationContext, wakeAfterOpenUnitsCommit } from '@objectstack/core';
+import { CHANGE_OWNER_NOTIFICATION_TOPIC_DESCRIPTOR, publicOriginService, resolveLocalizationContext, wakeAfterOpenUnitsCommit } from '@objectstack/core';
 import { TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR } from '@objectstack/platform-objects';
 import { installEgressGuard, type EgressGuard, type EgressPolicy } from '@objectstack/core/egress';
 import type { IDataEngine, IHttpServer } from '@objectstack/spec/contracts';
@@ -746,11 +746,20 @@ export class MessagingServicePlugin implements Plugin {
                 }
                 return typeof auth?.getConsoleUrl === 'function' ? auth.getConsoleUrl(path) : undefined;
             };
+            // [ADR-0043, URL clause as amended 2026-12-11] The origin that
+            // link is made absolute under is the deployment's ONE public
+            // origin (`publicOriginService`, `@objectstack/core`): what a host
+            // or plugin registered there (plugin-approvals' `publicBaseUrl`
+            // option is one registrant), else the environment's address. Read
+            // per delivery, never here: a registrant's `init()` may run after
+            // this one. So the DM and the approval e-mail name the same
+            // address, whichever of the two the host configured.
+            const getPublicOrigin = (): string | undefined => publicOriginService(ctx).resolve().origin;
             ctx.hook('kernel:ready', async () => {
                 if (!getSlack()) return;
                 service.registerChannelProvider('slack', lazyChannelMount({
                     resolveTransport: getSlack,
-                    create: () => mountSlackChannel({ store: slackLinks, getConsoleUrl }),
+                    create: () => mountSlackChannel({ store: slackLinks, getConsoleUrl, getPublicOrigin }),
                     announce: '[messaging] slack channel registered (a DM to the recipient\'s confirmed sys_channel_user_link, with their organization\'s sys_channel_account token)',
                     logger: ctx.logger,
                 }));
