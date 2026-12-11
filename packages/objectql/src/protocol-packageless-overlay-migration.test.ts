@@ -1017,7 +1017,9 @@ describe('collapsing two overlay rows of one item keeps the body the item serves
         expect(rows(VIEW).slice().sort((a, b) => `${a[0]}`.localeCompare(`${b[0]}`))).toEqual([[BASE, 'active'], [null, 'active']]);
     });
 
-    describe('a form: every read serves the form it serves today, as open or as closed', () => {
+    // CONTROL: green before and after the rule; the save door keeps both rows
+    // of a form as stored, so these hold the served form, not the order.
+    describe('CONTROL: a form: every read serves the form it serves today, as open or as closed', () => {
         const FORM_BASE = 'com.example.intake';
         const FORM_OBJECT = 'intake_lead';
         const FORM = `${FORM_OBJECT}.contact`;
@@ -1048,7 +1050,7 @@ describe('collapsing two overlay rows of one item keeps the body the item serves
         it.each([
             ...orders.map(([label, first]) => [`the served form closed, ${label}`, false, true, first] as const),
             ...orders.map(([label, first]) => [`the served form open, ${label}`, true, false, first] as const),
-        ])('%s: every read serves the same form after --apply', async (_label, boundOpen, packagelessOpen, first) => {
+        ])('CONTROL — %s: every read serves the same form after --apply', async (_label, boundOpen, packagelessOpen, first) => {
             const { engine, protocol, stores } = await boot();
             // A read-only code package that ships `FORM`, open to anonymous intake.
             engine.registerApp({
