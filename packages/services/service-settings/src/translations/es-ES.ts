@@ -240,7 +240,7 @@ export const esES: PlatformTranslationData = {
         },
         allowed_ip_ranges: {
           label: 'Rangos de IP permitidos',
-          help: 'Rangos CIDR o IP exactas (una por línea o separadas por comas), p. ej. 203.0.113.0/24. Cuando se define, se rechaza el inicio de sesión desde fuera de estos rangos, y también cualquier solicitud cuya dirección de cliente el servidor no pueda determinar. Vacío = sin restricción. Se evalúa la dirección de origen de la conexión; detrás de un proxy inverso, la configuración del servidor debe confiar en ese proxy para que se evalúe en su lugar la dirección original del cliente.',
+          help: 'Solo permite iniciar sesión desde estas direcciones. Cuando se define, se rechaza el inicio de sesión desde fuera de estos rangos, y también cualquier solicitud cuya dirección de cliente el servidor no pueda determinar. Vacío = sin restricción. Se evalúa la dirección de origen de la conexión; detrás de un proxy inverso, la configuración del servidor debe confiar en ese proxy para que se evalúe en su lugar la dirección original del cliente. Formato: rangos CIDR o IP exactas (una por línea o separadas por comas), p. ej. 203.0.113.0/24.',
         },
         api_key_default_expiry_days: {
           label: 'Duración predeterminada de la clave (días)',
@@ -346,14 +346,14 @@ export const esES: PlatformTranslationData = {
         finance: { title: 'Finanzas' },
       },
       keys: {
-        timezone: { label: 'Zona horaria predeterminada', help: 'Determina qué significa «hoy» en las fórmulas, cómo agrupan las fechas los informes y cómo se muestran las fechas y horas. Acepta cualquier nombre de zona horaria IANA (p. ej. Europe/Madrid). Es la zona horaria vigente para la organización: el campo Zona horaria del registro de la organización no la cambia.' },
-        locale: { label: 'Idioma predeterminado', help: 'Configuración regional BCP-47 para los catálogos de mensajes y el formato de números/fechas.' },
+        timezone: { label: 'Zona horaria predeterminada', help: 'Determina qué significa «hoy» en las fórmulas, cómo agrupan las fechas los informes y cómo se muestran las fechas y horas. Es la zona horaria vigente para la organización: el campo Zona horaria del registro de la organización no la cambia. Acepta cualquier nombre de zona horaria IANA (p. ej. Europe/Madrid).' },
+        locale: { label: 'Idioma predeterminado', help: 'Define el idioma de los mensajes y el formato de números y fechas. Usa una etiqueta de idioma BCP-47, p. ej. es-ES.' },
         default_country: {
           label: 'País predeterminado',
           help: 'Se usa para los valores por defecto de dirección y teléfono. Escribe el nombre de un país y elígelo de la lista.',
           options: countryOptionLabels('es-ES'),
         },
-        currency: { label: 'Moneda predeterminada', help: 'Código ISO 4217 aplicado cuando un campo de moneda no indica la suya.' },
+        currency: { label: 'Moneda predeterminada', help: 'Moneda que se usa cuando un campo de moneda no indica la suya. Usa un código ISO 4217, p. ej. EUR.' },
         fiscal_year_start: { label: 'Inicio del año fiscal', help: 'Primer mes del año fiscal: determina «este trimestre / año fiscal» en los informes.' },
       },
     },
@@ -369,7 +369,7 @@ export const esES: PlatformTranslationData = {
       keys: {
         allowed_ip_ranges: {
           label: 'Rangos de IP permitidos',
-          help: 'Rangos CIDR o IP exactas (una por línea o separadas por comas), p. ej. 203.0.113.0/24. Cuando se definen, la sesión de un miembro no se abre para esta organización desde fuera de estos rangos, y una sesión que más tarde llega desde fuera de ellos se cierra; lo mismo ocurre con cualquier solicitud cuya dirección de cliente el servidor no pueda determinar. Cada rango debe estar dentro de los rangos de IP permitidos de la implementación, si esta los define, y la lista debe incluir la dirección desde la que se guarda. Vacío = solo se aplican los rangos de la implementación. A los administradores de la plataforma solo se les aplican los rangos de la implementación.',
+          help: 'Solo permite a los miembros usar esta organización desde estas direcciones. Cuando se definen, la sesión de un miembro no se abre para esta organización desde fuera de estos rangos, y una sesión que más tarde llega desde fuera de ellos se cierra; lo mismo ocurre con cualquier solicitud cuya dirección de cliente el servidor no pueda determinar. Cada rango debe estar dentro de los rangos de IP permitidos de la implementación, si esta los define, y la lista debe incluir la dirección desde la que se guarda. Vacío = solo se aplican los rangos de la implementación. A los administradores de la plataforma solo se les aplican los rangos de la implementación. Formato: rangos CIDR o IP exactas (una por línea o separadas por comas), p. ej. 203.0.113.0/24.',
         },
         session_idle_timeout_minutes: {
           label: 'Tiempo de inactividad (minutos)',
