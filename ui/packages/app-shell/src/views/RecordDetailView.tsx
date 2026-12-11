@@ -4870,7 +4870,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       {recordPresence.length > 0 && (
         <PresenceAvatars users={recordPresence} size="sm" maxVisible={3} showStatus />
       )}
-      {!inSetupApp && <ManagedByBadge managedBy={(objectDef as any)?.managedBy} />}
+      {!inSetupApp && <ManagedByBadge object={objectDef as any} />}
     </>
   );
   const pageRecordRow = embedded || phonePage ? undefined : (
