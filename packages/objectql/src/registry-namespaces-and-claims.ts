@@ -13,6 +13,9 @@
  * `environmentHeldSecurityCatalogConflicts`, `packageHeldSecurityCatalogNames`,
  * `securityCatalogPackageHolders` moved out of `registry.ts` whole by
  * the #33949 split codemod (PR #34285, kept in its branch history, not committed).
+ * `callerlessPermissionSetUses` (a stub) and `itemSeamSecurityCatalogConflicts`
+ * (`registerItem`'s security-catalog judgement) were written here, not moved
+ * ([ADR-0150 D3], maintainer ruling 2026-12-11).
  *
  * A MOVE, not a redesign. {@link NamespacesAndClaimsFacet} is a stateless facet of `SchemaRegistry`
  * (ruling 6624345766): each static method of it is the body of the `SchemaRegistry`
@@ -41,9 +44,9 @@
 
 import { isTenantAuthored } from '@objectstack/metadata-core';
 import type { ObjectStackManifest } from '@objectstack/spec/kernel';
-import { permissionSetHoldersMeet } from '@objectstack/core';
+import { describeCallerlessPermissionSetUses, permissionSetHoldersMeet } from '@objectstack/core';
 import type { CallerlessPermissionSetUse, SecurityCatalogType } from '@objectstack/core';
-import { manifestDeclaresDefaultPermissionSet } from './callerless-permission-set-names.js';
+import { callerlessPermissionSetUsesOf, declaresDefaultPermissionSet, manifestDeclaresDefaultPermissionSet } from './callerless-permission-set-names.js';
 import { BUILT_IN_SECURITY_CATALOG_NAMES, ENVIRONMENT_HELD_SECURITY_CATALOG_TYPES, declaredSecurityCatalogNames, securityCatalogHolderKey } from './security-catalog-namespace.js';
 import type { SecurityCatalogHolder } from './security-catalog-namespace.js';
 import { declaredDefaultRecordPages, defaultRecordPageHolderKey, holdsRecordPageSlot, misplacedDefaultPages, recordPageSlotKey } from './default-record-page.js';
@@ -75,6 +78,20 @@ export function callerlessPermissionSetUsesForDoor(
 }
 
 /**
+ * [ADR-0150 D3, maintainer ruling 2026-12-11] Why each name in `conflicts`
+ * that is resolved with no caller keeps one holder — once per name, its uses
+ * and the grant rows named — each sentence followed by a space; `''` when no
+ * conflict carries such uses. Read by `SecurityCatalogNameConflictError`.
+ */
+export function callerlessConflictSentences(conflicts: readonly SecurityCatalogNameConflict[]): string {
+  const byName = new Map<string, string>();
+  for (const c of conflicts) {
+    if (c.callerless && c.callerless.length > 0 && !byName.has(c.name)) byName.set(c.name, describeCallerlessPermissionSetUses(c.name, c.callerless));
+  }
+  return [...byName.values()].map((sentence) => `${sentence} `).join('');
+}
+
+/**
  * The `SchemaRegistry` members the bodies of {@link NamespacesAndClaimsFacet} read — every one of
  * them, and no other. Each is typed AS the class member (an indexed access on
  * the class), so a change to a member's signature on the class is a change
@@ -88,6 +105,7 @@ export interface NamespacesAndClaimsHost {
   readonly defaultRecordPageClaims: SchemaRegistry['defaultRecordPageClaims'];
   defaultRecordPageSlots: SchemaRegistry['defaultRecordPageSlots'];
   forgetDefaultRecordPageClaims: SchemaRegistry['forgetDefaultRecordPageClaims'];
+  getPackage: SchemaRegistry['getPackage'];
   log: SchemaRegistry['log'];
   readonly metadata: SchemaRegistry['metadata'];
   readonly namespaceRegistry: SchemaRegistry['namespaceRegistry'];
@@ -381,6 +399,48 @@ export class NamespacesAndClaimsFacet {
       }
     }
     if (conflicts.length > 0) throw new SecurityCatalogNameConflictError(conflicts);
+  }
+
+  /**
+   * [ADR-0150 D3, maintainer ruling 2026-12-11] Every use that resolves the
+   * permission-set `name` with no caller — a holder's `isDefault` declaration,
+   * the `everyone` / `guest` anchor naming it, stored grants naming it with no
+   * package — so that it keeps one holder whatever the namespaces; `[]` when
+   * it may have one holder per namespace. The one reading the install doors
+   * ask, and that `@objectstack/metadata-protocol`'s save door and the
+   * security plugin's boot report read BY NAME (`registry` is the object the
+   * grant rows are bound to; `callerless-permission-set-names.ts` states the
+   * rule).
+   */
+  static callerlessPermissionSetUses(this: Pick<NamespacesAndClaimsHost, 'getPackage' | 'metadata' | 'securityCatalogClaims'>, registry: object, name: string): CallerlessPermissionSetUse[] {
+    return callerlessPermissionSetUsesOf({
+      metadata: this.metadata,
+      securityCatalogClaims: this.securityCatalogClaims,
+      getPackage: (id) => this.getPackage(id),
+    }, registry, name);
+  }
+
+  /**
+   * The item seam's judgement of one security-catalog registration
+   * (`SchemaRegistry.registerItem` states why built-ins are not asked there):
+   * the conflicts that refuse `item` under `name` for `packageId`, `[]` when
+   * it is admitted. [ADR-0150 D3, ruling 2026-12-11] A set registered
+   * `isDefault` is resolved with no caller, and keeps one holder whatever the
+   * namespaces.
+   */
+  static itemSeamSecurityCatalogConflicts(this: Pick<NamespacesAndClaimsHost, 'bareNameHolderNamespace' | 'bareNameHoldersAreSealed' | 'callerlessPermissionSetUses' | 'securityCatalogHoldersOtherThan'>, type: SecurityCatalogType, name: string, packageId: string, item: unknown): SecurityCatalogNameConflict[] {
+    const incomingDefault = type === 'permission' && declaresDefaultPermissionSet(item);
+    const holders = this.securityCatalogHoldersOtherThan(type, name, packageId, {
+      builtIns: false,
+      environment: !BUILT_IN_SECURITY_CATALOG_NAMES[type].has(name),
+      incomingNamespace: this.bareNameHolderNamespace(packageId),
+      incomingDefault,
+    });
+    if (holders.length === 0) return [];
+    const callerless = type === 'permission' ? callerlessPermissionSetUsesForDoor.call(this, name, incomingDefault ? packageId : undefined) : [];
+    return holders.map((existingHolder) => ({
+      catalogType: type, name, incomingPackageId: packageId, existingHolder, ...(callerless.length > 0 ? { callerless } : {}),
+    }));
   }
 
   /**
