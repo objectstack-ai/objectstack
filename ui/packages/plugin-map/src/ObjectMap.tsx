@@ -47,6 +47,9 @@ import {
   ValueDataSource,
   applyNonGridRowCeiling,
   nonGridRowCeilingQuery,
+  readWithheldFieldNames,
+  withoutWithheldFilterFields,
+  withoutWithheldSort,
   type NonGridCeilingResult,
 } from '@object-ui/core';
 import MapGL, { NavigationControl, Marker, Popup } from 'react-map-gl/maplibre';
@@ -1096,9 +1099,13 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
           const expand = !perms?.isLoaded
             ? expandable
             : expandable.filter((f) => perms.checkField(objectName, f, 'read'));
+          // objectstack#34989 — a comparison or sort entry on a field a disabled
+          // package withholds is left out: the data door refuses the name
+          // (`400 INVALID_FIELD` / `INVALID_SORT`) and with it the map.
+          const withheld = readWithheldFieldNames(objectSchema);
           const result = await dataSource.find(objectName, {
-            $filter: queryFilter,
-            $orderby: convertSortToQueryParams(schema.sort),
+            $filter: withoutWithheldFilterFields(queryFilter, withheld),
+            $orderby: convertSortToQueryParams(withoutWithheldSort(schema.sort, withheld)),
             // The platform ceiling (objectui#7210, ruling a′). A map still
             // fetches the whole FILTERED set — the camera fit is computed from
             // every marker, so a page would frame the wrong box — but it now

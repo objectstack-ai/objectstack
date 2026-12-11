@@ -53,6 +53,10 @@ import {
   mergeFilterNodes,
   referencedRecordTitle,
   stateMachineNextValues,
+  readWithheldFieldNames,
+  refersToWithheldField,
+  withoutWithheldFilterFields,
+  withoutWithheldSort,
   type SchemaLike,
 } from '@object-ui/core';
 import {
@@ -831,6 +835,10 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
    */
   const pagedLaneIdsKey = useMemo((): string | null => {
     if (!lanePagingAsked || !schema.groupBy) return null;
+    // objectstack#34989 — a lane field a disabled package withholds cannot be
+    // filtered on (`400 INVALID_FIELD`): no lane query can be asked, so the
+    // board keeps its one query, which names no lane field.
+    if (refersToWithheldField(schema.groupBy, readWithheldFieldNames(objectDef))) return null;
     if (schema.swimlaneField || schema.grouping?.fields?.[0]?.field) return null;
     const usable = (id: unknown) => id !== undefined && id !== null && id !== '';
     const declared =
@@ -966,6 +974,12 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
             // objectui#12619 — the host's search pair, on whichever query
             // this board issues (`{}` without a host or a term).
             const hostSearch = JSON.parse(hostSearchKey) as Record<string, unknown>;
+            // objectstack#34989 — the node's filter without its comparisons on a
+            // field a disabled package withholds: the data door refuses such a
+            // name (`400 INVALID_FIELD`) and with it every lane. The same rule
+            // leaves a withheld sort entry out of `$orderby` on every read here.
+            const withheld = readWithheldFieldNames(objectDef);
+            const servedFilter = withoutWithheldFilterFields(queryFilter, withheld);
 
             // objectui#12619 — LANE PAGING. One query per lane (the node's
             // filter AND the lane value), plus one for the records in no lane,
@@ -981,15 +995,15 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
                 // drag or a toolbar refresh.
                 const held = laneQueryRef.current?.question === laneQuestion ? lanePagesRef.current : null;
                 const params: Record<string, unknown> = {
-                    $orderby: convertSortToQueryParams(schema.sort),
+                    $orderby: convertSortToQueryParams(withoutWithheldSort(schema.sort, withheld)),
                     ...(expand.length > 0 ? { $expand: expand } : {}),
                     ...hostSearch,
                     // The lane's count is the point of the query, so ask for it.
                     $count: true,
                 };
                 const lanes = [
-                    ...laneIds.map((id) => ({ key: String(id), filter: laneQueryFilter(queryFilter, groupBy, id) })),
-                    { key: KANBAN_UNCOLUMNED_ID, filter: uncolumnedQueryFilter(queryFilter, groupBy, laneIds) },
+                    ...laneIds.map((id) => ({ key: String(id), filter: laneQueryFilter(servedFilter, groupBy, id) })),
+                    { key: KANBAN_UNCOLUMNED_ID, filter: uncolumnedQueryFilter(servedFilter, groupBy, laneIds) },
                 ];
                 const answers = await Promise.all(lanes.map(async (lane) => {
                     const loaded = held?.[lane.key]?.loaded ?? 0;
@@ -1053,12 +1067,12 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
             // expression below; the pinned fact — `schema.limit` lowered into
             // the query's top-level `$top` — is the same one it always held.
             const query = {
-                $filter: queryFilter,
+                $filter: servedFilter,
                 // objectui#10068 — the binding's `dataSource.sort` (or its
                 // view's), delivered here by `ElementDataSourceGate`. Lanes
                 // bucket records in fetch order, so this is also the in-lane
                 // order. Absent → `undefined`, the query is unchanged.
-                $orderby: convertSortToQueryParams(schema.sort),
+                $orderby: convertSortToQueryParams(withoutWithheldSort(schema.sort, withheld)),
                 $top: resolveRowLimit(schema.limit, DEFAULT_KANBAN_FETCH_BATCH_SIZE),
                 ...(expand.length > 0 ? { $expand: expand } : {}),
                 ...hostSearch,
@@ -2069,16 +2083,20 @@ export const ObjectKanban: React.FC<ObjectKanbanComponentProps> = ({
     const expand = !perms?.isLoaded || !schema.objectName
       ? expandable
       : expandable.filter((f) => perms.checkField(schema.objectName as string, f, 'read'));
+    // objectstack#34989 — no "Load more" read on a lane field a disabled
+    // package withholds: every lane read would name it and be refused.
+    const withheld = readWithheldFieldNames(objectDef);
     hostLaneReadRef.current = hostLanePages && schema.objectName && schema.groupBy
+      && !refersToWithheldField(schema.groupBy, withheld)
       ? {
           question: hostPageQuestion,
           pages: hostLanePages,
           objectName: schema.objectName,
           groupBy: schema.groupBy,
           emptyIsBlank: laneIsText,
-          filter: queryFilter,
+          filter: withoutWithheldFilterFields(queryFilter, withheld),
           params: {
-            $orderby: convertSortToQueryParams(schema.sort),
+            $orderby: convertSortToQueryParams(withoutWithheldSort(schema.sort, withheld)),
             ...(expand.length > 0 ? { $expand: expand } : {}),
             ...(JSON.parse(hostSearchKey) as Record<string, unknown>),
             $count: true,
