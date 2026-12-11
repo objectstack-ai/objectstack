@@ -1145,11 +1145,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "Por organização"
-      },
       all_teams: {
         label: "Todas"
+      },
+      by_org: {
+        label: "Por organização"
       }
     },
     _actions: {
@@ -1281,7 +1281,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "Organograma"
+        label: "Organograma",
+        emptyState: {
+          title: "Ainda não há unidades de negócios",
+          message: "Unidades de negócios são suas divisões, departamentos e escritórios. Adicione primeiro a unidade do topo e depois as que ficam abaixo dela; assim as regras de compartilhamento poderão compartilhar registros com uma unidade e as unidades abaixo dela."
+        }
       },
       active: {
         label: "Ativas"
@@ -1360,7 +1364,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         help: "Usuário proprietário desta chave de API"
       },
       active_organization_id: {
-        label: "Organização ativa",
+        label: "Organização",
         help: "Organização em que esta chave se autentica — herdada de quem a criou e estabelecida como a organização ativa da solicitação"
       },
       scopes: {

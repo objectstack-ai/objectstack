@@ -1145,11 +1145,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "依組織"
-      },
       all_teams: {
         label: "全部"
+      },
+      by_org: {
+        label: "依組織"
       }
     },
     _actions: {
@@ -1281,7 +1281,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "組織架構"
+        label: "組織架構",
+        emptyState: {
+          title: "還沒有業務單位",
+          message: "業務單位就是你的事業部、部門和辦公據點。先新增最上層的單位，再新增它下面的單位；之後共用規則可以把記錄共用給某個單位及其下級單位。"
+        }
       },
       active: {
         label: "啟用"
@@ -1360,7 +1364,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         help: "擁有該 API 金鑰的使用者"
       },
       active_organization_id: {
-        label: "目前組織",
+        label: "所屬組織",
         help: "該金鑰驗證進入的組織——建立時繼承自簽發者，並被設為請求的目前組織"
       },
       scopes: {

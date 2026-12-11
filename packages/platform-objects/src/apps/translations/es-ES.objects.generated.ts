@@ -1145,11 +1145,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "Por organización"
-      },
       all_teams: {
         label: "Todos"
+      },
+      by_org: {
+        label: "Por organización"
       }
     },
     _actions: {
@@ -1281,7 +1281,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "Organigrama"
+        label: "Organigrama",
+        emptyState: {
+          title: "Aún no hay unidades de negocio",
+          message: "Las unidades de negocio son sus divisiones, departamentos y oficinas. Añada primero la unidad superior y después las que dependen de ella; así las reglas de uso compartido podrán compartir registros con una unidad y las unidades que tiene debajo."
+        }
       },
       active: {
         label: "Activo"
@@ -1360,7 +1364,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         help: "Usuario que posee esta clave de API."
       },
       active_organization_id: {
-        label: "Organización activa",
+        label: "Organización",
         help: "Organización en la que se autentica esta clave: se hereda de quien la emite al crearla y se establece como la organización activa de la solicitud."
       },
       scopes: {

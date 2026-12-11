@@ -313,7 +313,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_queues: {
-        label: "全部"
+        label: "全部",
+        emptyState: {
+          title: "还没有队列",
+          message: "队列是一组共同处理新工作的人：记录在队列中等待，直到其中一人接手。先创建队列，再添加队列成员。"
+        }
       }
     },
     _validations: {
@@ -353,7 +357,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_queue: {
-        label: "按队列"
+        label: "按队列",
+        emptyState: {
+          title: "还没有队列成员",
+          message: "每一行把一个用户、团队、岗位或业务单元加入一个队列，其中的人就能查看、编辑并接手在该队列中等待的记录。请先创建队列。"
+        }
       }
     }
   },
@@ -415,7 +423,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_object: {
-        label: "按对象"
+        label: "按对象",
+        emptyState: {
+          title: "还没有分配规则",
+          message: "分配规则把每条符合条件的新记录交给一个队列或一个人。同一对象的规则按顺序尝试，第一条匹配的规则生效。"
+        }
       }
     },
     _validations: {

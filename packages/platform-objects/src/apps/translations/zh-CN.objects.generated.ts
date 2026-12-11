@@ -1145,11 +1145,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "按组织"
-      },
       all_teams: {
         label: "全部"
+      },
+      by_org: {
+        label: "按组织"
       }
     },
     _actions: {
@@ -1281,7 +1281,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "组织架构"
+        label: "组织架构",
+        emptyState: {
+          title: "还没有业务单元",
+          message: "业务单元就是你的事业部、部门和办公地点。先添加最上层的单元，再添加它下面的单元；之后共享规则可以把记录共享给某个单元及其下级单元。"
+        }
       },
       active: {
         label: "启用"
@@ -1360,7 +1364,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "拥有该 API 密钥的用户"
       },
       active_organization_id: {
-        label: "当前组织",
+        label: "所属组织",
         help: "该密钥认证进入的组织——创建时继承自签发者，并被设为请求的当前组织"
       },
       scopes: {
@@ -4539,8 +4543,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "数量旁显示的单位名称，使用组织自己的语言填写。"
       },
       dimension: {
-        label: "量纲",
-        help: "该单位度量的是什么。包装单位（箱、袋）没有固定换算比例。单位创建后量纲不可更改。",
+        label: "计量类别",
+        help: "该单位度量的是什么。包装单位（箱、袋）没有固定换算比例。单位创建后计量类别不可更改。",
         options: {
           mass: "质量",
           length: "长度",
@@ -4553,7 +4557,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       ratio: {
         label: "换算比例",
-        help: "1 个本单位 = 换算比例 × 其量纲的基本单位（质量 KGM、长度 MTR、面积 MTK、体积 MTQ、时间 SEC、计数 H87）。例：质量量纲中半千克的单位，换算比例为 0.5。包装单位没有换算比例。修改换算比例只影响之后保存的记录；已保存的记录保留保存时的数量和换算。规格变了应新建单位，而不是修改比例。"
+        help: "1 个本单位 = 换算比例 × 其计量类别的基本单位（质量 KGM、长度 MTR、面积 MTK、体积 MTQ、时间 SEC、计数 H87）。例：「质量」类别中半千克的单位，换算比例为 0.5。包装单位没有换算比例。修改换算比例只影响之后保存的记录；已保存的记录保留保存时的数量和换算。规格变了应新建单位，而不是修改比例。"
       },
       decimal_places: {
         label: "小数位数",
@@ -4567,7 +4571,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_units: {
         label: "全部",
-        description: "1 个本单位 = 换算比例 × 其量纲的基本单位（质量 KGM、长度 MTR、面积 MTK、体积 MTQ、时间 SEC、计数 H87）。例：质量量纲中半千克的单位，换算比例为 0.5。包装单位没有换算比例。",
+        description: "1 个本单位 = 换算比例 × 其计量类别的基本单位（质量 KGM、长度 MTR、面积 MTK、体积 MTQ、时间 SEC、计数 H87）。例：「质量」类别中半千克的单位，换算比例为 0.5。包装单位没有换算比例。",
         emptyState: {
           title: "尚无计量单位",
           message: "千克（KGM）、件（H87）等标准单位已可直接使用。仅当组织需要标准单位未涵盖的单位时，才在此添加。"
@@ -4582,10 +4586,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         message: "单位创建后代码不可更改。请用新代码新建一个单位。"
       },
       unit_dimension_immutable: {
-        message: "单位创建后量纲不可更改。请用新量纲新建一个单位。"
+        message: "单位创建后计量类别不可更改。请用新计量类别新建一个单位。"
       },
       unit_ratio_required: {
-        message: "请填写相对于该量纲基本单位的换算比例。"
+        message: "请填写相对于该计量类别基本单位的换算比例。"
       },
       unit_package_has_no_ratio: {
         message: "包装单位没有换算比例：一个包装装多少属于物品，而不属于单位。请清空换算比例。"

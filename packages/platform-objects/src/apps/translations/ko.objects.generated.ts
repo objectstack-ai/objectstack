@@ -1145,11 +1145,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "조직별"
-      },
       all_teams: {
         label: "전체"
+      },
+      by_org: {
+        label: "조직별"
       }
     },
     _actions: {
@@ -1281,7 +1281,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "조직도"
+        label: "조직도",
+        emptyState: {
+          title: "아직 사업부가 없습니다",
+          message: "사업부는 회사의 사업 부문, 부서, 사무소입니다. 최상위 사업부를 먼저 추가한 뒤 그 아래 사업부를 추가하세요. 그러면 공유 규칙으로 레코드를 한 사업부와 그 하위 사업부에 공유할 수 있습니다."
+        }
       },
       active: {
         label: "활성"
@@ -1360,7 +1364,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         help: "이 API 키를 소유한 사용자"
       },
       active_organization_id: {
-        label: "활성 조직",
+        label: "소속 조직",
         help: "이 키가 인증하는 조직입니다. 생성 시 발급자에게서 상속되며, 요청의 활성 조직으로 설정됩니다"
       },
       scopes: {

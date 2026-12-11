@@ -1145,11 +1145,11 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "По организации"
-      },
       all_teams: {
         label: "Все"
+      },
+      by_org: {
+        label: "По организации"
       }
     },
     _actions: {
@@ -1281,7 +1281,11 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "Оргструктура"
+        label: "Оргструктура",
+        emptyState: {
+          title: "Бизнес-подразделений пока нет",
+          message: "Бизнес-подразделения — это ваши дивизионы, отделы и офисы. Сначала добавьте верхнее подразделение, затем подчинённые ему; после этого правила общего доступа смогут открывать записи подразделению и всем подразделениям под ним."
+        }
       },
       active: {
         label: "Активные"
@@ -1360,7 +1364,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         help: "Пользователь, которому принадлежит этот API-ключ"
       },
       active_organization_id: {
-        label: "Активная организация",
+        label: "Организация",
         help: "Организация, в которую выполняет вход этот ключ, — наследуется от создателя при создании и становится активной организацией запроса"
       },
       scopes: {

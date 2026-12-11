@@ -1145,11 +1145,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "組織別"
-      },
       all_teams: {
         label: "すべて"
+      },
+      by_org: {
+        label: "組織別"
       }
     },
     _actions: {
@@ -1281,7 +1281,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "組織図"
+        label: "組織図",
+        emptyState: {
+          title: "ビジネスユニットはまだありません",
+          message: "ビジネスユニットは事業部・部門・拠点のことです。最上位のユニットを先に追加し、その下のユニットを続けて追加します。共有ルールで、あるユニットとその配下のユニットにレコードを共有できるようになります。"
+        }
       },
       active: {
         label: "有効"
@@ -1360,7 +1364,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         help: "この API キーを所有するユーザー"
       },
       active_organization_id: {
-        label: "アクティブ組織",
+        label: "所属組織",
         help: "このキーが認証する組織 — 作成時に発行者から継承され、リクエストのアクティブ組織として確立されます"
       },
       scopes: {

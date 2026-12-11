@@ -313,7 +313,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_queues: {
-        label: "All"
+        label: "All",
+        emptyState: {
+          title: "No queues yet",
+          message: "A queue is a group of people who share incoming work: a record waits in the queue until one of them takes it. Create a queue, then add its members."
+        }
       }
     },
     _validations: {
@@ -353,7 +357,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_queue: {
-        label: "By Queue"
+        label: "By Queue",
+        emptyState: {
+          title: "No queue members yet",
+          message: "Each row puts a user, a team, a position or a business unit into a queue; its people can then see, edit and take the records waiting there. Create a queue first."
+        }
       }
     }
   },
@@ -415,7 +423,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_object: {
-        label: "By Object"
+        label: "By Object",
+        emptyState: {
+          title: "No assignment rules yet",
+          message: "An assignment rule sends each new record that matches its condition to a queue or a person. Rules for one object are tried in order; the first match wins."
+        }
       }
     },
     _validations: {

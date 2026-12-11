@@ -1145,11 +1145,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "حسب المؤسسة"
-      },
       all_teams: {
         label: "الكل"
+      },
+      by_org: {
+        label: "حسب المؤسسة"
       }
     },
     _actions: {
@@ -1281,7 +1281,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "الهيكل التنظيمي"
+        label: "الهيكل التنظيمي",
+        emptyState: {
+          title: "لا توجد وحدات أعمال بعد",
+          message: "وحدات الأعمال هي أقسامك وإداراتك ومكاتبك. أضف الوحدة العليا أولًا، ثم الوحدات التابعة لها؛ بعد ذلك يمكن لقواعد المشاركة مشاركة السجلات مع وحدة والوحدات التابعة لها."
+        }
       },
       active: {
         label: "نشط"
@@ -1360,7 +1364,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         help: "المستخدم الذي يملك مفتاح API هذا"
       },
       active_organization_id: {
-        label: "المؤسسة النشطة",
+        label: "المؤسسة",
         help: "المؤسسة التي يصادق هذا المفتاح للدخول إليها — تُورَث من منشئ المفتاح عند الإنشاء وتُعتمد بوصفها المؤسسة النشطة للطلب"
       },
       scopes: {
