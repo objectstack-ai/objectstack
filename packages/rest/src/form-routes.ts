@@ -198,12 +198,11 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
     // The per-form, per-client-address limit both doors carry, built in and
     // always on (`public-form-rate-limit.ts` holds the rule and the numbers).
     // The budget is the SERVER's, one for every base this registrar is called
-    // for, counted under the environment the server resolves for the request,
-    // never under the URL segment as spelled. A door counts a request once the
-    // slug has resolved to an open form and before it reads, validates or
-    // writes anything the caller sent, so a refused submission spends the
-    // budget an accepted one does; a slug that names no open form spends
-    // nothing.
+    // for, counted under the environment the server resolves for the
+    // request. A door counts a request once the slug has resolved to an open
+    // form and before it reads, validates or writes anything the caller sent,
+    // so a refused submission spends the budget an accepted one does; a slug
+    // that names no open form spends nothing.
     const refusedOverLimit = async (
         door: PublicFormDoor,
         environmentId: string | undefined,

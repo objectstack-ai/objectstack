@@ -18,9 +18,9 @@
  *   doors on. A request is counted under the kernel that answers its form —
  *   the environment id the server RESOLVED for it (`resolveRequestEnvironmentId`,
  *   the id the kernel manager is asked for), or {@link PUBLIC_FORM_SERVER_SCOPE}
- *   wherever the server's own kernel answers — never under the URL segment as
- *   the caller spelled it. So a mount, or a spelling of the environment, that
- *   reaches the same form reaches the same budget.
+ *   wherever the server's own kernel answers. So every mount, and every
+ *   spelling of the environment, that reaches the same form reaches the same
+ *   budget.
  * - **Counted only for an open form, before what was sent is read.** A door
  *   spends the budget once the slug has resolved to an open form, and before
  *   it reads, validates or writes anything the caller sent, so a refused
@@ -141,14 +141,18 @@ interface Window {
     resetAt: number;
 }
 
-/** Say each notice once per instance. */
+/**
+ * Say each notice once per instance. The meta carries the notice's id under
+ * `notice` (`unestablished`, `per-process`, `store-failed`, `lookup:auth`,
+ * `lookup:cache`), so a reader tells the notices apart without parsing prose.
+ */
 class Notices {
     private readonly said = new Set<string>();
     constructor(private readonly warn: PublicFormRateLimitWarn | undefined) {}
     once(id: string, message: string, meta?: Record<string, unknown>): void {
         if (this.said.has(id)) return;
         this.said.add(id);
-        this.warn?.(message, meta);
+        this.warn?.(message, { notice: id, ...meta });
     }
 }
 
