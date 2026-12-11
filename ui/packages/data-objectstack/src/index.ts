@@ -12,10 +12,10 @@ import type { Dataset } from '@objectstack/spec/ui';
 // objectui#11013 — a VALUE import: the keys `listViews` carries off a stored
 // ViewItem record are the spec's own record of the console's round-trip keys,
 // read off the pin rather than hand-listed (see `VIEW_ITEM_ROUND_TRIP_KEYS`).
-import { VIEW_CONSOLE_ROUND_TRIP_KEYS } from '@objectstack/spec/ui';
+import { VIEW_CONSOLE_ROUND_TRIP_KEYS } from '@objectstack/spec/browser-safe';
 // The spec's one test for a view filter list's any-of group element
 // (`{ or: [rule, ...] }`), read here rather than restated.
-import { isViewFilterOrGroup } from '@objectstack/spec/ui';
+import { isViewFilterOrGroup } from '@objectstack/spec/browser-safe';
 // #4934 — a VALUE import, not a type one: the write-warning boundary parses the
 // wire's `reason` against the enum the spec itself declares, so the accept set
 // is read off the pin instead of hand-copied here (a hand copy is the drift
@@ -35,11 +35,13 @@ import { isFilterAST, parseFilterAST } from '@objectstack/spec/data';
 // `mustMention` makes load-bearing. `@object-ui/core`'s `convertFiltersToAST`
 // and `ValueDataSource` read these same two functions, so the rule-entry form
 // below cannot judge a different set than the `$` dialect beside it.
-import { isRefusedTextComparand, textComparandRefusalReason } from '@objectstack/spec/data';
+import { isRefusedTextComparand, textComparandRefusalReason } from '@objectstack/spec/browser-safe';
 import type { ApiError, BatchUpdateResponse, ValidateDataIssue } from '@objectstack/spec/api';
 import { DATASET_QUERY_BATCH_MAX_QUERIES, ValidateDataIssueSchema } from '@objectstack/spec/api';
-import { stripReadDecorations } from '@objectstack/spec/kernel';
-import { isPlatformProvidedObjectName } from '@objectstack/spec/system';
+// #40085 — plain helpers read from the zod-free first-load entry, so this
+// module does not hold the `/kernel` and `/system` schema graphs on the
+// console's first load for their sake.
+import { isPlatformProvidedObjectName, stripReadDecorations } from '@objectstack/spec/browser-safe';
 // #4237 — the metadata save door's advisory reader, shared with `MetadataClient`
 // rather than forked. ONE reader, two call sites: the other client class calls it
 // from `MetadataClient.save` (#4133/#4236), this one from the interceptor below.

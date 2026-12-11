@@ -182,7 +182,7 @@ import { pickLocalized, recordSaveMessage, useObjectTranslation, useSafeFieldLab
 import type { FormFieldSpec, FormSectionSpec, FormViewSpec } from '@object-ui/app-shell';
 import type { ObjectFormSection } from '@object-ui/types';
 import { PublicFormSubmitResponseSchema } from '@objectstack/spec/api';
-import { thankYouRecordFieldNames } from '@objectstack/spec/ui';
+import { thankYouRecordFieldNames } from '@objectstack/spec/browser-safe';
 import { resolveSubmitRedirect } from './submitRedirect';
 
 const API_BASE = (import.meta.env.VITE_SERVER_URL || '') + '/api/v1';

@@ -114,7 +114,8 @@ import {
 // the spec and shared by every JS evaluation face — so a `check` evaluated here
 // and the same predicate compiled to SQL by `read-scope-sql.ts` fold the same
 // domain.
-import { utcInstantMs, asciiCaseInsensitiveContains } from '@objectstack/spec/data';
+import { asciiCaseInsensitiveContains } from '@objectstack/spec/data';
+import { utcInstantMs } from '@objectstack/spec/browser-safe';
 // [#7536] `$like`/`$ilike`'s pattern language, likewise defined once in the
 // spec: this face evaluates the pattern in JS, `driver-sql` compiles the same
 // one to `LIKE`/`GLOB`, and a translation written twice would agree on the day
@@ -126,7 +127,7 @@ import { isEmptyFilterValue } from '@objectstack/spec/data';
 // The JSON-stored population — the declared columns on which `$contains` asks
 // MEMBERSHIP — from the spec's value-shape classes, the same two every typed
 // face's population is built from. See {@link containsAsksMembership}.
-import { STRUCTURED_JSON_TYPES, isMultiValueField } from '@objectstack/spec/data';
+import { STRUCTURED_JSON_TYPES, isMultiValueField } from '@objectstack/spec/browser-safe';
 import { StandardErrorCode } from '@objectstack/spec/api';
 
 /**
