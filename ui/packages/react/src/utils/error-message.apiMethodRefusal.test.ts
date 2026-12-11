@@ -16,6 +16,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { createI18n } from '@object-ui/i18n';
+import { builtInLocales } from '@object-ui/i18n/locales';
 
 import { apiMethodRefusalMessage } from './error-message';
 
@@ -29,7 +30,12 @@ const methodRefusal = (extra: Record<string, unknown> = {}) => Object.assign(new
 });
 
 const tFor = (language: string) => {
-  const i18n = createI18n({ defaultLanguage: language, detectBrowserLanguage: false, warnMissingKeys: false });
+  const i18n = createI18n({
+    defaultLanguage: language,
+    detectBrowserLanguage: false,
+    warnMissingKeys: false,
+    resources: { 'zh-CN': builtInLocales['zh-Hans'] as Record<string, unknown> },
+  });
   return (key: string, options?: Record<string, unknown>) => i18n.t(key, options as never) as string;
 };
 
