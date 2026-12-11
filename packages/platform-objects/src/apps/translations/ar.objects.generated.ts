@@ -223,6 +223,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "مجموعة الأذونات",
             helpText: "اختياري. يمنح المستخدم الجديد مجموعة الأذونات هذه، حتى يتمكن من فتح تطبيقاته عند أول تسجيل دخول."
+          },
+          position: {
+            label: "المنصب",
+            helpText: "اختياري. المنصب الذي يشغله هذا المستخدم منذ البداية. خطوات الموافقة وقواعد المشاركة التي تحدد منصبًا لا تصل إلا إلى شاغليه."
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "البريد الإلكتروني",
             "user.phoneNumber": "رقم الهاتف",
             permissionSetLabel: "مجموعة الأذونات",
+            positionLabel: "المنصب",
             temporaryPassword: "كلمة المرور المؤقتة: انسخها الآن، فهي تُعرض مرة واحدة فقط ولا تُخزَّن أبدًا"
           }
         }

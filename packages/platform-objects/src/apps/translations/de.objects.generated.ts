@@ -223,6 +223,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "Berechtigungssatz",
             helpText: "Optional. Gewährt dem neuen Benutzer diesen Berechtigungssatz, damit er seine Apps bei der ersten Anmeldung öffnen kann."
+          },
+          position: {
+            label: "Position",
+            helpText: "Optional. Die Position, die dieser Benutzer von Anfang an innehat. Genehmigungsschritte und Freigaberegeln, die eine Position nennen, erreichen nur deren Inhaber."
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "E-Mail",
             "user.phoneNumber": "Telefonnummer",
             permissionSetLabel: "Berechtigungssatz",
+            positionLabel: "Position",
             temporaryPassword: "Temporäres Passwort: Kopieren Sie es jetzt; es wird nur einmal angezeigt und nie gespeichert"
           }
         }

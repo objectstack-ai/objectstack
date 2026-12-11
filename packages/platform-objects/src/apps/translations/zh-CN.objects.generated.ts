@@ -223,6 +223,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "权限集",
             helpText: "可选。将该权限集授予新用户，使其首次登录即可打开自己的应用。"
+          },
+          position: {
+            label: "岗位",
+            helpText: "可选。该用户从创建起就担任的岗位。指定岗位的审批步骤和共享规则只会找到该岗位的任职者。"
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "邮箱",
             "user.phoneNumber": "手机号",
             permissionSetLabel: "权限集",
+            positionLabel: "岗位",
             temporaryPassword: "临时密码：请立即复制，它只显示一次，不会被保存"
           }
         }

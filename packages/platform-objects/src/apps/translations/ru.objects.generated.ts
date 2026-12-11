@@ -223,6 +223,10 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "Набор разрешений",
             helpText: "Необязательно. Выдаёт новому пользователю этот набор разрешений, чтобы при первом входе он мог открыть свои приложения."
+          },
+          position: {
+            label: "Должность",
+            helpText: "Необязательно. Должность, которую пользователь занимает с момента создания. Шаги согласования и правила общего доступа, указывающие должность, доходят только до её держателей."
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "Электронная почта",
             "user.phoneNumber": "Номер телефона",
             permissionSetLabel: "Набор разрешений",
+            positionLabel: "Должность",
             temporaryPassword: "Временный пароль: скопируйте его сейчас — он показывается только один раз и нигде не сохраняется"
           }
         }

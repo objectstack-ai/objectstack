@@ -458,6 +458,20 @@ export const SysUser = ObjectSchema.create({
           required: false,
           helpText: 'Optional. Grants this permission set to the new user, so they can open their apps on first sign-in.',
         },
+        // [#39801] Optional: the position the new user holds from the start.
+        // Approvals and sharing route by position, so a user created without
+        // one is skipped by every approval step that names it. Same inline
+        // shape and picker as `add_sso_user`'s `positions`; the route writes
+        // the holder row under the administrator's own context, in the same
+        // unit of work as the account and the permission set.
+        {
+          name: 'position',
+          type: 'text',
+          widget: 'position-ref',
+          label: 'Position',
+          required: false,
+          helpText: 'Optional. The position this user holds from the start. Approval steps and sharing rules that name a position reach only its holders.',
+        },
       ],
       resultDialog: {
         title: 'User Created',
@@ -476,6 +490,7 @@ export const SysUser = ObjectSchema.create({
           { path: 'user.phoneNumber', label: 'Phone Number', format: 'text' },
           // The set's label (falling back to its name), not the machine name (#39801).
           { path: 'permissionSetLabel', label: 'Permission Set', format: 'text' },
+          { path: 'positionLabel', label: 'Position', format: 'text' },
           { path: 'temporaryPassword', label: TEMPORARY_PASSWORD_LABEL, format: 'secret' },
         ],
       },

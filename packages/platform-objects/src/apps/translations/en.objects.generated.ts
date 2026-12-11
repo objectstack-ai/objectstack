@@ -223,6 +223,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "Permission Set",
             helpText: "Optional. Grants this permission set to the new user, so they can open their apps on first sign-in."
+          },
+          position: {
+            label: "Position",
+            helpText: "Optional. The position this user holds from the start. Approval steps and sharing rules that name a position reach only its holders."
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "Email",
             "user.phoneNumber": "Phone Number",
             permissionSetLabel: "Permission Set",
+            positionLabel: "Position",
             temporaryPassword: "Temporary password: copy it now, it is shown only once and never stored"
           }
         }

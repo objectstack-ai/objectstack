@@ -223,6 +223,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "권한 세트",
             helpText: "선택 사항입니다. 새 사용자에게 이 권한 세트를 부여해 첫 로그인 때 앱을 열 수 있게 합니다."
+          },
+          position: {
+            label: "직위",
+            helpText: "선택 사항. 이 사용자가 생성 시점부터 맡는 직위입니다. 직위를 지정한 승인 단계와 공유 규칙은 해당 직위 보유자에게만 적용됩니다."
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "이메일",
             "user.phoneNumber": "전화번호",
             permissionSetLabel: "권한 세트",
+            positionLabel: "직위",
             temporaryPassword: "임시 비밀번호: 지금 복사하세요. 한 번만 표시되며 저장되지 않습니다"
           }
         }

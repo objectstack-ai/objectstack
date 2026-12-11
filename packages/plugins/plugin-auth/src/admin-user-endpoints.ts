@@ -164,6 +164,12 @@ export interface AdminUserEndpointDeps {
    */
   getMetaItem?(ref: { type: string; name: string }): Promise<unknown>;
   /**
+   * [#39801] Translates one metadata document into the caller's language, as
+   * `GET /meta/:type` serves it (`translateMetaList` at the request's locale).
+   * Absent or failing ⇒ the authored label.
+   */
+  translateMetaItem?(type: string, item: unknown): Promise<unknown>;
+  /**
    * The CALLING administrator's current (active) organization, read from their
    * session, or `null` when they have none. In multi-org mode the new user
    * joins it, and `null` refuses the creation (ADR-0093 D3 amendment).
@@ -816,6 +822,14 @@ export async function runAdminCreateUser(
   }
   const permissionSet =
     typeof rawPermissionSet === 'string' && rawPermissionSet.trim().length > 0 ? rawPermissionSet.trim() : undefined;
+  // [#39801] The optional position, by name, held from the moment the account
+  // exists: approvals and sharing that route by position reach the new user at
+  // once. Judged and written like the permission set, in the same unit of work.
+  const rawPosition = body.position;
+  if (rawPosition !== undefined && rawPosition !== null && typeof rawPosition !== 'string') {
+    return badRequest('position must be the machine name of a position');
+  }
+  const position = typeof rawPosition === 'string' && rawPosition.trim().length > 0 ? rawPosition.trim() : undefined;
 
   // [#25824] The length range is judged here, before any account exists.
   let lengthPolicy: PasswordLengthPolicy;
@@ -838,7 +852,7 @@ export async function runAdminCreateUser(
   // [#25338] Everything the grant needs is settled BEFORE the account exists,
   // so a host that cannot judge the grant refuses with nothing created.
   let grant: { seam: AdminCreateGrantSeam; engine: AdminUserDataEngine; context: Record<string, unknown> } | undefined;
-  if (permissionSet !== undefined) {
+  if (permissionSet !== undefined || position !== undefined) {
     const seam = deps.createGrant;
     const engine = deps.getDataEngine();
     if (!seam || !engine) {
@@ -849,8 +863,8 @@ export async function runAdminCreateUser(
           error: {
             code: 'NOT_IMPLEMENTED',
             message:
-              'This server cannot assign a permission set while creating a user, so no user was created. '
-              + 'Create the user without one, then add the grant on their Permission Sets list.',
+              'This server cannot assign a permission set or a position while creating a user, so no user was '
+              + 'created. Create the user without them, then add them on their Permission Sets and Positions lists.',
           },
         },
       };
@@ -864,7 +878,8 @@ export async function runAdminCreateUser(
           error: {
             code: 'PERMISSION_DENIED',
             message:
-              'Your own access could not be resolved, so the permission set could not be judged and no user was created.',
+              'Your own access could not be resolved, so the permission set and position could not be judged and no '
+              + 'user was created.',
           },
         },
       };
@@ -929,6 +944,13 @@ export async function runAdminCreateUser(
         throw new CreationRefused(grantRefusal(error));
       }
     }
+    if (grant && position !== undefined) {
+      try {
+        await grant.engine.insert('sys_user_position', { user_id: userId, position }, { context: grant.context });
+      } catch (error) {
+        throw new CreationRefused(grantRefusal(error, 'position'));
+      }
+    }
 
     return { created, userId, stamped, membership };
   };
@@ -982,8 +1004,9 @@ export async function runAdminCreateUser(
         ...(membership.organizationId ? { organizationId: membership.organizationId } : {}),
         membershipCreated: membership.membershipCreated,
         ...(permissionSet !== undefined
-          ? { permissionSet, permissionSetLabel: await readPermissionSetLabel(deps, permissionSet) }
+          ? { permissionSet, permissionSetLabel: await readCatalogLabel(deps, 'permission', permissionSet) }
           : {}),
+        ...(position !== undefined ? { position, positionLabel: await readCatalogLabel(deps, 'position', position) } : {}),
         ...(resolved.generated ? { temporaryPassword: resolved.password } : {}),
       },
     },
@@ -991,15 +1014,29 @@ export async function runAdminCreateUser(
 }
 
 /**
- * [#39801] The granted permission set's label, for the answer only: the
- * registry's `label` when the reader serves one, else the name. Never fails the
- * call — the grant has landed by the time this runs.
+ * [#39801] A granted permission set's or position's label, for the answer
+ * only: the registry's `label` when the reader serves one, else the name, in
+ * the caller's language when the host wires {@link AdminUserEndpointDeps.translateMetaItem}
+ * (the label the picker showed). Never fails the call — the grant has landed by
+ * the time this runs.
  */
-async function readPermissionSetLabel(deps: AdminUserEndpointDeps, name: string): Promise<string> {
+async function readCatalogLabel(
+  deps: AdminUserEndpointDeps,
+  type: 'permission' | 'position',
+  name: string,
+): Promise<string> {
   if (!deps.getMetaItem) return name;
   try {
-    const read = (await deps.getMetaItem({ type: 'permission', name })) as { item?: { label?: unknown } } | null | undefined;
-    const label = read?.item?.label;
+    const read = (await deps.getMetaItem({ type, name })) as { item?: unknown } | null | undefined;
+    let item = read?.item as { label?: unknown } | undefined;
+    if (item && deps.translateMetaItem) {
+      try {
+        item = ((await deps.translateMetaItem(type, item)) as { label?: unknown } | undefined) ?? item;
+      } catch {
+        // The authored label stands.
+      }
+    }
+    const label = item?.label;
     return typeof label === 'string' && label.trim().length > 0 ? label : name;
   } catch {
     return name;
@@ -1176,7 +1213,7 @@ export function multiOrgCreationJoinsCurrentOrganization(
  * included, and names the set to pick when the value typed is a set's label
  * (`grant-permission-set-name.ts` in plugin-security). Nothing here restates it.
  */
-function grantRefusal(error: unknown): EndpointResult {
+function grantRefusal(error: unknown, what: 'permission set' | 'position' = 'permission set'): EndpointResult {
   const thrown = resolveThrownHttpError(error, 500);
   const validation = validationFailureDetails(error);
   return {
@@ -1185,7 +1222,7 @@ function grantRefusal(error: unknown): EndpointResult {
       success: false,
       error: {
         code: thrown.code,
-        message: `The permission set was not assigned, so no user was created. ${thrown.message}`,
+        message: `The ${what} was not assigned, so no user was created. ${thrown.message}`,
         ...(validation ? { fields: validation.fields } : {}),
       },
     },
