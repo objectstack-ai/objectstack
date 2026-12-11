@@ -22,6 +22,9 @@
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
+// The dispatcher's reach loads `@objectstack/metadata` inside a handler; paid
+// here, during collection, rather than inside a case's clocked window.
+import '@objectstack/metadata';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SHARE_LINK_SERVICE } from '@objectstack/spec/contracts';

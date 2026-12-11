@@ -96,7 +96,7 @@ export async function resolveFoundUserSecurityContext(
     fields: ['id'],
     limit: 1,
     context: { isSystem: true },
-  } as any);
+  });
   if (rows && !Array.isArray(rows) && Array.isArray(rows.value)) rows = rows.value;
   if (!Array.isArray(rows) || rows.length === 0) return null;
   return resolveUserSecurityContext(ql, userId, opts);
