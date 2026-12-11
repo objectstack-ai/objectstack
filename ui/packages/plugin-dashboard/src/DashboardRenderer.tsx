@@ -23,7 +23,7 @@ import {
   chartMeasureKey,
   chartConfigPresentation,
 } from '@object-ui/core';
-import { cn, Card, CardHeader, CardTitle, CardContent, Button, getLazyIcon, Empty, EmptyTitle, EmptyDescription, ChartSkeleton } from '@object-ui/components';
+import { cn, Card, CardHeader, CardTitle, CardContent, Button, getLazyIcon, Empty, EmptyTitle, EmptyDescription, ChartSkeleton, Skeleton } from '@object-ui/components';
 import { forwardRef, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, Fragment } from 'react';
 import type { HTMLAttributes } from 'react';
 import { Lock, RefreshCw } from 'lucide-react';
@@ -443,6 +443,12 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
       // eslint-disable-next-line react-hooks/exhaustive-deps
       [schema.globalFilters, schema.dateRange, currentUserId, currentOrgId, recordId, sessionResolving]
     );
+    // objectstack#40873 — a default still waiting on the session: the outer
+    // renderer has not mounted the variables provider yet, so this draw keeps
+    // the dashboard's frame (header, a bar-high slot, every widget's card)
+    // with skeletons inside, and sends no widget query until it remounts
+    // under the provider with the resolved defaults.
+    const filtersAwaitingSession = filterDefs.some((def) => def.awaitingSession);
     const { variables: filterValues, setVariable: setFilterValue, resetVariables: resetFilterValues } = usePageVariables();
     // objectstack#35992 — a `select` / `lookup` filter bound to a field holding
     // several values is lowered to `$contains` per member, which needs the
@@ -1123,7 +1129,7 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
         if (fieldSource && fieldFacts?.status === 'unavailable') {
             for (const name of memberFilters) warnFilterLoweredWithoutFacts(name, fieldSource, fieldFacts.reason);
         }
-        const holdForFieldFacts = fieldFacts?.status === 'pending';
+        const holdForFieldFacts = fieldFacts?.status === 'pending' || filtersAwaitingSession;
         const scopedFilter = widgetArm && filterDefs.length > 0
             ? buildWidgetScopedFilter(widgetArm, filterDefs, filterValues, undefined, jsonColumnOperatorsFor(fieldFacts))
             : undefined;
@@ -1155,7 +1161,9 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
         // renders just the value — so it must take the shared Card wrapper to get
         // a title + border like the kpi/gauge widgets (otherwise it shows as bare
         // text with no title, inconsistent with its neighbours).
-        const isSelfContained = entryType === 'metric' && !datasetBound;
+        // A widget held for the session draws its skeleton in the shared Card
+        // (title and border), so the held dashboard keeps every card frame.
+        const isSelfContained = entryType === 'metric' && !datasetBound && !filtersAwaitingSession;
         // objectui#12528 — a dataset-bound METRIC tile draws no card header:
         // the header (title, then a description paragraph under a rule) and
         // the tile (value, then the measure label) stacked four lines for one
@@ -1451,7 +1459,21 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
       </div>
     );
 
-    const filterBar = (filterDefs.length > 0 || (designMode && onAddFilter)) && (
+    // While a default waits on the session the bar is not drawn (its values
+    // are not seeded yet): a slot of the bar's height and one control-sized
+    // skeleton per filter stands in its row, so nothing moves when it mounts.
+    const filterBar = filtersAwaitingSession ? (
+      <div
+        className={cn('col-span-full flex flex-wrap items-center gap-2', refreshControl ? 'min-w-0 grow' : undefined)}
+        aria-busy="true"
+        aria-label={tt('dashboard.filters.label', 'Dashboard filters')}
+        data-testid="dashboard-filter-session-pending"
+      >
+        {filterDefs.map((def) => (
+          <Skeleton key={def.name} className="h-11 w-36 sm:h-8" />
+        ))}
+      </div>
+    ) : (filterDefs.length > 0 || (designMode && onAddFilter)) && (
       <DashboardFilterBar
         defs={filterDefs}
         values={filterValues}
@@ -1692,12 +1714,10 @@ export const DashboardRenderer = forwardRef<HTMLDivElement, DashboardRendererPro
     // drop the filter from every widget's query. So the provider is held,
     // and mounts with the resolved defaults when the session answers; no
     // value the user typed can be overwritten, because the bar was not shown.
+    // Meanwhile the inner renderer draws the dashboard's frame with
+    // skeletons and sends no widget query (`filtersAwaitingSession`).
     if (filterDefs.some((def) => def.awaitingSession)) {
-      return (
-        <div ref={ref} className={cn('w-full', props.className)} aria-busy="true" data-testid="dashboard-filter-session-pending">
-          <ChartSkeleton className="h-64" />
-        </div>
-      );
+      return <DashboardRendererInner ref={ref} {...props} />;
     }
     return (
       <PageVariablesProvider definitions={dashboardFilterVariableDefs(filterDefs)}>

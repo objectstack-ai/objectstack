@@ -341,8 +341,18 @@ describe('DashboardRenderer — a context-token filter default shows the session
       </FilterScopeProvider>,
     );
 
+    // The dashboard's frame stays: a busy slot holds the bar's row, one
+    // skeleton per filter, and every widget keeps its card with a skeleton.
+    const slot = screen.getByTestId('dashboard-filter-session-pending');
+    expect(slot).toHaveAttribute('aria-busy', 'true');
+    expect(slot.children).toHaveLength(2);
+    expect(screen.getAllByTestId('dashboard-widget-filter-pending')).toHaveLength(2);
+    for (const held of screen.getAllByTestId('dashboard-widget-filter-pending')) {
+      expect(held).toHaveAttribute('aria-busy', 'true');
+      // Inside the widget's Card frame, never a bare block.
+      expect(held.closest('.rounded-lg.border')).not.toBeNull();
+    }
     // No raw token, and no query sent without the filter it declares.
-    expect(screen.getByTestId('dashboard-filter-session-pending')).toHaveAttribute('aria-busy', 'true');
     expect(screen.queryByTestId('dashboard-filter-bar')).not.toBeInTheDocument();
     expect(screen.queryByDisplayValue('{current_org_id}')).not.toBeInTheDocument();
     expect(queryDataset).not.toHaveBeenCalled();
