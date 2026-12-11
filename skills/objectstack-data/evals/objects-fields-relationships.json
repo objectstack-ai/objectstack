@@ -568,6 +568,27 @@
           "condition: \"record.status == 'Signed off'"
         ]
       }
+    },
+    {
+      "id": 33,
+      "prompt": "We installed HotCRM (`hotcrm`) and cannot edit it. Its `crm_case` object ships a validation rule named `close_needs_reason`. A colleague added our own rule to `crm_case` from the customization package `hotcrm.custom`, also named `close_needs_reason`, to demand a longer reason, and the save was refused. Why, and what should our rule be called so that it saves? Does HotCRM's rule still run?",
+      "expected_output": "A validation rule that a `.custom` package adds to an installed package's object never takes the name of a rule a package ships for that object, and its name ends in `__c`, the same suffix as the fields the pair adds. So the rule is saved under a name of its own such as `close_needs_long_reason__c` (or `close_needs_reason__c`). Save, publish, `os validate` and `os build` refuse an unsuffixed name or a package rule's name with `400 VALIDATION_ERROR`. The customer's rule runs beside HotCRM's `close_needs_reason`, which keeps running: a customer rule cannot replace it or switch it off.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "__c"
+        ],
+        "must_contain_any": [
+          [
+            "keeps running",
+            "still runs",
+            "beside"
+          ]
+        ],
+        "must_not_contain": [
+          "name: 'close_needs_reason',"
+        ]
+      }
     }
   ]
 }

@@ -2220,7 +2220,16 @@ export const CEILINGS = new Map([
   // example beside it. -469 bytes cut, +398 added: 16387 -> 16316 bytes; LOWERED to the
   // measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(16316 / 4)
-  ['skills/objectstack-data/rules/validation.md', 4079],
+  // 4079 -> 4162 (card #39730, ruling record 7411414171): § Validation Properties GAINS
+  // "Rule Names on an Installed Package's Object": a rule a `.custom` package adds ends in
+  // `__c`, never takes a package rule's name, the package's rule keeps running, and the doors
+  // that refuse either. PAID DOWN FIRST inside the file: the two sentences of § Conditional
+  // Field Rules restating § Script Validation's tool choice (the pointer stays). -113 bytes
+  // cut, +445 added: 16316 -> 16648 bytes (+332) -> 4162 tokens, no headroom to absorb any of
+  // it, ceiling +83, the measured remainder, pinned AT the measurement. Raise path
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068).
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(16648 / 4)
+  ['skills/objectstack-data/rules/validation.md', 4162],
 
   // objectstack-platform
   ['skills/objectstack-platform/references/plugin-hooks.md', 2413], // -215 to the measurement (was 2628)

@@ -305,6 +305,14 @@ priority: 100    // Application validations (default)
 priority: 1000   // User validations (run last)
 ```
 
+### Rule Names on an Installed Package's Object
+
+A rule a `.custom` package adds to an installed package's object ends in
+`__c`, like its fields (`require_reason__c`), and never takes a package rule's
+name: pick another `NAME__c`, and the package's rule keeps running. Save,
+publish, `os validate` and `os build` refuse either (`400 VALIDATION_ERROR`).
+The pair: [Object Extension Model](../references/examples-objects.md#object-extension-model).
+
 ## Conditional Field Rules
 
 A rule that belongs to the data model goes on the **field definition** and
@@ -347,9 +355,7 @@ export const Invoice = ObjectSchema.create({
   enforces it on submit. The removed `conditionalRequired` alias is a parse
   error.
 - **Choose by intent — invariant or transition gate**
-  ([Script Validation](#script-validation), Tool choice). "Required when X"
-  reads like an invariant and is not one; an invariant written as a gate never
-  enforces itself.
+  ([Script Validation](#script-validation), Tool choice).
 - For inline `master_detail` grids, predicates are evaluated row-by-row against
   the child row's `record`, so line-item rules should live on child fields.
 - For complex predicates, load **objectstack-formula** and emit CEL via
