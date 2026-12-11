@@ -357,6 +357,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol-package-commits.seed-copy.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-package-commits.seed-copy.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-package-commits.seed-copy.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol-publish-drafts-advisories.test.ts",
       "verb": "delete",
       "pinned": 1
