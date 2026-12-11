@@ -737,8 +737,15 @@ describe('the waiver ledger', () => {
  * entry's new English name, Permission Set Grants, in `en`; all ten packs
  * already named that entry by its translated grants label (权限集授权,
  * 権限セットの付与, …), so none had anything to follow.
+ *
+ * 7 -> 9 (objectstack#40782). `setupAssignments.positionsTitle` and
+ * `setupAssignments.setsTitle`, the two Setup assignment page headings, follow
+ * the entries' new English names, Position Members and Permission Set Grants;
+ * eight packs follow to their own entry labels in the same change, and zh
+ * already read 岗位成员 / 权限集授权 (職位成員 / 權限集授權), so it had nothing
+ * to follow.
  */
-const WAIVER_CEILING = 7;
+const WAIVER_CEILING = 9;
 
 describe('the shipped ledger', () => {
   const ledger = readLedger(repoRoot);

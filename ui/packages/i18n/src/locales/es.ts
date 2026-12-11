@@ -6323,7 +6323,7 @@ const es = {
     clientReplace: "Reemplazar el cliente guardado",
   },
   setupAssignments: {
-    positionsTitle: "Titulares de puestos",
+    positionsTitle: "Miembros de posiciones",
     positionsSubtitle: "Elija un puesto para ver quién lo ocupa y añadir o quitar titulares. Lo que concede un puesto se define en el propio puesto.",
     positionsList: "Puestos",
     positionsFilter: "Filtrar puestos",
@@ -6331,7 +6331,7 @@ const es = {
     positionsEmptyBody: "Aún no hay ningún puesto definido en este entorno.",
     positionsPick: "Elija un puesto para ver sus titulares.",
     positionsLoadFailed: "No se pudieron leer los puestos.",
-    setsTitle: "Asignación de conjuntos de permisos",
+    setsTitle: "Concesiones de conjuntos de permisos",
     setsSubtitle: "Elija un conjunto de permisos para ver quién lo tiene, directamente o a través de un puesto, y asignar o desasignar usuarios. Lo que concede un conjunto se define en el propio conjunto.",
     setsList: "Conjuntos de permisos",
     setsFilter: "Filtrar conjuntos de permisos",

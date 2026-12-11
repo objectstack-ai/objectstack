@@ -4618,7 +4618,7 @@ const zh = {
     description: '请填写以下信息以继续操作。',
     selectPlaceholder: '请选择 {{label}}',
     requiredError: '{{label}} 为必填项',
-    placementIncomplete: '还需选择{{label}}：安置需要同时选业务单元和至少一个职位，或者都不选。',
+    placementIncomplete: '还需选择{{label}}：安置需要同时选业务单元和至少一个岗位，或者都不选。',
     lookupPlaceholder: '{{label}} 的记录 ID',
     lookupHelpText: '该参数未配置引用对象，无法使用记录选择器。请直接填写记录 ID，或联系管理员修正该动作参数。',
     unresolvedParam: '无法显示该参数：它所依据的字段不在对象元数据中，因此无法构建它所需的控件。请联系管理员修正该动作定义。',
@@ -5094,7 +5094,7 @@ const zh = {
   // shared object (objectstack#39419). `{{object}}` is the object's label.
   shareRecipientAccess: {
     cannotOpen: '无法打开{{object}}',
-    remedy: '此用户无法打开任何{{object}}记录：其权限集均未授予{{object}}的查看权限，因此共享给他的记录不起作用。请为其分配一个授予{{object}}查看权限的权限集。',
+    remedy: '此用户无法打开任何{{object}}记录：其权限集均未授予{{object}}的查看权限，因此共享给此用户的记录不起作用。请为其分配一个授予{{object}}查看权限的权限集。',
   },
   sharingRuleRef: {
     deleted: '已删除的规则',

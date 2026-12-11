@@ -559,18 +559,32 @@ export async function hydrateFlowActivations(this: Pick<FlowDefinitionsHost, 'fl
 
 /**
  * [#26474] The ledger write's options for one toggle's `caller`: the caller's
- * id under the store's own grant-less system context, or nothing at all.
+ * id under an elevated system context, or nothing at all.
  *
  * Only `userId` is read, so a caller object that carries positions,
  * permissions or a tenant contributes none of them: the contract's `caller` is
  * attribution only, and the door has already judged the caller's authority.
  * No id means no options, so the store writes under its own system context and
  * the row names nobody, which is true of it.
+ *
+ * [ruling 6271152775] The context names the person and carries no
+ * `positions` / `permissions`. `isSystem` alone authorizes the write; the
+ * arrays matter only to a consumer that reads as the named person (a
+ * `runAs:'user'` hook the write fires, a rule message's reader), and such a
+ * consumer keeps carried arrays verbatim, even empty ones (the member
+ * baseline), and resolves the person's own grants only when none are carried.
+ * An activation row belongs to no organization and the caller names none, so
+ * the context carries no `tenantId`: such a consumer resolves the person's
+ * organization-less envelope: each of the person's memberships still lends
+ * its role name as a position, but no position or permission-set grant stored
+ * for an organization applies (what a role confers stays inside its own
+ * organization), the person is alone as peer, and platform standing applies
+ * where the person holds it.
  */
 function flowActivationWriteOptions(caller: Pick<AutomationContext, 'userId'> | undefined): MetadataActivationWriteOptions | undefined {
     const userId = caller?.userId;
     if (typeof userId !== 'string' || userId === '') return undefined;
-    return { context: { isSystem: true, positions: [], permissions: [], userId } };
+    return { context: { isSystem: true, userId } };
 }
 
 /** The body of {@link AutomationEngine.toggleFlow}; that method's docblock is its contract. */

@@ -33,7 +33,7 @@ import {
 } from '../read-scope-sql.js';
 import { nonTextColumnResolver, textOperatorPolarity } from '../non-text-column.js';
 import { declaredValueShapeResolver, whereEmptyLeafSql } from '../empty-operator-sql.js';
-import { readScopeJsonColumnClassResolver } from '../json-column-comparison-refusal.js';
+import { readScopeJsonColumnClassResolver, refuseWhereJsonColumnComparison } from '../json-column-comparison-refusal.js';
 // [#20986] The one resolver of the object a relationship-path hop reads.
 import { columnObjectOf, relationshipReferenceOf, resolvePathHops, type HopReference } from '../hop-object.js';
 import { invalidMemberError } from '../dataset-refusal.js';
@@ -2247,6 +2247,18 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
         bind: (v) => { params.push(v); return `$${params.length}`; },
       });
     }
+
+    // [#36265] A scalar comparison or text operator on a column the host
+    // declares multi-valued or JSON-stored (or a single-value media column the
+    // storing driver keeps as JSON) is refused `INVALID_FILTER` / 400, in the
+    // words `NativeSQLStrategy.buildFilterClause` refuses it with, before
+    // anything binds. The engine refuses the same leaf when the query runs, so
+    // an echo that printed `tags IN ($1)` described a statement nothing runs.
+    // `contains` / `notContains` and the null predicates above are not refused.
+    // Only when the caller handed both a target and a context (see the
+    // parameter note above): without them there is no declaration to ask.
+    // See `json-column-comparison-refusal.ts`.
+    if (target && ctx) refuseWhereJsonColumnComparison({ ctx, target, operator });
 
     if (!values || values.length === 0) return null;
 

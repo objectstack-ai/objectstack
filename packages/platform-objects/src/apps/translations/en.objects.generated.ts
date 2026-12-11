@@ -223,6 +223,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "Permission Set",
             helpText: "Optional. Grants this permission set to the new user, so they can open their apps on first sign-in."
+          },
+          position: {
+            label: "Position",
+            helpText: "Optional. The position this user holds from the start. Approval steps and sharing rules that name a position reach only its holders."
           }
         },
         resultDialog: {
@@ -232,6 +236,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
             "user.email": "Email",
             "user.phoneNumber": "Phone Number",
             permissionSetLabel: "Permission Set",
+            positionLabel: "Position",
             temporaryPassword: "Temporary password: copy it now, it is shown only once and never stored"
           }
         }
@@ -509,7 +514,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Revoke Reason",
-        help: "Why the session was revoked (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, password_reset, sso_provider_deleted, …)."
+        help: "Why the session was revoked (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, sso_provider_deleted, …)."
       },
       sso_provider_id: {
         label: "SSO Provider",
@@ -1383,9 +1388,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "Revoke Reason",
-        help: "Why the key was revoked, where that decides who can restore it. Administrator password reset: only a platform administrator can restore the key. Organization membership ended: the owner left the organization, and no one can restore the key; a member creates a new one. Suspended by an administrator: a platform administrator revoked a key that is not theirs, and only a platform administrator can restore it. Deactivated by the directory: the organization's directory (SCIM) deactivated or deleted the owner, and no one can restore the key, even after the owner is re-activated; the owner creates a new one. Cleared when the key is restored. Empty for a key its owner revoked from the API Keys list.",
+        help: "Why the key was revoked, where that decides who can restore it. Administrator password reset: only a platform administrator can restore the key. Development seed retired: a server outside development mode retired the key because its owner still had the development seed password, and only a platform administrator can restore it. Organization membership ended: the owner left the organization, and no one can restore the key; a member creates a new one. Suspended by an administrator: a platform administrator revoked a key that is not theirs, and only a platform administrator can restore it. Deactivated by the directory: the organization's directory (SCIM) deactivated or deleted the owner, and no one can restore the key, even after the owner is re-activated; the owner creates a new one. Cleared when the key is restored. Empty for a key its owner revoked from the API Keys list.",
         options: {
           admin_password_reset: "Administrator password reset",
+          dev_seed_retired: "Development seed retired",
           organization_membership_ended: "Organization membership ended",
           administrator_suspended: "Suspended by an administrator",
           scim_deactivated: "Deactivated by the directory"
@@ -4640,9 +4646,6 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Working Calendars",
     description: "Working calendars: the weekly working hours, the time zone they are local to, and how far the holidays are maintained. Due dates counted in working time read them.",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "Code",
         help: "Machine code formulas, approval escalations and packages name this calendar by, such as cn_standard: lowercase letters, digits and underscores."
@@ -4693,6 +4696,9 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "Sunday",
         help: "Working periods that day in the calendar's time zone, HH:mm-HH:mm separated by commas, such as 09:00-12:00, 13:00-18:00. A period ends later than it starts on the same day; 24:00 is the latest end. Leave blank for a day off."
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {

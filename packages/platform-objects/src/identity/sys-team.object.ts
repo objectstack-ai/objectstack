@@ -184,7 +184,10 @@ export const SysTeam = ObjectSchema.create({
       label: 'By Organization',
       data: { provider: 'object', object: 'sys_team' },
       columns: ['name', 'organization_id', 'created_at', 'updated_at'],
-      sort: [{ field: 'organization_id', order: 'asc' }, { field: 'name', order: 'asc' }],
+      // The grouping already orders the rows by organization; the sort only
+      // orders teams inside a group, so the sort chip names the team name and
+      // not a raw organization id.
+      sort: [{ field: 'name', order: 'asc' }],
       grouping: { fields: [{ field: 'organization_id', order: 'asc', collapsed: false }] },
       pagination: { pageSize: 100 },
     },

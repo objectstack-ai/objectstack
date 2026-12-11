@@ -6158,7 +6158,7 @@ const ko = {
     clientReplace: "저장된 클라이언트 교체",
   },
   setupAssignments: {
-    positionsTitle: "직책 보유자",
+    positionsTitle: "직위 구성원",
     positionsSubtitle: "직책을 선택해 보유자를 확인하고 보유자를 추가하거나 제거하세요. 직책이 부여하는 권한은 직책 자체에 정의되어 있습니다.",
     positionsList: "직책",
     positionsFilter: "직책 필터",
@@ -6166,7 +6166,7 @@ const ko = {
     positionsEmptyBody: "이 환경에는 아직 정의된 직책이 없습니다.",
     positionsPick: "직책을 선택하면 보유자가 표시됩니다.",
     positionsLoadFailed: "직책을 읽을 수 없습니다.",
-    setsTitle: "권한 집합 할당",
+    setsTitle: "권한 세트 부여",
     setsSubtitle: "권한 집합을 선택해 직접 또는 직책을 통해 보유한 사용자를 확인하고 사용자를 할당하거나 할당 해제하세요. 집합이 부여하는 권한은 집합 자체에 정의되어 있습니다.",
     setsList: "권한 집합",
     setsFilter: "권한 집합 필터",

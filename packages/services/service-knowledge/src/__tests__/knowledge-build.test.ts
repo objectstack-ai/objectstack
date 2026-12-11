@@ -804,10 +804,50 @@ describe('KnowledgeServicePlugin — the reconcile job and the predicate-write r
     const degraded = (await scheduled[0]!.handler()) as { outcome: string; reason?: string };
     expect(degraded.outcome).toBe('degraded');
     expect(degraded.reason).toContain('kb (failed');
-    expect(degraded.reason).toContain('provider quota exceeded');
 
     await plugin.destroy();
     expect(cancelled).toEqual([RECONCILE_JOB]);
+  });
+
+  function providerError(marker: string): Error {
+    return Object.assign(new Error(`upstream said: ${marker}`), { name: 'ProviderError', code: 'RATE_LIMITED', status: 429 });
+  }
+
+  it("a reconcile run's stored reason names each unfinished source and its status, never the provider's message", async () => {
+    const marker = 'MARKER-reconcile-reason-7f3a';
+    const db = makeEngine(ROWS);
+    const { adapter } = makeAdapter();
+    const { jobs, scheduled } = makeJobs();
+    const harness = makeCtx(db.engine, adapter, { jobs });
+    const plugin = new KnowledgeServicePlugin({ sources: [source()], buildAtBoot: false, enableEventSync: false });
+    await harness.boot(plugin);
+
+    adapter.upsert = async () => { throw providerError(marker); };
+    const degraded = (await scheduled[0]!.handler()) as { outcome: string; reason?: string };
+    expect(degraded.outcome).toBe('degraded');
+    expect(degraded.reason).not.toContain(marker);
+    expect(degraded.reason).toContain('1 of 1 source(s) not reconciled: kb (failed).');
+    expect(JSON.stringify(degraded)).not.toContain(marker);
+    expect(warned(harness.ctx).some((line) => line.includes(marker))).toBe(true);
+    await plugin.destroy();
+  });
+
+  it("a reconcile run that throws hands the job service the error's class, code and status, never its message", async () => {
+    const marker = 'MARKER-reconcile-throw-9c1e';
+    const db = makeEngine(ROWS);
+    const { adapter } = makeAdapter();
+    const { jobs, scheduled } = makeJobs();
+    const harness = makeCtx(db.engine, adapter, { jobs });
+    const plugin = new KnowledgeServicePlugin({ sources: [source()], buildAtBoot: false, enableEventSync: false });
+    const service = await harness.boot(plugin);
+
+    service.reconcileSources = async () => { throw providerError(marker); };
+    const thrown = await scheduled[0]!.handler().then(() => undefined, (err: unknown) => err);
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).toContain('ProviderError, code RATE_LIMITED, status 429');
+    expect((thrown as Error).message).not.toContain(marker);
+    expect(warned(harness.ctx).filter((line) => line.includes(marker))).toHaveLength(1);
+    await plugin.destroy();
   });
 
   it('moves the job to the cron and time zone the option names', async () => {

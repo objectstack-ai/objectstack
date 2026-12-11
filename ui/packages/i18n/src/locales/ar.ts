@@ -6815,7 +6815,7 @@ const ar = {
     clientReplace: "استبدال العميل المحفوظ",
   },
   setupAssignments: {
-    positionsTitle: "شاغلو المناصب",
+    positionsTitle: "أعضاء المناصب",
     positionsSubtitle: "اختر منصبًا لترى من يشغله، وأضف شاغلين أو أزلهم. ما يمنحه المنصب محدد في المنصب نفسه.",
     positionsList: "المناصب",
     positionsFilter: "تصفية المناصب",
@@ -6823,7 +6823,7 @@ const ar = {
     positionsEmptyBody: "لم يُعرَّف أي منصب في هذه البيئة بعد.",
     positionsPick: "اختر منصبًا لعرض شاغليه.",
     positionsLoadFailed: "تعذّرت قراءة المناصب.",
-    setsTitle: "إسناد مجموعات الأذونات",
+    setsTitle: "منح مجموعات الأذونات",
     setsSubtitle: "اختر مجموعة أذونات لترى من يملكها، مباشرةً أو عبر منصب، وأسندها إلى المستخدمين أو ألغِ إسنادها. ما تمنحه المجموعة محدد في المجموعة نفسها.",
     setsList: "مجموعات الأذونات",
     setsFilter: "تصفية مجموعات الأذونات",

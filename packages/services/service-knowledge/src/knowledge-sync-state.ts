@@ -700,6 +700,18 @@ export function syncAttemptError(recordId: string, attempt: number, maxAttempts:
   );
 }
 
+/**
+ * The error a reconcile job run that threw hands the job service, which keeps
+ * it in the run's history: the error's class, code and status. ⛔ Never the
+ * error's message: that stays in the server log of the node that met it.
+ */
+export function reconcileRunError(err: unknown): Error {
+  return new Error(
+    `The reconcile run stopped before its report: ${errorKind(err)}. Its own text is in the server log of the node ` +
+      'that ran it; it is not kept here, since it may quote the embedding provider or the store.',
+  );
+}
+
 /** A fresh build id. */
 export function nextBuildId(): string {
   const g = globalThis as { crypto?: { randomUUID?: () => string } };
