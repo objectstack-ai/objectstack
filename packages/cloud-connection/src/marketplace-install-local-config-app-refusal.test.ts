@@ -21,6 +21,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
+import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
+
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 import { isLoadedFromServerConfiguration } from './marketplace-install-local-config-app-refusal.js';
@@ -78,8 +80,16 @@ async function boot() {
         },
         async find(object: string) { reads.push(object); return []; },
         async insert(object: string) { writes.push(object); return {}; },
-        async update(object: string) { writes.push(object); return {}; },
-        async delete(object: string) { writes.push(object); return true; },
+        async update(object: string, data: unknown, options?: unknown) {
+            assertEngineUpdateDispatch(data, options);
+            writes.push(object);
+            return {};
+        },
+        async delete(object: string, options?: unknown) {
+            assertEngineDeleteDispatch(options);
+            writes.push(object);
+            return true;
+        },
     };
     const routes = new Map<string, Handler>();
     const rawApp = {
