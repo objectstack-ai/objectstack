@@ -3632,12 +3632,12 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         }
       },
       "source.expand": {
-        label: "Bring with a hit",
-        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+        label: "Traer con cada resultado",
+        helpText: "Lo que un resultado trae consigo, para que una respuesta no quede cortada a mitad de un pasaje. Déjelo en blanco para no traer nada. Configurarlo no reconstruye nada."
       },
       "source.expand.window": {
-        label: "Neighbouring passages",
-        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+        label: "Pasajes contiguos",
+        helpText: "Opcional. Cuántos pasajes a cada lado del pasaje de un resultado, en el mismo documento, trae ese resultado (de 1 a 9). No cuentan en el número de resultados, y un pasaje que ya está en la respuesta no se trae dos veces. No se admite con la división whole, en la que un documento es un único pasaje."
       },
       "source.where": {
         label: "Registros que indexar",

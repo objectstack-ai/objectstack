@@ -3632,12 +3632,12 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         }
       },
       "source.expand": {
-        label: "Bring with a hit",
-        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+        label: "ヒット時に一緒に返す",
+        helpText: "ヒットと一緒に返す内容。回答が段落の途中で切れないようにします。空欄にすると何も返しません。設定しても再構築は行われません。"
       },
       "source.expand.window": {
-        label: "Neighbouring passages",
-        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+        label: "隣接する段落",
+        helpText: "省略可。ヒットした段落の前後それぞれ何段落を、同じドキュメント内から一緒に返すか（1〜9）。ヒット件数には数えず、回答に既にある段落は重ねて返しません。分割方式 whole では使えません（ドキュメント全体が1段落のため）。"
       },
       "source.where": {
         label: "インデックス化するレコード",
