@@ -149,7 +149,6 @@ export const jaJP: TranslationData = {
         group_overview: { label: '概要' },
         nav_app_builder: { label: 'アプリビルダー' },
         nav_metadata_directory: { label: 'すべてのメタデータタイプ' },
-        nav_packages: { label: 'パッケージ' },
         group_data_model: { label: 'データモデル' },
         nav_objects: { label: 'オブジェクト' },
         group_ux: { label: 'ユーザー体験' },
