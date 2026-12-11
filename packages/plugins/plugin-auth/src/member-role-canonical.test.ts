@@ -453,14 +453,23 @@ function makeMemoryEngine(
       if (object !== 'sys_member') return [];
       // [#40957] The pass reads in keyset pages: honour the `where` (equality,
       // the seek `$gt`, `$and`) and the `id` order, as every driver does.
-      const matches = (r: Record<string, unknown>, where: any): boolean =>
-        Object.entries(where ?? {}).every(([k, v]: [string, any]) =>
-          k === '$and'
-            ? (v as any[]).every((part) => matches(r, part))
-            : v && typeof v === 'object' && '$gt' in v
-              ? String(r[k]) > String(v.$gt)
-              : r[k] === v,
-        );
+      // Anything else (`$or`, `$not`, another operator) is refused, never read as a field.
+      const matches = (r: Record<string, unknown>, where: any): boolean => {
+        for (const [k, v] of Object.entries(where ?? {}) as Array<[string, any]>) {
+          if (k === '$and') {
+            if (!(v as any[]).every((part) => matches(r, part))) return false;
+          } else if (k.startsWith('$')) {
+            throw new Error(`memory engine: unsupported combinator ${k}`);
+          } else if (v && typeof v === 'object') {
+            const ops = Object.keys(v);
+            if (ops.length !== 1 || ops[0] !== '$gt') throw new Error(`memory engine: unsupported operator ${ops.join(',')}`);
+            if (!(String(r[k]) > String(v.$gt))) return false;
+          } else if (r[k] !== v) {
+            return false;
+          }
+        }
+        return true;
+      };
       const byId = q?.orderBy?.[0]?.field === 'id';
       const out = rows
         .filter((r) => matches(r, q?.where))
