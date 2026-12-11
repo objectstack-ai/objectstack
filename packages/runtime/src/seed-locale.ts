@@ -166,7 +166,11 @@ export async function resolveSeedLocaleForLoad(
     return fromApp();
 }
 
-/** `zh-CN (the organization's Localization setting)` — for a log line. */
+/**
+ * `zh-CN (the organization's Localization setting)` — for a log line. Takes
+ * either answer: {@link resolveSeedLocaleForLoad}'s three rungs, or the boot
+ * seed's {@link ResolvedBootSeedLocale} (`zh-CN (the host's OS_SEED_LOCALE)`).
+ */
 export function describeSeedLocale(resolved: ResolvedSeedLocale | ResolvedBootSeedLocale | undefined): string {
     if (!resolved) return 'none (every dataset loads)';
     const from =
