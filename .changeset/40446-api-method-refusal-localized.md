@@ -17,6 +17,8 @@ Metadata-protocol: none
   developers (`API operation 'create' is not allowed on object 'expense'`).
 - `@object-ui/i18n` adds `errors.apiMethodRefused.create`, `.update` and `.delete` to every built-in language pack.
 - `@object-ui/plugin-detail`: the related list's Add refusal now reads through the shared reader. What it shows is
-  unchanged.
+  unchanged. The record page's inline-edit Save bar now shows the shared reader's `update` sentence for this refusal
+  (for example, in zh-CN, `这里不能修改报销单记录：…`), naming the object by its label and marking no field, instead of
+  the server's English sentence.
 
 Additive only: no prop, metadata key or existing export changed. Nothing to migrate.
