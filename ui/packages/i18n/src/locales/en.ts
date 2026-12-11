@@ -2819,7 +2819,7 @@ const en = {
       title: 'App Studio',
       // What a principal without `studio.access` reads at the Studio URL they
       // opened (objectui#12035), in place of the silent redirect home.
-      accessRequired: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Access & Sharing → Permission Set Assignment.',
+      accessRequired: 'You need App Studio access to open App Studio. An administrator can grant it with a permission set in Setup → Access & Sharing → Permission Set Grants.',
     },
     saveAdvisoryTitle: 'Saved — the authoring check raised {{count}} advisory finding(s)',
     saveAdvisoryTitle_one: 'Saved — the authoring check raised {{count}} advisory finding',

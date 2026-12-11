@@ -690,7 +690,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       name: {
         label: "名稱",
-        help: "組織自身的名稱。可在此記錄頂部用「重新命名組織」修改。控制台顯示的產品名稱是另一項設定，在 系統設定 → 公司設定 → 品牌 中設定。"
+        help: "組織自身的名稱。可在此記錄頂部用「重新命名組織」修改。控制台顯示的產品名稱是另一項設定，在 系統設定 → 公司設定 → 品牌外觀 中設定。"
       },
       slug: {
         label: "識別碼",
