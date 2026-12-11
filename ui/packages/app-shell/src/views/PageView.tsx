@@ -60,6 +60,7 @@ import { PageDesignInStudio } from './PageDesignInStudio.js';
 import { pageRecordActionsValue } from './pageRecordActions.js';
 import { RelatedRecordActionsBridge } from './RelatedRecordActionsBridge.js';
 import { pageKindNode } from './pageKindNode.js';
+import { liftEchoedPageHeader } from './pageHeaderEcho.js';
 import { readPageObjectScope } from '../console/appObjectScope.js';
 import { PageHeader } from '../layout/PageHeader.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
@@ -473,6 +474,11 @@ export function PageView() {
   // as a dashboard's do into its header; an authored `page:header` stays as
   // written, its title one heading level down.
   const consoleHeader = !phone && !interfacePage;
+  // objectstack#39047 — an authored `page:header` that only repeats the
+  // page's name moves into the console header instead of drawing it twice.
+  const lifted = consoleHeader
+    ? liftEchoedPageHeader(page, pageLabel, language)
+    : { page, subtitle: undefined };
   const openInStudio = () => {
     if (studioPath === null) return;
     navigate(studioPath);
@@ -535,7 +541,7 @@ export function PageView() {
           {consoleHeader && (
             <PageHeader
               title={pageLabel}
-              subtitle={pageDescription || undefined}
+              subtitle={pageDescription || lifted.subtitle || undefined}
               icon={<FileText className="h-4 w-4" />}
             />
           )}
@@ -580,7 +586,7 @@ export function PageView() {
                 <AppPageRecord binding={appPageRecordBinding(page as Record<string, unknown>)} dataSource={dataSource}>
                   <SchemaRenderer
                     schema={{
-                      ...page,
+                      ...lifted.page,
                       // `type` stays the SchemaNode discriminator ComponentRegistry
                       // dispatches on. The spec's page KIND (`record|home|app|utility|
                       // list`) rides `pageType`, which PageRenderer reads — without
