@@ -951,8 +951,7 @@ describe('[ADR-0150 D3] a name two packages hold: both halves of the report name
  * receives by default has one holder. The install and save doors refuse a
  * second once the holders are sealed; a deployment that already holds two —
  * admitted before the rule, or at a cold boot, which judges nothing — is told
- * by this report, naming the name and both holders, never left to grant
- * nothing in silence.
+ * by this report, naming the name and both holders, never left unsaid.
  */
 describe('[ADR-0150 D3] the report names a default permission set two packages already hold', () => {
   const NAME = 's3_member_default';

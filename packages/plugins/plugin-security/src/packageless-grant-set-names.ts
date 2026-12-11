@@ -6,9 +6,8 @@
  * install doors and the metadata save door can keep such a name to one holder.
  *
  * A grant whose `permission_set_package` is null resolves its set with no
- * caller (ADR-0150 D8 R1, `storedPermissionSetScope`): two holders of the name
- * leave it refused as ambiguous, and it confers nothing. So a name such a
- * grant carries keeps one holder, whatever the namespaces
+ * caller (ADR-0150 D8 R1, `storedPermissionSetScope`), so a name such a grant
+ * carries keeps one holder, whatever the namespaces
  * (`callerless-permission-set-names.ts` in `@objectstack/objectql` states the
  * rule). The registry's doors are synchronous and read no store, so this
  * module reads the store for them and binds the answer

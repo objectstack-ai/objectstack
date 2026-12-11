@@ -9,9 +9,7 @@
  * But some readers resolve a set's name with NO caller (ADR-0150 D3, the
  * caller-less step): the `everyone` / `guest` audience anchors and the sets
  * suggested for them (`isDefault`), and the stored grants that carry no
- * package column. Such a reader asks the name alone, so a second holder would
- * leave it refused as ambiguous: every member's default grants would grant
- * nothing. The ruling keeps D9 for every other set and extends D3's exception
+ * package column. The ruling keeps D9 for every other set and extends D3's exception
  * (`PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE`, `guest_portal`): a name resolved
  * with no caller keeps ONE holder.
  *

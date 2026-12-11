@@ -66,14 +66,13 @@
  * And it lists PER NAME, from the registry:
  *
  * 7. **[ADR-0150 D3, maintainer ruling 2026-12-11] Permission-set names
- *    resolved with no package that two or more packages already hold** — a
+ *    read with no package that two or more packages already hold** — a
  *    set every member receives by default (`isDefault`, or bound to the
  *    `everyone` / `guest` anchor) or a name grants carry with no package
  *    (`findCallerlessPermissionSetDoubleHolders`, `@objectstack/core`). Such a
  *    name keeps one holder: the install and save doors refuse a second, but
  *    the cold boot judges nothing, so a deployment that held two before the
- *    rule is told here, naming the name, its holders and its uses — each
- *    reader of the name is refused as ambiguous and grants nothing until one
+ *    rule is told here, naming the name, its holders and its uses, until one
  *    holder renames its set or is uninstalled.
  *
  * It reads no `sys_position` row: positions are read from the catalog. The catalog row objects are retired (C3
@@ -769,11 +768,11 @@ function logReport(report: CatalogReferenceReport, logger?: CatalogReferenceRepo
   if (doubles.length > 0) {
     logError(
       logger,
-      `[security] ${doubles.length} permission-set name(s) resolved with no package are held by two or more ` +
+      `[security] ${doubles.length} permission-set name(s) read with no package are held by two or more ` +
         'packages (ADR-0150 D3): a permission set every member receives by default, and a name grants carry with ' +
-        'no package, keep one holder, so each reader of such a name is refused as ambiguous and grants nothing ' +
-        "while both hold it. Nothing was changed. Fix: rename the set in all but one holder's package (then bind " +
-        'or grant again what named the old name), or uninstall all but one holder. ' +
+        'no package, keep one holder, and while two hold it the name answers for neither. Nothing was changed. ' +
+        "Fix: rename the set in all but one holder's package (then bind or grant again what named the old name), " +
+        'or uninstall all but one holder. ' +
         doubles.slice(0, LOGGED_LIMIT).map((d) => `"${d.name}" is held by ${d.packageIds.map((p) => `package "${p}"`).join(' and ')}: `
           + describeCallerlessPermissionSetUses(d.name, d.uses)).join(' '),
       {

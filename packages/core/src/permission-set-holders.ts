@@ -27,10 +27,9 @@
  *     with NO caller keeps one holder, whatever the namespaces: a set every
  *     member receives by default (`isDefault`, bound to or suggested for the
  *     `everyone` / `guest` anchors) and a name a grant naming no package
- *     carries. Such a reader asks the name alone, so a second holder would
- *     leave it refused as ambiguous and the grant would confer nothing. Each
- *     door reads those uses ({@link CallerlessPermissionSetUse}) and hands the
- *     answer in as `callerless`.
+ *     carries, as D3 already keeps a name the platform requests by spelling.
+ *     Each door reads those uses ({@link CallerlessPermissionSetUse}) and
+ *     hands the answer in as `callerless`.
  *
  * Otherwise as the sibling: a package with no namespace has no address of its
  * own, and two packages of one namespace (its co-owners) share one.
@@ -115,8 +114,8 @@ export function describeCallerlessPermissionSetUses(name: string, uses: readonly
     parts.push(`${rows.length} grant${rows.length === 1 ? '' : 's'} naming no package carr${rows.length === 1 ? 'ies' : 'y'} it `
       + `(sys_user_permission_set ${shown}${rows.length > GRANT_ROWS_NAMED ? `, and ${rows.length - GRANT_ROWS_NAMED} more` : ''})`);
   }
-  return `The permission set "${name}" is resolved with no package — ${parts.join('; ')} — so it keeps one holder, `
-    + 'whatever the namespaces: with two, every such reader is refused as ambiguous and grants nothing.';
+  return `The permission set "${name}" is read with no package — ${parts.join('; ')} — so it keeps one holder, `
+    + 'whatever the namespaces (ADR-0150 D3).';
 }
 
 /**
