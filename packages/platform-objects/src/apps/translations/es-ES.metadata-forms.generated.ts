@@ -3303,8 +3303,8 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "Skills y fuentes de conocimiento que puede usar el agente."
       },
       write_back: {
-        label: "Write-back",
-        description: "Where a run writes its answer on the record it ran against."
+        label: "Escritura de resultado",
+        description: "Dónde escribe una ejecución su respuesta en el registro sobre el que se ejecutó."
       },
       access: {
         label: "Acceso y seguridad",
@@ -3322,11 +3322,11 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       role: {
         label: "Rol del agente",
-        helpText: "Persona del agente (p. ej., \"Customer Support Specialist\")"
+        helpText: "Persona del agente que se muestra en el selector de agentes (p. ej., \"Especialista en atención al cliente\"). Opcional; por defecto, \"A helpful assistant.\""
       },
       description: {
-        label: "Description",
-        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+        label: "Descripción",
+        helpText: "Qué hace este agente, para los administradores que lo eligen, revisan o desactivan"
       },
       avatar: {
         label: "Avatar del agente",
@@ -3361,8 +3361,8 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Nombres de skill (arquitectura Agent→Skill→Tool)"
       },
       writeBack: {
-        label: "Write Back",
-        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
+        label: "Destino de escritura",
+        helpText: "El objeto y el campo de texto, área de texto o markdown donde se escribe la respuesta de una ejecución. La publicación rechaza un objeto o campo que no existe, y un campo de cualquier otro tipo."
       },
       guardrails: {
         label: "Reglas de protección",

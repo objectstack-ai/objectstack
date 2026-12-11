@@ -3303,8 +3303,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "代理可使用的技能与知识来源"
       },
       write_back: {
-        label: "Write-back",
-        description: "Where a run writes its answer on the record it ran against."
+        label: "回写",
+        description: "运行结果写回到所运行记录的哪个位置。"
       },
       access: {
         label: "访问与安全",
@@ -3322,11 +3322,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       role: {
         label: "人设角色",
-        helpText: "代理人设（如：\"客户支持专家\"）"
+        helpText: "代理人设，显示在代理选择器中（如：\"客户支持专家\"）。可不填，默认为 \"A helpful assistant.\""
       },
       description: {
-        label: "Description",
-        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+        label: "说明",
+        helpText: "此代理做什么，供挑选、审核或停用它的管理员查看"
       },
       avatar: {
         label: "头像",
@@ -3361,8 +3361,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "技能名称（Agent→Skill→Tool 架构）"
       },
       writeBack: {
-        label: "Write Back",
-        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
+        label: "回写字段",
+        helpText: "运行结果写入的对象及其文本、多行文本或 Markdown 字段。对象或字段不存在、或字段为其他类型时，发布会被拒绝。"
       },
       guardrails: {
         label: "护栏",

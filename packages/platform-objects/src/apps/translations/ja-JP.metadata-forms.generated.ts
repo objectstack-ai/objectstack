@@ -3303,8 +3303,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "エージェントが使用できるスキルとナレッジソース。"
       },
       write_back: {
-        label: "Write-back",
-        description: "Where a run writes its answer on the record it ran against."
+        label: "書き戻し",
+        description: "実行結果を、実行対象のレコードのどこに書き込むか。"
       },
       access: {
         label: "アクセスとセキュリティ",
@@ -3322,11 +3322,11 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       role: {
         label: "ペルソナロール",
-        helpText: "エージェントペルソナ（例: \"Customer Support Specialist\"）"
+        helpText: "エージェント選択画面に表示されるペルソナ（例：\"カスタマーサポート担当\"）。省略可。既定値は \"A helpful assistant.\""
       },
       description: {
-        label: "Description",
-        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+        label: "説明",
+        helpText: "このエージェントの役割。選択・確認・停止を行う管理者向けの説明です"
       },
       avatar: {
         label: "アバター",
@@ -3361,8 +3361,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "スキル名（Agent→Skill→Tool アーキテクチャ）"
       },
       writeBack: {
-        label: "Write Back",
-        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
+        label: "書き戻し先",
+        helpText: "実行結果を書き込むオブジェクトと、そのテキスト・テキストエリア・Markdown 項目。存在しないオブジェクトや項目、他の型の項目を指定すると公開は拒否されます。"
       },
       guardrails: {
         label: "ガードレール",
