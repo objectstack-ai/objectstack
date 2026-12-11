@@ -52,7 +52,11 @@ import { datasetInvalidError, invalidMemberError } from '../dataset-refusal.js';
 import { type LikeShape } from '../like-pattern.js';
 import { textMatchPredicateSql, sqlDialectFor, type AnalyticsSqlDialect } from '../text-match-sql.js';
 import { whereContainsMembershipSql } from '../contains-membership-sql.js';
-import { refuseWhereJsonColumnComparison, whereComparisonColumnClass } from '../json-column-comparison-refusal.js';
+import {
+  readScopeJsonColumnClassResolver,
+  refuseWhereJsonColumnComparison,
+  whereComparisonColumnClass,
+} from '../json-column-comparison-refusal.js';
 import { JSON_COLUMN_INCOMPATIBLE_OPERATORS } from '@objectstack/core';
 // [#25778] The per-row operand of a dataset duration measure, per dialect.
 import { durationMeasureIn, durationMeasureKey, durationOperandSql, hasDurationSql } from '../duration-measure-sql.js';
@@ -1828,6 +1832,9 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     // text; one it cannot resolve is refused in the read-scope envelope.
     // [#20445] …and so does the declared value shape, so a policy's `$empty`
     // is answered by the field's row of the ruled per-type table.
+    // [#36190] …and so does the storing driver's JSON-column class, so a
+    // scalar comparison on a single-value media column it still keeps as
+    // JSON is refused here as it is at the `where` door.
     // [#21505] …and so does the driver's temporal coercion pair (ADR-0053
     // D-A1 / D-A2), bound to the OBJECT (never the alias), so a temporal
     // comparand binds in the column's storage form and the scope admits the
@@ -1843,6 +1850,7 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
       dialect: sqlDialectFor(ctx, objectName),
       context: ctx.context,
       declaredValueShape: declaredValueShapeResolver(ctx, objectName),
+      jsonColumnFieldClass: readScopeJsonColumnClassResolver(ctx, objectName),
       coerceTemporalFilterValue: ctx.coerceTemporalFilterValue
         ? (field, value) => ctx.coerceTemporalFilterValue!(objectName, field, value)
         : undefined,
