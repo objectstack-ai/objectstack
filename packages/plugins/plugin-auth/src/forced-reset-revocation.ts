@@ -354,8 +354,11 @@ export async function endSessionsActingFor(
     now?: number;
     /** The `revoke_reason` each tombstone records. Absent ⇒ {@link FORCED_RESET_REVOKE_REASON}. */
     reason?: ForcedRevocationReason;
+    /** Sessions an earlier pass already ended: neither written nor counted again. */
+    endedIds?: Set<string>;
   } = {},
 ): Promise<EndedSessions> {
+  const endedIds = opts.endedIds ?? new Set<string>();
   const reason = opts.reason ?? FORCED_RESET_REVOKE_REASON;
   const pageSize = Math.max(1, opts.pageSize ?? DEFAULT_PAGE_SIZE);
   const now = opts.now ?? Date.now();
@@ -368,7 +371,7 @@ export async function endSessionsActingFor(
       ['id', 'expires_at', 'revoked_at'],
       pageSize,
       async (row, id) => {
-        if (!isLiveSession(row, now)) return;
+        if (endedIds.has(id) || !isLiveSession(row, now)) return;
         try {
           await engine.update(
             SystemObjectName.SESSION,
@@ -380,6 +383,7 @@ export async function endSessionsActingFor(
             },
             { context: SYSTEM_CTX },
           );
+          endedIds.add(id);
           result.ended += 1;
         } catch {
           result.failed += 1;
@@ -393,6 +397,7 @@ export async function endSessionsActingFor(
 
 /** What one pass over one kind of row did. */
 interface ArmPass {
+  /** Rows ended for the first time: a row an earlier pass ended is neither written nor counted again. */
   ended: number;
   failed: number;
   read: boolean;
@@ -404,7 +409,13 @@ interface ArmPass {
  * flag that is false or null (it refuses only `true`/`1`, and a null reads as
  * live).
  */
-async function revokeApiKeys(engine: ReadingEngine, userId: string, pageSize: number, reason: ForcedRevocationReason): Promise<ArmPass> {
+async function revokeApiKeys(
+  engine: ReadingEngine,
+  userId: string,
+  pageSize: number,
+  reason: ForcedRevocationReason,
+  endedIds: Set<string>,
+): Promise<ArmPass> {
   const pass: ArmPass = { ended: 0, failed: 0, read: true };
   pass.read = await walkByKey(
     engine,
@@ -413,9 +424,10 @@ async function revokeApiKeys(engine: ReadingEngine, userId: string, pageSize: nu
     ['id', 'revoked'],
     pageSize,
     async (row, id) => {
-      if (row.revoked === true || row.revoked === 1) return;
+      if (endedIds.has(id) || row.revoked === true || row.revoked === 1) return;
       try {
         await engine.update(SystemObjectName.API_KEY, { id, revoked: true, revoked_reason: reason }, { context: SYSTEM_CTX });
+        endedIds.add(id);
         pass.ended += 1;
       } catch {
         pass.failed += 1;
@@ -429,7 +441,7 @@ async function revokeApiKeys(engine: ReadingEngine, userId: string, pageSize: nu
  * Delete every `sys_account` row of `userId` other than its password, walked
  * by key ({@link walkByKey}). The password row is never touched.
  */
-async function unlinkSignInAccounts(engine: ReadingEngine, userId: string, pageSize: number): Promise<ArmPass> {
+async function unlinkSignInAccounts(engine: ReadingEngine, userId: string, pageSize: number, endedIds: Set<string>): Promise<ArmPass> {
   const pass: ArmPass = { ended: 0, failed: 0, read: true };
   pass.read = await walkByKey(
     engine,
@@ -438,13 +450,14 @@ async function unlinkSignInAccounts(engine: ReadingEngine, userId: string, pageS
     ['id', 'provider_id'],
     pageSize,
     async (row, id) => {
-      if (row.provider_id === CREDENTIAL_PROVIDER_ID) return;
+      if (endedIds.has(id) || row.provider_id === CREDENTIAL_PROVIDER_ID) return;
       if (typeof engine.delete !== 'function') {
         pass.failed += 1;
         return;
       }
       try {
         await engine.delete(SystemObjectName.ACCOUNT, { where: { id }, context: SYSTEM_CTX });
+        endedIds.add(id);
         pass.ended += 1;
       } catch {
         pass.failed += 1;
@@ -526,38 +539,38 @@ export async function revokeSessionsAndApiKeys(
   const grants = resetOAuthGrantStore(engine, opts.oauthFallback);
   let incomplete = false;
   let failed = 0;
+  const ended = { keys: new Set<string>(), links: new Set<string>(), sessions: new Set<string>() };
 
   // Every way back in is ended before any session is: a session an unended
   // way in opens after the session walk is past it would outlive the reset.
   // And a round ends only once a whole round ends nothing, since a session
   // that was live while the ways in were read can add one back before it is
   // ended. Only the last round's refusals and unfinished reads stand: a row a
-  // later round ended is ended.
+  // later round ended is ended. A round settles when it ends no row an
+  // earlier round had not.
   let settled = false;
   for (let round = 0; round < MAX_REVOCATION_ROUNDS && !settled; round += 1) {
     failed = 0;
     incomplete = false;
-    let ended = 0;
 
     // ── API keys ──────────────────────────────────────────────────────────
-    const keys = await revokeApiKeys(reading, userId, pageSize, reason);
+    const keys = await revokeApiKeys(reading, userId, pageSize, reason, ended.keys);
     outcome.apiKeys += keys.ended;
 
     // ── Linked sign-in accounts ───────────────────────────────────────────
-    const links = await unlinkSignInAccounts(reading, userId, pageSize);
+    const links = await unlinkSignInAccounts(reading, userId, pageSize, ended.links);
     outcome.signInAccounts += links.ended;
 
     // ── Authorized apps and device sign-ins ──────────────────────────────
     const apps = await endAuthorizedApps(outcome, grants, userId);
 
     // ── Sessions, last ────────────────────────────────────────────────────
-    const sessions = await endSessionsActingFor(reading, userId, { pageSize, now, reason });
+    const sessions = await endSessionsActingFor(reading, userId, { pageSize, now, reason, endedIds: ended.sessions });
     outcome.sessions += sessions.ended;
 
-    ended = keys.ended + links.ended + apps.ended + sessions.ended;
     failed = keys.failed + links.failed + apps.failed + sessions.failed;
     incomplete = !keys.read || !links.read || !sessions.read;
-    settled = ended === 0;
+    settled = keys.ended + links.ended + apps.ended + sessions.ended === 0;
   }
   if (!settled) incomplete = true;
   outcome.failed += failed;
