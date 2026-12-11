@@ -132,19 +132,22 @@ function withSwitch(form: FormDoc, on: boolean): FormDoc {
 
 const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined);
 
+/** The label of an object, by its name; `undefined` when it has none. */
+export type ObjectLabelOf = (objectName: string) => string | undefined;
+
 /**
- * The name a form is shown by, in the words its author gave it: the served
- * (translated) label, else the form's title, else the label of its first
- * section (what the form's own page heads it with), else its name without
- * the object prefix (`crm_lead.web_to_lead` → `web_to_lead`).
+ * The name a form is shown by: the served (translated) label, else the form's
+ * title, else the label of the object it creates records of (objectstack#40303:
+ * a section's heading names a part of the form, not the form), else its name
+ * without the object prefix (`crm_lead.web_to_lead` → `web_to_lead`).
  */
-function shownName(item: FormDoc): string {
-  const first = Array.isArray(item.sections) ? item.sections.find(isDoc) : undefined;
+function shownName(item: FormDoc, objectLabelOf?: ObjectLabelOf): string {
   const dot = item.name.lastIndexOf('.');
+  const object = typeof item.object === 'string' && item.object ? item.object : undefined;
   return (
     text(item.label) ??
     text(item.title) ??
-    text(first?.label) ??
+    (object && objectLabelOf ? text(objectLabelOf(object)) : undefined) ??
     (dot >= 0 && dot < item.name.length - 1 ? item.name.slice(dot + 1) : item.name)
   );
 }
@@ -157,14 +160,14 @@ const openSlug = (form: FormDoc): string | null => anonymousFormIntakeSlug(form.
  * whose `sharing` the rule opens once its switch is on. A `form` item carries
  * its body at the top level, the projection of an old shape included.
  */
-export function publicFormRowOf(item: unknown): PublicFormRow | null {
+export function publicFormRowOf(item: unknown, objectLabelOf?: ObjectLabelOf): PublicFormRow | null {
   if (!isDoc(item) || typeof item.name !== 'string' || !item.name) return null;
   const slug = openSlug(withSwitch(item, true));
   if (slug === null) return null;
   const packageId = typeof item._packageId === 'string' && item._packageId ? item._packageId : null;
   return {
     name: item.name,
-    title: shownName(item),
+    title: shownName(item, objectLabelOf),
     ...(typeof item.object === 'string' && item.object ? { object: item.object } : {}),
     slug,
     on: openSlug(item) !== null,
@@ -173,11 +176,11 @@ export function publicFormRowOf(item: unknown): PublicFormRow | null {
 }
 
 /** Every public form of a `GET /meta/form` answer (`{ items }`, or a bare array), sorted by name shown. */
-export function publicFormRowsOf(answer: unknown): PublicFormRow[] {
+export function publicFormRowsOf(answer: unknown, objectLabelOf?: ObjectLabelOf): PublicFormRow[] {
   const items: unknown[] = Array.isArray(answer) ? answer : isDoc(answer) && Array.isArray(answer.items) ? answer.items : [];
   const rows: PublicFormRow[] = [];
   for (const item of items) {
-    const row = publicFormRowOf(item);
+    const row = publicFormRowOf(item, objectLabelOf);
     if (row) rows.push(row);
   }
   return rows.sort((a, b) => a.title.localeCompare(b.title) || a.name.localeCompare(b.name));

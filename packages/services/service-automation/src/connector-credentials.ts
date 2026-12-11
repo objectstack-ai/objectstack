@@ -84,6 +84,24 @@ export type ConnectorCredentialRowStatus = 'set' | 'rejected';
 const SYSTEM_CONTEXT = { isSystem: true, positions: [], permissions: [] } as const;
 
 /**
+ * The context of a write made for `userId`, or {@link SYSTEM_CONTEXT} when it
+ * names nobody. [ruling 6271152775] A context that names a person carries no
+ * `positions` / `permissions`: `isSystem` alone authorizes the write, and a
+ * consumer reading as that person (a `runAs:'user'` hook the write fires)
+ * keeps carried arrays verbatim, so empty ones would leave it on the member
+ * baseline. A credential row belongs to the deployment, not to an
+ * organization, so the context names none, and such a consumer resolves the
+ * person's organization-less envelope: each of the person's memberships
+ * still lends its role name as a position, but no position or permission-set
+ * grant stored for an organization applies (what a role confers stays inside
+ * its own organization), the person is alone as peer, and platform standing
+ * applies where the person holds it.
+ */
+function attributedContext(userId: string | undefined): { isSystem: true; userId: string } | typeof SYSTEM_CONTEXT {
+    return userId ? { isSystem: true, userId } : SYSTEM_CONTEXT;
+}
+
+/**
  * The slice of the data engine the store uses — ObjectQL's, declared
  * structurally so this package keeps no build dependency on it.
  */
@@ -301,7 +319,7 @@ export class ConnectorCredentialStore {
             );
         }
         const existing = await this.read(args.ref);
-        const context = { ...SYSTEM_CONTEXT, ...(args.userId ? { userId: args.userId } : {}) };
+        const context = attributedContext(args.userId);
         const revision = (existing?.revision ?? 0) + 1;
         const bookkeeping = {
             revision,
@@ -355,7 +373,7 @@ export class ConnectorCredentialStore {
         if (!engine) return false;
         const existing = await this.read(ref);
         if (!existing) return false;
-        const context = { ...SYSTEM_CONTEXT, ...(userId ? { userId } : {}) };
+        const context = attributedContext(userId);
         await engine.delete(CONNECTOR_CREDENTIAL_OBJECT, { where: { id: existing.id }, context });
         return true;
     }

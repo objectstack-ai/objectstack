@@ -23,6 +23,8 @@
 import '@testing-library/jest-dom/vitest';
 // Paid at collection: the source under test reaches a dynamic import of it (check:test-source-alias).
 import '@objectstack/lint';
+// And `ToolBindingFields`' lazy `@objectstack/metadata-core` load: same reason.
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
@@ -40,7 +42,19 @@ const PICKLIST_ENTRY = {
   allowRuntimeCreate: false,
   supportsVersioning: false,
   domain: 'data',
-  schema: { type: 'object', properties: { name: { type: 'string' }, label: { type: 'string' } } },
+  schema: {
+    type: 'object',
+    properties: {
+      name: { type: 'string' },
+      label: { type: 'string' },
+      // The list's own options, an array of objects: the Properties pane draws
+      // them as a row table (objectstack#40208).
+      options: {
+        type: 'array',
+        items: { type: 'object', properties: { label: { type: 'string' }, value: { type: 'string' } }, required: ['label', 'value'] },
+      },
+    },
+  },
 };
 
 const LIST: Row = {
@@ -99,12 +113,21 @@ vi.mock('./useMetadata', async (importOriginal) => {
   };
 });
 
+// objectstack#40208 — the customize door's walled verdict, which decides
+// whether the page offers Add option.
+const walled = vi.hoisted(() => ({ value: false }));
+vi.mock('../studio-design/customizeOverride', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useCustomizeDoorWalled: () => walled.value,
+}));
+
 vi.stubGlobal(
   'fetch',
   vi.fn(async () => new Response('null', { status: 404, headers: { 'content-type': 'application/json' } })),
 );
 
 import { MetadataResourceEditPage } from './ResourceEditPage';
+import { MetadataAreaHostContext, type MetadataAreaHost } from './metadataAreaHost';
 import { MetadataResourceListPage } from './ResourceListPage';
 import './register-builtins';
 import '../../services/builtinComponents.js';
@@ -120,6 +143,7 @@ const WRITE_VERB = /^(new|create|save|edit|delete|reset|publish|add)\b/i;
 afterEach(() => {
   cleanup();
   writes.length = 0;
+  walled.value = false;
 });
 
 describe('Studio picklist page — read-only through the generic route (objectui#10202)', () => {
@@ -166,5 +190,62 @@ describe('Studio picklist page — read-only through the generic route (objectui
     ).toEqual([]);
     // Rendering offers nothing that writes.
     expect(writes).toEqual([]);
+  });
+});
+
+describe('Studio picklist page — the notices agree with Add option (objectstack#40208)', () => {
+  // An installed package's area in Studio: the package is read-only.
+  const READ_ONLY_HOST: MetadataAreaHost = {
+    packageId: 'com.example.showcase',
+    readOnly: true,
+    basePath: '/studio/com.example.showcase/metadata',
+  };
+
+  async function openUnderReadOnlyPackage() {
+    render(
+      <MetadataAreaHostContext.Provider value={READ_ONLY_HOST}>
+        <MemoryRouter initialEntries={['/studio/com.example.showcase/metadata/picklist/showcase_priority_tier']}>
+          <MetadataResourceEditPage type="picklist" name="showcase_priority_tier" />
+        </MemoryRouter>
+      </MetadataAreaHostContext.Provider>,
+    );
+    await screen.findByRole('region', { name: 'Options' }, { timeout: 8000 });
+    const { t } = await import('./i18n');
+    return {
+      addOptionHint: t('engine.studio.pkg.picklistAddOptionHint', 'en-US'),
+      switchHint: t('engine.studio.pkg.readonlyHint', 'en-US'),
+      addRow: t('engine.form.addRow', 'en-US'),
+      removeRow: t('engine.form.removeRow', 'en-US'),
+    };
+  }
+
+  it('where the page offers Add option, the banner and the Properties reason name it, never another package', async () => {
+    const k = await openUnderReadOnlyPackage();
+    expect(screen.getByRole('button', { name: 'Add option' })).toBeEnabled();
+    const banner = screen.getByTestId('package-readonly-banner');
+    expect(banner).toHaveTextContent(k.addOptionHint);
+    expect(banner).not.toHaveTextContent(k.switchHint);
+    const reason = screen.getByTestId('metadata-properties-readonly-reason');
+    expect(reason).toHaveTextContent(k.addOptionHint);
+    expect(reason).not.toHaveTextContent(k.switchHint);
+    expect(writes).toEqual([]);
+  });
+
+  it('under the walled verdict the page offers no Add option, and the package reason stands (the control)', async () => {
+    walled.value = true;
+    const k = await openUnderReadOnlyPackage();
+    expect(screen.queryByRole('button', { name: 'Add option' })).toBeNull();
+    expect(screen.getByTestId('package-readonly-banner')).toHaveTextContent(k.switchHint);
+    expect(screen.getByTestId('package-readonly-banner')).not.toHaveTextContent(k.addOptionHint);
+  });
+
+  it('the Properties pane draws the locked list\'s own options with no Add row or Remove row', async () => {
+    const k = await openUnderReadOnlyPackage();
+    const reason = screen.getByTestId('metadata-properties-readonly-reason');
+    // The rows are still drawn, read-only.
+    expect(within(reason).getAllByDisplayValue('gold').length).toBeGreaterThan(0);
+    expect(within(reason).queryByRole('button', { name: k.addRow })).toBeNull();
+    expect(within(reason).queryByRole('button', { name: k.removeRow })).toBeNull();
+    expect(screen.queryAllByRole('button').filter((b) => (b.textContent ?? '').includes(k.addRow))).toEqual([]);
   });
 });

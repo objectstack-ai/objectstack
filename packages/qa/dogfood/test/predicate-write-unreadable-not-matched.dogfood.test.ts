@@ -477,13 +477,12 @@ describe('predicate write door: a row the caller cannot read is not matched', ()
 //      refusal (the run fails with the node's inner refusal), for a filter
 //      naming rows and a filter naming none alike, and no row changes;
 //   2. control: a principal holding the capability keeps its predicate write;
-//   3. control: the by-id update gives the writer one refusal for its own row
-//      and for an id naming none; the by-id delete gives an id naming none the
-//      answer another user's row gets (step 2.7's record-level refusal). Its own
-//      row's delete is the read door's refusal: delete on an owned
+//   3. control: the by-id update and the by-id delete give the writer the read
+//      door's refusal for its own row, another user's row and an id naming
+//      none alike (#39225; #21829 ruling B). Delete on an owned
 //      `public_read_write` object follows the owner (ruling of record
-//      7288570890, C), so the owner passes step 2.7 and meets the read door,
-//      as on a `private` object. One answer for every id across OWDs is #39225.
+//      7288570890, C), so the owner's row and another user's row take
+//      different branches of step 2.7; both ask the read door.
 
 const GATED_READ_CAP = 'pw_gated_read';
 
@@ -718,7 +717,7 @@ describe('a write from a caller the read door refuses is refused, whatever rows 
     expect((await ql.findOne('pw_gated', { where: { id: ids.kappa[0] }, context: SYS }))?.name).toBe('kappa 0');
   });
 
-  it('control: the by-id update gives the writer one refusal for its own row and for an id naming none; the by-id delete gives an id naming none the answer another user\'s row gets; no row is touched', async () => {
+  it('control: the by-id update and delete give the writer one refusal, the read door\'s, for its own row, another user\'s row and an id naming none; no row is touched', async () => {
     // A row of the writer's own that no other case here addresses.
     const id = ids.epsilon[0];
     // A row another user owns (the reader's); no case here deletes it.
@@ -728,24 +727,26 @@ describe('a write from a caller the read door refuses is refused, whatever rows 
     const withoutId = (a: Answer, written: string) => JSON.stringify(a).split(written).join('ID');
 
     const row = await call(writerTok, 'PATCH', `/data/pw_gated/${id}`, { name: 'should not land' });
+    const othersRow = await call(writerTok, 'PATCH', `/data/pw_gated/${others}`, { name: 'should not land' });
     const none = await call(writerTok, 'PATCH', `/data/pw_gated/${missing}`, { name: 'should not land' });
     expect(row.status, JSON.stringify(row.body)).toBe(403);
     expect(refusalOf(row).code, JSON.stringify(row.body)).toBe('PERMISSION_DENIED');
+    expect(withoutId(othersRow, others)).toBe(withoutId(row, id));
     expect(withoutId(none, missing)).toBe(withoutId(row, id));
 
     // [Ruling of record 7288570890, C] Delete on this owned public_read_write
     // object follows the owner, as on `private`: the writer's own row passes
-    // step 2.7 and meets the read door's refusal; another user's row and an id
-    // naming none get the same record-level refusal, so nothing about another
-    // user's rows is told. One answer for every id across OWDs is #39225.
+    // the sharing verdict and another user's row does not, so they take
+    // different branches of step 2.7. [#39225] Both ask the read door, so the
+    // own row, another user's row and an id naming none get its one refusal,
+    // and nothing about any row is told.
     const ownDelete = await call(writerTok, 'DELETE', `/data/pw_gated/${id}`);
     const othersDelete = await call(writerTok, 'DELETE', `/data/pw_gated/${others}`);
     const noneDelete = await call(writerTok, 'DELETE', `/data/pw_gated/${missing}`);
-    for (const a of [ownDelete, othersDelete]) {
-      expect(a.status, JSON.stringify(a.body)).toBe(403);
-      expect(refusalOf(a).code, JSON.stringify(a.body)).toBe('PERMISSION_DENIED');
-    }
-    expect(withoutId(noneDelete, missing)).toBe(withoutId(othersDelete, others));
+    expect(ownDelete.status, JSON.stringify(ownDelete.body)).toBe(403);
+    expect(refusalOf(ownDelete).code, JSON.stringify(ownDelete.body)).toBe('PERMISSION_DENIED');
+    expect(withoutId(othersDelete, others)).toBe(withoutId(ownDelete, id));
+    expect(withoutId(noneDelete, missing)).toBe(withoutId(ownDelete, id));
 
     expect((await ql.findOne('pw_gated', { where: { id }, context: SYS }))?.name).toBe('epsilon 0');
     expect(await ql.findOne('pw_gated', { where: { id: others }, context: SYS })).toBeTruthy();

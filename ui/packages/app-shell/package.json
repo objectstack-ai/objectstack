@@ -96,6 +96,7 @@
     "@object-ui/types": "workspace:*",
     "@objectstack/formula": "workspace:^",
     "@objectstack/lint": "workspace:^",
+    "@objectstack/metadata-core": "workspace:^",
     "@objectstack/spec": "workspace:^",
     "@sentry/react": "^10.70.0",
     "jsonc-parser": "^3.3.1",

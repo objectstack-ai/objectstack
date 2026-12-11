@@ -39,9 +39,11 @@
  *   past `expires_at`, ADR-0069 D4), so its next request is unauthenticated,
  *   as after any other revocation;
  * - every API key the key-admission seam would admit: `revoked: true`, so its
- *   next call is refused `API_KEY_REVOKED`. Both carry the reason the
- *   operator's reset records (`admin_password_reset`), so a retired key is
- *   restored only by a platform administrator;
+ *   next call is refused `API_KEY_REVOKED`. Both carry the retirement's own
+ *   reason, `dev_seed_retired` ({@link DEV_SEED_RETIRED_REVOKE_REASON}), never
+ *   the operator reset's `admin_password_reset`: no administrator reset a
+ *   password here. A retired key is restored only by a platform
+ *   administrator, as a key the operator's reset revoked;
  * - every app authorized to the account (consents, refresh and stored access
  *   tokens) and every device sign-in approved for it, whatever plugins are
  *   mounted now, read through the data engine as the project database holds
@@ -94,6 +96,7 @@ import {
   isDevelopmentMode,
 } from './dev-seed-credential.js';
 import {
+  DEV_SEED_RETIRED_REVOKE_REASON,
   revokeSessionsAndApiKeys,
   type ForcedResetRevocationOutcome,
 } from './forced-reset-revocation.js';
@@ -249,7 +252,7 @@ export async function retireDevSeedCredentials(host: {
       continue;
     }
     const reasons: string[] = [];
-    const revocation = await revokeSessionsAndApiKeys(engine, userId);
+    const revocation = await revokeSessionsAndApiKeys(engine, userId, { reason: DEV_SEED_RETIRED_REVOKE_REASON });
     if (!revocation.complete) reasons.push(incompleteRevocation(revocation));
     try {
       await endOutstandingResetTokens(resetTokenEngine, userId, {

@@ -67,7 +67,7 @@ function makeService(
     engine: engine as any,
     logger: { info() {}, warn, error() {}, debug() {} },
   });
-  // Both members are private and neither has a public seam that does not drag
+  // Both members are the service's display module's, and neither has a public seam that does not drag
   // the whole request lifecycle in: `resolveLookupFields`' sole consumer is
   // `enrichRows`, whose every failure is swallowed by design.
   const resolve = (object: string) =>
@@ -78,8 +78,8 @@ function makeService(
   // nothing here.
   const enrich = (rows: InboxRow[]) =>
     (service as unknown as {
-      enrichRows(r: InboxRow[], served: Map<string, string[] | undefined>, context: unknown): Promise<void>;
-    }).enrichRows(rows, new Map(), { userId: 'u_reader', positions: [], permissions: [] });
+      display: { enrichRows(r: InboxRow[], served: Map<string, string[] | undefined>, context: unknown): Promise<void> };
+    }).display.enrichRows(rows, new Map(), { userId: 'u_reader', positions: [], permissions: [] });
   return { resolve, enrich, warn, finds };
 }
 

@@ -1,0 +1,295 @@
+// Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
+
+// How the service tells people about a request: the one notification fan-out
+// every door sends through (`notify`), the submitter's notice of how their
+// approval ended (`notifyDecisionOutcome`) and the action-link pages' link to
+// the Console's inbox (`approvalsInboxLink`).
+// `ApprovalService` builds exactly one `ApprovalNotifier` and asks it at every
+// one of those sends. A module of the service: it imports nothing from
+// `../approval-service.ts`, declares no execution context and writes no
+// record; what it sends goes to the messaging service. Its system reads are
+// made with the one system context the host hands it (`systemContext`), so the
+// service's declaration stays the only one. The record names and object labels
+// a notice carries are the service's one display module's, handed in by
+// reference (`display`). The messaging service is the service's late-bound
+// slot, asked on every send through the getter the host hands in, never kept
+// from construction.
+
+import type { ExecutionContext } from '@objectstack/spec/kernel';
+import type { ApprovalRequestRow } from '@objectstack/spec/contracts';
+import { APPROVALS_INBOX_PATH } from '../action-link-pages.js';
+import { APPROVAL_EMAIL_CHANNELS, EMAILED_APPROVAL_TOPICS } from '../approval-email-templates.js';
+import { approvalNotificationText, subjectParams, type ApprovalKeyedText } from '../approval-notification-text.js';
+import { consolePageLink, type ConsolePageComposer } from '../public-base-url.js';
+import type { ApprovalDisplay } from './approval-display.js';
+import { recordedActor } from './actors.js';
+import { approvalNotice, type ApprovalNoticeInput, type ApprovalNotificationPayload } from './notice.js';
+import type { ApprovalEngine, ApprovalMessagingSurface, ApprovalServiceOptions } from './options.js';
+
+/** What `ApprovalService` hands its one {@link ApprovalNotifier}. */
+export interface ApprovalNotifierDeps {
+  readonly engine: ApprovalEngine;
+  readonly logger?: ApprovalServiceOptions['logger'];
+  /**
+   * The host's one system context, which every system read here is made with.
+   * Passed in, never declared or built here: the service's declaration is the
+   * only one.
+   */
+  readonly systemContext: ExecutionContext;
+  /**
+   * The host's messaging slot, asked on every send: the host attaches the
+   * service after construction (`attachMessaging`), and may have none, so the
+   * module never keeps the surface it saw when it was built.
+   */
+  readonly messaging: () => ApprovalMessagingSurface | undefined;
+  /** The approval links' base, as the host normalised it (no trailing slash). */
+  readonly publicBaseUrl: string;
+  /** [#34862] The Console's page composer: the constructor option. */
+  readonly getConsoleUrl?: ConsolePageComposer;
+  /** The host's one display module, by reference: a notice's record names and object labels. */
+  readonly display: ApprovalDisplay;
+}
+
+export class ApprovalNotifier {
+  private readonly engine: ApprovalEngine;
+  private readonly logger?: ApprovalServiceOptions['logger'];
+  private readonly systemContext: ExecutionContext;
+  private readonly messagingSlot: () => ApprovalMessagingSurface | undefined;
+  private readonly publicBaseUrl: string;
+  private readonly getConsoleUrl?: ConsolePageComposer;
+  private readonly display: ApprovalDisplay;
+
+  constructor(deps: ApprovalNotifierDeps) {
+    this.engine = deps.engine;
+    this.logger = deps.logger;
+    this.systemContext = deps.systemContext;
+    this.messagingSlot = deps.messaging;
+    this.publicBaseUrl = deps.publicBaseUrl;
+    this.getConsoleUrl = deps.getConsoleUrl;
+    this.display = deps.display;
+  }
+
+  /** The messaging surface the host's slot holds now; `undefined` while none is attached. */
+  private get messaging(): ApprovalMessagingSurface | undefined {
+    return this.messagingSlot();
+  }
+
+  /**
+   * Best-effort notification fan-out — failures only log.
+   *
+   * The event's actor is `sys_notification.actor_id` (and, downstream, each
+   * `sys_inbox_message.actor_id`), a `sys_user` lookup. So a caller hands in
+   * the CONTEXT of the action — `actorContext` — never an actor string, and
+   * the actor forwarded is the person that context vouches for
+   * ({@link recordedActor}), or nothing (ADR-0118 D1). There is no string
+   * input to pass a slot address or a machine sentinel through: an address the
+   * caller acted under (`position:<p>`, an email) is not a person, and a
+   * machine sweep vouches for nobody, so it passes no context at all.
+   */
+  async notify(input: {
+    topic: string;
+    audience: string[];
+    /**
+     * [#23284] The organization of the request the notification is about —
+     * the request row's own `organization_id` (`requestOrg` while the request
+     * opens). A REQUIRED key, `null` included, so no call site can send an
+     * approval notification without having said whose it is: before it
+     * existed every approval notification reached `sys_notification` with
+     * `organization_id` NULL, a user-driven `approval.requested` included,
+     * because nothing here passed one. ⛔ Never the actor's organization: an
+     * approver acting from another organization does not move the request.
+     */
+    organizationId: string | null | undefined;
+    dedupKey?: string;
+    source?: { object: string; id: string };
+    actorContext?: ExecutionContext;
+  } & ApprovalNoticeInput): Promise<number> {
+    // [#24978] The text is REQUIRED in one of its two shapes, each carrying the
+    // catalog keys beside the literal (`approvalNotificationText` builds both),
+    // so no call site can send an approval notification that only ever reads
+    // in English.
+    const { actorContext, organizationId, about, text, payload: built, keyedText, ...event } = input;
+    const organization =
+      organizationId != null && String(organizationId) !== '' ? String(organizationId) : undefined;
+    const audience = event.audience.filter(a => a && !a.includes(':'));
+    if (!this.messaging || !audience.length) return 0;
+    const person = actorContext ? recordedActor(actorContext) : null;
+    // [#26181] A notice about a record goes out once per NAME its recipients
+    // read for it: the recipients who read the same name share one emit, and a
+    // recipient never receives a text built around another recipient's title.
+    const parts: Array<{ audience: string[]; payload: ApprovalNotificationPayload; keyedText: ApprovalKeyedText }> = [];
+    if (about && text) {
+      const names = await this.display.subjectNamesFor(about, audience, organization);
+      const byName = new Map<string, string[]>();
+      for (const recipient of audience) {
+        const name = names.get(recipient) ?? about.recordId;
+        byName.set(name, [...(byName.get(name) ?? []), recipient]);
+      }
+      const label = this.display.objectLabelOf(about.object);
+      for (const [name, recipients] of byName) {
+        parts.push({ audience: recipients, ...approvalNotice(text(subjectParams(about.object, label, name))) });
+      }
+    } else if (built && keyedText) {
+      parts.push({ audience, payload: built, keyedText });
+    }
+    let notified = 0;
+    for (const part of parts) {
+      // Deep-link the inbox (#2678 P1.5): a notification about one request should
+      // land on that request, not the bare inbox. Rewritten centrally so every
+      // call site — and any future one — inherits it; the query param is read by
+      // the console inbox to auto-open the drawer.
+      let payload = part.payload;
+      if (
+        payload.actionUrl === '/system/approvals'
+        && event.source?.object === 'sys_approval_request'
+        && event.source.id
+      ) {
+        const actionUrl = `/system/approvals?request=${encodeURIComponent(event.source.id)}`;
+        payload = {
+          ...payload,
+          actionUrl,
+          // [#30509] The e-mail's link: only the notices that go by e-mail carry it.
+          // [#34862] A Console page, so under the Console's mount as well.
+          ...(EMAILED_APPROVAL_TOPICS.has(event.topic)
+            ? { approvalUrl: consolePageLink(this.publicBaseUrl, this.getConsoleUrl, actionUrl) }
+            : {}),
+        };
+      }
+      // A dedup key names ONE event: a notice split per name keys each part by
+      // its first recipient, so messaging never folds one part into another.
+      const dedupKey = event.dedupKey && parts.length > 1 ? `${event.dedupKey}-${part.audience[0]}` : event.dedupKey;
+      try {
+        await this.messaging.emit({
+          severity: 'info', ...event, payload, keyedText: part.keyedText, audience: part.audience,
+          // [#30509] The approval lifecycle's own notices also go by e-mail;
+          // every other approval topic stays inbox-only. Preferences filter as
+          // for any channel. [#34730] A request also goes by Slack DM to an
+          // approver who connected Slack (anyone else is skipped, not failed),
+          // asked only while the composition mounts the channel: without
+          // connector-slack, asking would log a refusal on every request.
+          ...(EMAILED_APPROVAL_TOPICS.has(event.topic)
+            ? {
+              channels: [
+                ...APPROVAL_EMAIL_CHANNELS,
+                ...(event.topic === 'approval.requested'
+                  && this.messaging.getChannel?.('slack') ? ['slack'] : []),
+              ],
+            }
+            : {}),
+          ...(dedupKey ? { dedupKey } : {}),
+          ...(person ? { actorId: person } : {}),
+          ...(organization ? { organizationId: organization } : {}),
+        });
+        notified += part.audience.length;
+      } catch (err: any) {
+        this.logger?.warn?.('[approvals] notification failed', {
+          topic: event.topic, error: err?.message ?? String(err),
+        });
+      }
+    }
+    return notified;
+  }
+  /**
+   * [#24753] Tell the submitter how their approval ended. A send-back
+   * (`approval.returned`) and a question (`approval.request_info`) already
+   * reached them; the decision itself reached no one, so a submitter learned
+   * their request was approved or rejected only by opening the inbox.
+   *
+   * ONE TOPIC PER OUTCOME — `approval.approved`, `approval.rejected`. Every
+   * topic in the `approval.*` vocabulary names what happened to the request
+   * (`requested`, `returned`, `reassigned`, `escalated`), and these two are the
+   * request's own terminal statuses, as `returned` is. So the payload stays the
+   * closed {@link ApprovalNotificationPayload} with no outcome field, and the
+   * preference matrix — matched on the exact topic or `*` — can mute one
+   * outcome and keep the other.
+   *
+   * The shape is the sibling notices': addressed to the request's own
+   * `submitter_id`, the record named by `ApprovalDisplay.subjectNamesFor`
+   * (#23556), a non-empty body (#21847), deep-linked to the request by
+   * `notify()`, the decider as the actor. The body is one English sentence,
+   * like every approval notification — none of them reads the caller's locale;
+   * the decider's comment, when they wrote one, follows it as its own paragraph.
+   *
+   * Told nothing:
+   *  - a submitter who made the decision themselves — they already know;
+   *  - anyone, when the decision ENDS A STEP and not the process: a resume that
+   *    opened a further approval step on the run that carries the request's
+   *    record (the next approval node down the edge this decision took, in the
+   *    same run or, past a `subflow` child, in its parent; #37806) leaves the
+   *    outcome to that step's decision. Measured after the resume, never read off the graph, because a
+   *    decision gateway can skip a later step and only the run knows whether it
+   *    did. A co-sign vote that leaves the request pending never gets here;
+   *  - anyone, for the SLA sweep's auto-decision (`ApprovalService.decideAndResume`).
+   *
+   * Best-effort like every `notify()`: the decision is durable before this runs,
+   * so nothing here can fail it.
+   */
+  async notifyDecisionOutcome(
+    request: ApprovalRequestRow,
+    decision: 'approve' | 'reject',
+    comment: string | undefined,
+    context: ExecutionContext,
+  ): Promise<void> {
+    const submitter = request.submitter_id != null ? String(request.submitter_id) : '';
+    if (!submitter || recordedActor(context) === submitter) return;
+    if (request.flow_run_id) {
+      let nextStepOpened: boolean;
+      try {
+        // [#37806] Across the run that carries the record (ADR-0162 Execution
+        // item 7), never the decided request's own run alone: a step decided
+        // in a `subflow` child hands the next step to its parent, which opens
+        // it under the PARENT's run id. The child inherits the parent's record
+        // run, so one probe sees both. A `map` item whose item is a record
+        // carries its own, so its outcome does not wait for the next item: "over"
+        // is judged for each record. The served row does not carry the column,
+        // so it is read off the stored row; a request opened before requests
+        // recorded it falls back to its own run, as before.
+        const own = await this.engine.find('sys_approval_request', {
+          where: { id: request.id }, fields: ['record_run_id'], limit: 1, context: this.systemContext,
+        });
+        const recordRunId = Array.isArray(own) ? own[0]?.record_run_id : undefined;
+        const where = recordRunId
+          ? { record_run_id: String(recordRunId), status: 'pending' }
+          : { flow_run_id: request.flow_run_id, status: 'pending' };
+        const next = await this.engine.find('sys_approval_request', {
+          where, fields: ['id'], limit: 1, context: this.systemContext,
+        });
+        nextStepOpened = Array.isArray(next) && next.length > 0;
+      } catch (err: any) {
+        this.logger?.warn?.('[approvals] could not tell whether a decision ended its approval process — its submitter is not told the outcome', {
+          request: request.id, run: request.flow_run_id, error: err?.message ?? String(err),
+        });
+        return;
+      }
+      if (nextStepOpened) return;
+    }
+    const approved = decision === 'approve';
+    const note = comment?.trim();
+    // [#24978] The decider's comment, when there is one, rides under the
+    // sentence as written — a hole of its own, never translated.
+    await this.notify({
+      topic: approved ? 'approval.approved' : 'approval.rejected',
+      organizationId: request.organization_id,
+      audience: [submitter],
+      actorContext: context,
+      source: { object: 'sys_approval_request', id: request.id },
+      about: { object: request.object_name, recordId: request.record_id },
+      text: (subject) => approvalNotificationText({
+        title: approved ? 'approvalApprovedTitle' : 'approvalRejectedTitle',
+        body: note
+          ? (approved ? 'approvalApprovedWithCommentBody' : 'approvalRejectedWithCommentBody')
+          : (approved ? 'approvalApprovedBody' : 'approvalRejectedBody'),
+        params: note ? { ...subject, comment: note } : subject,
+      }),
+    });
+  }
+  /**
+   * [#34862] The action-link pages' "Open the Approvals Inbox" link: the
+   * Console's inbox under the approval links' base and the Console's mount,
+   * built as the plugin's raw-app mount builds it (`consolePageLink`), so the
+   * two doors still answer the same bytes.
+   */
+  approvalsInboxLink(): string {
+    return consolePageLink(this.publicBaseUrl, this.getConsoleUrl, APPROVALS_INBOX_PATH);
+  }
+}

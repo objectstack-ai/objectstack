@@ -66,7 +66,8 @@
  * They follow the restore guard's reasons (`api-key-restore-guard.ts`): a key
  * revoked because a membership ended, or because the organization's directory
  * deactivated its owner, is never restored, a key an administrator
- * stopped is restored by a platform administrator only, a platform
+ * stopped, or the development-seed retirement revoked, is restored by a
+ * platform administrator only, a platform
  * administrator's revoke of a key that carries no reason records
  * `administrator_suspended`, an existing reason is never overwritten, and a
  * restore clears the reason. These doors write as the system (the account's
@@ -87,7 +88,7 @@ import { isUserBanInForce } from '@objectstack/core';
 import type { EndpointResult } from './admin-user-endpoints.js';
 import { ADMINISTRATOR_SUSPENDED_REVOKE_REASON } from './api-key-restore-guard.js';
 import { authSystemWriteContext } from './auth-actor-attribution.js';
-import { FORCED_RESET_REVOKE_REASON } from './forced-reset-revocation.js';
+import { DEV_SEED_RETIRED_REVOKE_REASON, FORCED_RESET_REVOKE_REASON } from './forced-reset-revocation.js';
 import { MEMBERSHIP_ENDED_REVOKE_REASON } from './membership-ended-session.js';
 import { SCIM_DEACTIVATION_REVOKE_REASON } from './scim-deactivation-key-revocation.js';
 import {
@@ -153,7 +154,11 @@ export function isServiceAccountSuspensionReason(reason: unknown): boolean {
 const REASON_MAX_LENGTH = 500;
 
 /** The reasons only a platform administrator restores (restore-guard rule 2). */
-const PLATFORM_ADMIN_RESTORE_REASONS: readonly string[] = [FORCED_RESET_REVOKE_REASON, ADMINISTRATOR_SUSPENDED_REVOKE_REASON];
+const PLATFORM_ADMIN_RESTORE_REASONS: readonly string[] = [
+  FORCED_RESET_REVOKE_REASON,
+  DEV_SEED_RETIRED_REVOKE_REASON,
+  ADMINISTRATOR_SUSPENDED_REVOKE_REASON,
+];
 
 type Account = Record<string, unknown> & { id: string };
 
@@ -481,12 +486,16 @@ export async function runRestoreServiceAccountKey(
       `This key was revoked because ${because}, so it cannot be restored. Create a new key instead.`,
     );
   }
-  // Restore-guard rule 2: an administrator's stop is lifted by a platform administrator only.
+  // Restore-guard rule 2: an administrator's stop, or the development-seed
+  // retirement, is lifted by a platform administrator only.
   if (storedReason && PLATFORM_ADMIN_RESTORE_REASONS.includes(storedReason) && !caller.isPlatformAdmin) {
+    const by = storedReason === DEV_SEED_RETIRED_REVOKE_REASON
+      ? 'when the server retired a development seed credential'
+      : 'by an administrator';
     return fail(
       403,
       'PERMISSION_DENIED',
-      `This key was revoked by an administrator (${storedReason}), so only a platform administrator can restore it. `
+      `This key was revoked ${by} (${storedReason}), so only a platform administrator can restore it. `
         + 'Ask one, or create a new key.',
     );
   }

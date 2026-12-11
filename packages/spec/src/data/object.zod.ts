@@ -2657,8 +2657,10 @@ function summaryRollupOf(field: unknown): { function?: unknown; object?: unknown
  *    amount in the home currency only: a child `currency` field in `dynamic`
  *    mode (#33659 admitted a stored home amount, "a `dynamic`-mode currency
  *    field" by ADR-0144 D8 rule 5; seat ruling record 7000258793 admits every
- *    such field). Every row of it is in the organization's home currency
- *    (`localization.currency`), so its total is too, and the Console's roll-up
+ *    such field), or a child `sum` / `min` / `max` / `avg` summary that itself
+ *    declares `dynamic` (#39070, seat word 7606566574; its own roll-up is
+ *    judged the same way, and a chain that returns to itself is refused). Every row of it is in the organization's
+ *    home currency (`localization.currency`), so its total is too, and the Console's roll-up
  *    faces draw a `dynamic` summary in that currency, as a metric tile over the
  *    same field does. Whether the child field is such an amount needs the
  *    child object, so this door lets a
@@ -2705,7 +2707,7 @@ function refuseUnadmittedSummaryCurrency(
       + '`master_detail`, child amounts whose `currencyField` follows this record through that very field '
       + '(`MASTER_DETAIL_FIELD.CODE_FIELD`); and `currencyMode: \'dynamic\'` (no `defaultCurrency`) when it rolls up an '
       + 'amount in the organization\'s home currency, a child `currency` field in `dynamic` mode (a stored home amount '
-      + 'included).';
+      + 'included) or a child `sum` / `min` / `max` / `avg` summary that itself declares `currencyMode: \'dynamic\'`.';
     if (ops?.function === 'count') {
       ctx.addIssue({
         code: 'custom',

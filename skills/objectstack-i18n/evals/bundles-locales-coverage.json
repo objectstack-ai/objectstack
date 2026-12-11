@@ -198,6 +198,19 @@
         ],
         "must_not_contain": ["searchKeywords", "synonyms: ["]
       }
+    },
+    {
+      "id": 20,
+      "prompt": "Our package declares a shared picklist: `{ name: 'crm_lead_source', label: 'Lead Source', description: 'Where a lead first came from', options: [{ value: 'web', label: 'Web' }, { value: 'trade_show', label: 'Trade Show' }] }`. Add zh-CN for it, with this wording: 线索来源 for Lead Source, 线索最初的来源渠道 for Where a lead first came from, 网站 for Web and 展会 for Trade Show.",
+      "expected_output": "In the zh-CN `TranslationData`, one entry of the top-level `picklists` group, keyed by the picklist's `name`: `picklists: { crm_lead_source: { label: '线索来源', description: '线索最初的来源渠道', options: { web: '网站', trade_show: '展会' } } }`. The list's own `description` is a key beside `label`, that is `picklists.crm_lead_source.description`. `options` is keyed by each option's stored `value`, never by its label. Not an `objects` entry and not a `messages` key.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["picklists", "crm_lead_source"],
+        "must_contain_any": [
+          ["description: '线索最初的来源渠道'", "description: \"线索最初的来源渠道\"", "\"description\": \"线索最初的来源渠道\""]
+        ],
+        "must_not_contain": ["picklist: {"]
+      }
     }
   ]
 }

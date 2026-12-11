@@ -147,6 +147,12 @@ function PublicFormsSetupBody() {
   const [read, setRead] = React.useState<Read>({ kind: 'loading' });
   const [busy, setBusy] = React.useState<string | null>(null);
   const [nonce, setNonce] = React.useState(0);
+  const objects = metadata.objects;
+  // The read re-runs when an object's label changes, keyed on the labels
+  // themselves: `metadata.objects` may be a new array on every render.
+  const objectLabelsKey = JSON.stringify(
+    (objects ?? []).map((o: { name?: unknown; label?: unknown } | null) => [o?.name, o?.label]),
+  );
 
   React.useEffect(() => {
     let live = true;
@@ -156,7 +162,14 @@ function PublicFormsSetupBody() {
       try {
         if (!client?.meta?.getItems) throw new Error('meta.getItems is not available on this client');
         const answer = await client.meta.getItems('form');
-        const rows = await markShippedOff(publicFormRowsOf(answer), metadataClient as any);
+        // A form with no label or title is named by its object's label.
+        const objectLabelOf = (name: string): string | undefined => {
+          const found = (objects ?? []).find((o: { name?: unknown } | null) => o?.name === name) as
+            | { label?: unknown }
+            | undefined;
+          return typeof found?.label === 'string' ? found.label : undefined;
+        };
+        const rows = await markShippedOff(publicFormRowsOf(answer, objectLabelOf), metadataClient as any);
         if (live) setRead({ kind: 'ready', rows });
       } catch (err) {
         // The server's own words go to the console log; the page says it in business words.
@@ -167,7 +180,7 @@ function PublicFormsSetupBody() {
     return () => {
       live = false;
     };
-  }, [adapter, metadataClient, nonce]);
+  }, [adapter, metadataClient, nonce, objectLabelsKey]);
 
   const objectLabel = React.useCallback(
     (name: string | undefined) => {

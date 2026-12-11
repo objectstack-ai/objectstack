@@ -6,9 +6,10 @@
 // itself; a store that cannot be read refuses a connect and a revoke with the
 // declared 503. The values below are obvious dummies.
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectQL, bindHooksToEngine } from '@objectstack/objectql';
+import { resolveUserAuthzGrants } from '@objectstack/core';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysSecret } from '@objectstack/platform-objects';
 import type { CryptoContext, CryptoHandle, ICryptoProvider } from '@objectstack/spec/contracts';
@@ -20,6 +21,7 @@ import {
 } from './connector-connections.js';
 import type { ConnectorCredentialEngine } from './connector-credentials.js';
 import { SysConnectorConnection } from './sys-connector-connection.object.js';
+import { bindTestSecurityCatalog } from './__tests__/security-catalog.testkit.js';
 
 const SYSTEM = { isSystem: true } as const;
 
@@ -254,5 +256,105 @@ describe('[#31699] a first connect that raced the boot backfill takes its row ba
         expect((await store.read('org_a', 'crm'))!.id).toBe(record.id);
         const rows = (await ql.find(CONNECTOR_CONNECTION_OBJECT, { where: { organization_id: 'org_a' }, context: SYSTEM } as never)) as unknown[];
         expect(rows).toHaveLength(1);
+    });
+});
+
+describe('[ruling 6271152775] a connection write made for a person carries no permission arrays beside them', () => {
+    /** The context of every insert, update and delete the real engine receives, in order. */
+    function writeContexts(ql: ObjectQL): () => Array<{ method: string; context: unknown }> {
+        const spies = (['insert', 'update', 'delete'] as const).map((method) => ({ method, spy: vi.spyOn(ql, method) }));
+        return () => spies
+            .flatMap(({ method, spy }) => spy.mock.calls.map((call, i) => ({
+                method,
+                order: spy.mock.invocationCallOrder[i],
+                context: (call[method === 'delete' ? 1 : 2] as { context?: unknown } | undefined)?.context,
+            })))
+            .sort((a, b) => a.order - b.order)
+            .map(({ method, context }) => ({ method, context }));
+    }
+
+    it('connect, reconnect and revoke for a user: `{ isSystem: true, userId, tenantId }`, so a runAs:\'user\' hook resolves that user\'s own grants', async () => {
+        const ql = await dataEngine();
+        const contexts = writeContexts(ql);
+        const store = new ConnectorConnectionStore(() => ql as unknown as ConnectorCredentialEngine);
+        await store.connect({ organizationId: 'org_a', connectorName: 'crm', userId: 'usr_admin', refreshToken: 'dummy-rt-1' });
+        await store.connect({ organizationId: 'org_a', connectorName: 'crm', userId: 'usr_admin', refreshToken: 'dummy-rt-2' });
+        expect(await store.revoke('org_a', 'crm', 'usr_admin', null)).toBe(true);
+        const writes = contexts().filter((w) => w.method !== 'insert' || w.context !== undefined);
+        expect(writes.map((w) => w.method)).toEqual(['insert', 'update', 'delete']);
+        for (const { context } of writes) expect(context).toEqual({ isSystem: true, userId: 'usr_admin', tenantId: 'org_a' });
+    });
+
+    it('CONTROL: a revoke that names nobody keeps the store\'s own system context', async () => {
+        const ql = await dataEngine();
+        await connected(ql);
+        const contexts = writeContexts(ql);
+        const store = new ConnectorConnectionStore(() => ql as unknown as ConnectorCredentialEngine);
+        expect(await store.revoke('org_a', 'crm', undefined, null)).toBe(true);
+        expect(contexts()).toEqual([{ method: 'delete', context: { isSystem: true, positions: [], permissions: [] } }]);
+    });
+});
+
+describe("[ruling 6271152775] a runAs:'user' hook on a connection write made for a person runs on that person's grants in the connection's organization", () => {
+    const EXTRA_SET = 'probe_grant_beyond_baseline';
+    const text = (name: string) => ({ name, type: 'text' as const });
+    /** The columns `resolveUserAuthzGrants` reads; platform-global, as in the approvals envelope suite. */
+    const authzObjects = [
+        { name: 'sys_user', fields: { id: { ...text('id'), primaryKey: true }, email: text('email') } },
+        { name: 'sys_member', fields: { id: { ...text('id'), primaryKey: true }, user_id: text('user_id'), organization_id: text('organization_id'), role: text('role') } },
+        { name: 'sys_user_position', fields: { id: { ...text('id'), primaryKey: true }, user_id: text('user_id'), position: text('position'), organization_id: text('organization_id') } },
+        { name: 'sys_user_permission_set', fields: { id: { ...text('id'), primaryKey: true }, user_id: text('user_id'), permission_set: text('permission_set'), organization_id: text('organization_id') } },
+    ].map((o) => ({ ...o, label: o.name, tenancy: { enabled: false } }));
+    /** Read by the hook and nothing else, so the context the read carries is the hook's own. */
+    const hookSink = { name: 'probe_hook_sink', label: 'Hook sink', tenancy: { enabled: false }, fields: { name: text('name') } };
+
+    /** `usr_admin` holds {@link EXTRA_SET} in `org_a`, where `usr_peer` is a member too. */
+    async function envelopeEngine(): Promise<{ ql: ObjectQL; seen: Array<Record<string, unknown>> }> {
+        const ql = await dataEngine();
+        for (const def of [...authzObjects, hookSink]) (ql as any).registry.registerObject(def as never, 'test');
+        await ql.syncSchemas();
+        bindTestSecurityCatalog(ql, { permissions: [{ name: EXTRA_SET }] });
+        const sys = { context: SYSTEM } as never;
+        await ql.insert('sys_user', { id: 'usr_admin', email: 'admin@example.test' }, sys);
+        await ql.insert('sys_member', { id: 'm_admin', user_id: 'usr_admin', organization_id: 'org_a', role: 'member' }, sys);
+        await ql.insert('sys_member', { id: 'm_peer', user_id: 'usr_peer', organization_id: 'org_a', role: 'member' }, sys);
+        await ql.insert('sys_user_permission_set', { id: 'ups_admin', user_id: 'usr_admin', permission_set: EXTRA_SET, organization_id: 'org_a' }, sys);
+        const seen: Array<Record<string, unknown>> = [];
+        ql.registerMiddleware(async (opCtx: any, next: any) => {
+            if (opCtx.object === 'probe_hook_sink') seen.push({ ...(opCtx.context ?? {}) });
+            return next();
+        });
+        bindHooksToEngine(ql, [{
+            name: 'probe_reads_as_the_person',
+            object: CONNECTOR_CONNECTION_OBJECT,
+            events: ['afterInsert', 'afterUpdate', 'afterDelete'],
+            priority: 100,
+            runAs: 'user',
+            handler: async (ctx: any) => {
+                await ctx.api.object('probe_hook_sink').find({ fields: ['id'] });
+            },
+        } as never], { packageId: 'app:test', logger: { debug() {}, info() {}, warn() {}, error() {} } as never });
+        return { ql, seen };
+    }
+
+    it('connect, reconnect and revoke: the hook holds the set the person holds in org_a, and org_a\'s members as peers', async () => {
+        const { ql, seen } = await envelopeEngine();
+        const store = new ConnectorConnectionStore(() => ql as unknown as ConnectorCredentialEngine);
+        await store.connect({ organizationId: 'org_a', connectorName: 'crm', userId: 'usr_admin', refreshToken: 'dummy-rt-1' });
+        await store.connect({ organizationId: 'org_a', connectorName: 'crm', userId: 'usr_admin', refreshToken: 'dummy-rt-2' });
+        expect(await store.revoke('org_a', 'crm', 'usr_admin', null)).toBe(true);
+        const expected = await resolveUserAuthzGrants(ql, 'usr_admin', { tenantId: 'org_a', bypassGrantsCache: true });
+        expect(expected.permissions, 'fixture premise: the person holds the set in org_a').toContain(EXTRA_SET);
+        expect(seen).toHaveLength(3);
+        for (const c of seen) {
+            expect(c.isSystem).toBe(false);
+            expect(c.userId).toBe('usr_admin');
+            expect(c.tenantId).toBe('org_a');
+            expect([...(c.permissions as string[])].sort()).toEqual([...expected.permissions].sort());
+            expect([...(c.positions as string[])].sort()).toEqual([...expected.positions].sort());
+            expect([...(c.org_user_ids as string[])].sort()).toEqual(['usr_admin', 'usr_peer']);
+        }
+        // The rows landed in org_a as before: the revoke removed the one row the connects wrote.
+        expect(await ql.find(CONNECTOR_CONNECTION_OBJECT, { where: { organization_id: 'org_a' }, context: SYSTEM } as never)).toEqual([]);
     });
 });

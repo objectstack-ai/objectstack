@@ -64,6 +64,13 @@ export const SysBusinessUnit = ObjectSchema.create({
         defaultExpandedDepth: 1,
       },
       sort: [{ field: 'name', order: 'asc' }],
+      // [#39047] Says what a unit is for, so a first-time administrator knows
+      // whether to create one before adding anything.
+      emptyState: {
+        title: 'No business units yet',
+        message:
+          'Business units are your divisions, departments and offices. Add the top unit first, then the units under it; sharing rules can then share records with a unit and the units below it.',
+      },
     },
     active: {
       type: 'grid',

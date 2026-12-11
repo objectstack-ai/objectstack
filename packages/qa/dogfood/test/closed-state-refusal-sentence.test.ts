@@ -20,7 +20,8 @@
  *    deleted and the object in the way, the title only for one record;
  *  - an object with no label: the forms that name no label; never its API name;
  *  - a refusal that could not judge the write keeps the developer's sentence
- *    and marks no `userMessage`.
+ *    as its `message`, and its `userMessage` is the catalog's opaque
+ *    `record_closed_unjudged` in the caller's locale (#38518).
  *
  * Every person-facing string is checked for the absence of every API name,
  * record id and state value of the fixture.
@@ -311,7 +312,7 @@ describe('[ADR-0162 D8] the closed-state refusal names what the writer is served
     expect(sentenceOf(err)).toBe(fill(en.record_closed_untitled, { object: 'Invoice' }));
   });
 
-  it('the developer\'s sentence is kept on developerMessage; a refusal that could not judge keeps it as its message', async () => {
+  it('the developer\'s sentence is kept on developerMessage; a refusal that could not judge keeps it as its message and carries the opaque sentence', async () => {
     await boot();
     const err = await refusal(() => engine.update(INVOICE, { id: 'inv_closed', amount: 99 }, by(WRITER)));
     sentenceOf(err);
@@ -319,8 +320,13 @@ describe('[ADR-0162 D8] the closed-state refusal names what the writer is served
     // A line write that names its master by something that is not one id cannot be judged.
     const cannot = await refusal(() => engine.insert(LINE, { name: 'x', qty: 1, invoice: { $in: ['inv_closed'] } }, by(WRITER)));
     expect([cannot.code, cannot.status, cannot.reason]).toEqual(['RECORD_LOCKED', 409, 'cannot_judge']);
-    expect(cannot.userMessage).toBeUndefined();
+    expect(cannot.userMessage).toBe(en.record_closed_unjudged);
+    for (const value of FORBIDDEN) expect(String(cannot.userMessage), `carries ${value}`).not.toContain(value);
     expect(String(cannot.message)).toContain(LINE);
+    // In the caller's locale.
+    const zh = await refusal(() => engine.insert(LINE, { name: 'x', qty: 1, invoice: { $in: ['inv_closed'] } }, by(caller('usr_writer', 'zh-CN'))));
+    expect(zh.reason).toBe('cannot_judge');
+    expect(zh.userMessage).toBe(BUILTIN_OPERATION_MESSAGES['zh-CN'].record_closed_unjudged);
   });
 });
 
