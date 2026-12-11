@@ -2050,6 +2050,11 @@ A paused run reports its trigger attribution and its variable snapshot exactly
 as it did before the restart; it carries no `durationMs`, because a suspension
 records when the run started, not when it parked.
 
+While a process resumes a parked run, `getRun` in that process reports it
+`running`, from the moment the resume takes the run's pause until the run parks
+again or ends. Its pause row is gone by then, so another process reading the
+same run still sees what the stored rows say: no pause, and no newer row yet.
+
 ### Run summaries
 
 A run that reports `success: true` has not told you it did its job. A scheduled

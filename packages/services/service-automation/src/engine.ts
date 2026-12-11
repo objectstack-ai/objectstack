@@ -453,6 +453,7 @@ export class AutomationEngine implements IAutomationService {
             () => this.flows,
             () => this.suspension.readStore(),
             () => this.suspension.readConsumedSuspensions(),
+            () => this.suspension.readAdvancingRuns(),
             (...a) => this.cancelRun(...a),
             (...a) => this.listRunsPage(...a),
             (...a) => this.slots.resolveFlowKey(...a),

@@ -148,6 +148,7 @@ export class RunModule {
         private readonly readFlows: () => AutomationEngine['flows'],
         private readonly readStore: () => SuspensionModule['store'],
         private readonly readConsumedSuspensions: () => SuspensionModule['consumedSuspensions'],
+        private readonly readAdvancingRuns: () => SuspensionModule['advancingRuns'],
         private readonly engineCancelRun: AutomationEngine['cancelRun'],
         private readonly engineListRunsPage: AutomationEngine['listRunsPage'],
         private readonly resolveFlowKey: FlowSlotsModule['resolveFlowKey'],
@@ -1184,6 +1185,9 @@ export class RunModule {
             consumedSuspensions: this.consumedSuspensions,
         };
         const logged = recordLog.call(host, entry, context, consumedSuspension);
+        // [#38708] The run parked again or ended: its ring entry answers
+        // `getRun` from here, not the advancing mark its resume set.
+        this.readAdvancingRuns().delete(logged.id);
         // The body a finished run ran, beside its ring entry (see {@link RunModule.getRunFlowChecksum}).
         const checksum = runRecordFlowChecksum(context, logged.id, consumedSuspension);
         if (checksum !== undefined && isTerminalRunStatus(logged.status)) this.entryFlowChecksums.set(logged, checksum);
@@ -1305,6 +1309,7 @@ export class RunModule {
             runRecordToLogEntry: (...a) => this.runRecordToLogEntry(...a),
             logger: this.logger,
             suspendedRunToLogEntry: (...a) => this.suspendedRunToLogEntry(...a),
+            advancingRuns: this.readAdvancingRuns(),
         };
         return getRun.call(host, runId, options);
     }
