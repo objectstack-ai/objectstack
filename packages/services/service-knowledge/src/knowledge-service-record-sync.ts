@@ -35,8 +35,7 @@ import type { IDataEngine, IKnowledgeAdapter } from '@objectstack/spec/contracts
 import type { KnowledgeDocument, KnowledgeSource, ObjectKnowledgeSource } from '@objectstack/spec/ai';
 import type { KnowledgeSourceEntry } from './knowledge-source-registry.js';
 import {
-  type KnowledgeStoredBuild,
-  type KnowledgeSyncFailures,
+  type KnowledgeSyncStateReading,
   type KnowledgeSyncStateStore,
   storedBuildMessage,
   syncFailureText,
@@ -75,6 +74,7 @@ import {
   systemContext,
 } from './knowledge-service-top-level.js';
 import type { KnowledgeService } from './knowledge-service.js';
+import { syncBacklogOf } from './knowledge-sync-backlog.js';
 
 /**
  * The `KnowledgeService` members the bodies in this module read: every one
@@ -163,15 +163,16 @@ export function hasDurableSyncState(this: Pick<KnowledgeRecordSyncHost, 'options
 export async function syncStateOf(
   this: Pick<KnowledgeRecordSyncHost, 'builds' | 'options' | 'requireEntry' | 'storedCounts'>,
   sourceId: string,
-): Promise<{ build: KnowledgeStoredBuild | null; failures: KnowledgeSyncFailures }> {
+): Promise<KnowledgeSyncStateReading> {
   const entry = this.requireEntry(sourceId);
   const store = this.options.syncState;
   if (store) {
     const state = await store.read(entry.key);
-    return { build: state?.build ?? null, failures: state?.failures ?? { count: 0 } };
+    // [#38489] A store that keeps no backlog answers none.
+    return { build: state?.build ?? null, failures: state?.failures ?? { count: 0 }, backlog: state?.backlog ?? { count: 0 } };
   }
   const record = this.builds.get(entry.key);
-  if (!record || record.status === 'not-run') return { build: null, failures: { count: 0 } };
+  if (!record || record.status === 'not-run') return { build: null, failures: { count: 0 }, backlog: { count: 0 } };
   const counts = this.storedCounts(record);
   return {
     build: {
@@ -183,6 +184,7 @@ export async function syncStateOf(
       ...(record.status === 'running' ? {} : { message: storedBuildMessage({ status: record.status, counts }) }),
     },
     failures: { count: 0 },
+    backlog: { count: 0 },
   };
 }
 
@@ -204,8 +206,10 @@ export async function recordSyncFailure(
   >,
   data: unknown,
   err: unknown,
-  attempts: { attempt: number; maxAttempts: number },
+  attempts: { attempt: number; maxAttempts: number; publishedAt?: number },
 ): Promise<void> {
+  // [#38489] A dead letter is settled: it leaves its source's backlog.
+  syncBacklogOf(this).settled(data, attempts.publishedAt);
   const message = readRecordSyncMessage(data);
   if (!message) return;
   const entry = this.registry.byIndexKey(message.source);
@@ -358,7 +362,7 @@ export function enqueueRecordSync(
  * message that could not be published.
  */
 export function publishRecordSyncs(
-  this: Pick<KnowledgeRecordSyncHost, 'label' | 'options' | 'recordSyncPublisher'>,
+  this: Pick<KnowledgeRecordSyncHost, 'label' | 'options' | 'recordSyncPublisher' | 'syncStateWriteFailed'>,
   sources: KnowledgeSource[],
   object: string,
   recordId: string,
@@ -371,7 +375,8 @@ export function publishRecordSyncs(
     for (const source of sources) {
       const message: KnowledgeRecordSyncMessage = { source: source.name, object, recordId, reason };
       void Promise.resolve()
-        .then(() => publish(message))
+        // [#38489] Counted into the source's backlog once the queue took it.
+        .then(() => syncBacklogOf(this).countPublish(source.name, () => publish(message)))
         .catch((err: unknown) => {
           onFailed?.();
           const report =
@@ -412,6 +417,22 @@ function enablementSettled(
 
 /** The body of {@link KnowledgeService.processRecordSync}; the member's docblock there is its contract. */
 export async function processRecordSync(
+  this: Pick<
+    KnowledgeRecordSyncHost,
+    'adapterFor' | 'buildsStopped' | 'enablementPending' | 'enablementWaiters' | 'recordSyncTails' |
+    'options' | 'resolveRecordSync' | 'syncRow' | 'syncStateWriteFailed'
+  >,
+  data: unknown,
+  publishedAt?: number,
+): Promise<KnowledgeRecordSyncOutcome> {
+  const outcome = await syncOneMessage.call(this, data, publishedAt);
+  // [#38489] Answered, so completed: it leaves its source's backlog. A throw is retried, not settled.
+  syncBacklogOf(this).settled(data, publishedAt);
+  return outcome;
+}
+
+/** {@link processRecordSync} up to its answer. */
+async function syncOneMessage(
   this: Pick<
     KnowledgeRecordSyncHost,
     'adapterFor' | 'buildsStopped' | 'enablementPending' | 'enablementWaiters' | 'recordSyncTails' |
@@ -524,6 +545,23 @@ export function coveredByBuild(
 
 /** The body of {@link KnowledgeService.processRecordSyncBatch}; the member's docblock there is its contract. */
 export async function processRecordSyncBatch(
+  this: Pick<
+    KnowledgeRecordSyncHost,
+    'buildsStopped' | 'considerBacklogReconcile' | 'enablementPending' | 'enablementWaiters' | 'resolveRecordSync' |
+    'options' | 'syncRecordGroup' | 'syncStateWriteFailed'
+  >,
+  batch: readonly KnowledgeRecordSyncBatchItem[],
+): Promise<KnowledgeRecordSyncBatchResult[]> {
+  const results = await syncBatch.call(this, batch);
+  // [#38489] Each message answered with an outcome completes: it leaves its source's backlog.
+  results.forEach((result, index) => {
+    if (result?.ok) syncBacklogOf(this).settled(batch[index]?.data, batch[index]?.publishedAt);
+  });
+  return results;
+}
+
+/** {@link processRecordSyncBatch} up to its answer. */
+async function syncBatch(
   this: Pick<
     KnowledgeRecordSyncHost,
     'buildsStopped' | 'considerBacklogReconcile' | 'enablementPending' | 'enablementWaiters' | 'resolveRecordSync' |

@@ -3165,8 +3165,12 @@ async function resolveSlotAsActionsDoorReads(
  * without throwing is not told apart here: the metadata service's plural
  * listing reports a loader that failed and answers the other loaders' rows,
  * and those rows are what is judged.
+ *
+ * The declared-endpoint door reads the same rows, through
+ * `HttpDispatcher.flowStartActionDeclarations` (`../endpoint-executor.ts`), so
+ * a flow endpoint and the trigger routes judge an account's start alike.
  */
-async function servedActionDeclarations(
+export async function servedActionDeclarations(
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
 ): Promise<Array<{ action: unknown; objectName: string }>> {

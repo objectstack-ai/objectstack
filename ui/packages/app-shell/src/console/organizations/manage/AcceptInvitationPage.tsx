@@ -6,7 +6,9 @@
  *
  * Exported as `DefaultAcceptInvitationPage` and routed by `apps/console`
  * (objectui#3811) as well as by downstream apps. The page paints its own
- * full-viewport shell, so hosts mount it bare — no auth layout around it.
+ * full-viewport shell, so hosts mount it bare — no auth layout around it. That
+ * shell takes the served brand colour as its primary, the same rule as the
+ * console's AuthLayout (`servedAuthBrandPrimaryProps`, objectstack#40877).
  */
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -31,14 +33,16 @@ import {
 } from '../orgErrorMessage.js';
 import { resolveRootUrl } from '../resolveHomeUrl.js';
 import { passwordLengthRefusalMessages } from '../../auth/signInRefusalMessages.js';
+import { servedAuthBrandPrimaryProps } from '../../auth/authBrandPrimary.js';
 
 type InvitationWithOrg = AuthInvitation & {
   organizationName?: string;
   organizationSlug?: string;
   /**
    * The inviting member's email, which better-auth's `get-invitation` adds to
-   * its answer. The route returns no inviter name, so the page names the
-   * inviter by this address (#25886).
+   * its answer. The route returns no inviter name: the page reads the name
+   * from the public invitation preview and falls back to this address
+   * (#25886, #40303).
    */
   inviterEmail?: string;
 };
@@ -105,6 +109,7 @@ export function AcceptInvitationPage() {
     isAuthenticated,
     isLoading: isAuthLoading,
     getInvitation,
+    getInvitationPreview,
     acceptInvitation,
     acceptInvitationOneStep,
     rejectInvitation,
@@ -199,6 +204,24 @@ export function AcceptInvitationPage() {
       setProviderReturn(false);
     })();
   }, [providerReturn, invitationId, isAuthLoading, isAuthenticated, getInvitation, acceptInvitationOneStep, switchOrganization]);
+
+  // [#40303 item 8] The inviter by name: `get-invitation` carries only the
+  // inviter's address, the public invitation preview carries the name. The
+  // address stays the fallback (no name set, or the preview not answered).
+  const [inviterName, setInviterName] = useState<string | null>(null);
+  useEffect(() => {
+    if (!invitationId || !invitation) return;
+    let cancelled = false;
+    Promise.resolve()
+      .then(() => getInvitationPreview(invitationId))
+      .then((answer) => {
+        if (!cancelled) setInviterName(answer?.inviterName?.trim() || null);
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, [invitationId, invitation, getInvitationPreview]);
 
   // Fetch invitation details
   useEffect(() => {
@@ -319,10 +342,20 @@ export function AcceptInvitationPage() {
     }
   };
 
+  // objectstack#40877 — the invitation flow is part of sign-in: its shell takes
+  // the served brand colour as its primary, as AuthLayout's pages do, so the
+  // colour does not change between this page and set-password.
+  const brand = servedAuthBrandPrimaryProps();
+  const shell = (base: string) => ({
+    'data-brand-primary': brand['data-brand-primary'],
+    style: brand.style,
+    className: brand.className ? `${base} ${brand.className}` : base,
+  });
+
   // Show spinner while auth is loading
   if (isAuthLoading) {
     return (
-      <div className="flex min-h-svh items-center justify-center">
+      <div {...shell('flex min-h-svh items-center justify-center')}>
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     );
@@ -355,7 +388,7 @@ export function AcceptInvitationPage() {
     // Will redirect when the link carries no proof — show nothing meanwhile.
     if (!proof || !invitationId) return null;
     return (
-      <div className="flex min-h-svh items-center justify-center px-4 py-12 bg-background">
+      <div {...shell('flex min-h-svh items-center justify-center px-4 py-12 bg-background')}>
         <div className="w-full max-w-md rounded-xl border bg-card p-8 shadow-sm" data-testid="accept-invitation-page">
           {oneStepJoinedState ?? (
             <OneStepJoinForm
@@ -372,7 +405,7 @@ export function AcceptInvitationPage() {
   }
 
   return (
-    <div className="flex min-h-svh items-center justify-center px-4 py-12 bg-background">
+    <div {...shell('flex min-h-svh items-center justify-center px-4 py-12 bg-background')}>
       <div className="w-full max-w-md rounded-xl border bg-card p-8 shadow-sm" data-testid="accept-invitation-page">
         {oneStepJoinedState ? (
           oneStepJoinedState
@@ -466,13 +499,17 @@ export function AcceptInvitationPage() {
                   {resolveOrgRoleLabel(invitation.role, t)}
                 </span>
               </div>
-              {invitation.inviterEmail && (
+              {(inviterName || invitation.inviterEmail) && (
                 <div className="flex justify-between gap-4 text-sm">
                   <span className="text-muted-foreground">
                     {t('organization.accept.invitedBy', { defaultValue: 'Invited by' })}
                   </span>
-                  <span className="truncate font-medium" data-testid="accept-invitation-inviter">
-                    {invitation.inviterEmail}
+                  <span
+                    className="truncate font-medium"
+                    data-testid="accept-invitation-inviter"
+                    title={inviterName && invitation.inviterEmail ? invitation.inviterEmail : undefined}
+                  >
+                    {inviterName ?? invitation.inviterEmail}
                   </span>
                 </div>
               )}

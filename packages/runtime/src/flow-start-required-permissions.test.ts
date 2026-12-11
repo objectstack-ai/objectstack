@@ -144,7 +144,13 @@ function makeDoors(flow: Declared, opts: { actionRequiredPermissions?: string[];
             executionContext: ec as any,
             environmentId: 'env-1',
         });
-        const answer = await executeEndpointTarget(ctx, { callData: vi.fn().mockResolvedValue({ ok: true }), automationService: automation });
+        // The mount states its action declarations reader, as the dispatcher's
+        // does: none here targets a flow, so rule 2b refuses nothing.
+        const answer = await executeEndpointTarget(ctx, {
+            callData: vi.fn().mockResolvedValue({ ok: true }),
+            automationService: automation,
+            actionDeclarations: async () => [],
+        });
         const error = (answer.body as any)?.error;
         return { status: answer.status, code: error?.code, message: error?.message };
     };

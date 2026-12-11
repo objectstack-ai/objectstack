@@ -36,10 +36,9 @@ import type {
   KnowledgeReconcileRequest,
 } from './knowledge-build.js';
 import type {
-  KnowledgeStoredBuild,
   KnowledgeStoredBuildCounts,
-  KnowledgeSyncFailures,
   KnowledgeSyncStateIdentity,
+  KnowledgeSyncStateReading,
 } from './knowledge-sync-state.js';
 import type {
   KnowledgeRecordSyncBatchItem,
@@ -786,12 +785,12 @@ export class KnowledgeService implements IKnowledgeService {
   }
 
   /**
-   * One source's sync state: its last build and its failed syncs, from the
-   * durable record when one is wired, the same on every node. With none,
-   * the last build this node ran, and no failures. Throws when the record
-   * cannot be read, and for an unknown source.
+   * One source's sync state: its last build, its failed syncs and its backlog
+   * ([#38489]), from the durable record when one is wired, the same on every
+   * node. With none, the last build this node ran, no failures and no backlog.
+   * Throws when the record cannot be read, and for an unknown source.
    */
-  syncStateOf(sourceId: string): Promise<{ build: KnowledgeStoredBuild | null; failures: KnowledgeSyncFailures }> {
+  syncStateOf(sourceId: string): Promise<KnowledgeSyncStateReading> {
     return KnowledgeRecordSyncFacet.syncStateOf.call(knowledgeServiceHost.of(this), sourceId);
   }
 
@@ -822,9 +821,10 @@ export class KnowledgeService implements IKnowledgeService {
    * error's own text). The first failure of a source that had none asks for a
    * reconcile of it, through the request a predicate write makes, so an
    * outage heals without waiting for the daily run; later ones ask nothing.
-   * A message whose source is gone counts nothing. Never rejects.
+   * A message whose source is gone counts nothing. The dead letter leaves its
+   * source's backlog [#38489] (`publishedAt`: as the queue says). Never rejects.
    */
-  recordSyncFailure(data: unknown, err: unknown, attempts: { attempt: number; maxAttempts: number }): Promise<void> {
+  recordSyncFailure(data: unknown, err: unknown, attempts: { attempt: number; maxAttempts: number; publishedAt?: number }): Promise<void> {
     return KnowledgeRecordSyncFacet.recordSyncFailure.call(knowledgeServiceHost.of(this), data, err, attempts);
   }
 

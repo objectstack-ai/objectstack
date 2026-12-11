@@ -4865,6 +4865,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Último error",
         help: "La frase de la plataforma sobre el fallo más reciente: el registro, los intentos y el tipo de error. Nunca un valor de campo de un registro, ni el texto propio del proveedor."
       },
+      sync_backlog: {
+        label: "Sincronizaciones en espera",
+        help: "Sincronizaciones de registros publicadas y aún no terminadas: cuánto va retrasada la búsqueda de esta fuente mientras se procesan. Vacío cuando no hay ninguna en espera. Una conciliación de la fuente que se completa lo reinicia a cero."
+      },
+      sync_backlog_since: {
+        label: "En espera contadas desde",
+        help: "Cuándo se reinició a cero por última vez el recuento en espera, al terminar una conciliación de la fuente. Las sincronizaciones publicadas antes no se cuentan. Vacío hasta que una conciliación lo reinicie."
+      },
       created_at: {
         label: "Creado el"
       },
