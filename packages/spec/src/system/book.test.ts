@@ -912,6 +912,117 @@ describe('a doc-name pattern matches only what its `*` wildcards spell', () => {
   });
 });
 
+// ── A public book reaches only the docs it owns, or names (ADR-0046 §6.7) ───
+describe('a public book reaches only the docs it owns, or names (§6.7)', () => {
+  const PKG = 'com.qa.alpha';
+  const OTHER = 'com.qa.beta';
+  const anonymous = { authenticated: false };
+  const member = { authenticated: true, permissionSets: [], systemPermissions: [] };
+  /** One doc per claim path, owned as `owner` says (`undefined`: bound to no package). */
+  const docsOwnedBy = (prefix: string, owner?: string): ResolverDoc[] => [
+    { name: `${prefix}_any`, ...(owner ? { packageId: owner } : {}) },
+    { name: `help_${prefix}`, ...(owner ? { packageId: owner } : {}) },
+    { name: `${prefix}_tagged`, tags: ['howto'], ...(owner ? { packageId: owner } : {}) },
+    { name: `${prefix}_placed`, group: 'placed', ...(owner ? { packageId: owner } : {}) },
+    { name: `${prefix}_rest`, group: 'curated', ...(owner ? { packageId: owner } : {}) },
+  ];
+  const own = docsOwnedBy('own', PKG);
+  const other = docsOwnedBy('other', OTHER);
+  const loose = docsOwnedBy('loose');
+  const corpus = [...own, ...other, ...loose];
+  /** Every claim path: catch-all, name pattern, tag, a doc's own `group`, a `...` rest. */
+  const groups: Book['groups'] = [
+    { key: 'help', label: 'Help', include: 'help_*' },
+    { key: 'tagged', label: 'Tagged', include: { tag: 'howto' } },
+    { key: 'placed', label: 'Placed' },
+    { key: 'curated', label: 'Curated', pages: ['...'] },
+    { key: 'all', label: 'All', include: '*' },
+  ];
+  const publicBook = (packageId?: string, extra: Book['groups'] = []): Book & { packageId?: string } => ({
+    name: 'manual', audience: 'public', groups: [...extra, ...groups], ...(packageId ? { packageId } : {}),
+  });
+  const claimed = (book: Book & { packageId?: string }) =>
+    [...resolveBookPlacement(book, corpus, book.packageId).pages.values()].flat();
+
+  it('a packaged public book claims by every rule and placement only its own package\'s docs', () => {
+    const book = publicBook(PKG);
+    expect(new Set(claimed(book))).toEqual(new Set(own));
+    const audiences = resolveDocAudiences([book], corpus);
+    for (const d of own) expect([d.name, audiences.get(d.name)]).toEqual([d.name, ['public']]);
+    for (const d of [...other, ...loose]) expect([d.name, audiences.get(d.name)]).toEqual([d.name, ['org']]);
+  });
+
+  it('a public book bound to no package claims by every rule and placement only the docs bound to none', () => {
+    const book = publicBook();
+    expect(new Set(claimed(book))).toEqual(new Set(loose));
+    const reader = resolveDocAudienceReader([book], corpus, anonymous);
+    for (const d of loose) expect([d.name, reader.doc(d)]).toEqual([d.name, true]);
+    for (const d of [...own, ...other]) expect([d.name, reader.doc(d)]).toEqual([d.name, false]);
+  });
+
+  it('a group\'s own `package` scope does not widen what a public book reaches', () => {
+    const book = { ...publicBook(PKG), groups: [{ key: 'beta', label: 'Beta', include: '*', package: OTHER }] };
+    expect(claimed(book)).toEqual([]);
+  });
+
+  it('pinning the exact name brings any doc into a public book', () => {
+    const pins = [{ key: 'pins', label: 'Pins', pages: ['other_any', { doc: 'loose_any' }] }];
+    const book = publicBook(PKG, pins);
+    expect(claimed(book)).toEqual(expect.arrayContaining([other[0], loose[0]]));
+    const reader = resolveDocAudienceReader([book], corpus, anonymous);
+    expect([reader.doc(other[0]!), reader.doc(loose[0]!)]).toEqual([true, true]);
+    // Only the pinned docs: their unpinned siblings stay out.
+    expect([reader.doc(other[1]!), reader.doc(loose[1]!)]).toEqual([false, false]);
+  });
+
+  it('a doc a public book no longer reaches is read signed in, and the placement names why', () => {
+    const book = publicBook(PKG);
+    const placement = resolveBookPlacement(book, corpus, PKG);
+    const why = new Map(placement.unreached.map((u) => [u.doc, [u.group, u.by]]));
+    for (const d of [...other, ...loose]) {
+      const reader = resolveDocAudienceReader([book], corpus, member);
+      expect([d.name, reader.doc(d), resolveDocAudienceReader([book], corpus, anonymous).doc(d)])
+        .toEqual([d.name, true, false]);
+    }
+    // Each one is named once, under the first group that names it, with how.
+    // A rule's package scope already left another package's doc out, so only
+    // the doc's own placement names it.
+    expect(loose.map((d) => why.get(d))).toEqual([
+      ['all', 'include'], ['help', 'include'], ['tagged', 'include'], ['placed', 'group'], ['curated', 'group'],
+    ]);
+    expect(other.map((d) => why.get(d))).toEqual([
+      undefined, undefined, undefined, ['placed', 'group'], ['curated', 'group'],
+    ]);
+    // The book's own docs, and docs no rule names, are never listed.
+    expect(own.some((d) => why.has(d))).toBe(false);
+    const unnamed = resolveBookPlacement({ ...book, groups: [{ key: 'help', label: 'Help', include: 'help_*' }] }, corpus, PKG);
+    expect(unnamed.unreached.map((u) => u.doc.name)).toEqual(['help_loose']);
+  });
+
+  it('a pinned doc is not listed as unreached, and a book of any other audience lists nothing', () => {
+    const pinned = resolveBookPlacement(publicBook(PKG, [{ key: 'pins', label: 'Pins', pages: ['other_any'] }]), corpus, PKG);
+    expect(pinned.unreached.map((u) => u.doc)).not.toContain(other[0]);
+    for (const audience of ['org', { permissionSet: 'ops' }, { systemPermission: 'ops.access' }] as const) {
+      const placement = resolveBookPlacement({ ...publicBook(PKG), audience }, corpus, PKG);
+      expect([audience, placement.unreached]).toEqual([audience, []]);
+    }
+  });
+
+  // The ruling scopes public books. An `'org'` or gated book keeps reading a
+  // doc's own `group` placement across packages: a placement there narrows
+  // who reads that doc, never widens it, so it stays the doc author's choice.
+  it('an org or gated book keeps its rules and a doc\'s own placement as they read before', () => {
+    for (const audience of ['org', { permissionSet: 'ops' }, { systemPermission: 'ops.access' }] as const) {
+      const book = { ...publicBook(PKG), audience, groups: groups.filter((g) => g.include !== '*') };
+      const names = new Set(claimed(book).map((d) => d.name));
+      expect([audience, names.has('other_placed'), names.has('loose_placed'), names.has('help_loose')])
+        .toEqual([audience, true, true, true]);
+      // Another package's doc stays out of a rule's package scope, as before.
+      expect([audience, names.has('help_other')]).toEqual([audience, false]);
+    }
+  });
+});
+
 // ── Inline translation maps retired in 17.0.0 (#4667, ADR-0049) ─────────────
 describe('retired book translation maps', () => {
   it('rejects a book-level `translations` map and names the live neighbour', () => {
