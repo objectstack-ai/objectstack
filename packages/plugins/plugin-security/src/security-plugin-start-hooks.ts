@@ -160,7 +160,9 @@ export function registerStartHooks(
   // scope is refused by the set's name (`400 VALIDATION_FAILED`,
   // `invalid_value`). The clamp at evaluation is the guarantee; this is the
   // early answer. Engine hooks; see `agent-account-grant-refusal.ts`.
-  registerAgentAccountGrantRefusal(ql, ctx.logger);
+  // [#32600] With the metadata service, the catalog's second reader, so a
+  // disabled package's set or position is judged wherever the catalog keeps it.
+  registerAgentAccountGrantRefusal(ql, ctx.logger, () => this.metadata);
   // [ADR-0105 D8] A business unit that a pending invitation places its
   // invitee in is not deleted (`409 DELETE_RESTRICTED`, naming
   // `sys_invitation` and the count): the delete would null the placement, so

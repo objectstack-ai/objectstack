@@ -9,6 +9,14 @@ Metadata-protocol: none
 
 <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes, and no stored row is rewritten; what narrows is the grant door's answer to moving a disabled package's ceiling-breaching set or position onto an AI service account, a write with no rewritten form -->
 
-The refusal that keeps a set above the agent ceiling off an AI service account (ADR-0151 D3) now judges a disabled package's sets and positions on their definitions. Before, the security catalog serves none of a disabled package's items, so the refusal read such a set as absent and admitted an update that moved a person's grant of it, or their assignment of the package's position, onto an AI service account. That update is now refused, `400 VALIDATION_FAILED` with `invalid_value` at `permission_set` or `position`, naming the set and what in it breaches, as it is while the package is enabled.
+**BREAKING** accept-set narrowing of the `sys_user_permission_set` and `sys_user_position` write doors, for an AI service account holder only. No switch restores the old behaviour.
 
-A disabled package's set grants nothing while the package is off, and the clamp at evaluation still holds once it is enabled again; what was missing is the loud answer at assignment. A person's grants and a set within the ceiling move as before.
+The refusal that keeps a set above the agent ceiling off an AI service account (ADR-0151 D3) now judges a disabled package's sets and positions on their definitions, wherever the security catalog keeps them. The catalog serves none of a disabled package's items, so the refusal used to read such a set as absent. These writes, admitted before, are now refused with `400 VALIDATION_FAILED`, `invalid_value` at `permission_set` or `position`, naming the set and what in it breaches, as while the package is enabled:
+
+- an update that moves a person's grant of a disabled package's set above the ceiling onto an AI service account;
+- an update that moves a person's assignment of a disabled package's position binding such a set onto an AI service account;
+- an insert or update giving an AI service account a position that is served (an enabled package's or the environment's) but binds a disabled package's set above the ceiling;
+- any other update of a grant or assignment an AI service account already holds whose set or position is as above;
+- a grant naming a set two packages hold, where the disabled holder's set breaches the ceiling (the refusal already judged every served holder of such a name).
+
+A disabled package's set grants nothing while the package is off, and the clamp at evaluation still holds once it is enabled again; what was missing is the loud answer at assignment. A person's grants, a set within the ceiling, a system write and a delete are judged as before.

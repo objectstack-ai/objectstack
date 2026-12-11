@@ -37,15 +37,20 @@
  * set, or their assignment of such a position, onto an account unjudged (a
  * fresh grant naming it is already refused by the grant-name refusal). The
  * disable is reversible, so the account would hold the set the day the package
- * comes back. Where the catalog answers nothing, the registry's own items of
- * disabled packages are read (`includeDisabledPackages`, as the position
- * rename carry reads them) and judged on their definitions: for a grant, the
+ * comes back. The same holds for a SERVED position binding a disabled
+ * package's set: the set read answered "not found", so before this an
+ * INSERT of such an assignment for an account was admitted too. Where the
+ * catalog answers nothing, a disabled package's items are read from both of
+ * the catalog's readers — the engine registry (`includeDisabledPackages`, as
+ * the position rename carry reads it) and the kernel's metadata service — each
+ * owned by a package the registry reports disabled, and judged on their definitions: for a grant, the
  * set of the package its column names when that package holds it, else every
  * disabled holder of the name; for a position, the disabled package's
  * position and every set it binds, each read from that position. A refused
  * read is judged over the disabled holders as well as the served ones. A
  * registry without those reads (a test stand-in) has no disabled holder to
- * show, and the write proceeds unjudged as before: the clamp still holds.
+ * show, and the write proceeds unjudged as before: the clamp still holds. A
+ * metadata-service list that throws is the catalog read that throws, below.
  *
  * For an INSERT (one dispatch per row) and an UPDATE (one dispatch per
  * matched row, with that row's stored image as `previous`). The holder is the
@@ -54,8 +59,8 @@
  * so no existing write is narrowed. A DELETE is never judged.
  *
  * It stands down on every `isSystem` write, the stand-down its sibling
- * refusals on these tables take; on a value the catalog holds no definition
- * for (the catalog refusals answer that); in a composition with no `sys_user`
+ * refusals on these tables take; on a value no holder, served or disabled,
+ * holds (the catalog refusals answer that); in a composition with no `sys_user`
  * object; and on a holder the caller's own read door does not return. That
  * last one is the membership refusal's discipline: the engine's reference
  * check answers an unreadable holder as one that does not exist, and a
@@ -223,6 +228,20 @@ interface DisabledHolderRegistry {
   isPackageDisabled?(packageId?: string): boolean;
 }
 
+/** [#32600] The kernel's metadata service, as the catalog lists it: every item it keeps, a disabled package's included. */
+interface DisabledHolderMetadata {
+  list?(type: string): unknown;
+}
+
+/** [#32600] The metadata service, read when a write is judged (the plugin binds it at `start()`). */
+type MetadataOf = (() => DisabledHolderMetadata | null | undefined) | undefined;
+
+/** [#32600] Where a disabled package's items are read from: the catalog's two readers. */
+interface DisabledHolderSources {
+  registry?: DisabledHolderRegistry;
+  metadata?: DisabledHolderMetadata | null;
+}
+
 /** One item of `(type, name)` a disabled package holds, with that package. */
 interface DisabledHolderItem {
   packageId: string;
@@ -260,18 +279,31 @@ async function isAgentAccount(engine: AgentAccountGrantEngine, userId: string, t
 
 /**
  * [#32600] The items of `(type, name)` disabled packages hold — what the
- * served catalog never answers — read from the registry with
- * `includeDisabledPackages`; `[]` from a registry without those reads.
+ * served catalog never answers — from both of the catalog's readers: the
+ * registry with `includeDisabledPackages`, then the metadata service for a
+ * package the registry gave none, as the catalog reads them. "Disabled" is the registry's `isPackageDisabled`, the predicate
+ * the catalog withholds by. `[]` without a registry that answers both reads.
  */
-function disabledHolderItems(registry: DisabledHolderRegistry | undefined, type: 'permission' | 'position', name: string): DisabledHolderItem[] {
+async function disabledHolderItems(
+  sources: DisabledHolderSources,
+  type: 'permission' | 'position',
+  name: string,
+): Promise<DisabledHolderItem[]> {
+  const { registry, metadata } = sources;
   if (typeof registry?.listItems !== 'function' || typeof registry.isPackageDisabled !== 'function') return [];
   const out: DisabledHolderItem[] = [];
-  for (const item of registry.listItems(type, undefined, { includeDisabledPackages: true }) ?? []) {
-    if (!isPlainRecord(item) || item.name !== name) continue;
-    const owner = typeof item._packageId === 'string' && item._packageId !== '' ? item._packageId : undefined;
-    if (owner === undefined || !registry.isPackageDisabled(owner)) continue;
-    out.push({ packageId: owner, definition: item as Record<string, unknown> });
-  }
+  const seen = new Set<string>();
+  const take = (items: unknown): void => {
+    for (const item of Array.isArray(items) ? items : []) {
+      if (!isPlainRecord(item) || item.name !== name) continue;
+      const owner = typeof item._packageId === 'string' && item._packageId !== '' ? item._packageId : undefined;
+      if (owner === undefined || seen.has(owner) || !registry.isPackageDisabled!(owner)) continue;
+      seen.add(owner);
+      out.push({ packageId: owner, definition: item as Record<string, unknown> });
+    }
+  };
+  take(registry.listItems(type, undefined, { includeDisabledPackages: true }));
+  if (typeof metadata?.list === 'function') take(await metadata.list(type));
   return out;
 }
 
@@ -289,17 +321,18 @@ function disabledHolderItems(registry: DisabledHolderRegistry | undefined, type:
  * note): where the catalog answers "not found", the set of the package the
  * reference names when that package holds it disabled, else every disabled
  * holder of the name; a refused read adds every disabled holder to the served
- * ones. `[]` only when no holder, served or disabled, holds the name.
+ * ones. `[]` when the set judged is within the ceiling, or when no holder,
+ * served or disabled, holds the name.
  */
 async function setBreaches(
   catalog: SecurityCatalogReader,
   name: string,
   scope: SecurityCatalogReferenceScope | undefined,
-  registry: DisabledHolderRegistry | undefined,
+  sources: DisabledHolderSources,
 ): Promise<string[]> {
   const answer = await resolveCatalogReference(catalog, 'permission', name, scope);
   if (answer.status === 'resolved') return agentCeilingBreaches(answer.entry.definition);
-  const disabled = disabledHolderItems(registry, 'permission', name);
+  const disabled = await disabledHolderItems(sources, 'permission', name);
   const breaches = new Set<string>();
   if (answer.status === 'not-found') {
     const named = typeof scope?.packageId === 'string' ? disabled.filter((h) => h.packageId === scope.packageId) : [];
@@ -327,18 +360,18 @@ async function setBreaches(
 async function positionBreachingSets(
   catalog: SecurityCatalogReader,
   name: string,
-  registry: DisabledHolderRegistry | undefined,
+  sources: DisabledHolderSources,
 ): Promise<AgentAccountBreachingSet[]> {
   const served: SecurityCatalogEntry | undefined = await catalog.resolve('position', name);
   const entries: SecurityCatalogEntry[] = served
     ? [served]
-    : disabledHolderItems(registry, 'position', name).map((h) =>
+    : (await disabledHolderItems(sources, 'position', name)).map((h) =>
         ({ type: 'position', name, definition: h.definition, source: 'registry', packageId: h.packageId }) as SecurityCatalogEntry);
   const out = new Map<string, Set<string>>();
   for (const entry of entries) {
     const bound = Array.isArray(entry.definition?.permissionSets) ? entry.definition.permissionSets : [];
     for (const setName of new Set(bound.filter((n): n is string => typeof n === 'string' && n !== ''))) {
-      const breaches = await setBreaches(catalog, setName, { position: entry }, registry);
+      const breaches = await setBreaches(catalog, setName, { position: entry }, sources);
       if (breaches.length === 0) continue;
       const held = out.get(setName) ?? new Set<string>();
       for (const breach of breaches) held.add(breach);
@@ -354,6 +387,7 @@ async function judge(
   ctx: any,
   image: Record<string, unknown>,
   logger: Logger,
+  metadataOf: MetadataOf,
 ): Promise<void> {
   const userId = idOf(image[HOLDER_FIELD]);
   if (userId === undefined) return;
@@ -371,9 +405,10 @@ async function judge(
   if (!(await isAgentAccount(engine, userId, ctx?.transaction))) return;
   let breaching: AgentAccountBreachingSet[];
   try {
+    const sources: DisabledHolderSources = { registry: engine.registry, metadata: metadataOf?.() };
     breaching = isGrant
-      ? [{ name: value, breaches: await setBreaches(catalog, value, scope, engine.registry) }].filter((s) => s.breaches.length > 0)
-      : await positionBreachingSets(catalog, value, engine.registry);
+      ? [{ name: value, breaches: await setBreaches(catalog, value, scope, sources) }].filter((s) => s.breaches.length > 0)
+      : await positionBreachingSets(catalog, value, sources);
   } catch (e) {
     logger?.warn?.(
       `[security] the security catalog could not be read, so a ${ctx.object} write for an AI service account was ` +
@@ -388,15 +423,15 @@ async function judge(
 }
 
 /** `beforeInsert`: one dispatch per row, handed the caller's row as sent. */
-async function onInsert(engine: AgentAccountGrantEngine, ctx: any, logger: Logger): Promise<void> {
+async function onInsert(engine: AgentAccountGrantEngine, ctx: any, logger: Logger, metadataOf: MetadataOf): Promise<void> {
   if (!JUDGED_OBJECTS.includes(ctx?.object) || ctx?.session?.isSystem === true) return;
   const row = ctx?.input?.data;
   if (!isPlainRecord(row)) return;
-  await judge(engine, ctx, row as Record<string, unknown>, logger);
+  await judge(engine, ctx, row as Record<string, unknown>, logger, metadataOf);
 }
 
 /** `beforeUpdate`: one dispatch per matched row, `previous` bound on both dispatch paths. */
-async function onUpdate(engine: AgentAccountGrantEngine, ctx: any, logger: Logger): Promise<void> {
+async function onUpdate(engine: AgentAccountGrantEngine, ctx: any, logger: Logger, metadataOf: MetadataOf): Promise<void> {
   if (!JUDGED_OBJECTS.includes(ctx?.object) || ctx?.session?.isSystem === true) return;
   const data = ctx?.input?.data;
   if (!isPlainRecord(data)) return;
@@ -413,7 +448,7 @@ async function onUpdate(engine: AgentAccountGrantEngine, ctx: any, logger: Logge
     const renamed = hasOwn(data, valueField) && (data as any)[valueField] !== previous[valueField];
     image[GRANT_PACKAGE_FIELD] = renamed ? (data as any)[GRANT_PACKAGE_FIELD] : previous[GRANT_PACKAGE_FIELD];
   }
-  await judge(engine, ctx, image, logger);
+  await judge(engine, ctx, image, logger, metadataOf);
 }
 
 /**
@@ -422,10 +457,15 @@ async function onUpdate(engine: AgentAccountGrantEngine, ctx: any, logger: Logge
  * Returns `false`, after saying so at `warn`, when the engine exposes no hook
  * registry (a test double): the refusal is then not in force, and the clamp
  * at evaluation still is.
+ *
+ * [#32600] `metadataOf` hands the kernel's metadata service, read at each
+ * write, so a disabled package's set or position is judged from both of the
+ * catalog's readers (module note). Without it only the registry is read.
  */
 export function registerAgentAccountGrantRefusal(
   engine: AgentAccountGrantEngine | null | undefined,
   logger?: Logger,
+  metadataOf?: MetadataOf,
 ): boolean {
   if (!engine || typeof engine.registerHook !== 'function') {
     logger?.warn?.(
@@ -436,12 +476,12 @@ export function registerAgentAccountGrantRefusal(
   }
   engine.unregisterHooksByPackage?.(AGENT_ACCOUNT_GRANT_HOOK_PACKAGE);
   const object = [...JUDGED_OBJECTS];
-  engine.registerHook('beforeInsert', (ctx: any) => onInsert(engine, ctx, logger), {
+  engine.registerHook('beforeInsert', (ctx: any) => onInsert(engine, ctx, logger, metadataOf), {
     object,
     priority: HOOK_PRIORITY,
     packageId: AGENT_ACCOUNT_GRANT_HOOK_PACKAGE,
   });
-  engine.registerHook('beforeUpdate', (ctx: any) => onUpdate(engine, ctx, logger), {
+  engine.registerHook('beforeUpdate', (ctx: any) => onUpdate(engine, ctx, logger, metadataOf), {
     object,
     priority: HOOK_PRIORITY,
     packageId: AGENT_ACCOUNT_GRANT_HOOK_PACKAGE,

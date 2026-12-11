@@ -62,7 +62,8 @@ afterEach(async () => {
   }
 });
 
-async function boot() {
+/** `kept`: items the kernel's metadata service keeps besides the two sets, never registered on the engine registry. */
+async function boot(kept: Array<Record<string, any>> = []) {
   const engine = new ObjectQL();
   engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
   await engine.init();
@@ -85,14 +86,18 @@ async function boot() {
   }
   engines.push(engine);
 
+  const listed = (type: string): any[] =>
+    [...(type === 'permission' ? [MEMBER_DEFAULT, QA_ADMIN] : []), ...kept.filter((k) => k.__type === type).map(({ __type, ...rest }) => rest)];
   const services: Record<string, unknown> = {
     manifest: { register: vi.fn() },
     objectql: engine,
     metadata: {
       // The catalog reads a set by name (ADR-0150 D3): served from the same list.
       get: async (type: string, name: string) =>
-        (type === 'position' ? null : type === 'permission' ? [MEMBER_DEFAULT, QA_ADMIN].find((s: any) => s.name === name) : engine.getSchema(name)) ?? null,
-      list: async (type: string) => (type === 'position' ? [] : [MEMBER_DEFAULT, QA_ADMIN]),
+        (type === 'position' || type === 'permission'
+          ? listed(type).find((s: any) => s.name === name)
+          : engine.getSchema(name)) ?? null,
+      list: async (type: string) => listed(type),
     },
   };
   const ctx: any = {
@@ -460,14 +465,27 @@ describe('[#32600] a disabled package\'s set or position is judged on its defini
   });
 
   it('CONTROL: the disabled package\'s set within the ceiling moves onto the account, as the enabled one does', async () => {
+    const enabled = await withHr();
+    const whileOn: any = await grant(enabled.h, 'u_person', HR_CLERK);
+    await move(enabled.h, 'sys_user_permission_set', whileOn.id, 'u_bot');
+    expect((await rows(enabled.h, 'sys_user_permission_set', { id: whileOn.id }))[0]?.user_id).toBe('u_bot');
+    const disabled = await withHr();
+    const whileOff: any = await grant(disabled.h, 'u_person', HR_CLERK);
+    disabled.registry.disablePackage(HR);
+    await move(disabled.h, 'sys_user_permission_set', whileOff.id, 'u_bot');
+    expect((await rows(disabled.h, 'sys_user_permission_set', { id: whileOff.id }))[0]?.user_id).toBe('u_bot');
+  });
+
+  it('a SERVED position binding the disabled package\'s breaching set is refused for the account on insert, naming the set; CONTROL: a person is assigned it', async () => {
     const { h, registry } = await withHr();
-    const enabled: any = await grant(h, 'u_person', HR_CLERK);
-    await move(h, 'sys_user_permission_set', enabled.id, 'u_bot');
-    expect((await rows(h, 'sys_user_permission_set', { id: enabled.id }))[0]?.user_id).toBe('u_bot');
-    const disabled: any = await grant(h, 'u_platform', HR_CLERK);
+    // A position of another (enabled) holder, binding HR's set by name.
+    registry.registerItem('position', { name: 'qa_hr_bridge', label: 'qa_hr_bridge', permissionSets: [HR_SUPER] } as any, 'name' as any, 'qa.agent-account');
     registry.disablePackage(HR);
-    await move(h, 'sys_user_permission_set', disabled.id, 'u_person');
-    expect((await rows(h, 'sys_user_permission_set', { id: disabled.id }))[0]?.user_id).toBe('u_person');
+    const env = expectAccountRefusal(await refusalOf(() => assign(h, 'u_bot', 'qa_hr_bridge')), 'position', 'qa_hr_bridge');
+    expect(env.fields[0].message).toContain(`'${HR_SUPER}' (objects.crm_lead.viewAllRecords)`);
+    expect(await rows(h, 'sys_user_position', { user_id: 'u_bot' })).toHaveLength(0);
+    await assign(h, 'u_person', 'qa_hr_bridge');
+    expect(await rows(h, 'sys_user_position', { user_id: 'u_person', position: 'qa_hr_bridge' })).toHaveLength(1);
   });
 
   it('CONTROL: a person still receives the disabled package\'s breaching set and position (nothing that exists narrows)', async () => {
@@ -479,5 +497,28 @@ describe('[#32600] a disabled package\'s set or position is judged on its defini
     await move(h, 'sys_user_position', position.id, 'u_person');
     expect((await rows(h, 'sys_user_permission_set', { id: set.id }))[0]?.user_id).toBe('u_person');
     expect((await rows(h, 'sys_user_position', { id: position.id }))[0]?.user_id).toBe('u_person');
+  });
+
+  it('a disabled package\'s set and position are judged on a move onto the account wherever the catalog keeps them; CONTROL: judged the same while enabled', async () => {
+    const KEPT_SET = 'hr_kept_super';
+    const KEPT_POSITION = 'hr_kept_chief';
+    const kept = [
+      { __type: 'permission', name: KEPT_SET, label: KEPT_SET, objects: { crm_lead: { allowRead: true, viewAllRecords: true } }, _packageId: HR },
+      { __type: 'position', name: KEPT_POSITION, label: KEPT_POSITION, permissionSets: [KEPT_SET], _packageId: HR },
+    ];
+    for (const disable of [false, true]) {
+      const h = await boot(kept);
+      const registry = (h.engine as any).registry;
+      registry.installPackage({ id: HR, name: HR, version: '1.0.0', type: 'app', namespace: 'hr' } as never, 'code');
+      const set: any = await grant(h, 'u_person', KEPT_SET);
+      const position: any = await assign(h, 'u_person', KEPT_POSITION);
+      if (disable) registry.disablePackage(HR);
+      const onSet = expectAccountRefusal(await refusalOf(() => move(h, 'sys_user_permission_set', set.id, 'u_bot')), 'permission_set', KEPT_SET);
+      expect(onSet.fields[0].message).toContain('objects.crm_lead.viewAllRecords');
+      const onPosition = expectAccountRefusal(await refusalOf(() => move(h, 'sys_user_position', position.id, 'u_bot')), 'position', KEPT_POSITION);
+      expect(onPosition.fields[0].message).toContain(`'${KEPT_SET}' (objects.crm_lead.viewAllRecords)`);
+      expect((await rows(h, 'sys_user_permission_set', { id: set.id }))[0]?.user_id).toBe('u_person');
+      expect((await rows(h, 'sys_user_position', { id: position.id }))[0]?.user_id).toBe('u_person');
+    }
   });
 });
