@@ -945,7 +945,16 @@ export class EmailServicePlugin implements Plugin {
               if (provider === 'smtp') {
                 const smtp = smtpOptionsFromMailSettings(merged);
                 if (!smtp.host) {
-                  return { ok: false, severity: 'error', message: refusals.smtpHostRequired };
+                  // `smtp` may be nobody's choice: the manifest's default
+                  // answers for a provider no one picked, and the page then
+                  // shows an empty Provider select. Asking for a host there
+                  // skips the step the admin actually owes (#40302).
+                  const chosen = await mailProviderChosen(overrides, settings, actionCtx);
+                  return {
+                    ok: false,
+                    severity: 'error',
+                    message: chosen ? refusals.smtpHostRequired : refusals.providerRequired,
+                  };
                 }
                 try {
                   tempSmtp = this.buildSmtpTransport(smtp, ctx.logger);
@@ -1028,14 +1037,18 @@ export class EmailServicePlugin implements Plugin {
                 // ALWAYS inline, never the queue (#5160). The operator pressed
                 // a button and is waiting for the SMTP server's own answer;
                 // "queued" would be the same non-answer #5087 removed here.
+                // The mail itself is in the caller's language too, and named
+                // with the name it goes out under (#40302): an English,
+                // vendor-named message reads as a misconfiguration.
+                const brand = this.testSenderName(merged);
                 const result = await target.sendInline({
                   to,
                   from: merged.from_email ? {
                     address: String(merged.from_email),
-                    name: this.testSenderName(merged),
+                    name: brand,
                   } : undefined,
-                  subject: 'ObjectStack mail test',
-                  text: 'This is a test email from the ObjectStack settings page.',
+                  subject: refusals.testMailSubject(brand),
+                  text: refusals.testMailText(brand),
                 });
                 if (result.status === 'failed') {
                   // Carry the transport's own words (SMTP reply codes,
@@ -1755,6 +1768,33 @@ export class EmailServicePlugin implements Plugin {
         + 'previous transport is kept and NO mail is delivered through it. Cause: ' + (err?.message ?? err),
       );
     }
+  }
+}
+
+/**
+ * Whether a mail provider was CHOSEN for a `mail/test` run: named on the form
+ * the page posted, or resolved from anywhere but the manifest default (saved
+ * for the organization or deployment, or set by the environment). A namespace
+ * that cannot be read, or a resolution with no source, counts as chosen, so the answer is then the host refusal
+ * it always was (#40302).
+ */
+async function mailProviderChosen(
+  overrides: Record<string, unknown>,
+  settings: Pick<MailSettingsSurface, 'getNamespace'>,
+  actionCtx: unknown,
+): Promise<boolean> {
+  const typed = overrides.provider;
+  if (typeof typed === 'string' && typed.trim()) return true;
+  try {
+    const payload = await settings.getNamespace(
+      'mail',
+      actionCtx && typeof actionCtx === 'object' ? (actionCtx as Record<string, unknown>) : undefined,
+    );
+    const source = payload.values.provider?.source;
+    // Only a resolution that SAYS it is the default is nobody's choice.
+    return source !== 'default';
+  } catch {
+    return true;
   }
 }
 
