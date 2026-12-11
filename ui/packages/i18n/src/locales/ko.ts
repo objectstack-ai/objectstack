@@ -3342,6 +3342,7 @@ const ko = {
     },
     register: {
       title: "계정 만들기",
+      byInvitationTitle: '초대를 받아야 가입할 수 있습니다',
       description: "정보를 입력하여 시작하세요",
       invitationTitle: "계정을 만들고 참여하기",
       invitationDescription: "초대를 받은 이메일 주소로 가입하세요. 초대는 해당 주소로만 수락할 수 있습니다.",
@@ -3619,6 +3620,8 @@ const ko = {
       upload: "업로드",
       replace: "변경",
       remove: "제거",
+      updated: '사진이 업데이트되었습니다.',
+      removed: '사진이 삭제되었습니다.',
     },
     info: {
       title: "개인 정보",

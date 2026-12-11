@@ -3466,6 +3466,7 @@ const zhHant = {
     },
     register: {
       title: '建立賬戶',
+      byInvitationTitle: '僅限受邀註冊',
       description: '建立賬號，開始搭建。',
       invitationTitle: '註冊賬號並加入',
       invitationDescription: '請使用收到邀請的郵箱註冊，邀請只能由該郵箱接受。',
@@ -3757,6 +3758,8 @@ const zhHant = {
       upload: '上傳',
       replace: '更換',
       remove: '移除',
+      updated: '頭像已更新。',
+      removed: '頭像已移除。',
     },
     info: {
       title: '個人資訊',

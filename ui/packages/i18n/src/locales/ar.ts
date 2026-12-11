@@ -3657,6 +3657,7 @@ const ar = {
     },
     register: {
       title: "إنشاء حساب",
+      byInvitationTitle: 'التسجيل بالدعوة فقط',
       description: "أدخل معلوماتك للبدء",
       invitationTitle: "أنشئ حسابًا للانضمام",
       invitationDescription: "سجّل بالبريد الإلكتروني الذي أُرسلت إليه الدعوة، فلا يمكن قبولها إلا بهذا العنوان.",
@@ -3934,6 +3935,8 @@ const ar = {
       upload: "رفع",
       replace: "استبدال",
       remove: "إزالة",
+      updated: 'تم تحديث الصورة.',
+      removed: 'تمت إزالة الصورة.',
     },
     info: {
       title: "المعلومات الشخصية",

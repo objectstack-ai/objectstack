@@ -3466,6 +3466,7 @@ const zh = {
     },
     register: {
       title: '创建账户',
+      byInvitationTitle: '仅限受邀注册',
       description: '创建账号，开始搭建。',
       invitationTitle: '注册账号并加入',
       invitationDescription: '请使用收到邀请的邮箱注册，邀请只能由该邮箱接受。',
@@ -3757,6 +3758,8 @@ const zh = {
       upload: '上传',
       replace: '更换',
       remove: '移除',
+      updated: '头像已更新。',
+      removed: '头像已移除。',
     },
     info: {
       title: '个人信息',
