@@ -3633,18 +3633,26 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     ? hostOnSearchChange
     : setSearchTerm;
 
+  // objectstack#36897 — a column the host draws (`hostCells`, by column
+  // field) takes the host's cell in place of its own. One rule for the table
+  // and the phone card face (objectstack#40579).
+  const hostCellOf = (key: unknown) =>
+    hostCells && typeof key === 'string' && Object.prototype.hasOwnProperty.call(hostCells, key)
+      ? hostCells[key]
+      : undefined;
+  const withHostCells = <C extends { accessorKey?: unknown }>(cols: C[]): C[] =>
+    hostCells
+      ? cols.map((c) => {
+          const draw = hostCellOf(c?.accessorKey);
+          return draw ? { ...c, cell: (value: any, row: any) => draw(value, row) } : c;
+        })
+      : cols;
+
   // objectui#13330 — the host's node beside each row's title (`rowAdornment`):
   // in the declared name field's column when one is shown, else the first
   // shown column. After the cell's own content, never in place of it.
   // objectstack#36897 — the host's own cells (`hostCells`), by column field.
-  const hostCelledColumns = hostCells
-    ? (orderedColumns as any[]).map((c) => {
-        const draw = typeof c?.accessorKey === 'string' && Object.prototype.hasOwnProperty.call(hostCells, c.accessorKey)
-          ? hostCells[c.accessorKey]
-          : undefined;
-        return draw ? { ...c, cell: (value: any, row: any) => draw(value, row) } : c;
-      })
-    : orderedColumns;
+  const hostCelledColumns = withHostCells(orderedColumns as any[]);
   const tableColumns = (() => {
     if (!rowAdornment) return hostCelledColumns;
     const declaredTitle = declaredNameField(objectSchema);
@@ -4466,7 +4474,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // `gridContent`), which draws each group's band followed by its rows as
   // these same cards rather than keeping the desktop table.
   const buildMobileCardRenderer = () => {
-    const displayColumns = generateColumns().filter((c) => c.accessorKey !== '_actions');
+    // objectstack#40579 — the card draws a host's cells as the table does, so
+    // a metadata list's label cells read the same on a phone.
+    const displayColumns = withHostCells(generateColumns().filter((c) => c.accessorKey !== '_actions'));
 
     // Build a lookup of column metadata for smart rendering
     const colMap = new Map<string, ObjectGridColumnDraft>();
@@ -4767,7 +4777,11 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           <div className={cn('min-w-0 flex-1', followsHighlights && '@container')}>
             {titleKey !== undefined && (
               <div data-testid="grid-card-title" className="truncate text-sm font-semibold">
-                {isMaskedCardColumn(titleKey)
+                {titleCol && hostCellOf(titleKey)
+                  // objectstack#40579 — a title column the host draws is drawn
+                  // through the host's cell, as its table cell is.
+                  ? titleCol.cell?.(row[titleKey], row)
+                  : isMaskedCardColumn(titleKey)
                   ? (titleCol
                       ? titleCol.cell?.(row[titleKey], row)
                       // A masked name field no column shows has no `cell`

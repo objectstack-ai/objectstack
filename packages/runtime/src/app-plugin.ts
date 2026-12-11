@@ -2681,9 +2681,13 @@ export class AppPlugin implements Plugin {
                 for (const n of fresh) knownObjects.add(n);
                 if (fresh.length === 0) return;
 
-                const seeds = (Array.isArray(meta?.data) ? meta.data : []).filter(
-                    (d: any) => d?.object && fresh.includes(d.object) && Array.isArray(d.records),
+                // Every dataset of the reparsed artifact, as the boot reads its
+                // bundle — the judge below reads these. Only the new objects'
+                // sets load.
+                const artifactSeeds = (Array.isArray(meta?.data) ? meta.data : []).filter(
+                    (d: any) => d?.object && Array.isArray(d.records),
                 );
+                const seeds = artifactSeeds.filter((d: any) => fresh.includes(d.object));
                 if (seeds.length === 0) return;
 
                 const metadata = ctx.getService('metadata') as IMetadataService | undefined;
@@ -2698,8 +2702,12 @@ export class AppPlugin implements Plugin {
                 // `i18n` is an envelope key that does not travel in it.
                 // [#39021] The host's `OS_SEED_LOCALE` first, as at boot, so a
                 // new object's rows speak the language the boot seed chose.
+                // [#40731] Judged against the whole artifact, as the boot judges
+                // its whole bundle: a new object whose only set is a fallback
+                // set that does not list the tag loads as that fallback when
+                // another dataset names the tag, exactly as a fresh boot does.
                 const bootSeedLocale = resolveBootSeedLocale(this.resolveSeedLocale());
-                const localeCheck = checkBootSeedLocale(bootSeedLocale, seeds);
+                const localeCheck = checkBootSeedLocale(bootSeedLocale, artifactSeeds);
                 if (localeCheck.kind === 'refuse') {
                     ctx.logger.warn(`[Seeder] hot-reload seed for ${fresh.join(', ')} skipped — ${localeCheck.message}`);
                     return;

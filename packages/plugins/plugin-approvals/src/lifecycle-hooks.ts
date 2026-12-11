@@ -875,6 +875,28 @@ async function narrowToMatchedRecords(
 }
 
 /**
+ * [#38841] The id a by-id write names, in the writer's spelling AND the
+ * stored row's.
+ *
+ * The engine's by-id update reads the row it is about to write before the
+ * before-phase hooks, and binds it as `previous` (it refuses a missing row
+ * first, so a by-id `beforeUpdate` always has one). A driver can match that
+ * row more loosely than the request table's `record_id` text match: a numeric
+ * key asked as `"07"`, or a case-insensitive collation. Looked up by the
+ * writer's spelling alone, such a write reaches a held row the lookup says is
+ * free. So the stored row's id is asked too, beside the writer's: a request
+ * filed under either spelling holds the write, and none is dropped.
+ * Anything but a single scalar id is left as {@link asIdList} reads it.
+ */
+function byIdAsStored(ctx: any): Array<string | number> | null {
+  const asked = asIdList(ctx?.input?.id);
+  if (!asked || asked.length !== 1) return asked;
+  const stored = (ctx?.previous as Record<string, unknown> | undefined)?.id;
+  if ((typeof stored !== 'string' && typeof stored !== 'number') || stored === '') return asked;
+  return String(stored) === String(asked[0]) ? asked : [asked[0], stored];
+}
+
+/**
  * The pending requests gating the rows THIS write would touch.
  *
  * Four shapes, cheapest first:
@@ -892,7 +914,7 @@ async function gatingRequests(
   ctx: any,
   objectName: string,
 ): Promise<any[]> {
-  const byId = asIdList(ctx?.input?.id);
+  const byId = byIdAsStored(ctx);
   if (byId) {
     const pending = await pendingRequestsForRecords(engine, objectName, byId);
     return withPassage(pending, await passageRequestsFor(engine, objectName, byId));

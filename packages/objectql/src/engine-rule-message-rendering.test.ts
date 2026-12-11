@@ -20,7 +20,9 @@ const SLOT = Symbol.for('objectstack.objectql.securityServiceSource');
 const MESSAGE = 'Total {{ record.total_price | currency }} · note {{ record.note }} · code {{ record.code }} '
   + '· key {{ record.api_key }} · hash {{ record.hash }}';
 
-const body = (message = MESSAGE) => ({
+type Rule = Record<string, unknown>;
+
+const body = (message = MESSAGE, validations?: Rule[]) => ({
   name: OBJ,
   label: 'Order',
   fields: {
@@ -31,7 +33,7 @@ const body = (message = MESSAGE) => ({
     hash: { type: 'text', label: 'Hash', internal: true },
     status: { type: 'text', label: 'Status' },
   },
-  validations: [{
+  validations: validations ?? [{
     type: 'script',
     name: 'too_low',
     message,
@@ -47,11 +49,12 @@ function makeDriver() {
     async connect() { /* noop */ },
     async disconnect() { /* noop */ },
     async initObjects() { /* noop */ },
-    async find() { return [...rows.values()]; },
+    async find() { finds += 1; return [...rows.values()]; },
     async findOne(_o: string, options?: any) { return rows.get(String(options?.where?.id)) ?? null; },
     async count() { return rows.size; },
     async create(_o: string, data: any) { rows.set(String(data.id), data); return data; },
     async update(_o: string, id: any, data: any) { const next = { ...(rows.get(String(id)) ?? {}), ...data }; rows.set(String(id), next); return next; },
+    async updateMany(_o: string, _q: any, data: any) { for (const [id, row] of rows) rows.set(id, { ...row, ...data }); return rows.size; },
     async delete() { return false; },
   } as any;
 }
@@ -63,13 +66,15 @@ type Security = {
 
 let engine: ObjectQL;
 let warns: string[] = [];
+let finds = 0;
 
 const ALL_FIELDS = ['total_price', 'note', 'code', 'api_key', 'hash', 'status'];
 /** A service that lets the reader read every field, unmasked. */
 const OPEN: Security = { getReadableFields: async () => ALL_FIELDS, getQueryableFields: async () => ALL_FIELDS };
 
-async function boot(security?: Security | (() => never), message?: string) {
+async function boot(security?: Security | (() => never), message?: string, validations?: Rule[]) {
   warns = [];
+  finds = 0;
   engine = new ObjectQL({
     logger: {
       debug() { /* noop */ }, info() { /* noop */ }, error() { /* noop */ },
@@ -78,7 +83,7 @@ async function boot(security?: Security | (() => never), message?: string) {
   } as any);
   engine.registerDriver(makeDriver(), true);
   await engine.init();
-  engine.registry.registerObject(body(message) as any, 'com.objectstack.test.rule-message');
+  engine.registry.registerObject(body(message, validations) as any, 'com.objectstack.test.rule-message');
   if (security !== undefined) {
     (engine as any)[SLOT] = typeof security === 'function' ? security : () => security;
   }
@@ -253,5 +258,48 @@ describe('the currency and the paths (#37909)', () => {
     const result: any = await engine.validate(OBJ, { ...ROW }, ctx());
     const messages = JSON.stringify(result);
     expect(messages).toContain('Total $42.00 is too low.');
+  });
+});
+
+describe('a predicate (multi-row) update fills the holes from each matched row (#38788)', () => {
+  // A `format` rule needs no stored row to judge, so nothing but the message
+  // asks for one: the object below has no rule that reads the prior state.
+  const FORMAT_ONLY: Rule[] = [{
+    type: 'format',
+    name: 'code_shape',
+    field: 'note',
+    regex: '^[a-z]+$',
+    message: 'Note {{ record.note }} on {{ record.status }} was {{ previous.note }}.',
+  }];
+  const PLAIN: Rule[] = [{ ...FORMAT_ONLY[0], message: 'Note must be lower case letters.' }];
+  const where = { where: { status: 'open' }, multi: true };
+
+  it('⭐ LIT — CONTROL: a by-id update fills `record` over an unwritten field and `previous` from the stored row', async () => {
+    await boot(OPEN, undefined, FORMAT_ONLY);
+    await engine.insert(OBJ, { ...ROW }, ctx());
+    expect(await refused(() => engine.update(OBJ, { note: 'Bad1' }, { where: { id: 'o1' }, ...ctx() } as any)))
+      .toBe('Note Bad1 on open was rush.');
+  });
+
+  it('⭐ LIT — a predicate update fills the same holes from the matched row, and names it', async () => {
+    await boot(OPEN, undefined, FORMAT_ONLY);
+    await engine.insert(OBJ, { ...ROW }, ctx());
+    expect(await refused(() => engine.update(OBJ, { note: 'Bad1' }, { ...where, ...ctx() } as any)))
+      .toBe('Note Bad1 on open was rush. (record o1)');
+  });
+
+  it('⭐ LIT — a predicate update that matches no row is still refused, its stored-row holes empty', async () => {
+    await boot(OPEN, undefined, FORMAT_ONLY);
+    expect(await refused(() => engine.update(OBJ, { note: 'Bad1' }, { ...where, ...ctx() } as any)))
+      .toBe('Note Bad1 on  was .');
+  });
+
+  it('⭐ LIT — CONTROL: a message with no hole reads no stored row on a predicate update', async () => {
+    await boot(OPEN, undefined, PLAIN);
+    await engine.insert(OBJ, { ...ROW }, ctx());
+    const before = finds;
+    expect(await refused(() => engine.update(OBJ, { note: 'Bad1' }, { ...where, ...ctx() } as any)))
+      .toBe('Note must be lower case letters.');
+    expect(finds).toBe(before);
   });
 });

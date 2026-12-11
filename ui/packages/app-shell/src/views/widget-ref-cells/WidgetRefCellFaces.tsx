@@ -9,8 +9,8 @@
 /**
  * The console's faces for the widget-hinted reference keys of
  * `@object-ui/fields` (objectui#12613). A textual field declaring
- * `widget: 'object-ref'`, `widget: 'recipient-picker'` or `widget: 'queue-ref'`
- * resolves to that key (`resolveCellRendererType`), and these name what the
+ * `widget: 'object-ref'`, `widget: 'recipient-picker'`, `widget: 'queue-ref'` or
+ * `widget: 'sharing-rule-ref'` resolves to that key (`resolveCellRendererType`), and these name what the
  * stored value references instead of printing the api name — the Sharing Rules
  * list read `crm_account` and `sales_manager` where the edit form reads
  * "Account" and "Sales Manager".
@@ -33,7 +33,7 @@ import { isEmptyValue } from '@object-ui/core';
 import { useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
 import { ShieldAlert } from 'lucide-react';
 import { servedObjectLabel } from '../../hooks/servedObjectLabel.js';
-import { useObjectRefLabel, useRecipientLabel } from './refLabelDirectory.js';
+import { useObjectRefLabel, useRecipientLabel, useSharingRuleLabel } from './refLabelDirectory.js';
 import { useRecipientObjectDenied } from './recipientObjectAccess.js';
 
 /**
@@ -139,6 +139,44 @@ export function QueueRefCellFace({ value, field }: CellRendererProps) {
     );
   }
   if (ref.state === 'unresolved') return <Unresolved text={String(safe)} />;
+  return <TextCellRenderer value={value} field={field} />;
+}
+
+/**
+ * `sharing-rule-ref`: the label of the sharing rule a grant's `source_id`
+ * names (objectstack#39706): a package's declared rule (stored by name) or the
+ * organization's own `sys_sharing_rule` row (stored by id). Its tooltip keeps
+ * the stored value one hover away, as the queue face's does.
+ *
+ * A rule neither list holds was deleted: the face says so in words, muted,
+ * with the stored value as its tooltip, never the bare id. A row that is not a
+ * rule grant, a read that failed, or a list still loading draws the stored
+ * text as the text cell does.
+ */
+export function SharingRuleRefCellFace({ value, field, dependentValues }: CellRendererProps) {
+  const ref = useSharingRuleLabel(value, dependentValues);
+  const { t } = useObjectTranslation();
+  const safe = coerceToSafeValue(value);
+  if (isEmptyValue(safe)) return <EmptyValue />;
+  const stored = String(safe);
+  if (ref.state === 'resolved') {
+    return (
+      <span className="block max-w-full truncate" title={ref.label !== stored ? `${ref.label} (${stored})` : stored}>
+        {ref.label}
+      </span>
+    );
+  }
+  if (ref.state === 'unresolved') {
+    return (
+      <span
+        className="block max-w-full truncate italic text-muted-foreground"
+        title={t('sharingRuleRef.deletedHint', { value: stored })}
+        data-slot="sharing-rule-deleted"
+      >
+        {t('sharingRuleRef.deleted')}
+      </span>
+    );
+  }
   return <TextCellRenderer value={value} field={field} />;
 }
 

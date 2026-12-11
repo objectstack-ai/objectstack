@@ -156,6 +156,14 @@ export interface AuthContextValue {
   hasLocalPassword: () => Promise<boolean>;
   /** Fetch the public auth configuration (providers, features) */
   getAuthConfig: () => Promise<AuthPublicConfig>;
+  /**
+   * Re-read the public auth configuration after a change that can move it,
+   * such as a saved settings namespace (objectstack#39255). Resolves once the
+   * new answer is in; `getAuthConfig` then gets a new identity, so every effect
+   * keyed on it (the console's `features` scope among them) reads the new
+   * answer without a reload. Optional so a hand-built context stays valid.
+   */
+  refreshAuthConfig?: () => Promise<AuthPublicConfig>;
   /** Initiate sign-in with a third-party provider (Google, GitHub, OIDC, etc.) */
   signInWithProvider: (providerId: string, options?: SignInWithProviderOptions) => Promise<void>;
 
