@@ -64,7 +64,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "ID da origem",
+        label: "Concedido via",
         help: "Nome da regra / ID da equipe quando source != manual"
       },
       granted_by: {
