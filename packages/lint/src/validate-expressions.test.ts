@@ -1421,7 +1421,7 @@ describe('validateStackExpressions (ADR-0032 build-time)', () => {
       }
       const formula = found.filter(i => !/validation/.test(i.where));
       expect(formula).toHaveLength(1);
-      expect(formula[0]!.message).toContain('this faults at runtime, so the field silently evaluates to null');
+      expect(formula[0]!.message).toContain('a formula field silently evaluates to null, and a display condition');
     });
 
     // [#30494] An advisory (`warning` / `info`) validation rule fails open: a
@@ -1454,7 +1454,7 @@ describe('validateStackExpressions (ADR-0032 build-time)', () => {
       }
       const formula = found.filter(i => !/validation/.test(i.where));
       expect(formula).toHaveLength(1);
-      expect(formula[0]!.message).toContain('this faults at runtime, so the field silently evaluates to null');
+      expect(formula[0]!.message).toContain('a formula field silently evaluates to null, and a display condition');
     });
 
     // [#29959] `seedRunVariables` seeds the flow's declared variables before it
@@ -4704,6 +4704,11 @@ describe('validateStackExpressions — reads only keys the spec declares (meta-t
       // to the formula package. Their keys are Array / Map methods, never
       // metadata keys; the reference is read off the tabled `def` receiver.
       'ownLists', 'leaves', 'listLeaves',
+      // [#39598 N1] The inert-node date grade: the messages of the shared
+      // validator's date-family findings (a Set, whose one "key" is
+      // `Set.prototype.has`), never metadata keys; the condition is read off
+      // the tabled `cfg` receiver.
+      'dateVerdicts',
     ]);
     expect(receivers.filter((r) => !tabled.has(r) && !PLUMBING.has(r))).toEqual([]);
   });

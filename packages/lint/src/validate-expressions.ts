@@ -608,6 +608,9 @@ function isAlwaysValuedSummary(def: AnyRec): boolean {
  */
 const FLOW_ENGINE_BOUND_NAMES: ReadonlySet<string> = new Set(['record', 'previous', 'vars', 'current_user']);
 
+/** [#39598 N1] The date verdicts graded apart on an inert node condition (see `gradeInertDateVerdicts`). */
+const INERT_DATE_VERDICT_RE = /^date-(?:arithmetic|number-ordering|text-arithmetic|text-call)(?:-|$)/;
+
 /**
  * [#29959, #30025] What one flow's bare condition names can hold instead of
  * the trigger record's field, read once per flow and handed to every flow
@@ -1696,8 +1699,10 @@ function isFlattenedNearMissFor(diagnostic: string, roots: readonly string[]): b
  * declares none, it stays the advisory warning. An advisory rule is graded
  * `error` too: the twin refuses it, and a rule that can never be evaluated
  * never gives its advisory — the message says so instead of a refused write.
- * The date verdicts (`date-arithmetic`, `date-text-arithmetic`) are an error
- * at every site; in a flow condition the same outcome picks their sentence:
+ * The date verdicts (`date-arithmetic`, `date-number-ordering`,
+ * `date-text-arithmetic`, `date-text-call`) are an error at every site but an
+ * inert node condition, where they take the warning above (#39598, the walk's
+ * `gradeInertDateVerdicts`); in a flow condition the same outcome picks their sentence:
  * `-run-fails` under `run-fails`, `-run-may-fail` anywhere else (#30016); on
  * a `fail-closed` site it is `-fail-closed`, the refused write (#30250).
  */
@@ -2656,7 +2661,10 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // is the date-against-text ordering that used to be served as
   // `type-mismatch-run-may-fail`. No other code is: the date verdicts'
   // `-run-may-fail` arm is an error whatever the outcome, so a sweep of
-  // another object does not soften it and there is nothing to explain.
+  // another object does not soften it and there is nothing to explain. (On a
+  // non-start node's inert `config.condition` it is graded a warning,
+  // #39598, and not counted here: nothing runs that key, so no run's note is
+  // owed for it.)
   let runMayFailServed = 0;
   // [#22019] See {@link StackExpressionOptions.runtimeWriteType}: on an object
   // write only the passes over the object's own body judge: the field-formula
@@ -3661,6 +3669,37 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       }
       return { refused: false };
     };
+    /**
+     * [#39598 N1] A non-start node's `config.condition` is inert
+     * (`flow-inert-node-condition`): no executor reads it, so nothing runs it
+     * and nothing fails on it. The date verdicts (`date-arithmetic*`,
+     * `date-number-ordering*`, `date-text-arithmetic*`, `date-text-call*`)
+     * are errors at every flow site that declares no outcome, so on that key
+     * `due_date > 5` failed the build over a predicate nothing evaluates. They
+     * take the grade the `type-mismatch` verdict takes there (the ledger's
+     * "the same warning" row): a warning, for the whole family at once. Asked
+     * of the validator by code under the hint `check` hands it, then matched
+     * to the findings `check` pushed from `from` on by their message.
+     */
+    const gradeInertDateVerdicts = (from: number, raw: unknown): void => {
+      if (!objectName || validatorRunByCaller || issues.length === from) return;
+      const multiValueFields = multiValueFieldIndex.get(objectName);
+      const res = validateExpression('predicate', raw as string | { dialect?: string; source?: string }, {
+        objectName,
+        fields: withAttachedBlocks(fieldIndex.get(objectName), undefined),
+        fieldTypes: fieldTypeIndex.get(objectName),
+        scope: 'flattened',
+        ...(multiValueFields ? { multiValueFields } : {}),
+        flowVariables: flowBare.variables,
+        ...(flowBare.unproven ? { bareNamesUnproven: true } : {}),
+        ...(flowBare.timeRelativeSweep ? { timeRelativeSweep: true } : {}),
+      });
+      const dateVerdicts = new Set(res.errors.filter((e) => INERT_DATE_VERDICT_RE.test(e.code)).map((e) => e.message));
+      for (let i = from; i < issues.length; i++) {
+        const issue = issues[i];
+        if (issue.severity === 'error' && dateVerdicts.has(issue.message)) issues[i] = { ...issue, severity: 'warning' };
+      }
+    };
 
     // [#28054] The flow's OWN text slots — `successMessage` / `errorMessage`,
     // which the engine renders at the run's terminal exit — judged by the same
@@ -3707,6 +3746,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
             nodeCondWhere, cfg.condition, objectName, undefined, undefined, undefined, undefined, undefined,
             isTriggerGate ? flowFaultOutcome : undefined, flowBare,
           );
+          if (!isTriggerGate) gradeInertDateVerdicts(from, cfg.condition);
           warnShadowedFieldReads(nodeCondWhere, cfg.condition);
           refuseUnboundRoots(nodeCondWhere, cfg.condition, from, 'predicate');
           // [#29026] The start node's is the trigger gate; on any other node

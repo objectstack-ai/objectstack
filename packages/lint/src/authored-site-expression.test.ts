@@ -519,6 +519,13 @@ const FLOW_CALLS: Record<string, FlowClassified> = {
     kind: 'validator',
     why: "the slot's envelope: the tool parses the same schema first and never asks the gate about a refused one",
   },
+  // [#39598 N1] Grades the shared validator's date findings on a non-start
+  // node's inert `config.condition`, a slot the entry is never asked about
+  // (its probe is the start gate, a `decision` branch and an edge).
+  gradeInertDateVerdicts: {
+    kind: 'plumbing',
+    why: "regrades the shared validator's date findings to a warning on an inert node condition, which no executor reads",
+  },
   predicateSlotRefusal: {
     kind: 'validator',
     why: "a declared predicate slot's shape: the tool is handed a string, which that check admits",

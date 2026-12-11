@@ -29,7 +29,10 @@ export const entry: SemanticMigration = {
     + '(ADR-0032 section 1c): the flow stops there and the work it exists to do is not done. The authoring type '
     + 'check matched the fault and dropped it, so the condition passed os validate and the publish door in every '
     + 'spelling. It now refuses it under date-number-ordering-run-fails on a record-triggered flow or a sweep of the '
-    + 'typed object and date-number-ordering-run-may-fail elsewhere, as date arithmetic is refused. There is no '
+    + 'typed object and date-number-ordering-run-may-fail elsewhere, as date arithmetic is refused; a bare name in a '
+    + 'flow whose run can bind names no reader sees (a script, connector_action, wait, subflow or map node, or a '
+    + 'screen with no input contract) takes date-number-ordering-run-may-fail on a record-triggered flow too, while '
+    + 'its record.FIELD read keeps run-fails. There is no '
     + 'mechanical rewrite: whether the author meant a span in days or a shifted date is a judgement about the '
     + 'condition. ADR-0032 / ADR-0087.',
   acceptanceCriteria:
