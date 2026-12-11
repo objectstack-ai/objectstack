@@ -265,9 +265,6 @@ export function isLiveSession(row: Record<string, any>, now: number): boolean {
   return true;
 }
 
-/** The engine slice every walk below reads through. */
-type ReadingEngine = ForcedResetRevocationEngine & { find(object: string, query?: unknown, opts?: unknown): Promise<unknown> };
-
 /**
  * Read every row of `object` that `where` selects, a page at a time, and hand
  * each row to `visit` once. Returns `false` when a read did not finish, so a
@@ -283,7 +280,7 @@ type ReadingEngine = ForcedResetRevocationEngine & { find(object: string, query?
  * caller claims a completeness it did not reach.
  */
 async function walkByKey(
-  engine: ReadingEngine,
+  engine: ForcedResetRevocationEngine & { find(object: string, query?: unknown, opts?: unknown): Promise<unknown> },
   object: string,
   where: Record<string, unknown>,
   fields: string[],
@@ -347,7 +344,7 @@ export interface EndedSessions {
  * `expires_at: { $gt: … }` predicate would narrow away.
  */
 export async function endSessionsActingFor(
-  engine: ReadingEngine,
+  engine: ForcedResetRevocationEngine & { find(object: string, query?: unknown, opts?: unknown): Promise<unknown> },
   userId: string,
   opts: {
     pageSize?: number;
@@ -410,7 +407,7 @@ interface ArmPass {
  * live).
  */
 async function revokeApiKeys(
-  engine: ReadingEngine,
+  engine: ForcedResetRevocationEngine & { find(object: string, query?: unknown, opts?: unknown): Promise<unknown> },
   userId: string,
   pageSize: number,
   reason: ForcedRevocationReason,
@@ -441,7 +438,7 @@ async function revokeApiKeys(
  * Delete every `sys_account` row of `userId` other than its password, walked
  * by key ({@link walkByKey}). The password row is never touched.
  */
-async function unlinkSignInAccounts(engine: ReadingEngine, userId: string, pageSize: number, endedIds: Set<string>): Promise<ArmPass> {
+async function unlinkSignInAccounts(engine: ForcedResetRevocationEngine & { find(object: string, query?: unknown, opts?: unknown): Promise<unknown> }, userId: string, pageSize: number, endedIds: Set<string>): Promise<ArmPass> {
   const pass: ArmPass = { ended: 0, failed: 0, read: true };
   pass.read = await walkByKey(
     engine,
@@ -535,7 +532,7 @@ export async function revokeSessionsAndApiKeys(
   }
   const pageSize = Math.max(1, opts.maxRowScan ?? DEFAULT_PAGE_SIZE);
   const now = Date.now();
-  const reading = engine as ReadingEngine;
+  const reading = engine as Parameters<typeof endSessionsActingFor>[0];
   const grants = resetOAuthGrantStore(engine, opts.oauthFallback);
   let incomplete = false;
   let failed = 0;
