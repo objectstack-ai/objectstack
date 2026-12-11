@@ -23,7 +23,7 @@ import {
   chartMeasureKey,
   chartConfigPresentation,
 } from '@object-ui/core';
-import { cn, Card, CardHeader, CardTitle, CardContent, Button, getLazyIcon, Empty, EmptyTitle, EmptyDescription, ChartSkeleton, Skeleton } from '@object-ui/components';
+import { cn, Card, CardHeader, CardTitle, CardContent, Button, getLazyIcon, Empty, EmptyTitle, EmptyDescription, ChartSkeleton, GridSkeleton, Skeleton } from '@object-ui/components';
 import { forwardRef, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, Fragment } from 'react';
 import type { HTMLAttributes } from 'react';
 import { Lock, RefreshCw } from 'lucide-react';
@@ -47,6 +47,7 @@ import { isObjectProvider, deriveStaticTableColumns, composeSeriesLabel } from '
 import { classifyWidgetType, METRIC_LIKE_TYPES, DASHBOARD_NODE_TYPES, toDashboardNodeType, resolveWidgetType, isSlotComponentEntry, unsupportedWidgetSchema, entryComponent, withoutRetiredSubCaption, type DashboardWidgetSlotEntry } from './widgetDispatch';
 import { LEGACY_RETIRED_WIDGET_SCHEMA, isLegacyRetiredWidget, isRetiredEnvelopeNode } from './legacyRetiredWidget';
 import { DatasetWidget } from './DatasetWidget';
+import { METRIC_TILE_CONTAINER_CLASS, METRIC_TILE_TITLE_CLASS } from './metricTile';
 import type { DashboardChartRenderSchema } from './chartRenderHandoff';
 import { useDashboardAutoRefresh, type DashboardAutoRefresh } from './useDashboardAutoRefresh';
 import { DashboardFilterBar } from './DashboardFilterBar';
@@ -1261,7 +1262,17 @@ const DashboardRendererInner = forwardRef<HTMLDivElement, DashboardRendererProps
                     <div className={cn("h-full w-full", datasetMetric ? "p-3 sm:p-4" : "p-3 sm:p-4 md:p-6", designMode && "pointer-events-none")}>
                         {holdForFieldFacts
                           ? <div className="h-full w-full" aria-busy="true" data-testid="dashboard-widget-filter-pending">
-                              <ChartSkeleton className="h-full" />
+                              {/* The face the widget's own loading state draws, so the
+                                  tile keeps its size when the query goes out: a metric
+                                  keeps its title over a value-sized block. */}
+                              {datasetMetric ? (
+                                <div className={cn('flex h-full w-full min-w-0 flex-col gap-1 p-2', METRIC_TILE_CONTAINER_CLASS)}>
+                                  {resolvedTitle && <span className={METRIC_TILE_TITLE_CLASS}>{resolvedTitle}</span>}
+                                  <Skeleton className="h-8 w-24 max-w-full rounded" />
+                                </div>
+                              ) : entryType === 'table' || entryType === 'pivot'
+                                ? <GridSkeleton className="h-full" rows={5} columns={3} />
+                                : <ChartSkeleton className="h-full" />}
                             </div>
                           : datasetWidget
                           ? <DatasetWidget
