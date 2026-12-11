@@ -27,8 +27,12 @@ function sharedStore() {
     if (!rows) tables.set(name, (rows = []));
     return rows;
   };
+  // Plain field equality only: a combinator (`$or`, `$and`, …) is refused, never read as a field.
   const matches = (row: Row, where: Record<string, unknown> = {}) =>
-    Object.entries(where).every(([k, v]) => (row[k] ?? null) === (v ?? null));
+    Object.entries(where).every(([k, v]) => {
+      if (k.startsWith('$')) throw new Error(`test store: where combinator '${k}' is not implemented`);
+      return (row[k] ?? null) === (v ?? null);
+    });
   let seq = 0;
   const engine: SettingsEngine = {
     async find(object, opts) {
