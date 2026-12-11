@@ -89,8 +89,9 @@ export function WorkRow({
 
 /**
  * What a read still in flight draws (objectstack#40086): grey bars in the
- * shape of the row the answer will put there, never a "Loading…" line that
- * flashes for a few frames between the page's first draw and the answer.
+ * height of the line an empty or failed answer puts there, never a "Loading…"
+ * line that flashes for a few frames between the page's first draw and the
+ * answer.
  * The words stay the region's accessible name, so a screen reader still hears
  * that it is loading; nothing is drawn as text.
  */
@@ -111,9 +112,11 @@ function PendingRowSkeleton({ t, children }: { t: TFn; children: React.ReactNode
 /**
  * A column's notice line: its empty line, or why it has no answer. "Nothing waiting" is an
  * ASSERTION about the source, so it is made only once the source has answered
- * (#4235): before that the column draws one skeleton row of a {@link WorkRow}'s
+ * (#4235): before that the column draws one skeleton row in the notice's own
  * 40 px (objectstack#40086), and after a failed read it says the read failed —
- * never the affirmative empty copy.
+ * never the affirmative empty copy. Every state keeps the 40 px, so an empty
+ * or failed answer lands without a shift; that is a {@link WorkRow}'s height on
+ * desktop only, since below `sm` a row is 44 px (the touch target).
  */
 function ColumnNotice({
   status,
@@ -744,11 +747,12 @@ export function HomeActivity({ activity, onViewAll, t }: { activity: ActivityFee
                 {t('errors.unknown', { defaultValue: 'An unexpected error occurred.' })}
               </>
             ) : (
-              // A row's two lines, the actor's and the time's (objectstack#40086).
+              // One bar in the line's own 16 px (objectstack#40086): the line
+              // stays the 32 px an empty or failed answer takes, so a feed that
+              // answers empty does not pull the cards below it up.
               <PendingRowSkeleton t={t}>
-                <div className="flex min-w-0 flex-1 flex-col gap-1.5 py-0.5">
-                  <Skeleton className="h-3.5 w-2/3" />
-                  <Skeleton className="h-3 w-24" />
+                <div className="flex h-4 min-w-0 flex-1 items-center">
+                  <Skeleton className="h-3 w-2/3" />
                 </div>
               </PendingRowSkeleton>
             )}

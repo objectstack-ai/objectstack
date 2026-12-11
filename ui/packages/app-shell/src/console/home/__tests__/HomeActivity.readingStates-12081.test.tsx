@@ -58,9 +58,10 @@ describe("Home's activity card reads the feed's status and grant (objectui#12081
     card({ value: [], status: 'loading', readable: true });
     const line = screen.getByTestId('home-activity-unanswered');
     expect(line).toHaveAttribute('data-status', 'loading');
-    // Grey bars in a row's two lines, no words drawn (objectstack#40086).
+    // One grey bar in the line's 16 px, no words drawn (objectstack#40086).
     expect(line).toHaveTextContent(/^$/);
-    expect(line.querySelectorAll('.animate-pulse')).toHaveLength(2);
+    expect(line.querySelectorAll('.animate-pulse')).toHaveLength(1);
+    expect(line.querySelector('[data-testid="home-row-skeleton"] > .h-4')).not.toBeNull();
     expect(screen.getByRole('status', { name: LOADING_COPY })).toBeInTheDocument();
     expect(screen.queryByText(EMPTY_COPY)).not.toBeInTheDocument();
   });
