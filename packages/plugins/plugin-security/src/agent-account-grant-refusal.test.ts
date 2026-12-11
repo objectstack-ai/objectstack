@@ -558,7 +558,8 @@ describe('[#32600] a disabled package\'s set or position is judged on its defini
   });
 
   it('a breach in what was read refuses the move even while a metadata-service list could not read every loader', async () => {
-    const h = await boot([], { lost: false });
+    const loader = { lost: false };
+    const h = await boot([], loader);
     const registry = (h.engine as any).registry;
     registry.installPackage({ id: HR, name: HR, version: '1.0.0', type: 'app', namespace: 'hr' } as never, 'code');
     registry.registerItem('permission', {
@@ -567,9 +568,7 @@ describe('[#32600] a disabled package\'s set or position is judged on its defini
     const created: any = await grant(h, 'u_person', HR_SUPER);
     registry.disablePackage(HR);
     // The loader is lost for every list from here on.
-    const metadata: any = h.ctx.getService('metadata');
-    metadata.listDiagnosed = async (type: string) =>
-      ({ items: await metadata.list(type), degraded: true, errors: ['qa loader unavailable'] });
+    loader.lost = true;
     const env = expectAccountRefusal(await refusalOf(() => move(h, 'sys_user_permission_set', created.id, 'u_bot')), 'permission_set', HR_SUPER);
     expect(env.fields[0].message).toContain('objects.crm_lead.viewAllRecords');
     expect((await rows(h, 'sys_user_permission_set', { id: created.id }))[0]?.user_id).toBe('u_person');
