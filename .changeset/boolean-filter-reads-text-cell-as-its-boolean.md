@@ -8,7 +8,7 @@ fix(driver-sql, driver-turso): a boolean filter on SQLite answers a cell stored 
 Clause-②: no
 Metadata-protocol: none
 
-On SQLite (`SqlDriver`, both faces of `TursoDriver`, `SqliteWasmDriver`), every filter on a `Field.boolean` / `Field.toggle` now selects a cell holding the text `'true'`, `'false'`, `'1.0'` or `'0.0'` as the boolean the row read already presented it as: `=`, `$ne`, `$in`, `$nin` and `$not`, on `find` and `count` alike. Before, such a cell was compared as text, so it answered `= true` false and `$ne: true` true.
+On SQLite (`SqlDriver`, both faces of `TursoDriver`, `SqliteWasmDriver`), every filter on a `Field.boolean` / `Field.toggle` now selects a cell holding the text `'true'`, `'false'`, `'1.0'` or `'0.0'` as the boolean that spelling names: `=`, `$ne`, `$in`, `$nin` and `$not`, on `find` and `count` alike. The row read (`find`, `distinct`, an aggregate group key) presents each of these cells as that same boolean, so a read and a filter always agree.
 
 Writes have stored these fields as `1` / `0` for some releases, and the local boot convergence rewrites older text cells. A cell could still hold the text where no convergence ran over it: the Turso remote face has none, and a boot that skips schema sync runs none on either face. Correctness no longer depends on a convergence having run (ADR-0053 D-B3, read for booleans); no stored row is rewritten by this change.
 

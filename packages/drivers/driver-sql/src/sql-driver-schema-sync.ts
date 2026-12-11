@@ -2272,7 +2272,8 @@ export async function backfillCanonicalBooleans(this: Pick<SchemaSyncHost, 'bool
     } catch (err) {
       this.logger.warn(
         `[sql-driver] could not canonicalise boolean storage for ${table}.${field}; rows holding ` +
-          `the text 'true' / 'false' (or '1.0' / '0.0') stay missed by boolean filters until a later boot converts them`,
+          `the text 'true' / 'false' (or '1.0' / '0.0') keep that text until a later boot converts them, ` +
+          `and boolean filters on the column read each cell as the boolean it spells until then`,
         { error: err instanceof Error ? err.message : String(err) },
       );
     }
