@@ -97,6 +97,8 @@
     "KnowledgeChunkSchema": "ai/KnowledgeChunk",
     "KnowledgeDocument": "ai/KnowledgeDocument",
     "KnowledgeDocumentSchema": "ai/KnowledgeDocument",
+    "KnowledgeExpand": "ai/KnowledgeExpand",
+    "KnowledgeExpandSchema": "ai/KnowledgeExpand",
     "KnowledgeHit": "ai/KnowledgeHit",
     "KnowledgeHitSchema": "ai/KnowledgeHit",
     "KnowledgeRefreshPolicy": "ai/KnowledgeRefreshPolicy",

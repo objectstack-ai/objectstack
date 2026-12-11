@@ -3631,6 +3631,14 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           hybrid: "混合（两者）"
         }
       },
+      "source.expand": {
+        label: "命中时带出",
+        helpText: "命中时一并带出的内容，让答案不被截在半段。留空则不带出任何内容。设置它不会触发重建。"
+      },
+      "source.expand.window": {
+        label: "相邻段落",
+        helpText: "可选。命中段落前后各带出几段（同一文档内，1 到 9）。带出的段落不计入命中条数，答案中已有的段落不会重复带出。整篇切分（whole）下不可用：那时一篇文档只有一段。"
+      },
       "source.where": {
         label: "要索引的记录",
         helpText: "对该对象的 ObjectQL 筛选条件，例如 {\"status\": {\"$ne\": \"done\"}}。只有匹配的记录会被索引。留空：所有记录。"

@@ -104,6 +104,19 @@ export const knowledgeSourceForm = defineMetadataForm({
                 },
               ],
             },
+            {
+              field: 'expand',
+              label: 'Bring with a hit',
+              type: 'composite',
+              helpText: 'What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing.',
+              fields: [
+                {
+                  field: 'window',
+                  label: 'Neighbouring passages',
+                  helpText: 'Optional. How many passages on each side of a hit\'s passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage.',
+                },
+              ],
+            },
             { field: 'where', label: 'Records to index', widget: 'json', helpText: 'An ObjectQL filter on the object, for example {"status": {"$ne": "done"}}. Only the records it matches are indexed. Blank: every record.' },
             {
               field: 'split',
