@@ -1802,7 +1802,7 @@ export function PackagesPage() {
                 )}
               </TableRow>
             </TableHeader>
-            <TableBody className="max-md:flex max-md:flex-col max-md:gap-2 max-md:p-3">
+            <TableBody className="max-md:flex max-md:flex-col max-md:gap-2 max-md:p-3 max-md:[&_tr:last-child]:border">
               {appGroups.flatMap(({ row, modules, matchedModules }) => {
                 const open = matchedModules || expandedApps.has(row.id);
                 const line = (r: PackageListRow, module: boolean) => {
