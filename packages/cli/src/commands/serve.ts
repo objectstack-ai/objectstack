@@ -3510,7 +3510,7 @@ export default class Serve extends Command {
         // the database, and this merge writes it before the kernel (and so the
         // guard) runs. So the primary's own ledger is read first, raw and
         // read-only, against the rule the guard reads at the engine's first
-        // moment (`formTypeSwitchRefusalBeforeWrites`): when it proves the
+        // moment (`FormTypeSwitchBootGuardPlugin.refusalBeforeWrites`): when it proves the
         // refusal, the merge waits for the first boot after the switch. A read
         // that fails decides nothing and the merge runs as before.
         const legacyFile = primaryPath && !process.env.OS_TELEMETRY_DB?.trim()
@@ -3518,14 +3518,15 @@ export default class Serve extends Command {
           : undefined;
         let switchOwed = false;
         if (primaryPath && legacyFile && fs.existsSync(legacyFile) && fs.existsSync(primaryPath)) {
-          const { formTypeSwitchRefusalBeforeWrites } = await import('@objectstack/runtime');
+          const { FormTypeSwitchBootGuardPlugin: SwitchGuard } = await import('@objectstack/runtime');
           let ledger: { prepare(sql: string): { get(...params: unknown[]): unknown }; close(): void } | undefined;
           try {
             const Sqlite = (await import('better-sqlite3')).default as unknown as new (file: string, opts: object) => NonNullable<typeof ledger>;
             ledger = new Sqlite(primaryPath, { readonly: true, fileMustExist: true });
             if (ledger.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sys_migration'").get()) {
               const row = ledger.prepare('SELECT * FROM sys_migration WHERE id = ?');
-              switchOwed = (await formTypeSwitchRefusalBeforeWrites((id) => (row.get(id) as Record<string, unknown> | undefined) ?? null)) !== undefined;
+              const read = (id: string) => (row.get(id) as Record<string, unknown> | undefined) ?? null;
+              switchOwed = (await SwitchGuard.refusalBeforeWrites(read)) !== undefined;
             }
           } catch {
             switchOwed = false;

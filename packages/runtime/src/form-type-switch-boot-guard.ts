@@ -356,6 +356,8 @@ interface GuardEngine {
   getObject?: (name: string) => unknown;
   wasDatastoreCreatedFromEmpty?: () => boolean;
   invalidateDataMigrationFlags?: () => void;
+  getDefaultDriverName?: () => string | undefined;
+  getDriverByName?: (name: string) => unknown;
 }
 
 /** What the guard read of the switch's `sys_migration` row. */
@@ -579,11 +581,19 @@ interface ProbeContext {
  * `datasourceMapping` is installed by `AppPlugin` on the same
  * `objectql:drivers-ready` moment, after this guard's handler, and a rule can
  * route `sys_migration` to a declared datasource (connected only then) or to
- * another registered driver. So the store is final only when no datasource
- * is declared in code and every registered `driver.*` service is the
+ * another registered driver. So the store is final only when every declared
+ * datasource is `default` and the ledger is on the default driver (the one
+ * `os serve` declares itself), and every registered `driver.*` service is the
  * ledger's own store. "Cannot say" is not final.
  */
-function ledgerStoreIsFinal(ctx: ProbeContext, ledger: GuardDriver): boolean {
+function ledgerStoreIsFinal(ctx: ProbeContext, engine: GuardEngine, ledger: GuardDriver): boolean {
+  let onDefault = false;
+  try {
+    const name = engine.getDefaultDriverName?.();
+    onDefault = typeof name === 'string' && engine.getDriverByName?.(name) === ledger;
+  } catch {
+    onDefault = false;
+  }
   let declared: unknown;
   try {
     declared = ctx.getService?.(CODE_DATASOURCE_NAMES_SERVICE);
@@ -593,7 +603,7 @@ function ledgerStoreIsFinal(ctx: ProbeContext, ledger: GuardDriver): boolean {
   if (declared !== undefined) {
     try {
       const names = (declared as { list?: () => string[] }).list?.();
-      if (!Array.isArray(names) || names.length > 0) return false;
+      if (!Array.isArray(names) || names.some((name) => !(name === 'default' && onDefault))) return false;
     } catch {
       return false;
     }
@@ -624,7 +634,7 @@ async function refuseBeforeWrites(ctx: ProbeContext, engine: GuardEngine, opts: 
   const ledger = storeOf(engine, DATA_MIGRATION_FLAG_OBJECT) as (GuardDriver & ProbeDriver) | undefined;
   if (!ledger || typeof ledger.findOne !== 'function') return;
   if (storeOf(engine, METADATA_OBJECT) !== ledger) return;
-  if (!ledgerStoreIsFinal(ctx, ledger)) return;
+  if (!ledgerStoreIsFinal(ctx, engine, ledger)) return;
   const refusal = await formTypeSwitchRefusalBeforeWrites(
     (id) => ledger.findOne!(DATA_MIGRATION_FLAG_OBJECT, { where: { id } }),
     opts,
@@ -675,6 +685,13 @@ export class FormTypeSwitchBootGuardPlugin implements Plugin {
     'com.objectstack.platform-objects',
     'com.objectstack.organization-ownership-boot-guard',
   ];
+
+  /**
+   * {@link formTypeSwitchRefusalBeforeWrites}, reachable through the class a
+   * host already imports: `os serve` asks it of the raw SQLite primary before
+   * its pre-kernel telemetry merge writes there.
+   */
+  static readonly refusalBeforeWrites = formTypeSwitchRefusalBeforeWrites;
 
   constructor(private readonly options: FormTypeSwitchBootGuardOptions = {}) {}
 

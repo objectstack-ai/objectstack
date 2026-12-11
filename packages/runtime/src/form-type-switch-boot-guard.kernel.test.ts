@@ -53,6 +53,7 @@ import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
 // here, at collection, so no case's clocked window pays the first load.
 import '@objectstack/metadata';
 import { AppPlugin } from './app-plugin.js';
+import { contributeCodeDatasourceNames } from './code-datasource-names.js';
 import { DriverPlugin } from './driver-plugin.js';
 import {
   assertFormTypeSwitchGuardNotReplaced,
@@ -61,6 +62,7 @@ import {
   FORM_TYPE_SWITCH_PROTOCOL_MAJOR,
   FormTypeSwitchBirthMarkerPlugin,
   FormTypeSwitchBootGuardPlugin,
+  formTypeSwitchRefusalBeforeWrites,
   formTypeSwitchRefusalMessage,
   isFormTypeSwitchBootRefusal,
   type FormTypeSwitchBootRefusal,
@@ -351,6 +353,38 @@ describe('a database the previous major left is refused before the boot writes a
     expect(refusalIn(error)?.reason, String(error)).toBe('absent');
     // Judged in start(), as before this boot could judge early: the sync ran first.
     expect(sql(file, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${ADDED_TABLE}'`)).toHaveLength(1);
+  });
+
+  it('a datasource declared in code a mapping could route the ledger to: no early verdict, start() refuses after the sync', async () => {
+    const file = await previousMajorDatabase();
+    const declares = { name: 'com.test.declares-archive', version: '1.0.0', init: async (ctx: never) => contributeCodeDatasourceNames(ctx, ['archive']), start: async () => {} };
+    const { error } = await boot(file, { ownership: true, late: [declares] });
+    expect(refusalIn(error)?.reason, String(error)).toBe('absent');
+    expect(sql(file, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${ADDED_TABLE}'`)).toHaveLength(1);
+  });
+});
+
+describe('formTypeSwitchRefusalBeforeWrites: refuses only what start() is certain to refuse', () => {
+  const ownershipDone = { verified_at: '2026-06-01T00:00:00.000Z', blocking: 0, details: JSON.stringify({ birth: { shapeGeneration: ORGANIZATION_OWNERSHIP_SHAPE_GENERATION } }) };
+  const reader = (rows: Record<string, Record<string, unknown> | null>) => (id: string) => rows[id] ?? null;
+
+  it('the ownership act done and no switch row: absent; an unverified switch row: unverified', async () => {
+    expect((await formTypeSwitchRefusalBeforeWrites(reader({ [ORGANIZATION_OWNERSHIP_MIGRATION_ID]: ownershipDone })))?.reason).toBe('absent');
+    const unverified = { [ORGANIZATION_OWNERSHIP_MIGRATION_ID]: ownershipDone, [MARKER]: { verified_at: null, blocking: '0' } };
+    expect((await formTypeSwitchRefusalBeforeWrites(reader(unverified)))?.reason).toBe('unverified');
+  });
+
+  it('decides nothing on a verified switch, an ownership act still owed or outdated, or a read that throws', async () => {
+    const verified = { [ORGANIZATION_OWNERSHIP_MIGRATION_ID]: ownershipDone, [MARKER]: { verified_at: '2026-12-01T00:00:00.000Z', blocking: 0 } };
+    expect(await formTypeSwitchRefusalBeforeWrites(reader(verified))).toBeUndefined();
+    expect(await formTypeSwitchRefusalBeforeWrites(reader({}))).toBeUndefined();
+    const outdated = { ...ownershipDone, details: JSON.stringify({ birth: { shapeGeneration: ORGANIZATION_OWNERSHIP_SHAPE_GENERATION - 1 } }) };
+    expect(await formTypeSwitchRefusalBeforeWrites(reader({ [ORGANIZATION_OWNERSHIP_MIGRATION_ID]: outdated }))).toBeUndefined();
+    expect(await formTypeSwitchRefusalBeforeWrites(() => { throw new Error('no such table: sys_migration'); })).toBeUndefined();
+  });
+
+  it('the host reaches it through the guard class', () => {
+    expect(FormTypeSwitchBootGuardPlugin.refusalBeforeWrites).toBe(formTypeSwitchRefusalBeforeWrites);
   });
 });
 
