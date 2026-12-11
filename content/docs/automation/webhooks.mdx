@@ -774,10 +774,13 @@ seconds, capped at 20 seconds) and answers `200` with
 `delivered` (the receiver answered 2xx), `not_delivered` (the attempt failed —
 `error` says why, for example `EGRESS_REFUSED`; a retryable failure stays on
 the retry schedule) or `sending` (no answer yet; the row finishes on its own).
+After a `5xx` or a timeout, the receiver gets the same test body again on each
+retry until the schedule ends, so a receiver should dedupe on the body's `id`.
 A webhook that cannot send at all — stored with the retired `GET`, or whose
 signing secret or custom headers cannot be read back — is refused `409`
 `RESOURCE_CONFLICT` naming the fix, and nothing is enqueued; a server with no
-delivery queue answers `503` `SERVICE_UNAVAILABLE`.
+delivery queue answers `503` `SERVICE_UNAVAILABLE`; any other failure answers
+`500` `INTERNAL_ERROR` with a fixed message, and the cause is in the server log.
 
 There are no `/webhooks/:id/test`, `/rotate`, `/deliveries`, or per-delivery
 redeliver routes.

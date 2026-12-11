@@ -23,7 +23,7 @@ import {
 import type { EnqueueHttpInput } from '@objectstack/service-messaging';
 import { inProcessSessionReadInput } from '@objectstack/types';
 import { AutoEnqueuer, type AutoEnqueuerOptions } from './auto-enqueuer.js';
-import { sendWebhookTest } from './webhook-test-send.js';
+import { WEBHOOK_TEST_INTERNAL_ERROR_MESSAGE, sendWebhookTest } from './webhook-test-send.js';
 
 /** What the auth service's in-process session read answers, as `AuthSessionApi` declares it. */
 type SessionRead = Awaited<ReturnType<NonNullable<AuthSessionApi['getSession']>>>;
@@ -971,11 +971,12 @@ export class WebhookOutboxPlugin implements Plugin {
             }
             return c.json(answer.body, answer.status);
         } catch (err: any) {
-            // As the redeliver door: a failure that reached no answer is a
-            // server fault, logged with its cause.
+            // A failure that reached no answer is a server fault. Its cause is
+            // logged here and ⛔ never put on the answer: the answer carries a
+            // fixed sentence, whatever the thrown error says.
             ctx.logger.error?.('[webhook-outbox] test send failed', err as Error);
             return c.json(
-                { success: false, error: { code: 'INTERNAL_ERROR', message: err?.message ?? String(err) } },
+                { success: false, error: { code: 'INTERNAL_ERROR', message: WEBHOOK_TEST_INTERNAL_ERROR_MESSAGE } },
                 500,
             );
         }

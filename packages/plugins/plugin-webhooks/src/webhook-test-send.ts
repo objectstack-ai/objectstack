@@ -83,6 +83,14 @@ export const WEBHOOK_TEST_LABEL = 'webhook.test';
 /** The `dedup_key` prefix of a test delivery: each press is its own delivery, never collapsed. */
 export const WEBHOOK_TEST_DEDUP_PREFIX = 'webhook-test:';
 
+/**
+ * What the door answers, with `500 INTERNAL_ERROR`, for a failure that reached
+ * no answer. A fixed sentence: ⛔ the thrown error's text never goes on the
+ * answer (the door logs it on the server instead).
+ */
+export const WEBHOOK_TEST_INTERNAL_ERROR_MESSAGE =
+    'The webhook test could not be sent because of a server error. The server log has the cause.';
+
 /** The longest the door waits for the first attempt, whatever the webhook's timeout says. */
 export const WEBHOOK_TEST_WAIT_CAP_MS = 20_000;
 
@@ -262,6 +270,8 @@ export async function sendWebhookTest(input: WebhookTestSendInput): Promise<Webh
  * Read the delivery row until an attempt has finished or `waitMs` passes, and
  * answer its state. A row never found (an outbox that is not the engine's
  * table) answers `pending` and `sending`: the row is in HTTP Deliveries.
+ * A read that throws counts as not found: the delivery is already queued, so
+ * the test HAS been sent, and the answer says `sending`, not a server error.
  */
 async function readFirstAttempt(
     engine: IDataEngine,
@@ -274,11 +284,15 @@ async function readFirstAttempt(
     const scope = { tenantId };
     let row: Record<string, unknown> | null = null;
     for (;;) {
-        row = (await engine.findOne(
-            HTTP_DELIVERY_OBJECT,
-            { where: { id: deliveryId }, ...scope },
-            { context: SYSTEM_CTX },
-        )) as Record<string, unknown> | null;
+        try {
+            row = (await engine.findOne(
+                HTTP_DELIVERY_OBJECT,
+                { where: { id: deliveryId }, ...scope },
+                { context: SYSTEM_CTX },
+            )) as Record<string, unknown> | null;
+        } catch {
+            row = null;
+        }
         if (row && attemptFinished(row)) break;
         if (Date.now() >= deadline) break;
         await sleep(Math.min(POLL_INTERVAL_MS, Math.max(0, deadline - Date.now())));

@@ -116,14 +116,19 @@ export interface IWebhookService {
      *  - It reads the stored webhook in the caller's active organization. A
      *    webhook outside it, or none by that id, is not found:
      *    `404 RESOURCE_NOT_FOUND`. ⛔ The tenant is never dropped and never
-     *    bypassed.
+     *    bypassed. The organization read is the one the entitlement gate
+     *    admitted the caller in, never the raw session claim. A session with
+     *    no active organization reads with no tenant, as the redeliver door
+     *    replays with none: the driver's tenant-audit line then reports it,
+     *    and ⛔ it is never silenced with `bypassTenantAudit`.
      *  - A webhook that cannot send at all answers `409 RESOURCE_CONFLICT`
      *    naming the cause and the fix: its signing key or header map is
      *    stored but does not come back, either credential is still in the
      *    retired cleartext form, or it stores the retired method `GET`. It
      *    never sends unsigned or without its headers.
      *  - No outbox to enqueue onto answers `503 SERVICE_UNAVAILABLE`; any
-     *    other failure answers `500 INTERNAL_ERROR`.
+     *    other failure answers `500 INTERNAL_ERROR` with a fixed message. ⛔
+     *    The cause goes to the server log, never onto the answer.
      *  - Otherwise it enqueues ONE delivery on the messaging service's
      *    outbound-HTTP outbox (ADR-0018 M3), the path every webhook delivery
      *    takes: the egress guard, the signature and the timeout apply as

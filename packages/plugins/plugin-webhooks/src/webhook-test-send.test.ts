@@ -286,6 +286,28 @@ describe('[#40711] a test send goes through the outbox, the egress guard and the
         }
         expect(row?.status).toBe('success');
     });
+
+    it('a read-back that throws after the enqueue answers `sending`, not a server error: the test was sent', async () => {
+        const path = await bootDeliveryPath();
+        const id = await insertWebhook(path.engine, {});
+        const engine = path.engine as any;
+        const readsBackFail = new Proxy(engine, {
+            get(target, prop, receiver) {
+                if (prop !== 'findOne') return Reflect.get(target, prop, receiver);
+                return (object: string, ...rest: unknown[]) => object === 'sys_http_delivery'
+                    ? Promise.reject(new Error('read-back failed'))
+                    : target.findOne(object, ...rest);
+            },
+        });
+
+        const result = await sendWebhookTest({ engine: readsBackFail, messaging: path.messaging, webhookId: id, tenantId: DEFAULT_ORGANIZATION_ID, waitMs: 300 });
+
+        expect(result.status).toBe(200);
+        expect((result.body as any).data).toMatchObject({ outcome: 'sending', status: 'pending', attempts: 0 });
+        // Control: the delivery was queued and sent; only the read-back failed.
+        const deliveryId = (result.body as any).data.id;
+        expect((await path.deliveries()).map((r) => r.id)).toContain(deliveryId);
+    });
 });
 
 describe('[#40711] what the test send refuses, and that a refusal enqueues nothing', () => {

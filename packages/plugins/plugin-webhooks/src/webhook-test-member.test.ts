@@ -21,6 +21,7 @@ import type { IWebhookService } from '@objectstack/spec/contracts';
 import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { MemoryHttpOutbox, MessagingService } from '@objectstack/service-messaging';
 import { WebhookOutboxPlugin } from './webhook-outbox-plugin.js';
+import { WEBHOOK_TEST_INTERNAL_ERROR_MESSAGE } from './webhook-test-send.js';
 import { webhookAdministrationSecurity } from './redeliver-entitlement.testkit.js';
 
 const PATH = '/api/v1/webhooks/test';
@@ -38,6 +39,10 @@ const WEBHOOKS: Record<string, Record<string, unknown>> = {
     wh_b: { id: 'wh_b', name: 'other_org_hook', url: 'https://receiver.example/b', method: 'post', organization_id: ORG_B },
     wh_get: { id: 'wh_get', name: 'get_hook', url: 'https://receiver.example/g', method: 'get', organization_id: ORG_A },
 };
+
+/** A webhook id whose read throws an error carrying {@link LEAK_MARKER}. */
+const THROWING_WEBHOOK = 'wh_throws';
+const LEAK_MARKER = 'leak-marker-4f1c9b';
 
 /**
  * The slice of ObjectQL the boot and the send touch. `findOne` honours the
@@ -63,6 +68,7 @@ function fakeEngine(outbox: MemoryHttpOutbox) {
                 const row = (await outbox.list()).find((r) => r.id === id);
                 return row ? { id: row.id, status: 'success', attempts: 1, response_code: 204, organization_id: row.organizationId } : null;
             }
+            if (id === THROWING_WEBHOOK) throw new Error(`driver failure: insert ... values ('Authorization: Bearer ${LEAK_MARKER}')`);
             const row = WEBHOOKS[id];
             if (!row || (opts?.tenantId !== undefined && row.organization_id !== opts.tenantId)) return null;
             return { ...row };
@@ -188,6 +194,21 @@ describe('[#40711] handleTest — the test-send door from a Request', () => {
             success: true,
             data: { id: rows[0]!.id, status: 'success', attempts: 1, responseCode: 204, error: null, outcome: 'delivered' },
         });
+    });
+
+    it('a failure that reached no answer: 500 INTERNAL_ERROR with the fixed message, never the thrown text', async () => {
+        const { member, fixture } = await boot({ server: true });
+        for (const via of [member, (r: Request) => fixture.app.request(r) as Promise<Response>]) {
+            const answer = await snapshot(await via(test({ webhookId: THROWING_WEBHOOK })));
+            expect(answer.status).toBe(500);
+            expect(JSON.parse(answer.body)).toEqual({
+                success: false,
+                error: { code: 'INTERNAL_ERROR', message: WEBHOOK_TEST_INTERNAL_ERROR_MESSAGE },
+            });
+            expect(answer.body).not.toContain(LEAK_MARKER);
+        }
+        // Control: the marker IS in what the engine threw, so its absence above is the rule, not the fixture.
+        await expect(fakeEngine(fixture.outbox).findOne('sys_webhook', { where: { id: THROWING_WEBHOOK } })).rejects.toThrow(LEAK_MARKER);
     });
 
     it('a server with no delivery queue: 503 SERVICE_UNAVAILABLE', async () => {

@@ -880,7 +880,7 @@
         {
           "clause": "the operator is told the result: delivered with the receiver's status, or not delivered with the reason",
           "oracle": "dom",
-          "verify": "after a 200 the toast reads 'Test delivered: the receiving system answered 200.'; after a 500 it reads 'Test not delivered: …' with the attempt's error, and the row stays on the retry schedule (sys-webhook.object.ts send_test outcomeMessages)",
+          "verify": "after a 200 the toast reads 'Test delivered: the receiving system answered 200.'; after a 500 it reads 'Test not delivered. See HTTP Deliveries for every attempt. Reason: HTTP 500', and the row stays on the retry schedule (sys-webhook.object.ts send_test outcomeMessages)",
           "evidence": "a screenshot of each toast"
         },
         {
@@ -892,7 +892,7 @@
         {
           "clause": "the egress guard applies to a test as to any delivery",
           "oracle": "api",
-          "verify": "with no allowlist a loopback URL is refused before a byte is sent: the toast reads 'Test not delivered: EGRESS_REFUSED: …', the receiver got nothing, and the row is dead with that error",
+          "verify": "with no allowlist a loopback URL is refused before a byte is sent: the toast reads 'Test not delivered. See HTTP Deliveries for every attempt. Reason: EGRESS_REFUSED: …', the receiver got nothing, and the row is dead with that error",
           "evidence": "the toast, the receiver's empty log, the row"
         }
       ],
