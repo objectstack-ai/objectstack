@@ -404,6 +404,21 @@ export function runBeganForGuest(context: AutomationContext | undefined): boolea
 }
 
 /**
+ * Does the run run for the guest: it began for the guest principal
+ * ({@link runBeganForGuest}) and names no user and no caller a decision
+ * recorded ({@link runDecidedSegmentCaller}), so it is the run up to a human
+ * decision. The one reading of that fact: the data context a
+ * `runAs: 'system'` run's operations are judged in names the guest
+ * ({@link resolveRunDataContext}), and a `subflow` or `map` step judges the
+ * run as a guest-origin run (`child-flow-start-admission.ts`).
+ */
+export function runIsForGuest(context: AutomationContext | undefined): boolean {
+  if (!runBeganForGuest(context)) return false;
+  if (typeof context?.userId === 'string' && context.userId !== '') return false;
+  return runDecidedSegmentCaller(context) === undefined;
+}
+
+/**
  * The origin a run shows on its record and in its history: `'guest'` for a
  * run that began for the guest principal ({@link runBeganForGuest}), and
  * `undefined` for every other run, whose trigger user (or its absence) says
@@ -646,7 +661,7 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
     // it judges the guest's elevated hook under the same write. Elevation
     // lifts the guest's business rules, as it lifts any caller's; never the
     // wall.
-    const guestCaller = runBeganForGuest(context) && !context.userId && caller === undefined;
+    const guestCaller = runIsForGuest(context);
     // [#28881] Elevation is for authorization, not for links to rows that do
     // not exist: the mark keeps the engine's write-time reference check on
     // this run's record writes (`reference_not_found`, as on the user path),

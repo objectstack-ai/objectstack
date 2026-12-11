@@ -813,12 +813,6 @@ export class RecordChangeTrigger implements FlowTrigger {
     }
 }
 
-/**
- * The triggering write's impersonating administrator, as a context fragment:
- * `{ impersonatedBy }` when the engine stamped `provenance.impersonatedBy` on
- * the hook, `{}` otherwise — so a run started by a user's own write carries no
- * key at all.
- */
 /** The caller facts a write's guest origin is read from: its hook session, or its own execution context. */
 interface GuestOriginCaller {
   userId?: unknown;
@@ -840,8 +834,8 @@ interface GuestOriginCaller {
  * nothing a session is built from, so the engine builds it no session (a kind
  * alone never turns "no caller" into one); its execution context still names
  * the guest. Either face naming the guest, with no user on either, is a guest
- * write: being judged as the guest only narrows a run that names no user,
- * which would otherwise run as system work for no caller.
+ * write, and the run it fires is judged at the guest's organization boundary:
+ * the rule names who the run began for, not which face said so.
  *
  * The organization facts are the guest's as its execution context carries
  * them: its organization (`tenantId`, which the hook session already forwards
@@ -873,6 +867,12 @@ function guestOriginOf(
   };
 }
 
+/**
+ * The triggering write's impersonating administrator, as a context fragment:
+ * `{ impersonatedBy }` when the engine stamped `provenance.impersonatedBy` on
+ * the hook, `{}` otherwise — so a run started by a user's own write carries no
+ * key at all.
+ */
 function impersonatedByOf(ctx: { provenance?: { impersonatedBy?: unknown } }): { impersonatedBy?: string } {
   const by = ctx.provenance?.impersonatedBy;
   return typeof by === 'string' && by.trim() ? { impersonatedBy: by.trim() } : {};

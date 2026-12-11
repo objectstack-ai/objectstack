@@ -448,6 +448,41 @@ describe('a guest-origin run is never admitted by the system mark', () => {
         expect(result.innerRefusal).toEqual({ code: DOOR_REFUSAL.code, message: DOOR_REFUSAL.message });
     });
 
+    it("a run a guest's write began, carrying the system mark, is refused a gated child", async () => {
+        const { engine, gatedUserChildStarts } = engineWith();
+
+        const result = await engine.execute(GATED_USER_CHILD_PARENT.name, systemStart({ beganForGuest: true }));
+
+        expect(result.success).toBe(false);
+        expect(gatedUserChildStarts()).toBe(0);
+        expect(result.innerRefusal).toEqual({ code: DOOR_REFUSAL.code, message: DOOR_REFUSAL.message });
+    });
+
+    it("a run a guest's write began, carrying the system mark, is refused an elevated child", async () => {
+        const { engine, elevatedStarts } = engineWith();
+
+        const result = await engine.execute(ELEVATED_CHILD_PARENT.name, systemStart({ beganForGuest: true }));
+
+        expect(result.success).toBe(false);
+        expect(elevatedStarts()).toBe(0);
+        expect(result.innerRefusal).toEqual({
+            code: ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL.code,
+            message: ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL.message,
+        });
+    });
+
+    it("control: after a human decision, a run a guest's write began is judged as the decider", async () => {
+        const { engine, gatedUserChildStarts } = engineWith();
+
+        const result = await engine.execute(
+            GATED_USER_CHILD_PARENT.name,
+            { beganForGuest: true, userId: HOLDER, triggerUserId: null } as any,
+        );
+
+        expect(result, JSON.stringify(result)).toMatchObject({ success: true });
+        expect(gatedUserChildStarts()).toBe(1);
+    });
+
     it('a run carrying the system mark that is not guest-origin starts the gated child', async () => {
         const { engine, gatedUserChildStarts } = engineWith();
 
