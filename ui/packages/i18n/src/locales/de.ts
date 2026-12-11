@@ -6427,6 +6427,13 @@ const de = {
     noSwitchPermission: "Zum Ein- oder Ausschalten von Formularen ist die Berechtigung zum Ändern der App-Konfiguration nötig, die Sie nicht haben.",
     shippedOff: "Aus (von der App ausgeschaltet)",
     statusUnknown: "Unbekannt (die App-Version dieses Formulars konnte nicht gelesen werden)",
+    afterSubmit: "Nach dem Absenden: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "keine Zuweisungsregel",
+    afterSubmitRules: "zugewiesen durch {{names}}",
+    afterSubmitNoFlow: "kein Benachrichtigungs-Flow",
+    afterSubmitFlows: "benachrichtigt durch {{names}}",
+    afterSubmitUnreadable: "Nach dem Absenden: konnte nicht gelesen werden",
+    afterSubmitHowTo: "So richten Sie es ein",
   },
   slackSetup: {
     title: "Slack-Direktnachrichten",
