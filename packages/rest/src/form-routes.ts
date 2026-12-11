@@ -87,6 +87,11 @@ import { FILE_REFERENCE_TYPES, RUNTIME_OWNED_FIELD_TYPES } from '@objectstack/sp
 import type { ServerScopedDataRequest } from './data-action-routes.js';
 import { isExpectedRouteError, mapDataError } from './error-response.js';
 import { logError } from './log.js';
+import {
+    PublicFormRateLimiter,
+    publicFormRateLimitRefusal,
+    type PublicFormDoor,
+} from './public-form-rate-limit.js';
 import { pairTranslationBundleOf, patchTranslationBundlesOf } from './meta-item-read-gate.js';
 import type { TransportScopedMetaRequest } from './meta-collection-routes.js';
 import type { RestServer } from './rest-server.js';
@@ -111,6 +116,8 @@ export interface FormRouteHost {
     extractLocale: RestServer['extractLocale'];
     translateOptionsFor: (typeof RestServer)['translateOptionsFor'];
     packagedObjectBase: RestServer['packagedObjectBase'];
+    /** The client address the per-address limit counts under (`public-form-rate-limit.ts`). */
+    resolveFormClientAddress: RestServer['resolveFormClientAddress'];
 }
 
 /**
@@ -182,6 +189,33 @@ function formBodyOf(item: unknown): any {
  */
 export function registerFormEndpoints(this: FormRouteHost, basePath: string): void {
     const isScoped = basePath.includes('/environments/:environmentId');
+
+    // The per-form, per-client-address limit both doors carry, built in and
+    // always on (`public-form-rate-limit.ts` holds the rule and the numbers).
+    // One counter store per mounted base. A door counts a request once the
+    // slug has resolved to an open form and before it reads, validates or
+    // writes anything the caller sent, so a refused submission spends the
+    // budget an accepted one does.
+    const limiter = new PublicFormRateLimiter();
+    const refusedOverLimit = async (
+        door: PublicFormDoor,
+        environmentId: string | undefined,
+        slug: string,
+        req: any,
+        res: any,
+    ): Promise<boolean> => {
+        const verdict = limiter.take({
+            door,
+            environmentId,
+            slug,
+            clientAddress: await this.resolveFormClientAddress(environmentId, req),
+        });
+        if (verdict.admitted) return false;
+        const refusal = publicFormRateLimitRefusal(verdict.retryAfterSeconds);
+        for (const [name, value] of Object.entries(refusal.headers)) res.header(name, value);
+        res.status(refusal.status).json(refusal.body);
+        return true;
+    };
 
     // Which form candidates are open to anonymous intake is ONE rule,
     // shared with the write-time judgement in `@objectstack/metadata-protocol`
@@ -367,6 +401,7 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                     });
                     return;
                 }
+                if (await refusedOverLimit('resolve', environmentId, slug, req, res)) return;
                 // Embed the target object's schema — limited to exactly the
                 // fields the form's sections DECLARE — so anonymous
                 // front-ends can render the form without a separate,
@@ -575,6 +610,7 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                     });
                     return;
                 }
+                if (await refusedOverLimit('submit', environmentId, slug, req, res)) return;
 
                 // Only allow the fields declared on the matched FormView.
                 // This prevents a public visitor from stuffing privileged

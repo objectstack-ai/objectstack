@@ -33,6 +33,9 @@ import {
     // too: a signed-in non-member of the environment the host resolved is
     // refused at every door of that host alike.
     judgeEnvironmentMembership, type EnvironmentMembershipRefusal,
+    // The platform's one client-address trust rule, for the anonymous form
+    // doors' per-address limit (`resolveFormClientAddress`).
+    credentialUseClientFor,
     // `isAudienceBindingSuggestionStatus` and `unknownAudienceBindingSuggestionStatusMessage`,
     // the suggested-binding `?status=` vocabulary (#7678), moved with `registerSecurityEndpoints`'
     // body to `security-routes.ts` (#23050 slice 6).
@@ -6549,8 +6552,38 @@ export class RestServer {
             extractLocale: (...a) => this.extractLocale(...a),
             translateOptionsFor: (...a) => RestServer.translateOptionsFor(...a),
             packagedObjectBase: (...a) => this.packagedObjectBase(...a),
+            resolveFormClientAddress: (...a) => this.resolveFormClientAddress(...a),
         };
         registerFormEndpoints.call(host, basePath);
+    }
+
+    /**
+     * The client address the anonymous form doors count their per-address
+     * limit under (`public-form-rate-limit.ts`): the platform's one
+     * client-address trust rule (`credentialUseClientFor`), applied by the auth
+     * service the request reaches the way {@link computeExecCtx} reaches it —
+     * the environment's kernel, then the single-kernel provider. `undefined`
+     * when no auth service is reached or the rule establishes no address; the
+     * doors then count under one shared key. Never throws.
+     */
+    private async resolveFormClientAddress(environmentId: string | undefined, req: any): Promise<string | undefined> {
+        try {
+            const envId = await this.resolveRequestEnvironmentId(environmentId, req);
+            let authService: any;
+            if (envId && envId !== 'platform' && this.kernelManager) {
+                const kernel = await this.kernelManager.getOrCreate(envId);
+                authService = await seamOrUndefined(() => kernel.getServiceAsync('auth'));
+            }
+            if (!authService && this.authServiceProvider) {
+                authService = await seamOrUndefined(() => this.authServiceProvider!(envId));
+            }
+            return credentialUseClientFor(authService, {
+                headers: req?.headers,
+                remoteAddress: typeof req?.remoteAddress === 'string' && req.remoteAddress ? req.remoteAddress : undefined,
+            }).address;
+        } catch {
+            return undefined;
+        }
     }
 
     /**
