@@ -19,6 +19,13 @@
  * - **The record tools' gates**: a system object without `enable.aiReadable`,
  *   an object the API does not serve for `get`, a disabled package; a title
  *   the caller may not query is left out, the record still brought.
+ * - **The save door** ("Refused when it is written"): a member that is not a
+ *   `lookup` / `master_detail` field, whose target cannot be read, or whose
+ *   target the record tools serve to no caller is refused at save, 400
+ *   `VALIDATION_ERROR`, naming the member and the fix. The reader still
+ *   brings nothing through such a member for a source registered in code
+ *   through the service, which meets no save: `followedTargetOf` above pins
+ *   that a user field and a text field reach nothing.
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -304,14 +311,81 @@ describe('the gates a read through the record tools passes', () => {
     expect(reads.find((r) => r.object === 'cipher')?.fields).toEqual(['id']);
   });
 
-  it('a member that is not a lookup or master_detail field (a source registered in code meets no save) brings nothing', async () => {
-    const { tools } = setup(noteSource(['owner', 'status', 'account']));
-    expect((await relatedByRecord(tools)).n1).toEqual([{ field: 'account', object: 'account', id: 'a1', title: 'Acme' }]);
-  });
-
   it('one hop: the related record\'s own lookups are not followed', async () => {
     const { tools, reads } = setup(noteSource(['account']));
     await tools.searchKnowledge({ query: 'renewal' }, ADA);
     expect(reads.filter((r) => r.object === 'account').map((r) => r.fields)).toEqual([['id', 'name']]);
+  });
+});
+
+describe('the save door refuses a follow member the hop could bring nothing through', () => {
+  // The definitions the door reads: the shared fixture, a lookup with no
+  // `reference`, an object whose `apiMethods` list does not grant `get`.
+  const SAVE_SCHEMAS: Record<string, unknown> = {
+    ...SCHEMAS,
+    note: {
+      ...(SCHEMAS.note as { fields: Record<string, unknown> }),
+      fields: {
+        ...(SCHEMAS.note as { fields: Record<string, unknown> }).fields,
+        dangling: { type: 'lookup' },
+        archive: { type: 'lookup', reference: 'archive' },
+        elsewhere: { type: 'lookup', reference: 'crm_lead' },
+      },
+    },
+    archive: { name: 'archive', nameField: 'name', enable: { apiMethods: ['list'] }, fields: { name: { type: 'text' } } },
+  };
+  function saveSetup() {
+    const engine = {
+      find: vi.fn(async () => []),
+      getSchema: (name: string) => SAVE_SCHEMAS[name],
+      registry: { isObjectPackageDisabled: () => false },
+    } as unknown as IDataEngine;
+    const svc = new KnowledgeService({ dataEngine: engine, logger: { warn: () => undefined, error: () => undefined } });
+    svc.registerAdapter('memory', { id: 'memory', upsert: async () => undefined, delete: async () => undefined, search: async () => [] });
+    return Object.assign(svc, { find: (engine as unknown as { find: ReturnType<typeof vi.fn> }).find });
+  }
+  const item = (follow: string[], metadataFields: string[] = follow) => ({
+    name: 'notes',
+    label: 'Notes',
+    adapter: 'memory',
+    source: { kind: 'object', object: 'note', content: ['body'], metadataFields, expand: { follow } },
+  });
+  type Refusal = { admitted: false; status: number; code: string; message: string; field?: string };
+
+  it.each([
+    ['a text field', 'status', "a `text` field of object 'note': a hop brings the record a lookup or master_detail field points at", "Name a lookup or master_detail field of 'note'"],
+    ['a user field', 'owner', 'a `user` field names a person, and is not followed', "remove 'owner' from `expand.follow`"],
+    ['a lookup with no readable target', 'dangling', 'whose target object cannot be read (it declares no `reference`)', "Declare the field's `reference`"],
+    ['a lookup to an object the API does not serve (apiEnabled false)', 'ledger', "points at 'ledger', which the API does not serve for `get`", "Serve 'ledger' for `get`"],
+    ['a lookup to an object whose apiMethods do not grant get', 'archive', "points at 'archive', which the API does not serve for `get`", "Serve 'archive' for `get`"],
+    ['a lookup to a system object without enable.aiReadable', 'vault', "points at 'sys_vault', a system object that does not opt into AI reads", 'Follow a lookup to a business object'],
+  ])('refuses %s, 400 VALIDATION_ERROR, naming the member and the fix', async (_what, member, why, fix) => {
+    const svc = saveSetup();
+    const verdict = (await svc.admitAuthoredSource(item([member]), ADA)) as Refusal;
+    expect(verdict).toMatchObject({ admitted: false, status: 400, code: 'VALIDATION_ERROR', field: member });
+    // Judged on the definitions alone: the door reads no record.
+    expect(svc.find).not.toHaveBeenCalled();
+    expect(verdict.message).toContain(`\`source.expand.follow[0]\` names '${member}'`);
+    expect(verdict.message).toContain('the member would bring nothing');
+    expect(verdict.message).toContain(why);
+    expect(verdict.message).toContain(fix);
+  });
+
+  it('names the first refused member at its own index', async () => {
+    const verdict = (await saveSetup().admitAuthoredSource(item(['account', 'board', 'vault', 'status']), ADA)) as Refusal;
+    expect(verdict).toMatchObject({ admitted: false, status: 400, field: 'vault' });
+    expect(verdict.message).toContain("`source.expand.follow[2]` names 'vault'");
+  });
+
+  it('CONTROL: a lookup, a master_detail, a multiple lookup and a lookup to an AI-readable system object are admitted', async () => {
+    expect(await saveSetup().admitAuthoredSource(item(['account', 'parent', 'tags', 'board']), ADA)).toEqual({ admitted: true });
+  });
+
+  it('a member metadataFields does not list is left to the parse, which names that fix', async () => {
+    expect(await saveSetup().admitAuthoredSource(item(['status'], ['account']), ADA)).toEqual({ admitted: true });
+  });
+
+  it('a target whose definition is not in hand is not judged on its gates', async () => {
+    expect(await saveSetup().admitAuthoredSource(item(['elsewhere']), ADA)).toEqual({ admitted: true });
   });
 });
