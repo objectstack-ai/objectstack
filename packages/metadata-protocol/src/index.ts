@@ -71,6 +71,9 @@ export { judgeExtensionArrangement, extensionArrangementRefusalError, type Exten
 // ends in `__c` and carries no package rule's name: one judge, asked by the
 // `object_extension` save doors here and by `os validate` / `os build`.
 export { judgePairValidationRuleNames, packageRuleHolders, pairValidationRuleNameRefusalError, type PairValidationRuleNameRefusal, type PairValidationRuleNameRule, type PairValidationRuleNameSubject } from './protocol-object-extension-item.js';
+// The name a list read slots an item under (an `object_extension` body's is its target), for the
+// list doors outside this package that name each listed item the way `get_metadata_item` reads it.
+export { OBJECT_EXTENSION_TYPE, listSlotNameOf } from './protocol-object-extension-item.js';
 export { PAIR_VALIDATION_RULE_RENAME_ID, renameStoredPairValidationRules, withStoredPairRuleRenames, type StoredPairRuleRenameRegistry, type StoredPairRuleRenameResult, type StoredPairRuleRenameSubject } from './protocol-stored-pair-validation-rule-rename.js';
 // [#39738] Each served validation rule's package, and the `.custom` copies the fold holds: the
 // registry fold writes it on the object it serves, the served object read reads it.
