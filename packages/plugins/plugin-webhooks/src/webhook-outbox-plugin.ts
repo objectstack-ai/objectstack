@@ -18,10 +18,12 @@ import {
     canDecideRedeliverEntitlement,
     judgeRedeliverEntitlement,
     redeliverTenancyResolver,
+    type RedeliverRefusal,
 } from './redeliver-entitlement.js';
 import type { EnqueueHttpInput } from '@objectstack/service-messaging';
 import { inProcessSessionReadInput } from '@objectstack/types';
 import { AutoEnqueuer, type AutoEnqueuerOptions } from './auto-enqueuer.js';
+import { WEBHOOK_TEST_INTERNAL_ERROR_MESSAGE, sendWebhookTest } from './webhook-test-send.js';
 
 /** What the auth service's in-process session read answers, as `AuthSessionApi` declares it. */
 type SessionRead = Awaited<ReturnType<NonNullable<AuthSessionApi['getSession']>>>;
@@ -129,6 +131,40 @@ function requestDoorContext(request: Request): RedeliverDoorContext<Response> {
         }),
     };
 }
+
+/**
+ * [#40711] The words a webhook administration door answers its caller-side
+ * refusals with. The RULE is shared ({@link WebhookOutboxPlugin} `admitWebhookAdministrator`);
+ * a refusal names the door the caller pressed. `refusal` rewords the
+ * entitlement gate's refusal, whose own text names redelivery; absent, the
+ * gate's text is answered as it is.
+ */
+interface DoorTexts {
+    readonly signIn: string;
+    readonly refusal?: (refusal: RedeliverRefusal, security: unknown) => string;
+}
+
+/** The redeliver door's words: the ones it always answered. */
+const REDELIVER_DOOR_TEXTS: DoorTexts = {
+    signIn: 'Sign in to redeliver webhook deliveries.',
+};
+
+/** The test-send door's words, one per refusal the shared gate can answer. */
+const TEST_DOOR_TEXTS: DoorTexts = {
+    signIn: 'Sign in to send a webhook test.',
+    refusal: (refusal, security) => {
+        if (refusal.status === 403) {
+            return 'Sending a webhook test requires permission to administer webhooks (edit access to '
+                + 'sys_webhook). Ask an administrator to grant it, or to send the test for you.';
+        }
+        if (!canDecideRedeliverEntitlement(security)) {
+            return 'Webhook test sends are unavailable: no security service is registered to decide who may '
+                + 'administer webhooks. Compose the security plugin to enable them.';
+        }
+        return 'Webhook test sends are temporarily unavailable: permission to administer webhooks could not be '
+            + 'checked. Retry shortly.';
+    },
+};
 
 /**
  * [#24910] Which of the auto-enqueuer's three prerequisites this kernel holds:
@@ -589,6 +625,11 @@ export class WebhookOutboxPlugin implements Plugin {
         const service: IWebhookService = {
             handleRedeliver: (request: Request) =>
                 this.serveRedeliver(ctx, messaging, requestDoorContext(request)),
+            // [#40711] The test-send door rides the same slot, so it exists
+            // exactly where the redeliver door does: both read the subscription
+            // through the data engine and write through messaging.
+            handleTest: (request: Request) =>
+                this.serveTestSend(ctx, messaging, engine, subscriptionsObject, requestDoorContext(request)),
         };
         ctx.registerService(WEBHOOKS_SLOT, service);
         return true;
@@ -700,9 +741,102 @@ export class WebhookOutboxPlugin implements Plugin {
         if (!rawApp || !messaging) return false;
 
         rawApp.post('/api/v1/webhooks/redeliver', async (c: any) => this.serveRedeliver(ctx, messaging, c));
-
         ctx.logger.info?.('[webhook-outbox] redeliver endpoint mounted at POST /api/v1/webhooks/redeliver');
+
+        // [#40711] The test-send door, mounted beside it on the same raw app
+        // and served by the same body as the `webhooks` slot's `handleTest`.
+        const engine = this.tryGetService<IDataEngine>(ctx, ['objectql', 'data']);
+        if (engine) {
+            const subscriptionsObject = typeof this.options.autoEnqueue === 'object'
+                ? this.options.autoEnqueue.subscriptionsObject
+                : undefined;
+            rawApp.post('/api/v1/webhooks/test', async (c: any) =>
+                this.serveTestSend(ctx, messaging, engine, subscriptionsObject, c));
+            ctx.logger.info?.('[webhook-outbox] test-send endpoint mounted at POST /api/v1/webhooks/test');
+        }
         return true;
+    }
+
+    /**
+     * [#40711] Who may press a webhook administration door, asked ONCE for
+     * both doors: the session read once, the ADR-0069 authentication-policy
+     * gate, a signed-in user (`401` otherwise), and the entitlement to
+     * administer webhooks ({@link judgeRedeliverEntitlement}), before the body
+     * is read. Lifted out of {@link serveRedeliver} unchanged, so the redeliver
+     * door answers what it always answered and the test-send door cannot judge
+     * the caller by a second rule; only the words of a refusal are the door's
+     * own ({@link DoorTexts}).
+     */
+    private async admitWebhookAdministrator<R>(
+        ctx: PluginContext,
+        c: RedeliverDoorContext<R>,
+        texts: DoorTexts,
+    ): Promise<
+        | { admitted: true; userId: string; verdict: { admitted: true; tenantId: string | undefined } }
+        | { admitted: false; answer: R }
+    > {
+        const session = await this.resolveSession(ctx, c);
+        // ADR-0069 — a session the authentication policy HOLDS (an expired
+        // password, enforced MFA not yet enrolled) is gated out of every
+        // protected resource until it remediates, and replaying a delivery is
+        // one. Asked first, as REST's `enforceAuth` asks it, on the session
+        // this door reads once for everything below; the answer is REST's:
+        // `403` with the gate's own `code` and `message`, in this door's
+        // envelope. Both faces of both doors (the raw mounts, `handleRedeliver`
+        // and `handleTest`) pass here.
+        //
+        // No request path is passed: the allow-list exempts remediation and
+        // bootstrap routes, this door is neither, and its service face has no
+        // route of its own (the host chooses the URL), so a path would only
+        // let a host's choice exempt it. An empty path earns no exemption.
+        const gate = evaluateAuthGate(session?.user, '');
+        if (gate) {
+            return {
+                admitted: false,
+                answer: c.json({ success: false, error: { code: gate.code, message: gate.message } }, 403),
+            };
+        }
+        const userId = session?.user?.id;
+        if (typeof userId !== 'string' || userId.length === 0) {
+            return {
+                admitted: false,
+                answer: c.json({ success: false, error: { code: 'UNAUTHENTICATED', message: texts.signIn } }, 401),
+            };
+        }
+        // [ADR-0124 D1] Entitlement, server-side, before the body is read and
+        // before any row is looked up: every refusal from here is about the
+        // caller, never about a delivery.
+        //
+        // [#10740] `session.session.activeOrganizationId` is the canonical
+        // spelling of the caller's active organization CLAIM (better-auth's
+        // organization plugin; see `plugin-auth/auth-schema-config.ts`). Read
+        // from the one place it lives — a `??` chain over alternative
+        // spellings would make a MISSING organization indistinguishable from
+        // a differently-shaped one, and the missing case is the one that must
+        // stay visible. The gate vets it; the replay below uses the verdict's.
+        const activeOrgClaim = session?.session?.activeOrganizationId;
+        const security = this.tryGetService<Pick<ISecurityService, 'explain'>>(ctx, ['security']);
+        const verdict = await judgeRedeliverEntitlement({
+            headers: c.req.raw.headers,
+            ql: this.tryGetService<IDataEngine>(ctx, ['objectql', 'data']),
+            authService: this.tryGetService<RequestAuthService>(ctx, ['auth']),
+            tenancy: redeliverTenancyResolver(ctx),
+            security,
+            userId,
+            activeOrganizationId: typeof activeOrgClaim === 'string' && activeOrgClaim.length > 0
+                ? activeOrgClaim
+                : undefined,
+            logError: (message, err) => ctx.logger.error?.(message, err as Error),
+        });
+        if (!verdict.admitted) {
+            const { refusal } = verdict;
+            const message = texts.refusal?.(refusal, security) ?? refusal.message;
+            return {
+                admitted: false,
+                answer: c.json({ success: false, error: { code: refusal.code, message } }, refusal.status),
+            };
+        }
+        return { admitted: true, userId, verdict };
     }
 
     /**
@@ -743,58 +877,9 @@ export class WebhookOutboxPlugin implements Plugin {
         messaging: MessagingHttpSurface,
         c: RedeliverDoorContext<R>,
     ): Promise<R> {
-        const session = await this.resolveSession(ctx, c);
-        // ADR-0069 — a session the authentication policy HOLDS (an expired
-        // password, enforced MFA not yet enrolled) is gated out of every
-        // protected resource until it remediates, and replaying a delivery is
-        // one. Asked first, as REST's `enforceAuth` asks it, on the session
-        // this door reads once for everything below; the answer is REST's:
-        // `403` with the gate's own `code` and `message`, in this door's
-        // envelope. Both faces (the raw mount and `handleRedeliver`) pass here.
-        //
-        // No request path is passed: the allow-list exempts remediation and
-        // bootstrap routes, this door is neither, and its service face has no
-        // route of its own (the host chooses the URL), so a path would only
-        // let a host's choice exempt it. An empty path earns no exemption.
-        const gate = evaluateAuthGate(session?.user, '');
-        if (gate) {
-            return c.json({ success: false, error: { code: gate.code, message: gate.message } }, 403);
-        }
-        const userId = session?.user?.id;
-        if (typeof userId !== 'string' || userId.length === 0) {
-            return c.json(
-                { success: false, error: { code: 'UNAUTHENTICATED', message: 'Sign in to redeliver webhook deliveries.' } },
-                401,
-            );
-        }
-        // [ADR-0124 D1] Entitlement, server-side, before the body is read and
-        // before any row is looked up: every refusal from here is about the
-        // caller, never about a delivery.
-        //
-        // [#10740] `session.session.activeOrganizationId` is the canonical
-        // spelling of the caller's active organization CLAIM (better-auth's
-        // organization plugin; see `plugin-auth/auth-schema-config.ts`). Read
-        // from the one place it lives — a `??` chain over alternative
-        // spellings would make a MISSING organization indistinguishable from
-        // a differently-shaped one, and the missing case is the one that must
-        // stay visible. The gate vets it; the replay below uses the verdict's.
-        const activeOrgClaim = session?.session?.activeOrganizationId;
-        const verdict = await judgeRedeliverEntitlement({
-            headers: c.req.raw.headers,
-            ql: this.tryGetService<IDataEngine>(ctx, ['objectql', 'data']),
-            authService: this.tryGetService<RequestAuthService>(ctx, ['auth']),
-            tenancy: redeliverTenancyResolver(ctx),
-            security: this.tryGetService<Pick<ISecurityService, 'explain'>>(ctx, ['security']),
-            userId,
-            activeOrganizationId: typeof activeOrgClaim === 'string' && activeOrgClaim.length > 0
-                ? activeOrgClaim
-                : undefined,
-            logError: (message, err) => ctx.logger.error?.(message, err as Error),
-        });
-        if (!verdict.admitted) {
-            const { refusal } = verdict;
-            return c.json({ success: false, error: { code: refusal.code, message: refusal.message } }, refusal.status);
-        }
+        const admission = await this.admitWebhookAdministrator(ctx, c, REDELIVER_DOOR_TEXTS);
+        if (!admission.admitted) return admission.answer;
+        const { userId, verdict } = admission;
         let body: any;
         try {
             body = await c.req.json();
@@ -834,6 +919,64 @@ export class WebhookOutboxPlugin implements Plugin {
             ctx.logger.error?.('[webhook-outbox] redeliver failed', err as Error);
             return c.json(
                 { success: false, error: { code: 'INTERNAL_ERROR', message: err?.message ?? String(err) } },
+                500,
+            );
+        }
+    }
+
+    /**
+     * [#40711] The test-send door: `POST /api/v1/webhooks/test`, body
+     * `{ webhookId }`. One body for both faces, as {@link serveRedeliver}: the
+     * raw mount hands it the Hono context, the `webhooks` service's
+     * `handleTest` a `Request`. The caller is admitted by the same rule as the
+     * redeliver door ({@link admitWebhookAdministrator}); what it sends, and
+     * what it refuses, is `webhook-test-send.ts`. The webhook is read in the
+     * organization the gate admitted the caller in, so another
+     * organization's webhook is not found.
+     */
+    private async serveTestSend<R>(
+        ctx: PluginContext,
+        messaging: MessagingHttpSurface,
+        engine: IDataEngine,
+        subscriptionsObject: string | undefined,
+        c: RedeliverDoorContext<R>,
+    ): Promise<R> {
+        const admission = await this.admitWebhookAdministrator(ctx, c, TEST_DOOR_TEXTS);
+        if (!admission.admitted) return admission.answer;
+        const { userId, verdict } = admission;
+        let body: any;
+        try {
+            body = await c.req.json();
+        } catch {
+            return c.json({ success: false, error: { code: 'INVALID_REQUEST', message: 'Request body must be JSON.' } }, 400);
+        }
+        const webhookId = typeof body?.webhookId === 'string' ? body.webhookId.trim() : '';
+        if (!webhookId) {
+            return c.json(
+                { success: false, error: { code: 'MISSING_REQUIRED_FIELD', message: 'Body must include `webhookId: string`.' } },
+                400,
+            );
+        }
+        try {
+            const tenantId = verdict.tenantId;
+            const answer = await sendWebhookTest({ engine, messaging, webhookId, tenantId, subscriptionsObject, logger: ctx.logger });
+            if (answer.status === 200) {
+                ctx.logger.info?.('[webhook-outbox] test sent', {
+                    webhookId,
+                    deliveryId: answer.body.data.id,
+                    outcome: answer.body.data.outcome,
+                    requestedBy: userId,
+                    tenantId,
+                });
+            }
+            return c.json(answer.body, answer.status);
+        } catch (err: any) {
+            // A failure that reached no answer is a server fault. Its cause is
+            // logged here and ⛔ never put on the answer: the answer carries a
+            // fixed sentence, whatever the thrown error says.
+            ctx.logger.error?.('[webhook-outbox] test send failed', err as Error);
+            return c.json(
+                { success: false, error: { code: 'INTERNAL_ERROR', message: WEBHOOK_TEST_INTERNAL_ERROR_MESSAGE } },
                 500,
             );
         }
