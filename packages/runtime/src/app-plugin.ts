@@ -27,7 +27,7 @@ import { recordSeedOutcome } from './seed-summary.js';
 import { contributeCodeDatasourceNames } from './code-datasource-names.js';
 import { connectPackageDatasources, recordBootDatasourceConnect } from './declared-datasources.js';
 import { mergeSeedDatasets, readSeedDatasets, registerSeedReplayerOnce } from './seed-datasets.js';
-import { describeSeedLocale, resolveSeedLocaleForLoad } from './seed-locale.js';
+import { checkBootSeedLocale, describeSeedLocale, resolveBootSeedLocale, resolveSeedLocaleForLoad } from './seed-locale.js';
 import { declareSeedSource, recordOrganizationReplay, type SeedLandingReport } from './seed-settlement.js';
 import { loadDisabledPackageIds } from './package-state-store.js';
 import { ensureDependentRulesUninstallGuard, readServedWithheldFieldReaders, servedWithheldFieldReadersMessage } from './domains/packages.js';
@@ -2187,8 +2187,26 @@ export class AppPlugin implements Plugin {
                   if (metadata) {
                       const seedLoader = new SeedLoaderService(ql, metadata, ctx.logger, seedLoaderOptionsFor(ctx, 'honour'));
                       // [#16595] `Seed.locale`'s producer on the DEFAULT boot
-                      // path — see {@link resolveSeedLocale}.
-                      const seedLocale = this.resolveSeedLocale();
+                      // path — see {@link resolveSeedLocale}. [#39021] The
+                      // host's `OS_SEED_LOCALE` outranks the app's default
+                      // here (and in the hot-reload seeder) only.
+                      const seedLocale = resolveBootSeedLocale(this.resolveSeedLocale());
+                      const localeCheck = checkBootSeedLocale(seedLocale, normalizedDatasets);
+                      if (localeCheck.kind === 'refuse') {
+                          // Nothing written, and said so: the banner's `Seeds:`
+                          // row counts the refusal and the reason is logged.
+                          recordSeedOutcome(ctx, {
+                              source: String(appId),
+                              inserted: 0,
+                              updated: 0,
+                              skipped: 0,
+                              rejected: 1,
+                          });
+                          ctx.logger.warn(`[Seeder] ${localeCheck.message}`, { appId });
+                          return;
+                      }
+                      if (localeCheck.kind === 'inert') ctx.logger.warn(`[Seeder] ${localeCheck.message}`, { appId });
+                      ctx.logger.info(`[Seeder] ${String(appId)} seeds for locale ${describeSeedLocale(seedLocale)}`);
                       // [#34613] `loadStored`: a stored dataset declaring a
                       // retired `mode` is refused alone; the rest load.
                       const result = await seedLoader.loadStored({
@@ -2201,7 +2219,7 @@ export class AppPlugin implements Plugin {
                               // default, `SeedSchema.mode`, ruling 6631016988).
                               multiPass: true,
                               identity: seedIdentity,
-                              ...(seedLocale ? { locale: seedLocale } : {}),
+                              ...(seedLocale ? { locale: seedLocale.locale } : {}),
                           },
                       });
                       // [#34458] A person the seed names who does not exist yet
@@ -2678,7 +2696,15 @@ export class AppPlugin implements Plugin {
                 // path. Resolved from the BOOT bundle, not from `payload`: a
                 // reload re-parses the artifact's metadata collections, and
                 // `i18n` is an envelope key that does not travel in it.
-                const seedLocale = this.resolveSeedLocale();
+                // [#39021] The host's `OS_SEED_LOCALE` first, as at boot, so a
+                // new object's rows speak the language the boot seed chose.
+                const bootSeedLocale = resolveBootSeedLocale(this.resolveSeedLocale());
+                const localeCheck = checkBootSeedLocale(bootSeedLocale, seeds);
+                if (localeCheck.kind === 'refuse') {
+                    ctx.logger.warn(`[Seeder] hot-reload seed for ${fresh.join(', ')} skipped — ${localeCheck.message}`);
+                    return;
+                }
+                const seedLocale = bootSeedLocale?.locale;
                 // [#34613] `loadStored`: a stored dataset declaring a retired
                 // `mode` is refused alone; the rest load.
                 const result = await seedLoader.loadStored({
