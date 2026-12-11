@@ -29,8 +29,8 @@
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LiteKernel } from '@objectstack/core';
-import { ObjectQL } from '@objectstack/objectql';
+import { LiteKernel, resolveUserAuthzGrants } from '@objectstack/core';
+import { ObjectQL, bindHooksToEngine } from '@objectstack/objectql';
 import { collectMaskedReadFields } from '@objectstack/objectql/core';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { SysSecret } from '@objectstack/platform-objects';
@@ -47,6 +47,7 @@ import { AutomationEngine } from './engine.js';
 import type { ConnectorCredentialDoor } from './engine.js';
 import { SysConnectorCredential } from './sys-connector-credential.object.js';
 import { SysFlowCredential } from './sys-flow-credential.object.js';
+import { bindTestSecurityCatalog } from './__tests__/security-catalog.testkit.js';
 import {
     CONNECTOR_CREDENTIAL_OBJECT,
     ConnectorCredentialStore,
@@ -957,5 +958,61 @@ describe('[ruling 6271152775] a credential write made for a person carries no pe
         const writes = contexts().filter((w) => w.context !== undefined);
         expect(writes.map((w) => w.method)).toEqual(['insert', 'delete']);
         for (const { context } of writes) expect(context).toEqual({ isSystem: true, positions: [], permissions: [] });
+    });
+});
+
+describe("[ruling 6271152775] a runAs:'user' hook on a credential write made for a person resolves that person's organization-less envelope", () => {
+    const EXTRA_SET = 'probe_grant_beyond_baseline';
+    const text = (name: string) => ({ name, type: 'text' as const });
+    /** The columns `resolveUserAuthzGrants` reads; platform-global, as in the approvals envelope suite. */
+    const authzObjects = [
+        { name: 'sys_user', fields: { id: { ...text('id'), primaryKey: true }, email: text('email') } },
+        { name: 'sys_member', fields: { id: { ...text('id'), primaryKey: true }, user_id: text('user_id'), organization_id: text('organization_id'), role: text('role') } },
+        { name: 'sys_user_position', fields: { id: { ...text('id'), primaryKey: true }, user_id: text('user_id'), position: text('position'), organization_id: text('organization_id') } },
+        { name: 'sys_user_permission_set', fields: { id: { ...text('id'), primaryKey: true }, user_id: text('user_id'), permission_set: text('permission_set'), organization_id: text('organization_id') } },
+    ].map((o) => ({ ...o, label: o.name, tenancy: { enabled: false } }));
+    const hookSink = { name: 'probe_hook_sink', label: 'Hook sink', tenancy: { enabled: false }, fields: { name: text('name') } };
+
+    it('set and clear: a credential belongs to no organization, so the hook holds no organization-scoped set and the person alone as peer', async () => {
+        const ql = await dataEngine();
+        for (const def of [...authzObjects, hookSink]) (ql as any).registry.registerObject(def as never, 'test');
+        await ql.syncSchemas();
+        bindTestSecurityCatalog(ql, { permissions: [{ name: EXTRA_SET }] });
+        const sys = { context: SYSTEM } as never;
+        await ql.insert('sys_user', { id: 'usr_admin', email: 'admin@example.test' }, sys);
+        await ql.insert('sys_member', { id: 'm_admin', user_id: 'usr_admin', organization_id: 'org_a', role: 'member' }, sys);
+        await ql.insert('sys_member', { id: 'm_peer', user_id: 'usr_peer', organization_id: 'org_a', role: 'member' }, sys);
+        await ql.insert('sys_user_permission_set', { id: 'ups_admin', user_id: 'usr_admin', permission_set: EXTRA_SET, organization_id: 'org_a' }, sys);
+        const seen: Array<Record<string, unknown>> = [];
+        ql.registerMiddleware(async (opCtx: any, next: any) => {
+            if (opCtx.object === 'probe_hook_sink') seen.push({ ...(opCtx.context ?? {}) });
+            return next();
+        });
+        bindHooksToEngine(ql, [{
+            name: 'probe_reads_as_the_person',
+            object: CONNECTOR_CREDENTIAL_OBJECT,
+            events: ['afterInsert', 'afterDelete'],
+            priority: 100,
+            runAs: 'user',
+            handler: async (ctx: any) => {
+                await ctx.api.object('probe_hook_sink').find({ fields: ['id'] });
+            },
+        } as never], { packageId: 'app:test', logger: { debug() {}, info() {}, warn() {}, error() {} } as never });
+
+        const store = new ConnectorCredentialStore(() => ql as never);
+        await store.set({ ref: REF, value: DUMMY_VALUE, userId: 'usr_admin', connectorNames: ['billing'], packageIds: [] });
+        expect(await store.clear(REF, 'usr_admin')).toBe(true);
+
+        const expected = await resolveUserAuthzGrants(ql, 'usr_admin', { bypassGrantsCache: true });
+        expect(seen).toHaveLength(2);
+        for (const c of seen) {
+            expect(c.isSystem).toBe(false);
+            expect(c.userId).toBe('usr_admin');
+            expect(c.tenantId).toBeUndefined();
+            expect([...(c.permissions as string[])].sort()).toEqual([...expected.permissions].sort());
+            // The set the person holds in org_a is not theirs outside it.
+            expect(c.permissions).not.toContain(EXTRA_SET);
+            expect(c.org_user_ids).toEqual(['usr_admin']);
+        }
     });
 });
