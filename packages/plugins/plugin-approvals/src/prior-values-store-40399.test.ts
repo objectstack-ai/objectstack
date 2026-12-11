@@ -215,6 +215,11 @@ describe('#40399 a request stores its prior values and readings through the flow
       expect(row.opening_reading).not.toHaveProperty('amount');
       expect(row.payload).not.toHaveProperty('amount');
     }
+    // Per reader: a reader served every field reads the same request whole.
+    const whole = await service.getRequest(id, { isSystem: true, positions: [], permissions: [] } as any);
+    expect(whole!.prior_values).toEqual({ amount: 500 });
+    expect(whole!.opening_reading).toHaveProperty('amount', 900);
+    expect(whole!.payload).toHaveProperty('amount', 900);
   });
 
   it('a later step carries the same originals and takes its own opening reading; the snapshot does not move (#40819 lines 2, 4)', async () => {
