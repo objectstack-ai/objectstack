@@ -95,6 +95,10 @@ const F_DEC_DENY = 'f_decdeny_hh';
 const F_PUBLIC_FREE = 'f_publicfree_ii';
 /** [#26043] Another unclaimed file of the organization, for the update pin. */
 const F_FREE_SECOND = 'f_freesecond_kk';
+/** No field owner: an attachments-scope file attached to `c_open`, which the writer can read. */
+const F_ATTACHED_OPEN = 'f_attachedopen_ll';
+/** An attachments-scope file `contract/c_held.doc` already holds. */
+const F_ATTACHED_HELD = 'f_attachedheld_mm';
 /** [#26043] Token-shaped, and names no `sys_file` row at all. */
 const F_NOWHERE = 'f_nowhere_jj';
 /** [#25694] The guest principal an `authRequired: false` endpoint's write executes as (ADR-0138 D9). */
@@ -138,6 +142,8 @@ const FILES = [
   fileRow(F_DEC_DENY, owned('decision', 'dec_deny', 'proof')),
   fileRow(F_PUBLIC_FREE, { acl: 'public_read' }),
   fileRow(F_FREE_SECOND),
+  fileRow(F_ATTACHED_OPEN, { scope: 'attachments' }),
+  fileRow(F_ATTACHED_HELD, { ...owned('contract', 'c_held', 'doc'), scope: 'attachments' }),
 ];
 
 function makeCtx() {
@@ -268,6 +274,11 @@ describe('#25692 — a record write claims or copies only a file the download do
       id: 'att_closed', file_id: F_ATTACHED, parent_object: 'vault', parent_id: 'v_closed',
       file_name: `${F_ATTACHED}.pdf`, mime_type: 'application/pdf', size: 2048,
     } as any, { context: SYS });
+    await engine.insert('sys_attachment', {
+      id: 'att_open', file_id: F_ATTACHED_OPEN, parent_object: 'contract', parent_id: 'c_open',
+      file_name: `${F_ATTACHED_OPEN}.pdf`, mime_type: 'application/pdf', size: 2048,
+    } as any, { context: SYS });
+    await engine.insert('contract', { id: 'c_held', title: 'Held', doc: F_ATTACHED_HELD } as any, { context: SYS });
     await engine.insert('vault', { id: 'v_closed', doc: F_CLOSED, annex: F_UPLOADED } as any, { context: SYS });
     await engine.insert('vault', { id: 'v_mine', annex: F_PUBLIC } as any, { context: SYS });
     await engine.insert('contract', { id: 'c_open', title: 'Open', doc: F_OPEN } as any, { context: SYS });
@@ -424,6 +435,42 @@ describe('#25692 — a record write claims or copies only a file the download do
       // without a label is named by its name.
       expect(resolveThrownHttpError(err)).toEqual(refusedBody('annexes', 'annexes'));
       expect(await fileRows()).toEqual(before);
+    });
+  });
+
+  describe('a file attached to records is not taken by a record\'s file field', () => {
+    it('a writer who can open the file through its attachment is refused, and the file keeps its attachments\' rule', async () => {
+      expect(await door(F_ATTACHED_OPEN)).toEqual({ status: 200, code: undefined });
+
+      await expectFieldRefused(F_ATTACHED_OPEN, WRITER_CTX);
+
+      expect((await fileById(F_ATTACHED_OPEN))?.ref_id ?? null).toBeNull();
+      expect(await door(F_ATTACHED_OPEN)).toEqual({ status: 200, code: undefined });
+    });
+
+    it('an update naming such a file is refused, and the record keeps what it held', async () => {
+      const recordId = `c_new_${++seq}`;
+      await engine.insert('contract', { id: recordId, title: recordId } as any, { context: WRITER_CTX });
+      const err = await engine
+        .update('contract', { id: recordId, doc: F_ATTACHED_OPEN } as any, { context: WRITER_CTX })
+        .then(() => null, (e: any) => e);
+
+      expect(resolveThrownHttpError(err)).toEqual(refusedDocBody);
+      expect(await storedDoc(recordId) ?? null).toBeNull();
+      expect((await fileById(F_ATTACHED_OPEN))?.ref_id ?? null).toBeNull();
+    });
+
+    it('a system write is refused too', async () => {
+      await expectFieldRefused(F_ATTACHED_OPEN, { ...SYS, userId: WRITER });
+
+      expect((await fileById(F_ATTACHED_OPEN))?.ref_id ?? null).toBeNull();
+    });
+
+    it('CONTROL — a record that already holds such a file keeps it on a save that writes it again', async () => {
+      await engine.update('contract', { id: 'c_held', doc: F_ATTACHED_HELD } as any, { context: WRITER_CTX });
+
+      expect(await storedDoc('c_held')).toBe(F_ATTACHED_HELD);
+      expect(await fileById(F_ATTACHED_HELD)).toMatchObject(owned('contract', 'c_held', 'doc'));
     });
   });
 
