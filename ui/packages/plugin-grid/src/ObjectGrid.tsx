@@ -1849,9 +1849,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       ? withheldNamesLeftOut(readWithheldFieldNames(objectSchema), {
           filter: schemaFilter,
           sort: headerSort && headerSort.length > 0 ? undefined : schemaSort,
+          // objectstack#41020 — and the `searchableFields` its search leaves
+          // out, as the list view names them (always, term or not).
+          refs: Array.isArray(schema.searchableFields) ? schema.searchableFields : undefined,
         })
       : NO_WITHHELD_NAMES_LEFT_OUT),
-    [hasInlineData, objectName, objectSchema, schemaFilter, schemaSort, headerSort],
+    [hasInlineData, objectName, objectSchema, schemaFilter, schemaSort, headerSort, schema.searchableFields],
   );
 
   // --- NavigationConfig support ---
