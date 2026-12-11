@@ -6588,6 +6588,13 @@ const es = {
     noSwitchPermission: "Para activar o desactivar formularios se necesita permiso para cambiar la configuración de la aplicación, y usted no lo tiene.",
     shippedOff: "Desactivado (por su aplicación)",
     statusUnknown: "Desconocido (no se pudo leer la versión de la aplicación de este formulario)",
+    afterSubmit: "Tras el envío: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "sin regla de asignación",
+    afterSubmitRules: "asignado por {{names}}",
+    afterSubmitNoFlow: "sin flujo de aviso",
+    afterSubmitFlows: "avisado por {{names}}",
+    afterSubmitUnreadable: "Tras el envío: no se pudo leer",
+    afterSubmitHowTo: "Cómo configurarlo",
   },
   slackSetup: {
     title: "Mensajes directos de Slack",
