@@ -320,7 +320,18 @@ describe('#40719 — the invitee re-opens an invitation they accepted, and plugi
     Object.defineProperty(window, 'location', {
       configurable: true,
       value: {
-        ...realLocation,
+        get hash() {
+          return realLocation.hash;
+        },
+        get search() {
+          return realLocation.search;
+        },
+        get pathname() {
+          return realLocation.pathname;
+        },
+        get origin() {
+          return realLocation.origin;
+        },
         get href() {
           return realLocation.href;
         },
