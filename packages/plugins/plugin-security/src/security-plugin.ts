@@ -1851,8 +1851,8 @@ export class SecurityPlugin implements Plugin {
           group: 'group_access_sharing',
           priority: 150,
           items: [
-            { id: 'nav_position_holders', type: 'component', label: 'Position Members', componentRef: 'security:position-holders', icon: 'user-check' },
-            { id: 'nav_permission_set_assignment', type: 'component', label: 'Permission Set Grants', componentRef: 'security:permission-set-assignment', icon: 'key-round' },
+            { id: 'nav_position_holders', type: 'component', label: 'Position Members', keywords: ['Position Holders'], componentRef: 'security:position-holders', icon: 'user-check' },
+            { id: 'nav_permission_set_assignment', type: 'component', label: 'Permission Set Grants', keywords: ['Permission Set Assignment'], componentRef: 'security:permission-set-assignment', icon: 'key-round' },
           ],
         },
       ],
