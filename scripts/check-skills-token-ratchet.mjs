@@ -1113,7 +1113,11 @@ export const CEILINGS = new Map([
   //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 27) / 4) == ceil(8958 / 4)
   // 2240 -> 2238 (2026-12-09, #40526): § Object Definition no longer lists RLS among what
   // widens a `private` object (a read policy only narrows); the row follows the measurement down.
-  ['skills/objectstack-data/SKILL.md', 2238],
+  // 2238 -> 2236 (cards #39730, #38425): trap 3 names the validation rule beside the field
+  // under `__c`, and the Validation row of § Where to go names `closedStates`; § Validation
+  // Patterns gives back the aside on entry states, which `rules/validation.md` § State Machine
+  // Validation keeps. 8972 -> 8961 bytes; the row follows the measurement down.
+  ['skills/objectstack-data/SKILL.md', 2236],
   // 5997 -> 6008 (the formula skills follow-ups of PRs #34443 and #34447): the
   // `label(record.f)` row teaches a multi-select (`multiple: true`) reading each
   // selected label in stored order, joined with `, `, and the built-ins line
@@ -2212,7 +2216,45 @@ export const CEILINGS = new Map([
   // absorb any of it, ceiling +235, the measured remainder, pinned AT the measurement. Raise path
   // 「A:先削重复,余额按实测提高」 (ruling record 6513306068).
   //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(16387 / 4)
-  ['skills/objectstack-data/rules/validation.md', 4097],
+  // 4097 -> 4079 (card #39720): § Expression Syntax says a choice field is compared with its
+  // option `value`, that a label is refused (`validation-condition-option-label`) and the two
+  // ways out for a stored rule. PAID DOWN FIRST inside the file: the two example comments
+  // restating the paragraph that a `script` / `cross_field` predicate is the failure case, the
+  // "prevent negative values" pattern and the second cross-field example, each the shape of the
+  // example beside it. -469 bytes cut, +398 added: 16387 -> 16316 bytes; LOWERED to the
+  // measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(16316 / 4)
+  // 4079 -> 4162 (card #39730, ruling record 7411414171): § Validation Properties GAINS
+  // "Rule Names on an Installed Package's Object": a rule a `.custom` package adds ends in
+  // `__c`, never takes a package rule's name, the package's rule keeps running, and the doors
+  // that refuse either. PAID DOWN FIRST inside the file: the two sentences of § Conditional
+  // Field Rules restating § Script Validation's tool choice (the pointer stays). -113 bytes
+  // cut, +445 added: 16316 -> 16648 bytes (+332) -> 4162 tokens, no headroom to absorb any of
+  // it, ceiling +83, the measured remainder, pinned AT the measurement. Raise path
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068).
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(16648 / 4)
+  // 4162 -> 4578 (card #38425, the owed teaching of the object key `closedStates`, ADR-0162):
+  // GAINS § Closing a Record: the declaration with one fragment, what is refused and with
+  // which code, the field and value rules, lines closed with their master, no tie to a state
+  // machine, what a system context still writes and how a document is reopened, write order,
+  // publishing closing stored records at once, and what the lock read tells every reader.
+  // PAID DOWN FIRST inside the file: the insert note's second statement that an omitted field
+  // reads as `null`, and the opening sentence of § Uniqueness restating its heading and the
+  // "No `unique` type" bullet. -143 bytes cut, +1806 added: 16648 -> 18311 bytes (+1663) ->
+  // 4578 tokens, no headroom to absorb any of it, ceiling +416, the measured remainder, pinned
+  // AT the measurement. Raise path 「A:先削重复,余额按实测提高」 (ruling record 6513306068).
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(18311 / 4)
+  // 4578 -> 4610 (the same PR's contract review, should-fix S1 of record 7621966264): the
+  // "system context still writes" bullet of § Closing a Record says the script action's body
+  // skips the caller's rights and that `requiredPermissions` declares who may run it; without
+  // it the taught Reopen button reopens a closed document for every user. With it, § Rule
+  // Names says the two CLI commands fail rather than answer a status, and § Uniqueness's
+  // opening names its subject again. 18311 -> 18437 bytes (+126) -> 4610 tokens, ceiling +32,
+  // pinned AT the measurement; nothing further in the file restates this clause, so the
+  // remainder is the whole delta. Raise path 「A:先削重复,余额按实测提高」 (ruling record
+  // 6513306068), the deletions being this PR's earlier commits to the same file.
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(18437 / 4)
+  ['skills/objectstack-data/rules/validation.md', 4610],
 
   // objectstack-platform
   ['skills/objectstack-platform/references/plugin-hooks.md', 2413], // -215 to the measurement (was 2628)
