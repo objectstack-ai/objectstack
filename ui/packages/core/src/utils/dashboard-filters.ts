@@ -383,29 +383,39 @@ function normalizeDateDefault(type: DashboardFilterDef['type'], defaultValue: un
 }
 
 /**
- * Resolve a non-date filter's default when it is a period-key placeholder
- * (`PERIOD_KEY_TOKENS` in `@objectstack/spec/data`): `{current_iso_week}`
- * seeds the filter with the current ISO week's key, `2026-W47`, each time the
- * defs are resolved, which is each time the dashboard opens.
+ * Resolve a non-date filter's default when it is a date macro (`{today}`,
+ * `${current_month_start}`, `{7_days_ago}`) or a period-key placeholder
+ * (`PERIOD_KEY_TOKENS` in `@objectstack/spec/data`): `{today}` seeds the
+ * filter with today's ISO date and `{current_iso_week}` with the current ISO
+ * week's key, `2026-W47`, each time the defs are resolved, which is each time
+ * the dashboard opens. Both read one `now`, in the workspace zone, exactly as
+ * the widgets' query resolver (`resolveFilterPlaceholders`) reads them.
  *
  * Resolved HERE, before the value seeds the filter variable, because the
  * variable is what the control displays: seeding the token would show the
- * text `{current_iso_week}` in the filter box, and a user who edits it would
- * be editing a placeholder rather than a week. Resolved, the box shows the
- * key, the user can change it, and the condition built from it is the
- * `$contains` any typed text gets.
+ * text `{today}` in the filter box while the widgets' query, which resolves
+ * every placeholder it carries, filtered on the day itself. Resolved, the box
+ * shows the value the query uses, the user can change it, and the condition
+ * built from it is the one any typed text gets.
  *
- * A `date` / `dateRange` default is never resolved here: a week key is not a
- * date. The spec refuses the placeholder on a date filter, and one that
- * reaches this module anyway stays as written, which `buildFilterCondition`
- * skips with a warning rather than compare a date against it. A literal key
- * (`'2026-W47'`), any other placeholder and any non-string default pass
- * through unchanged.
+ * A `date` / `dateRange` default is never resolved here: its vocabulary is
+ * the date condition's own (`buildFilterCondition` keeps a macro symbolic and
+ * resolves it at query time), and a week key is not a date at all. The spec
+ * refuses the week placeholder on a date filter, and one that reaches this
+ * module anyway stays as written, which `buildFilterCondition` skips with a
+ * warning rather than compare a date against it. A literal value, a
+ * placeholder embedded in a longer string, an unknown token and any
+ * non-string default pass through unchanged.
+ *
+ * A context token (`{current_user_id}`, `{current_org_id}`) is not resolved
+ * here: it needs the signed-in session, which this locale- and session-free
+ * module does not hold.
  */
-function resolvePeriodKeyDefault(type: DashboardFilterDef['type'], defaultValue: unknown): unknown {
+function resolvePlaceholderDefault(type: DashboardFilterDef['type'], defaultValue: unknown): unknown {
   if (type === 'date' || type === 'dateRange') return defaultValue;
   if (typeof defaultValue !== 'string') return defaultValue;
-  return resolvePeriodKeyTokens(defaultValue);
+  const now = new Date();
+  return resolvePeriodKeyTokens(resolveDateMacros(defaultValue, now), now);
 }
 
 /**
@@ -589,8 +599,9 @@ export function resolveDashboardFilterDefs(
       // framework#4475 — same preset-name lifting the built-in `dateRange`
       // above already does; see normalizeDateDefault for why a bare string is
       // the only thing an author can declare here. A non-date default that is
-      // `{current_iso_week}` seeds the resolved key (resolvePeriodKeyDefault).
-      defaultValue: resolvePeriodKeyDefault(type, normalizeDateDefault(type, f.defaultValue)),
+      // a date macro or `{current_iso_week}` seeds the value the widgets'
+      // query resolves it to (resolvePlaceholderDefault).
+      defaultValue: resolvePlaceholderDefault(type, normalizeDateDefault(type, f.defaultValue)),
       targetWidgets: f.targetWidgets,
     });
   }

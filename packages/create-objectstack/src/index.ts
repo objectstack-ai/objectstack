@@ -81,6 +81,7 @@ import {
   readTemplateNamespace,
   rewriteObjectNamePrefix,
   findStaleNamespacePrefixes,
+  filesUnder,
   readTemplatePackageIdentity,
   rewritePackageIdentity,
   findStalePackageIdentity,
@@ -173,8 +174,15 @@ function rewriteProjectIdentity(
   projectName: string,
   namespace: string,
   pm: string,
+  writtenFiles: Iterable<string>,
 ) {
   const title = toTitleCase(projectName);
+  // The `src/` files this run wrote, relative to `src/`: the only ones the
+  // identity moves below read or rewrite. A scaffold into the current
+  // directory keeps files the template does not write, and a person's own
+  // source there is theirs, byte for byte — a `blank_` or `biz_` literal in it
+  // is not a template name the move missed.
+  const srcFiles = filesUnder(writtenFiles, 'src');
 
   // The template's *original* namespace, read before we overwrite it — this is
   // the prefix we swap in src/**/*.ts. It comes from objectstack.config.ts
@@ -259,7 +267,7 @@ function rewriteProjectIdentity(
     fs.writeFileSync(configPath, cfg);
   }
 
-  // src/**/*.ts — swap the template's `${templateNamespace}_` prefix for the
+  // src/**/*.ts the scaffold wrote — swap the template's `${templateNamespace}_` prefix for the
   // user's sanitized namespace on every name literal, so rendered objects
   // satisfy the `${namespace}_${shortName}` rule and every reference to one (a
   // lookup target, a related list, a view's object, a menu entry) follows it.
@@ -272,8 +280,8 @@ function rewriteProjectIdentity(
   // legible, rather than in the user's first `objectstack build`.
   if (templateNamespace && namespace !== templateNamespace) {
     const srcDir = path.join(targetDir, 'src');
-    rewriteObjectNamePrefix(srcDir, templateNamespace, namespace);
-    const stale = findStaleNamespacePrefixes(srcDir, templateNamespace, namespace);
+    rewriteObjectNamePrefix(srcDir, templateNamespace, namespace, srcFiles);
+    const stale = findStaleNamespacePrefixes(srcDir, templateNamespace, namespace, srcFiles);
     if (stale.length > 0) {
       const shown = stale
         .slice(0, 5)
@@ -296,8 +304,8 @@ function rewriteProjectIdentity(
     const srcDir = path.join(targetDir, 'src');
     const from = { id: templatePackage.id, name: templatePackage.name };
     const to = { id: manifestId, name: title };
-    rewritePackageIdentity(srcDir, from, to);
-    const stale = findStalePackageIdentity(srcDir, from, to);
+    rewritePackageIdentity(srcDir, from, to, srcFiles);
+    const stale = findStalePackageIdentity(srcDir, from, to, srcFiles);
     if (stale.length > 0) {
       const shown = stale.map((s) => `    src/${s.file}:${s.line}  ${s.text}`).slice(0, 5).join('\n');
       throw new Error(
@@ -759,7 +767,7 @@ const program = new Command()
         for (const file of createdFiles) if (!fs.existsSync(path.join(targetDir, file))) createdFiles.delete(file);
       }
 
-      rewriteProjectIdentity(targetDir, projectName, namespace, pm);
+      rewriteProjectIdentity(targetDir, projectName, namespace, pm, createdFiles);
       if (availableLocales.length > 0) applyLocaleChoice(targetDir, locales);
 
       // Progress, not an inventory. The authoritative list is printed at the

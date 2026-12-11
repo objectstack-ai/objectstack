@@ -7,8 +7,10 @@ import type { RuleExplanation } from '../rule-explanations.js';
 /** The sentence every entry of this family closes on: where the checks run, and where they do not yet. */
 const DOORS =
   'Judged by `os validate`, `os lint` and `os build` over a project\'s files, once per package of an artifact. ' +
-  'A record saved in an environment (Studio, REST or the MCP draft door) is not judged at publish yet: the ' +
-  'tool-record door still refuses such a binding at every call.';
+  'A record saved in an environment (Studio, REST or the MCP draft door) is judged when it is published, against ' +
+  'the actions and flows the environment\'s packages declare, with the same verdict: an error refuses the publish. ' +
+  'A server that cannot list its packages\' actions and flows judges nothing and says so on the verdict ' +
+  '(tool-record-binding-unjudged); a record saved with no package is refused by the tool-record door at every call.';
 
 export const AI_TOOL_BINDING_TARGET_UNKNOWN_EXPLANATION: RuleExplanation = {
   rule: 'ai-tool-binding-target-unknown',
@@ -22,8 +24,9 @@ export const AI_TOOL_BINDING_TARGET_UNKNOWN_EXPLANATION: RuleExplanation = {
       'is refused at error: the tool would be offered to the assistant and fail on every call.',
     'The fix line says which spelling names the action you meant: the `objectName` to add when only an ' +
       'object-bound action bears the name, or to remove when the action is top-level. A record in an app\'s pair ' +
-      '(`<app>.custom`) may also bind what its base app declares; when the artifact does not carry the base app, ' +
-      'a base app target cannot be read and the verdict is a warning.',
+      '(`<app>.custom`) may also bind what its base app declares; when the base app is not there to read (the ' +
+      'artifact does not carry it, or, at publish, the environment has not installed it), a base app target ' +
+      'cannot be read and the verdict is a warning.',
     DOORS,
   ],
 };
@@ -77,18 +80,66 @@ export const AI_TOOL_BINDING_INPUT_UNSOURCED_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const AI_TOOL_BINDING_INPUT_UNKNOWN_EXPLANATION: RuleExplanation = {
+  rule: 'ai-tool-binding-input-unknown',
+  covers: 'why each input key must name an input its target takes',
+  paragraphs: [
+    'Each key of `binding.input` is the name the value reaches the target under, so it must be one the target ' +
+      'takes. For an action that is a param the action declares (its `name`, or its `field` when it has no ' +
+      '`name`) or a built-in the dispatcher supplies (`recordId`, `objectName`, `_selectedIds`): the action ' +
+      'door\'s param contract refuses a call carrying any other key, so the tool fails on every call that ' +
+      'carries it. An action that declares no `params` and has a handler reads its own bag, so only a spelling ' +
+      'one underscore away from a built-in (`selectedIds`) is refused there, as the door refuses it; a ' +
+      'declarative `operation: \'update\'` action takes exactly the params it declares. An action bound to no ' +
+      'object (a top-level action) accepts no record, so `recordId` and `_selectedIds` are refused on it, built-ins ' +
+      'or not, unless the record fixes them to `null` or an empty string: the action door refuses a call carrying ' +
+      'either before it reads the params. Bind an action declared on the records\' object to act on records.',
+    'For a flow the key must name a variable the flow declares with `isInput: true`: the engine binds a start ' +
+      'value only to such a variable, so any other key is dropped and the run never reads it. A flow that ' +
+      'declares no input takes no key. A key that names nothing the target takes is refused at error, with the ' +
+      'closest declared name when one is near. Rename the key, declare the param or input on the target, or ' +
+      'remove the key.',
+    DOORS,
+  ],
+};
+
 export const AI_TOOL_BINDING_MCP_UNNARROWED_EXPLANATION: RuleExplanation = {
   rule: 'ai-tool-binding-mcp-unnarrowed',
   covers: 'why a record does not narrow an exposed action over MCP',
   paragraphs: [
-    'A record that fixes an input of its action (a constant, or the current user) narrows what the in-product ' +
-      'assistant can do with it. When the action also declares `ai.exposed`, the MCP action tools still list and ' +
-      'run the action itself, by its own declaration, and the record\'s fixed values do not apply there: over MCP ' +
-      'the action runs un-narrowed. An author who narrowed an action with a record reads it as narrowed for AI, ' +
-      'so this is reported as a warning.',
-    'Remove `ai.exposed` from the action to make the record its only AI route, or accept that MCP clients run ' +
-      'it un-narrowed. For a record in an app\'s pair bound to a base app action, `ai.exposed` is the base app ' +
-      'owner\'s to remove, and the warning says only that MCP is not narrowed.',
+    'A record that fixes an input of its action (a constant, or the current user), or that declares ' +
+      '`requiresConfirmation: true` on it, narrows what the in-product assistant can do with it. When the action ' +
+      'also declares `ai.exposed`, the MCP action tools still list and run the action itself, by its own ' +
+      'declaration, and neither the record\'s fixed values nor its confirmation apply there: over MCP the action ' +
+      'runs un-narrowed. An author who narrowed an action with a record reads it as narrowed for AI, so this is ' +
+      'reported as a warning, one for the fixed inputs and one for the policy key.',
+    'The policy key is not reported when the action declares its own `ai.requiresConfirmation: true`: the MCP ' +
+      'action tools ask that flag, so a call is confirmed there either way. `effect` is not judged here, because ' +
+      'the parse refuses it on an action binding.',
+    'Remove `ai.exposed` from the action to make the record its only AI route, set the action\'s own ' +
+      '`ai.requiresConfirmation: true` to have MCP confirm it too, or accept that MCP clients run it un-narrowed. ' +
+      'For a record in an app\'s pair bound to a base app action, the action is the base app owner\'s to change, ' +
+      'and the warning says only that MCP is not narrowed.',
+    DOORS,
+  ],
+};
+
+export const AI_TOOL_EFFECT_READ_FLOW_WRITES_EXPLANATION: RuleExplanation = {
+  rule: 'ai-tool-effect-read-flow-writes',
+  covers: 'why a flow that writes records is not a `read` tool',
+  paragraphs: [
+    'A tool record bound to a flow declares `effect`, because a flow states no effect of its own: the ' +
+      'tool-record door reads the record\'s key as the flow\'s. A call of a `write` tool waits for the asking ' +
+      'person\'s confirmation; a `read` call of a flow of the record\'s own package runs without asking. A flow ' +
+      'that holds an `update_record` or `create_record` node (the node types the lint walks as record writes, ' +
+      'inside `try_catch`, `loop` and `parallel` regions too) can change records, so `effect: \'read\'` on it is ' +
+      'reported as a warning.',
+    'It is a warning and not an error because the writing node may sit on a branch a tool call never takes, ' +
+      'which only the author knows. Where the call is confirmed anyway (the record also declares ' +
+      '`requiresConfirmation: true`, or a record in an app\'s pair binds its base app\'s flow, whose calls are ' +
+      'always confirmed) the warning says so: the key is then only misleading. Other nodes that change data ' +
+      '(a `delete_record` node, a subflow, an outbound request) are not read by this check.',
+    'Declare `effect: \'write\'` so every call is confirmed, or bind a flow that only reads.',
     DOORS,
   ],
 };

@@ -31,8 +31,10 @@
  *  - the purge's sample-row identification (#21822, content-keyed) is
  *    unchanged: it deletes the sample rows and not the colleague's own record;
  *  - a reseed's rows are owned by the person who reseeds;
- *  - on a restart over emptied tables, the boot heal's rows are owned by the
- *    installer the ledger records (the one person a boot has).
+ *  - on a restart over emptied tables the app is restored WITHOUT its sample
+ *    rows (ruling 7591829901 D2, #39798): the listing says they were not
+ *    loaded, and the one-click load's rows are owned by the person who
+ *    clicks it.
  *
  * The per-organization replay names the organization's founder; it needs a
  * walled multi-organization deployment and is pinned at the door in
@@ -262,10 +264,16 @@ interface Recorded {
   reseededDeals?: OwnedRow[];
   /** Every row deleted by id before the restart, so the boot heal finds every seeded table empty. */
   emptied?: Answer[];
-  /** Second boot: the healed rows, read by the administrator. */
-  healedDeals?: OwnedRow[];
-  healedNotes?: OwnedRow[];
-  healedAdmin?: Session;
+  /** Second boot: what the restore left, read by the administrator. */
+  restoredDeals?: OwnedRow[];
+  restoredNotes?: OwnedRow[];
+  restoredAdmin?: Session;
+  /** The second boot's listing, which says the sample rows were not loaded. */
+  restoredListing?: Answer;
+  /** Setup's one-click load (the reseed door), and the rows it wrote. */
+  loaded?: Answer;
+  loadedDeals?: OwnedRow[];
+  loadedNotes?: OwnedRow[];
 }
 const rec: Recorded = {};
 
@@ -309,13 +317,12 @@ beforeAll(async () => {
 
   // Empty both seeded tables by id, then, with boot 1 stopped, clear the
   // database's landed-key record too. Not a purge, and not a person's
-  // deletion alone: both are emptiness the heal now leaves alone (a purge by
-  // its ledger flag; a deletion since #34405, because the heal honours the
-  // record and does not insert again a recorded key whose row is gone). The
-  // heal is for a database that lost the seeded rows AND their record under
-  // a kept ledger, so that is the state boot 2 finds; the users stay, so the
-  // installer the ledger records still resolves. Ruling 6670861426 (#30324)
-  // is about who owns the healed rows; the assertions below read that.
+  // deletion alone: both are emptiness the restore leaves unmarked (a purge by
+  // its ledger flag; a deletion since #34405, because the record says the
+  // rows were landed). A database that lost the seeded rows AND their record
+  // under a kept ledger is the reset boot 2 finds. Since ruling 7591829901 D2
+  // (#39798) the restore loads no sample rows there; Setup offers the load,
+  // and the person who clicks it owns the rows (ruling 6670861426, #30324).
   rec.emptied = [];
   for (const object of [NOTE, DEAL]) {
     for (const row of owned(await http(a, 'GET', `/api/v1/data/${object}`, admin.token))) {
@@ -339,9 +346,13 @@ beforeAll(async () => {
   // ── boot 2: the same home; the rehydrate finds every seeded table empty ───
   const b = await bootStart(cwd, home);
   const again = await signIn(b, ADMIN);
-  rec.healedAdmin = again;
-  rec.healedDeals = byName(owned(await http(b, 'GET', `/api/v1/data/${DEAL}`, again.token)));
-  rec.healedNotes = owned(await http(b, 'GET', `/api/v1/data/${NOTE}`, again.token));
+  rec.restoredAdmin = again;
+  rec.restoredDeals = owned(await http(b, 'GET', `/api/v1/data/${DEAL}`, again.token));
+  rec.restoredNotes = owned(await http(b, 'GET', `/api/v1/data/${NOTE}`, again.token));
+  rec.restoredListing = await http(b, 'GET', ROUTE, again.token);
+  rec.loaded = await http(b, 'POST', `${ROUTE}/${APP_ID}/reseed-sample-data`, again.token, {});
+  rec.loadedDeals = byName(owned(await http(b, 'GET', `/api/v1/data/${DEAL}`, again.token)));
+  rec.loadedNotes = owned(await http(b, 'GET', `/api/v1/data/${NOTE}`, again.token));
   await stopGroup(b.child);
 }, 3 * BOOT_TIMEOUT_MS);
 
@@ -393,14 +404,21 @@ describe('#30324: an installed package\'s sample rows are owned by the person wh
     for (const row of rec.reseededDeals!) expect(row).toMatchObject({ owner_id: rec.admin!.userId, created_by: rec.admin!.userId });
   });
 
-  it('a restart over emptied tables heals them, owned by the installer the ledger records', () => {
+  it('a restart over emptied tables restores the app without its sample rows; the one-click load\'s rows are owned by who clicks it (#39798 D2)', () => {
     expect(rec.emptied!.length).toBeGreaterThan(0);
     for (const a of rec.emptied!) expect(a.status).toBe(200);
-    // The same dev-admin account on both boots: the person the install recorded.
-    expect(rec.healedAdmin!.userId).toBe(rec.admin!.userId);
-    expect(rec.healedDeals!.map((r) => r.name)).toEqual(SAMPLE_DEALS);
-    for (const row of [...rec.healedDeals!, ...rec.healedNotes!]) {
-      expect(row).toMatchObject({ owner_id: rec.admin!.userId, created_by: rec.admin!.userId });
+    expect(rec.restoredDeals).toEqual([]);
+    expect(rec.restoredNotes).toEqual([]);
+    expect(rec.restoredListing?.status, JSON.stringify(rec.restoredListing?.body)).toBe(200);
+    const item = (rec.restoredListing?.body?.data?.items ?? []).find((i: any) => i.manifestId === APP_ID);
+    expect(item, JSON.stringify(rec.restoredListing?.body)).toMatchObject({ withSampleData: false, sampleDataNotLoaded: { reason: 'restored' } });
+
+    expect(rec.loaded?.status, JSON.stringify(rec.loaded?.body)).toBe(200);
+    // The same dev-admin account on both boots.
+    expect(rec.restoredAdmin!.userId).toBe(rec.admin!.userId);
+    expect(rec.loadedDeals!.map((r) => r.name)).toEqual(SAMPLE_DEALS);
+    for (const row of [...rec.loadedDeals!, ...rec.loadedNotes!]) {
+      expect(row).toMatchObject({ owner_id: rec.restoredAdmin!.userId, created_by: rec.restoredAdmin!.userId });
     }
   });
 });

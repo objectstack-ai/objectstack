@@ -162,15 +162,36 @@ export async function measureStackReach(
 }
 
 /**
+ * The module specifier a relative import names for the TypeScript file at
+ * `relativePath` (a `/`-separated path from the importing file's directory):
+ * the path with its `.ts` extension spelled `.js`, led by `./` unless it
+ * already climbs out with `../`. The one rule behind every relative import the
+ * scaffolders write: `os init`'s config, barrels and starter files, the barrel
+ * line `os generate` appends (`barrelModuleSpecifier`), and the wiring line
+ * below.
+ *
+ * Node's own ESM resolution (`moduleResolution: "NodeNext"`) requires the
+ * extension on a relative specifier and refuses a bare or directory one
+ * (TS2835, TS2834 under TypeScript 5 and 6); `bundler` resolution, the one the
+ * scaffolded `tsconfig.json` declares, accepts both. So this spelling compiles
+ * under either, and the extensionless one only under the scaffold's own.
+ */
+export function relativeModuleSpecifier(relativePath: string): string {
+  const js = relativePath.replace(/\.ts$/, '.js');
+  return js.startsWith('../') ? js : `./${js}`;
+}
+
+/**
  * The module specifier a config at `configPath` imports the barrel directory
- * `barrelDir` (absolute) through, in the extensionless form `os init` writes.
- * `loadConfig` bundles the config, so the directory form resolves to its
- * `index.ts` for a `.ts`, `.js` and `.mjs` config alike.
+ * `barrelDir` (absolute) through: its `index.ts`, spelled the way
+ * `relativeModuleSpecifier` spells every scaffolded import
+ * (`./src/views/index.js`), the shape `os init` writes. `loadConfig` bundles
+ * the config, and the bundler resolves the `.js` spelling to the `index.ts`
+ * beside it for a `.ts`, `.js` and `.mjs` config alike.
  */
 export function barrelSpecifier(configPath: string, barrelDir: string): string {
-  const rel = path.relative(path.dirname(configPath), barrelDir).split(path.sep).join('/');
-  if (rel === '') return './index';
-  return rel.startsWith('../') || rel === '..' ? rel : `./${rel}`;
+  const barrel = path.relative(path.dirname(configPath), path.join(barrelDir, 'index.ts'));
+  return relativeModuleSpecifier(barrel.split(path.sep).join('/'));
 }
 
 /**

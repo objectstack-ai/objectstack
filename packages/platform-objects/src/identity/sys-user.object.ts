@@ -7,6 +7,7 @@ import {
 } from '@objectstack/spec/identity';
 import { INVITE_USER_OUTCOME_MESSAGES, MAIL_NOT_DELIVERED_NOTICES } from './invite-outcome-messages.js';
 import { MEMBERSHIP_ROLE_PARAM_HELP } from './membership-role-help.js';
+import { INVITE_PLACEMENT_AI_CLAUSE, INVITE_PLACEMENT_PARAMS } from './invite-placement-params.js';
 
 /**
  * The BCP-47 shape `sys_user.locale` accepts — a 2–3 letter language subtag
@@ -194,12 +195,15 @@ export const SysUser = ObjectSchema.create({
         // `member` alone. Declared on the param, not inherited from the
         // field, so the gate narrows this dialog and no other picker.
         { field: 'role', objectOverride: 'sys_member', required: true, options: [...INVITATION_ROLE_OPTIONS], helpText: MEMBERSHIP_ROLE_PARAM_HELP },
+        // [ADR-0105 D8] Optional placement: unit + positions, both or neither,
+        // narrowed by the console to what this caller may delegate (#39629).
+        ...INVITE_PLACEMENT_PARAMS,
       ],
       // ADR-0011 identity-actions note, bucket E: exposed by plain declaration.
       ai: {
         exposed: true,
         description:
-          'Invite a person by email address to join the current organization with a role (params: email, role). They join when they accept the invitation. Use when the user asks to invite someone who is not a member yet; the role options are only the roles the caller may grant.',
+          'Invite a person by email address to join the current organization with a role (params: email, role). They join when they accept the invitation. Use when the user asks to invite someone who is not a member yet; the role options are only the roles the caller may grant.' + ' ' + INVITE_PLACEMENT_AI_CLAUSE,
       },
     },
 
@@ -454,6 +458,20 @@ export const SysUser = ObjectSchema.create({
           required: false,
           helpText: 'Optional. Grants this permission set to the new user, so they can open their apps on first sign-in.',
         },
+        // [#39801] Optional: the position the new user holds from the start.
+        // Approvals and sharing route by position, so a user created without
+        // one is skipped by every approval step that names it. Same inline
+        // shape and picker as `add_sso_user`'s `positions`; the route writes
+        // the holder row under the administrator's own context, in the same
+        // unit of work as the account and the permission set.
+        {
+          name: 'position',
+          type: 'text',
+          widget: 'position-ref',
+          label: 'Position',
+          required: false,
+          helpText: 'Optional. The position this user holds from the start. Approval steps and sharing rules that name a position reach only its holders.',
+        },
       ],
       resultDialog: {
         title: 'User Created',
@@ -470,7 +488,9 @@ export const SysUser = ObjectSchema.create({
           // phone-based users, temporaryPassword only when the server minted one.
           { path: 'user.email', label: 'Email', format: 'text' },
           { path: 'user.phoneNumber', label: 'Phone Number', format: 'text' },
-          { path: 'permissionSet', label: 'Permission Set', format: 'text' },
+          // The set's label (falling back to its name), not the machine name (#39801).
+          { path: 'permissionSetLabel', label: 'Permission Set', format: 'text' },
+          { path: 'positionLabel', label: 'Position', format: 'text' },
           { path: 'temporaryPassword', label: TEMPORARY_PASSWORD_LABEL, format: 'secret' },
         ],
       },
@@ -697,35 +717,11 @@ export const SysUser = ObjectSchema.create({
         ],
       },
     },
-    // #9968 — `set_user_role` (target: /api/v1/auth/admin/set-role) retired
-    // from here. Its only effect was `internalAdapter.updateUser(userId, {
-    // role })` — a gated, UI-driven writer for the legacy `sys_user.role`
-    // scalar ADR-0068 D2 stopped synthesizing. Platform-admin membership is
-    // granted through `sys_user_permission_set` / `admin_full_access`; a
-    // working "Set Platform Role" button was a supported, one-user-at-a-time
-    // resurrection channel for the dual identity representation the
-    // 2026-08-18 ruling permanently vetoed (Option 3). Removal, not a
-    // narrowed re-implementation — the vendor route itself stays mounted
-    // and vendor-gated, unchanged; only this action/button is gone.
     {
-      name: 'impersonate_user',
-      label: 'Impersonate User',
-      icon: 'user-cog',
-      variant: 'secondary',
-      locations: ['record'],
-      type: 'api',
-      target: '/api/v1/auth/admin/impersonate-user',
-      // The door's platform-admin gate, declared where both action doors read it (#30771).
-      requiredPermissions: [...PLATFORM_ADMIN_USERS_GATE],
-      // Platform-admin standing (ADR-0068 D4) — see the block header above.
-      visible: 'current_user.isPlatformAdmin == true',
-      requiresFeature: 'admin',
-      recordIdParam: 'userId',
-      successMessage: 'Now impersonating user',
-      refreshAfter: true,
-      confirmText: 'Start an impersonation session for this user? Use only for legitimate support cases — actions will be logged.',
-    },
-    {
+      // Declared before `impersonate_user` (#39801): the record header draws
+      // actions in declaration order, and Set Manager belongs among the ones
+      // shown rather than under the overflow menu, since approvals that route
+      // to the manager need it set.
       // #16678 Phase 2 — set (or re-point) a user's manager. The ruling
       // (decision batch #127 item 1, maintainer 2026-09-13) is verbatim:
       // 「同意 经理 = 管理员在用户上显式设置的 manager_id;部门负责人 = 单元
@@ -791,7 +787,7 @@ export const SysUser = ObjectSchema.create({
       // The action collects a param, so its explanatory line rides
       // `description` and ⛔ never `confirmText` — pairing the two shows two
       // dialogs for one decision (#7278/#7309).
-      description: "Set this user's manager. The reporting chain drives approval routing and the own_and_reports record scope.",
+      description: "Set this user's manager. The reporting chain decides who approves this user's requests and lets managers see the records of the people who report to them.",
       params: [
         {
           // FIELD-BACKED on `manager_id` and seeded from the row
@@ -828,6 +824,34 @@ export const SysUser = ObjectSchema.create({
         requiresConfirmation: true,
       },
     },
+    // #9968 — `set_user_role` (target: /api/v1/auth/admin/set-role) retired
+    // from here. Its only effect was `internalAdapter.updateUser(userId, {
+    // role })` — a gated, UI-driven writer for the legacy `sys_user.role`
+    // scalar ADR-0068 D2 stopped synthesizing. Platform-admin membership is
+    // granted through `sys_user_permission_set` / `admin_full_access`; a
+    // working "Set Platform Role" button was a supported, one-user-at-a-time
+    // resurrection channel for the dual identity representation the
+    // 2026-08-18 ruling permanently vetoed (Option 3). Removal, not a
+    // narrowed re-implementation — the vendor route itself stays mounted
+    // and vendor-gated, unchanged; only this action/button is gone.
+    {
+      name: 'impersonate_user',
+      label: 'Impersonate User',
+      icon: 'user-cog',
+      variant: 'secondary',
+      locations: ['record'],
+      type: 'api',
+      target: '/api/v1/auth/admin/impersonate-user',
+      // The door's platform-admin gate, declared where both action doors read it (#30771).
+      requiredPermissions: [...PLATFORM_ADMIN_USERS_GATE],
+      // Platform-admin standing (ADR-0068 D4) — see the block header above.
+      visible: 'current_user.isPlatformAdmin == true',
+      requiresFeature: 'admin',
+      recordIdParam: 'userId',
+      successMessage: 'Now impersonating user',
+      refreshAfter: true,
+      confirmText: 'Start an impersonation session for this user? Use only for legitimate support cases — actions will be logged.',
+    },
     {
       // The clear half of the same endpoint: `managerId: null` unsets the
       // link ("send null to clear the link, never omit the key"), which the
@@ -860,7 +884,7 @@ export const SysUser = ObjectSchema.create({
       visible: 'current_user.isPlatformAdmin == true && has(record.manager_id) && record.manager_id != null',
       recordIdParam: 'userId',
       bodyExtra: { managerId: null },
-      confirmText: "Remove this user's manager? They will report to no one until a manager is set again; approval routing and the own_and_reports record scope follow the change.",
+      confirmText: "Remove this user's manager? They will report to no one until a manager is set again; approval routing and the records their managers can see follow the change.",
       successMessage: 'Manager removed',
       refreshAfter: true,
     },
@@ -1634,7 +1658,7 @@ export const SysUser = ObjectSchema.create({
       readonly: true, // ADR-0092 — drives own_and_reports RLS scope; org-structure maintenance is its own surface
       group: 'Organization',
       // ADR-0057 / @objectstack/security-enterprise walk this chain.
-      description: "This user's direct manager. Forms the reporting chain the `own_and_reports` hierarchy scope walks.",
+      description: "This user's direct manager. Forms the reporting chain that approval routing and managers' record access follow.",
     }),
 
     primary_business_unit_id: Field.lookup('sys_business_unit', {

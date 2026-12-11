@@ -64,7 +64,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         }
       },
       source_id: {
-        label: "ID de origen",
+        label: "Concedido mediante",
         help: "Nombre de la regla / ID del equipo cuando source != manual."
       },
       granted_by: {
@@ -313,7 +313,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_queues: {
-        label: "All"
+        label: "All",
+        emptyState: {
+          title: "Aún no hay colas",
+          message: "Una cola es un grupo de personas que se reparten el trabajo entrante: un registro espera en la cola hasta que una de ellas lo toma. Cree una cola y después añada sus miembros."
+        }
       }
     },
     _validations: {
@@ -353,7 +357,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_queue: {
-        label: "By Queue"
+        label: "By Queue",
+        emptyState: {
+          title: "Aún no hay miembros de cola",
+          message: "Cada fila incorpora a una cola un usuario, un equipo, un puesto o una unidad de negocio; sus personas pueden ver, editar y tomar los registros que esperan allí. Cree primero una cola."
+        }
       }
     }
   },
@@ -415,7 +423,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_object: {
-        label: "Por objeto"
+        label: "Por objeto",
+        emptyState: {
+          title: "Aún no hay reglas de asignación",
+          message: "Una regla de asignación envía cada registro nuevo que cumple su condición a una cola o a una persona. Las reglas de un objeto se prueban en orden y se aplica la primera que coincide."
+        }
       }
     },
     _validations: {

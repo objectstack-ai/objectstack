@@ -292,12 +292,23 @@ describe('leaving development mode retires what the development seed issued', ()
     const server = await boot(PRODUCTION);
     // A session the seed's admin opened as another account acts for the admin, so it is retired too.
     expect(await server.sessionUser(actingAs)).toBeNull();
+    const actingRows = await server.rows('sys_session', { impersonated_by: issued.ids.admin });
+    expect(actingRows.length, 'the acting-as session row').toBeGreaterThan(0);
+    for (const session of actingRows) expect(session.revoke_reason).toBe('dev_seed_retired');
     for (const who of ['admin', 'staff'] as const) {
       expect({ who, ...(await answers(server, issued, who)) }).toEqual({ who, ...RETIRED });
       const sessions = await server.rows('sys_session', { user_id: issued.ids[who] });
       expect(sessions.length, `${who} had a session row`).toBeGreaterThan(0);
+      // The retirement's own reason, on the sessions and the keys alike: no
+      // administrator reset a password here, so neither reads
+      // `admin_password_reset`.
       for (const session of sessions) {
-        expect({ who, reason: session.revoke_reason, revoked: Boolean(session.revoked_at) }).toEqual({ who, reason: 'admin_password_reset', revoked: true });
+        expect({ who, reason: session.revoke_reason, revoked: Boolean(session.revoked_at) }).toEqual({ who, reason: 'dev_seed_retired', revoked: true });
+      }
+      const keys = await server.rows('sys_api_key', { user_id: issued.ids[who] });
+      expect(keys.length, `${who} had a key row`).toBeGreaterThan(0);
+      for (const key of keys) {
+        expect({ who, reason: key.revoked_reason, revoked: key.revoked === true || key.revoked === 1 }).toEqual({ who, reason: 'dev_seed_retired', revoked: true });
       }
     }
     expect(await answers(server, issued, 'control')).toEqual({ session: issued.ids.control, key: 'admitted', resetLinks: 1 });

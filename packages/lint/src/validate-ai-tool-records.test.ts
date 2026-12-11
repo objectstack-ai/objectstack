@@ -9,12 +9,16 @@ import { ToolSchema } from '@objectstack/spec/ai';
 
 import { AUTHORING_RULES } from './authoring-rules.js';
 import { explainRule } from './rule-explanations.js';
+import { AI_TOOL_EFFECT_READ_FLOW_WRITES_EXPLANATION } from './rule-explanations/ai-tool-records.js';
+import { FLOW_WRITE_NODE_TYPES } from './validate-flow-node-writes.js';
 import {
+  AI_TOOL_BINDING_INPUT_UNKNOWN,
   AI_TOOL_BINDING_INPUT_UNSOURCED,
   AI_TOOL_BINDING_MCP_UNNARROWED,
   AI_TOOL_BINDING_NOT_HEADLESS,
   AI_TOOL_BINDING_TARGET_OUT_OF_REACH,
   AI_TOOL_BINDING_TARGET_UNKNOWN,
+  AI_TOOL_EFFECT_READ_FLOW_WRITES,
   hasHeadlessInvocationPath,
   validateAiToolRecords,
 } from './validate-ai-tool-records.js';
@@ -86,6 +90,56 @@ describe('ai-tool-binding-target-unknown', () => {
     const [finding] = validateAiToolRecords(stackWith([tool({ type: 'action', objectName: 'support_case', name: 'sync_all' })]));
     expect(finding.rule).toBe(AI_TOOL_BINDING_TARGET_UNKNOWN);
     expect(finding.hint).toContain('remove `binding.objectName`');
+  });
+
+  describe('an action declared under the object-less owner key resolves as the door resolves it', () => {
+    // The tool-record door's `forwardAction`: a binding with no `objectName`
+    // names any row whose owner key is object-less (`isObjectLessActionKey`:
+    // absent, 'global' or '*'); a binding with one names the row of exactly
+    // that key, and a standalone action declaring none is keyed 'global'.
+    const ping = (objectName?: string): AnyRec => ({
+      name: 'ping_all', label: 'Ping', type: 'script', target: 'ping_handler', ...(objectName ? { objectName } : {}),
+    });
+    const bind = (objectName?: string) => tool({ type: 'action', ...(objectName ? { objectName } : {}), name: 'ping_all' });
+    const withPing = (action: AnyRec, binding: AnyRec) => stackWith([binding], { actions: [action] });
+
+    it.each(['global', '*'])('a binding with no objectName resolves a top-level action declared with objectName \'%s\'', (key) => {
+      expect(rulesOf(withPing(ping(key), bind()))).toEqual([]);
+    });
+
+    it('a binding with objectName \'global\' resolves a top-level action declaring no objectName (keyed \'global\')', () => {
+      expect(rulesOf(withPing(ping(), bind('global')))).toEqual([]);
+      expect(rulesOf(withPing(ping('global'), bind('global')))).toEqual([]);
+    });
+
+    it('the resolved object-less action is judged downstream: it takes no record key, either spelling', () => {
+      for (const key of ['global', '*']) {
+        const record = tool({ type: 'action', name: 'ping_all', input: { recordId: 'r1' } });
+        expect(rulesOf(withPing(ping(key), record))).toEqual([`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.recordId`]);
+      }
+    });
+
+    it('the publish door gives the same verdict on the host\'s read of the package, both spellings', () => {
+      for (const key of ['global', '*']) {
+        const door = { packageId: 'com.acme.support', packages: [{ id: 'com.acme.support', manifest: { type: 'app' }, actions: [ping(key)], flows: [], objects: [] }] };
+        expect(validateAiToolRecords({ tools: [bind()] }, door)).toEqual([]);
+        const [miss] = validateAiToolRecords({ tools: [tool({ type: 'action', name: 'ping_any' })] }, door);
+        expect(`${miss.severity}:${miss.rule}`).toBe(`error:${AI_TOOL_BINDING_TARGET_UNKNOWN}`);
+      }
+    });
+
+    it('control: a name no action bears is still refused, and an exact key the door does not match is too', () => {
+      const [unknown] = validateAiToolRecords(withPing(ping('global'), tool({ type: 'action', name: 'ping_any' })));
+      expect(`${unknown.severity}:${unknown.rule}:${unknown.path}`).toBe(`error:${AI_TOOL_BINDING_TARGET_UNKNOWN}:tools[0].binding.name`);
+      expect(unknown.message).toContain('Did you mean "ping_all"?');
+      // The door matches a named key exactly: 'global' never names a '*' row.
+      const [star] = validateAiToolRecords(withPing(ping('*'), bind('global')));
+      expect(`${star.severity}:${star.rule}`).toBe(`error:${AI_TOOL_BINDING_TARGET_UNKNOWN}`);
+      expect(star.hint).toContain('remove `binding.objectName`');
+      // An object's name is not an object-less key: the object-bound action stays unresolved without it (A8).
+      expect(rulesOf(stackWith([bind()], { actions: [ping('support_case')] })))
+        .toEqual([`error:${AI_TOOL_BINDING_TARGET_UNKNOWN}:tools[0].binding.name`]);
+    });
   });
 
   it('skips a platform-stamped record and a record with no binding (both are the parse\'s)', () => {
@@ -191,7 +245,7 @@ describe('reach: own package, and the pair\'s base app (A1, A9)', () => {
     const pair: AnyRec = { id: 'com.acme.crm.custom', type: 'module', tools: [tool({ type: 'action', objectName: 'crm_lead', name: 'qualify' })] };
     const [finding] = validateAiToolRecords(asPackageStack(pair, [pair]));
     expect(`${finding.severity}:${finding.rule}`).toBe(`warning:${AI_TOOL_BINDING_TARGET_UNKNOWN}`);
-    expect(finding.hint).toContain('does not carry the base app');
+    expect(finding.hint).toContain('the artifact does not carry it');
   });
 });
 
@@ -241,6 +295,34 @@ describe('the union pass never says more than the per-package pass', () => {
   it('a record no carried package holds is still judged in the union pass', () => {
     const stack = { ...unionOf('com.acme.billing', [other]), tools: [tool({ type: 'flow', name: 'nowhere_flow' }, { name: 'top_tool' })] };
     expect(rulesOf(stack)).toEqual([`error:${AI_TOOL_BINDING_TARGET_UNKNOWN}:tools[0].binding.name`]);
+  });
+});
+
+describe('the publish door judges the written record in its own package\'s pass', () => {
+  // The host hands each package's installed manifest, which is the package
+  // body as the registry records it: a code package that ships tool records
+  // carries them as `tools` there. The door's stack marks itself as the
+  // package's pass, so another package's record of the same name never makes
+  // it read as the union pass, which leaves such a record unjudged.
+  const BASE = 'com.acme.crm';
+  const PAIR = 'com.acme.crm.custom';
+  const escalation = { name: 'crm_case_escalation', label: 'Escalate', type: 'autolaunched' };
+  const misspelt = tool({ type: 'flow', name: 'crm_case_escalate' }, { name: 'escalate_case' });
+  const doorWith = (baseTools: AnyRec[]) => ({
+    packageId: PAIR,
+    packages: [
+      { id: PAIR, manifest: { type: 'module', dependencies: { [BASE]: '^3' } }, actions: [], flows: [], objects: [] },
+      { id: BASE, manifest: { type: 'app', dependencies: {}, tools: baseTools }, actions: [], flows: [escalation], objects: [] },
+    ],
+  });
+  const verdict = (door: ReturnType<typeof doorWith>) =>
+    validateAiToolRecords({ tools: [misspelt] }, door).map((f) => `${f.severity}:${f.rule}:${f.path}`);
+
+  it('a pair record named like a record its base app ships is still judged', () => {
+    const baseRecord = tool({ type: 'flow', name: 'crm_case_escalation' }, { name: 'escalate_case' });
+    expect(verdict(doorWith([baseRecord]))).toEqual([`error:${AI_TOOL_BINDING_TARGET_UNKNOWN}:tools[0].binding.name`]);
+    // CONTROL: the same verdict when the base app ships no record of that name.
+    expect(verdict(doorWith([]))).toEqual([`error:${AI_TOOL_BINDING_TARGET_UNKNOWN}:tools[0].binding.name`]);
   });
 });
 
@@ -333,6 +415,119 @@ describe('ai-tool-binding-input-unsourced', () => {
   });
 });
 
+describe('ai-tool-binding-input-unknown', () => {
+  const bindAction = (input: AnyRec, name = 'open_case', objectName: string | null = 'support_case') =>
+    tool({ type: 'action', ...(objectName ? { objectName } : {}), name, input }, { parameters: { type: 'object', properties: { title: {} } } });
+  const bindFlow = (input: AnyRec) => tool({ type: 'flow', name: 'triage_flow', input }, { name: 'triage_tool' });
+  const withActions = (actions: AnyRec[], tools: AnyRec[]) =>
+    stackWith(tools, { objects: [{ name: 'support_case', fields: {}, actions: [openCase, ...actions] }] });
+  const triage = (variables: AnyRec[] | undefined) =>
+    ({ name: 'triage_flow', label: 'Triage', type: 'autolaunched', ...(variables ? { variables } : {}) });
+
+  it('passes a key naming a declared param, a field-backed param, or a dispatcher built-in', () => {
+    expect(rulesOf(stackWith([bindAction({ subject: 'From AI', recordId: { param: 'title' } })]))).toEqual([]);
+    const fieldBacked = { ...openCase, name: 'assign_case', params: [{ field: 'owner' }] };
+    expect(rulesOf(withActions([fieldBacked], [bindAction({ owner: { context: 'current_user' }, _selectedIds: { param: 'title' } }, 'assign_case')]))).toEqual([]);
+  });
+
+  it('refuses a key the action declares no param for, one finding per key, with the near name', () => {
+    const findings = validateAiToolRecords(stackWith([bindAction({ subject: 'x', subjet: 'y', priority: 'high' })]));
+    expect(findings.map((f) => `${f.severity}:${f.rule}:${f.path}`)).toEqual([
+      `error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.subjet`,
+      `error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.priority`,
+    ]);
+    expect(findings[0].message).toContain('Did you mean "subject"?');
+    expect(findings[1].message).toContain('it declares subject');
+  });
+
+  it('a { param } key is judged too: the door refuses it whenever the model supplies the value', () => {
+    expect(rulesOf(stackWith([bindAction({ subject: 'x', note: { param: 'title' } })])))
+      .toEqual([`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.note`]);
+  });
+
+  it('a param-less handler action keeps the pass-through; only a built-in near-miss is refused, as the door refuses it', () => {
+    expect(rulesOf(stackWith([bindAction({ anything: 'x' }, 'sync_all', null)]))).toEqual([]);
+    const [finding] = validateAiToolRecords(stackWith([bindAction({ selectedIds: { param: 'title' } }, 'sync_all', null)]));
+    expect(`${finding.severity}:${finding.rule}:${finding.path}`).toBe(`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.selectedIds`);
+    expect(finding.hint).toContain('_selectedIds');
+  });
+
+  it('a declarative update takes exactly its declared params, none when it declares none', () => {
+    const close = { name: 'close_case', label: 'Close', operation: 'update', patch: { status: 'closed' } };
+    expect(rulesOf(withActions([close], [bindAction({ status: 'open' }, 'close_case')])))
+      .toEqual([`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.status`]);
+    expect(rulesOf(withActions([close], [bindAction({ recordId: { param: 'title' } }, 'close_case')]))).toEqual([]);
+  });
+
+  it('an api action that folds decision outputs admits the outputs.KEY family, a wrapped one does not', () => {
+    const decide = { name: 'decide', label: 'Decide', type: 'api', target: '/api/v1/approvals/decide', params: [{ name: 'comment', type: 'text' }] };
+    expect(rulesOf(withActions([decide], [bindAction({ 'outputs.score': 3 }, 'decide')]))).toEqual([]);
+    const wrapped = { ...decide, bodyShape: { wrap: 'data' } };
+    expect(rulesOf(withActions([wrapped], [bindAction({ 'outputs.score': 3 }, 'decide')])))
+      .toEqual([`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.outputs.score`]);
+  });
+
+  it('a flow takes only the variables it declares isInput, and a flow declaring none takes no key', () => {
+    const inputs = [{ name: 'case_id', type: 'text', isInput: true }, { name: 'tally', type: 'number' }];
+    expect(rulesOf(stackWith([bindFlow({ case_id: { param: 'subject' } })], { flows: [triage(inputs)] }))).toEqual([]);
+    const findings = validateAiToolRecords(stackWith([bindFlow({ case_ids: 'x', tally: 1 })], { flows: [triage(inputs)] }));
+    expect(findings.map((f) => `${f.severity}:${f.rule}:${f.path}`)).toEqual([
+      `error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.case_ids`,
+      `error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.tally`,
+    ]);
+    expect(findings[0].message).toContain('Did you mean "case_id"?');
+    expect(rulesOf(stackWith([bindFlow({ case_id: 'x' })], { flows: [triage(undefined)] })))
+      .toEqual([`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.case_id`]);
+    expect(rulesOf(stackWith([bindFlow({})], { flows: [triage(undefined)] }))).toEqual([]);
+  });
+
+  it('a pair record is refused only when its own package and the base app both refuse the key', () => {
+    const base = { manifest: { id: 'com.acme.crm', type: 'app', flows: [triage([{ name: 'lead', isInput: true }])] } };
+    const pair = (input: AnyRec, own: AnyRec[]) => ({
+      manifest: { id: 'com.acme.crm.custom', type: 'app' },
+      flows: own,
+      packages: [base],
+      tools: [bindFlow(input)],
+    });
+    expect(rulesOf(pair({ lead: 'x' }, [triage([{ name: 'deal', isInput: true }])]))).toEqual([]);
+    expect(rulesOf(pair({ deal: 'x' }, []))).toEqual([`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.deal`]);
+  });
+
+  // The runtime's `objectLessActionRecordKeyFailure` refuses `recordId` and
+  // `_selectedIds` on an action bound to no object, before the param contract.
+  const notify = { name: 'notify_team', label: 'Notify', type: 'script', target: 'notify_handler', params: [{ name: 'note', type: 'text' }] };
+  const topLevel = (actions: AnyRec[], tools: AnyRec[]) => stackWith(tools, { actions });
+
+  it('an object-less action takes no record key: recordId and _selectedIds are refused, declared params or pass-through', () => {
+    const findings = validateAiToolRecords(topLevel([notify], [bindAction({ note: 'x', recordId: { param: 'title' }, _selectedIds: 'r1' }, 'notify_team', null)]));
+    expect(findings.map((f) => `${f.severity}:${f.rule}:${f.path}`)).toEqual([
+      `error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.recordId`,
+      `error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input._selectedIds`,
+    ]);
+    expect(findings[0].message).toContain('bound to no object');
+    expect(rulesOf(stackWith([bindAction({ recordId: { context: 'current_user' } }, 'sync_all', null)])))
+      .toEqual([`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.recordId`]);
+    expect(rulesOf(stackWith([bindAction({ _selectedIds: { param: 'title' } }, 'sync_all', null)])))
+      .toEqual([`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input._selectedIds`]);
+    // `'global'` is an object-less owner key too, as the door reads it.
+    const global = { ...notify, objectName: 'global' };
+    expect(rulesOf(topLevel([global], [bindAction({ recordId: 'r1' }, 'notify_team', 'global')])))
+      .toEqual([`error:${AI_TOOL_BINDING_INPUT_UNKNOWN}:tools[0].binding.input.recordId`]);
+  });
+
+  it('an object-less action keeps what the door keeps: objectName, and a record key fixed to null or an empty string', () => {
+    expect(rulesOf(topLevel([notify], [bindAction({ objectName: 'support_case', recordId: null, _selectedIds: '' }, 'notify_team', null)])))
+      .toEqual([]);
+  });
+
+  it('control: an object-bound action takes both record keys', () => {
+    expect(rulesOf(stackWith([bindAction({ subject: 'x', recordId: { param: 'title' }, _selectedIds: 'r1' })]))).toEqual([]);
+    const bound = { ...notify, objectName: 'support_case' };
+    expect(rulesOf(topLevel([bound], [bindAction({ recordId: 'r1', _selectedIds: { param: 'title' } }, 'notify_team', 'support_case')])))
+      .toEqual([]);
+  });
+});
+
 describe('ai-tool-binding-mcp-unnarrowed (advisory, A12)', () => {
   const exposed: AnyRec = { ...openCase, ai: { exposed: true, description: 'Opens a support case for the caller' } };
   const stack = (action: AnyRec, input: AnyRec) => stackWith(
@@ -351,6 +546,118 @@ describe('ai-tool-binding-mcp-unnarrowed (advisory, A12)', () => {
   it('is silent when the action is not exposed, or the record only maps parameters', () => {
     expect(rulesOf(stack(openCase, { subject: 'From AI' }))).toEqual([]);
     expect(rulesOf(stack(exposed, { subject: { param: 'subject' } }))).toEqual([]);
+  });
+
+  describe('a policy key declared on an exposed action is not applied over MCP either', () => {
+    const confirmed = (action: AnyRec, input: AnyRec = { subject: { param: 'subject' } }) => stackWith(
+      [tool({ type: 'action', objectName: 'support_case', name: 'open_case', input }, { requiresConfirmation: true })],
+      { objects: [{ name: 'support_case', fields: {}, actions: [action] }] },
+    );
+
+    it('warns at the record\'s own key when it asks for a confirmation the MCP action tools never ask', () => {
+      const findings = validateAiToolRecords(confirmed(exposed));
+      expect(findings.map((f) => `${f.severity}:${f.rule}:${f.path}`))
+        .toEqual([`warning:${AI_TOOL_BINDING_MCP_UNNARROWED}:tools[0].requiresConfirmation`]);
+      expect(findings[0].message).toContain('runs unconfirmed');
+      expect(findings[0].hint).toContain('ai.requiresConfirmation: true');
+    });
+
+    it('a record that fixes an input and asks for a confirmation gets one warning for each', () => {
+      expect(rulesOf(confirmed(exposed, { subject: 'From AI' }))).toEqual([
+        `warning:${AI_TOOL_BINDING_MCP_UNNARROWED}:tools[0].binding.input`,
+        `warning:${AI_TOOL_BINDING_MCP_UNNARROWED}:tools[0].requiresConfirmation`,
+      ]);
+    });
+
+    it('is silent when the action is not exposed, or confirms by itself (MCP asks its own flag too)', () => {
+      expect(rulesOf(confirmed(openCase))).toEqual([]);
+      const selfConfirmed = { ...openCase, ai: { exposed: true, requiresConfirmation: true, description: 'Opens a case' } };
+      expect(rulesOf(confirmed(selfConfirmed))).toEqual([]);
+    });
+
+    it('a pair record on an exposed base action is told the action is the base app owner\'s to change', () => {
+      const BASE = 'com.acme.support';
+      const PAIR = 'com.acme.support.custom';
+      const [finding] = validateAiToolRecords({ tools: [tool(
+        { type: 'action', objectName: 'support_case', name: 'open_case', input: { subject: { param: 'subject' } } },
+        { requiresConfirmation: true },
+      )] }, {
+        packageId: PAIR,
+        packages: [
+          { id: PAIR, manifest: { type: 'module', dependencies: { [BASE]: '^1' } }, actions: [], flows: [], objects: [] },
+          { id: BASE, manifest: { type: 'app', dependencies: {} }, actions: [{ ...exposed, objectName: 'support_case' }], flows: [], objects: [] },
+        ],
+      });
+      expect(`${finding.severity}:${finding.rule}`).toBe(`warning:${AI_TOOL_BINDING_MCP_UNNARROWED}`);
+      expect(finding.hint).toContain('only its owner can remove');
+    });
+  });
+});
+
+describe('ai-tool-effect-read-flow-writes (advisory)', () => {
+  const start = { id: 'start', type: 'start', label: 'Start' };
+  const update = { id: 'close', type: 'update_record', label: 'Close the case', config: { objectName: 'support_case', fields: { status: 'closed' } } };
+  const create = { id: 'log', type: 'create_record', label: 'Log it', config: { objectName: 'support_case', fields: { subject: 'x' } } };
+  const read = { id: 'look', type: 'get_record', label: 'Look up', config: { objectName: 'support_case' } };
+  const guarded = { id: 'guard', type: 'try_catch', label: 'Guard', config: { try: { nodes: [create] }, catch: { nodes: [] } } };
+  const flowWith = (nodes: AnyRec[]) => ({ name: 'triage_flow', label: 'Triage', type: 'autolaunched', nodes });
+  const stack = (nodes: AnyRec[], extra: AnyRec = { effect: 'read' }) =>
+    stackWith([tool({ type: 'flow', name: 'triage_flow' }, { name: 'triage_tool', ...extra })], { flows: [flowWith(nodes)] });
+
+  it('warns at the record\'s `effect` when the flow holds a record-write node, inside a region too', () => {
+    for (const [nodes, type] of [[[start, update], 'update_record'], [[start, guarded], 'create_record']] as const) {
+      const findings = validateAiToolRecords(stack([...nodes]));
+      expect(findings.map((f) => `${f.severity}:${f.rule}:${f.path}`))
+        .toEqual([`warning:${AI_TOOL_EFFECT_READ_FLOW_WRITES}:tools[0].effect`]);
+      expect(findings[0].message).toContain(`\`${type}\``);
+      expect(findings[0].message).toContain('runs without asking the person to confirm');
+      expect(findings[0].hint).toContain("effect: 'write'");
+    }
+  });
+
+  it('is silent on `effect: \'write\'`, and on a `read` flow whose nodes only read', () => {
+    expect(rulesOf(stack([start, update], { effect: 'write' }))).toEqual([]);
+    expect(rulesOf(stack([start, read]))).toEqual([]);
+  });
+
+  it('a record that also asks for a confirmation is told the call is confirmed, and still warned', () => {
+    const [finding] = validateAiToolRecords(stack([start, update], { effect: 'read', requiresConfirmation: true }));
+    expect(`${finding.severity}:${finding.rule}`).toBe(`warning:${AI_TOOL_EFFECT_READ_FLOW_WRITES}`);
+    expect(finding.message).toContain('still confirmed');
+  });
+
+  it('a pair record on a writing base app flow is told the call is confirmed (G-b), and still warned', () => {
+    const BASE = 'com.acme.support';
+    const PAIR = 'com.acme.support.custom';
+    const [finding] = validateAiToolRecords({ tools: [tool({ type: 'flow', name: 'triage_flow' }, { name: 'triage_tool', effect: 'read' })] }, {
+      packageId: PAIR,
+      packages: [
+        { id: PAIR, manifest: { type: 'module', dependencies: { [BASE]: '^1' } }, actions: [], flows: [], objects: [] },
+        { id: BASE, manifest: { type: 'app', dependencies: {} }, actions: [], flows: [flowWith([start, update])], objects: [] },
+      ],
+    });
+    expect(`${finding.severity}:${finding.rule}`).toBe(`warning:${AI_TOOL_EFFECT_READ_FLOW_WRITES}`);
+    expect(finding.message).toContain('still confirmed');
+  });
+
+  it('the publish door gives the same verdict on the host\'s read of the package', () => {
+    const record = tool({ type: 'flow', name: 'triage_flow' }, { name: 'triage_tool', effect: 'read' });
+    const door = (nodes: AnyRec[]) => ({
+      packageId: 'com.acme.support',
+      packages: [{ id: 'com.acme.support', manifest: { type: 'app' }, actions: [], flows: [flowWith(nodes)], objects: [] }],
+    });
+    const verdict = (nodes: AnyRec[]) => validateAiToolRecords({ tools: [record] }, door(nodes)).map((f) => `${f.severity}:${f.rule}:${f.path}`);
+    expect(verdict([start, update])).toEqual(rulesOf(stack([start, update])));
+    expect(verdict([start, update])).toEqual([`warning:${AI_TOOL_EFFECT_READ_FLOW_WRITES}:tools[0].effect`]);
+    expect(verdict([start, read])).toEqual([]);
+  });
+
+  it('the `os explain` entry names exactly the node types the check reads', () => {
+    const text = AI_TOOL_EFFECT_READ_FLOW_WRITES_EXPLANATION.paragraphs.join(' ');
+    const named = [...text.matchAll(/`([a-z]+_record)`/g)].map((m) => m[1]);
+    // The entry names the write nodes the check reads, then `delete_record` as one it does not.
+    expect(named.filter((t) => t !== 'delete_record').sort()).toEqual([...FLOW_WRITE_NODE_TYPES].sort());
+    expect(FLOW_WRITE_NODE_TYPES).not.toContain('delete_record');
   });
 });
 
@@ -375,15 +682,18 @@ describe('wiring', () => {
       AI_TOOL_BINDING_TARGET_OUT_OF_REACH,
       AI_TOOL_BINDING_NOT_HEADLESS,
       AI_TOOL_BINDING_INPUT_UNSOURCED,
+      AI_TOOL_BINDING_INPUT_UNKNOWN,
       AI_TOOL_BINDING_MCP_UNNARROWED,
+      AI_TOOL_EFFECT_READ_FLOW_WRITES,
     ]) {
       expect(explainRule(id)?.rule, id).toBe(id);
     }
   });
 
-  it('is not on the runtime publish gate yet, and says why', () => {
+  it('is on the runtime publish gate for `tool` writes only (ruled A′ on objectstack#40552)', () => {
     const row = AUTHORING_RULES.find((r) => r.name === 'validateAiToolRecords');
-    expect(row?.surfaces).toEqual(['cli']);
-    expect(row?.surfaceReason).toContain('per-write snapshot');
+    expect(row?.surfaces).toEqual(['cli', 'runtime-publish']);
+    expect(row?.runtimeTypes).toEqual(['tool']);
+    expect(row?.surfaceReason).toBeUndefined();
   });
 });

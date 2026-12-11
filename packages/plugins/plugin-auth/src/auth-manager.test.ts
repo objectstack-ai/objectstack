@@ -2218,6 +2218,45 @@ describe('AuthManager', () => {
 
       expect(capturedConfig.advanced).toEqual({ ipAddress: vendorClientAddressOptions() });
     });
+
+    // [objectstack#40648] The joins flag rides with the ObjectQL adapter only.
+    // The no-engine fallback above is the vendor memory adapter, which fills
+    // every join natively: with the flag on there, every joined read would
+    // change path. With an engine, the ObjectQL adapter fills the session-user
+    // join alone (`objectql-adapter-joins.test.ts`).
+    it('turns better-auth joins on with a dataEngine, and only then', async () => {
+      let capturedConfig: any;
+      (betterAuth as any).mockImplementation((config: any) => {
+        capturedConfig = config;
+        return { handler: vi.fn(), api: {} };
+      });
+      const dataEngine = {
+        insert: vi.fn().mockResolvedValue({ id: '1' }),
+        findOne: vi.fn().mockResolvedValue(null),
+        find: vi.fn().mockResolvedValue([]),
+        count: vi.fn().mockResolvedValue(0),
+        update: vi.fn().mockResolvedValue({ id: '1' }),
+        delete: vi.fn().mockResolvedValue(undefined),
+      };
+
+      const withEngine = new AuthManager({
+        secret: 'test-secret-at-least-32-chars-long',
+        baseUrl: 'http://localhost:3000',
+        dataEngine: dataEngine as any,
+      });
+      await withEngine.getAuthInstance();
+      expect(typeof capturedConfig.database).toBe('function');
+      expect(capturedConfig.advanced.database).toEqual({ joins: true });
+
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const withoutEngine = new AuthManager({
+        secret: 'test-secret-at-least-32-chars-long',
+        baseUrl: 'http://localhost:3000',
+      });
+      await withoutEngine.getAuthInstance();
+      warnSpy.mockRestore();
+      expect(capturedConfig.advanced).not.toHaveProperty('database');
+    });
   });
 
   // #2766 V1.5 — phone+password sign-in via better-auth's phone-number plugin.

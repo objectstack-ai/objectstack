@@ -25,11 +25,12 @@
  * docblock moved here with its body. The module reads what it does not own
  * through a getter thunk or a forwarding arrow the engine hands its constructor,
  * read at call time: its flow map, refusal and shadowing records; its slot
- * table, the slot readers and the connector-name resolution for a caller's package; its
- * enablement gate, the five subflow declines and the two records the arming
- * gate writes, whose owners are extracted by later items
- * (`policyDisabledFlows` through three forwarding arrows over the engine's
- * map, `sharedSlotTriggerWarned` through a getter thunk); the dispatch
+ * table, the slot readers and the connector-name resolution for a caller's package; the
+ * enablement module's gate, its five subflow declines, its unbound-reason
+ * sentence, its subflow-call reader and its record of the flows the
+ * scheduled-work policy refused (#38905 item 7), each through a forwarding
+ * arrow; the engine's record of the shared-slot declines said, through a
+ * getter thunk; the dispatch
  * module's scheduled-work policy; the connector doors' hook-secret resolver;
  * and the run, resume and registration members that node execution, a
  * trigger-fired run, a suspension's release and its settle call. The engine's
@@ -57,6 +58,7 @@ import type {
 } from '@objectstack/spec/integration';
 import { scheduledWorkDisabledReason } from '@objectstack/types';
 import type { AutomationEngine } from './engine.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { SuspensionModule } from './engine-suspension.js';
@@ -73,6 +75,7 @@ import type {
 import type { ConnectorDoorsModule } from './engine-connector-doors.js';
 import type { DispatchModule } from './engine-dispatch.js';
 import type { RunModule } from './engine-run.js';
+import type { EnablementModule } from './engine-enablement.js';
 import {
     registerNodeExecutor,
     warnIfResumeAuthorityUndeclared,
@@ -103,6 +106,7 @@ import { ConnectorInstances } from './connector-instances.js';
 import { isSlotKeySpelling, qualifiedFlowKey } from './flow-slots.js';
 import { isTimeTriggeredKind, type ConnectorInstanceResolution } from './engine-registration.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 /** Depth bound for the alias → canonical hop in {@link ExtensionsModule.resolveCanonicalDescriptor}. */
 const MAX_ALIAS_HOPS = 4;
@@ -168,7 +172,7 @@ export class ExtensionsModule {
     /**
      * @param collaborators the engine's holder of its logger and organization-locale resolver, read by {@link ExtensionsModule.organizationLocale} and every log line.
      * @param flows the engine's registered flows, read by the unknown-node-type audit, trigger binding, the runtime-state rows and the record-update preview.
-     * @param isFlowEnabled the engine's enablement gate, read by the same audit, the arming gate, the runtime-state rows and the preview.
+     * @param isFlowEnabled the enablement module's gate, read by the same audit, the arming gate, the runtime-state rows and the preview.
      * @param collectUndeclaredConfigKeys the engine's config-key walk, read by {@link ExtensionsModule.validateNodeConfigKeys}.
      * @param resolveSuspendedNodeType the suspension module's reader of a suspension's node type, read by {@link ExtensionsModule.releaseSuspension}.
      * @param claimAdvance the suspension module's run-store claim, called by {@link ExtensionsModule.settleUnresumableSuspension}.
@@ -183,9 +187,9 @@ export class ExtensionsModule {
      * @param hookSecretResolver the connector doors' hook-secret resolver, read by {@link ExtensionsModule.deriveTriggerBinding}.
      * @param flowRefusals the engine's refused-registration records, read by the arming gate ({@link ExtensionsModule.activateFlowTrigger}).
      * @param flowShadowing the engine's shadowing receipts, read by {@link ExtensionsModule.getFlowRuntimeStates}.
-     * @param flowSlots the engine's slot table, read by {@link ExtensionsModule.triggerRun}.
-     * @param sharedSlotTriggerWarned the engine's record of the shared-slot declines said, written by the arming gate.
-     * @param policyDisabledReason the engine's record of the flows the scheduled-work policy refused: the reason recorded for one flow, read by the arming gate.
+     * @param flowSlots the slot module's slot table, read by {@link ExtensionsModule.triggerRun}.
+     * @param warnSharedSlotOnce records a shared-slot decline as said (`true` the first time), asked by the arming gate.
+     * @param policyDisabledReason the enablement module's record of the flows the scheduled-work policy refused: the reason recorded for one flow, read by the arming gate.
      * @param recordPolicyDisabled records a flow the policy refused, with its reason (the arming gate).
      * @param clearPolicyDisabled drops a flow's policy refusal once it gets past the gate.
      * @param declineOntoDisabledSubflows the subflow half of the arming gate.
@@ -202,56 +206,56 @@ export class ExtensionsModule {
      * @param loneSharedFlowKey the engine's reader of a shared name's one served slot, read by the arming gate.
      * @param settleFlowName the engine's fold of a lone qualified slot, called by a trigger-fired run.
      * @param readScheduledWorkPolicy the dispatch module's scheduled-work policy, read by the arming gate.
-     * @param describeUnboundReason the engine's unbound-reason sentence, read by the runtime-state rows.
+     * @param describeUnboundReason the enablement module's unbound-reason sentence, read by the runtime-state rows.
      * @param seedRunVariables the evaluation module's run-variable seed, read by the record-update preview.
      * @param evaluateCondition the engine's condition evaluator, read by the preview.
-     * @param subflowTargets the engine's subflow-call reader, read by the preview.
+     * @param subflowTargets the enablement module's subflow-call reader, read by the preview.
      * @param resolveConnectorInstanceFor the engine's connector-name resolution for a caller package, called by {@link ExtensionsModule.resolveConnectorInstance}.
      * @param flowCallerPackage the engine's reader of the package that ships a run's flow, read by the same resolution.
      */
     constructor(
         private readonly collaborators: EngineCollaborators,
         private readonly flows: () => ReadonlyMap<string, FlowParsed>,
-        private readonly isFlowEnabled: AutomationEngine['isFlowEnabled'],
-        private readonly collectUndeclaredConfigKeys: AutomationEngine['collectUndeclaredConfigKeys'],
+        private readonly isFlowEnabled: EnablementModule['isFlowEnabled'],
+        private readonly collectUndeclaredConfigKeys: FlowCatalogModule['collectUndeclaredConfigKeys'],
         private readonly resolveSuspendedNodeType: SuspensionModule['resolveSuspendedNodeType'],
         private readonly claimAdvance: SuspensionModule['claimAdvance'],
         private readonly evictConsumedSuspension: SuspensionModule['evictConsumedSuspension'],
         private readonly forgetSuspendedRun: SuspensionModule['forgetSuspendedRun'],
         private readonly recordLog: RunModule['recordLog'],
-        private readonly renderRefusalMessage: AutomationEngine['renderRefusalMessage'],
+        private readonly renderRefusalMessage: FlowCatalogModule['renderRefusalMessage'],
         private readonly executeWithTimeout: RunModule['executeWithTimeout'],
-        private readonly setNodeError: AutomationEngine['setNodeError'],
+        private readonly setNodeError: FlowCatalogModule['setNodeError'],
         private readonly refuseUndeclaredSuspension: SuspensionModule['refuseUndeclaredSuspension'],
         private readonly traverseNext: RunModule['traverseNext'],
         private readonly hookSecretResolver: ConnectorDoorsModule['hookSecretResolver'],
         private readonly flowRefusals: () => ReadonlyMap<string, unknown>,
-        private readonly flowShadowing: () => AutomationEngine['flowShadowing'],
-        private readonly flowSlots: () => AutomationEngine['flowSlots'],
-        private readonly sharedSlotTriggerWarned: () => AutomationEngine['sharedSlotTriggerWarned'],
-        private readonly policyDisabledReason: (flowName: string) => string | undefined,
-        private readonly recordPolicyDisabled: (flowName: string, reason: string) => void,
-        private readonly clearPolicyDisabled: (flowName: string) => void,
-        private readonly declineOntoDisabledSubflows: AutomationEngine['declineOntoDisabledSubflows'],
-        private readonly declineOntoSuspendingSubflowNotice: AutomationEngine['declineOntoSuspendingSubflowNotice'],
-        private readonly declineOntoRegionSuspendingCall: AutomationEngine['declineOntoRegionSuspendingCall'],
-        private readonly declineOntoBranchSuspendingCall: AutomationEngine['declineOntoBranchSuspendingCall'],
-        private readonly declineOntoSubflowRetriedCallout: AutomationEngine['declineOntoSubflowRetriedCallout'],
+        private readonly flowShadowing: FlowCatalogModule['readFlowShadowing'],
+        private readonly flowSlots: () => ReturnType<FlowSlotsModule['readFlowSlots']>,
+        private readonly warnSharedSlotOnce: FlowSlotsModule['warnSharedSlotOnce'],
+        private readonly policyDisabledReason: EnablementModule['policyDisabledReason'],
+        private readonly recordPolicyDisabled: EnablementModule['notePolicyDisabled'],
+        private readonly clearPolicyDisabled: EnablementModule['clearPolicyDisabled'],
+        private readonly declineOntoDisabledSubflows: EnablementModule['declineOntoDisabledSubflows'],
+        private readonly declineOntoSuspendingSubflowNotice: EnablementModule['declineOntoSuspendingSubflowNotice'],
+        private readonly declineOntoRegionSuspendingCall: EnablementModule['declineOntoRegionSuspendingCall'],
+        private readonly declineOntoBranchSuspendingCall: EnablementModule['declineOntoBranchSuspendingCall'],
+        private readonly declineOntoSubflowRetriedCallout: EnablementModule['declineOntoSubflowRetriedCallout'],
         private readonly execute: AutomationEngine['execute'],
         private readonly executeKey: RunModule['executeKey'],
-        private readonly flowKeyNow: AutomationEngine['flowKeyNow'],
-        private readonly flowSlotName: AutomationEngine['flowSlotName'],
-        private readonly flowSlotPackage: AutomationEngine['flowSlotPackage'],
-        private readonly isDisabledHolderSlot: AutomationEngine['isDisabledHolderSlot'],
-        private readonly loneSharedFlowKey: AutomationEngine['loneSharedFlowKey'],
-        private readonly settleFlowName: AutomationEngine['settleFlowName'],
+        private readonly flowKeyNow: FlowSlotsModule['flowKeyNow'],
+        private readonly flowSlotName: FlowSlotsModule['flowSlotName'],
+        private readonly flowSlotPackage: FlowSlotsModule['flowSlotPackage'],
+        private readonly isDisabledHolderSlot: FlowSlotsModule['isDisabledHolderSlot'],
+        private readonly loneSharedFlowKey: FlowSlotsModule['loneSharedFlowKey'],
+        private readonly settleFlowName: FlowSlotsModule['settleFlowName'],
         private readonly readScheduledWorkPolicy: DispatchModule['readScheduledWorkPolicy'],
-        private readonly describeUnboundReason: AutomationEngine['describeUnboundReason'],
+        private readonly describeUnboundReason: EnablementModule['describeUnboundReason'],
         private readonly seedRunVariables: FlowEvaluation['seedRunVariables'],
         private readonly evaluateCondition: AutomationEngine['evaluateCondition'],
-        private readonly subflowTargets: AutomationEngine['subflowTargets'],
-        private readonly resolveConnectorInstanceFor: AutomationEngine['resolveConnectorInstanceFor'],
-        private readonly flowCallerPackage: AutomationEngine['flowCallerPackage'],
+        private readonly subflowTargets: EnablementModule['subflowTargets'],
+        private readonly resolveConnectorInstanceFor: FlowSlotsModule['resolveConnectorInstanceFor'],
+        private readonly flowCallerPackage: FlowSlotsModule['flowCallerPackage'],
     ) {}
 
     /** The engine's logger, off the collaborators holder. */
@@ -813,7 +817,7 @@ export class ExtensionsModule {
 
     /**
      * Bind a flow to its matching registered trigger (idempotent). No-op when
-     * the flow may not run (`AutomationEngine#isFlowEnabled`), when it has no trigger
+     * the flow may not run (`EnablementModule#isFlowEnabled`), when it has no trigger
      * binding, or when no trigger is registered for its type yet —
      * {@link ExtensionsModule.registerTrigger} re-attempts activation when one arrives.
      */
@@ -848,7 +852,7 @@ export class ExtensionsModule {
         // holds under two packages (the other's body refused, M1) still holds
         // the bare key, which would read as the name's one holder: it is not
         // armed, behind this warning, and runs when called by its package.
-        // [#33893] Both served (`AutomationEngine#loneSharedFlowKey`): beside a disabled
+        // [#33893] Both served (`FlowSlotsModule#loneSharedFlowKey`): beside a disabled
         // co-holder the slot is the name's one served holder, filed under its
         // qualified key, and is armed; the warning names no refused body.
         // Filed under its qualified key, it is declined only once another
@@ -856,8 +860,7 @@ export class ExtensionsModule {
         // re-sync has not registered yet is no refusal.
         const slotName = this.flowSlotName(flowName);
         if (this.loneSharedFlowKey(slotName) === flowName && (flowName === slotName || this.flowRefusals().has(slotName))) {
-            if (!this.sharedSlotTriggerWarned().has(flowName)) {
-                this.sharedSlotTriggerWarned().add(flowName);
+            if (this.warnSharedSlotOnce(flowName)) {
                 this.logger().warn(
                     `Flow '${flowName}' is registered but NOT armed on trigger '${resolved.triggerType}' — another `
                         + `package holds a flow named '${this.flowSlotName(flowName)}' whose body was refused, so this `
@@ -888,7 +891,7 @@ export class ExtensionsModule {
         // process) sees the value current at the bind. [#19834] A per-kernel
         // `scheduledWorkPolicy` option replaces that read for this engine only;
         // a resolver given there is likewise called at each bind. What IS recorded is the
-        // REFUSAL, on `AutomationEngine#policyDisabledFlows`, and that is the difference
+        // REFUSAL, on `EnablementModule#policyDisabledFlows`, and that is the difference
         // between the two: see its own docblock for why the audit must read
         // what happened rather than re-derive it from an environment that may
         // have moved since.
@@ -951,9 +954,9 @@ export class ExtensionsModule {
         //
         // ⛔ A DECLINE, never a refusal: `registerFlow` still registers, so a
         // boot or an upgrade never fails on an installation's choice. The flow
-        // stays unarmed, `/_status` says why (`AutomationEngine#describeUnboundReason`),
+        // stays unarmed, `/_status` says why (`EnablementModule#describeUnboundReason`),
         // and it is armed the moment its subflow is enabled
-        // (`AutomationEngine#rejudgeSubflowCallers`). Ahead of the trigger lookup for the
+        // (`EnablementModule#rejudgeSubflowCallers`). Ahead of the trigger lookup for the
         // policy gate's reason: with the child off, registering the missing
         // trigger would change nothing, so "no trigger registered" would name
         // a remedy that cannot work.
@@ -963,7 +966,7 @@ export class ExtensionsModule {
         // is refused by name when the suspended run resumes, after the write
         // answered, and a decision that resumes it is stranded. The flow parse
         // cannot see the child (#28806), which may register after this flow,
-        // so the gate asks here and `AutomationEngine#rejudgeSubflowCallers` asks again
+        // so the gate asks here and `EnablementModule#rejudgeSubflowCallers` asks again
         // when the child arrives or changes.
         if (this.declineOntoSuspendingSubflowNotice(flowName, resolved.triggerType)) return;
         // [#28897] The region half, a decline for the same reasons: a region
@@ -971,7 +974,7 @@ export class ExtensionsModule {
         // `map` whose child suspends fails the run at the region boundary
         // (`region-suspension-refusal.ts`), the first time that child
         // suspends. That refusal stays as the second door; this is the first.
-        // Last of the halves, and `AutomationEngine#describeUnboundReason` reads the
+        // Last of the halves, and `EnablementModule#describeUnboundReason` reads the
         // records in the same order, so a record an earlier half's decline
         // left unasked is never the one reported.
         if (this.declineOntoRegionSuspendingCall(flowName, resolved.triggerType)) return;
@@ -981,7 +984,7 @@ export class ExtensionsModule {
         // work when it parks; the run-time door (`branch-suspension-refusal.ts`)
         // fails such a run after its requests opened. The spec's pause readings,
         // asked with the child in hand. After the region half, and
-        // `AutomationEngine#describeUnboundReason` reads its record after the region's.
+        // `EnablementModule#describeUnboundReason` reads its record after the region's.
         if (this.declineOntoBranchSuspendingCall(flowName, resolved.triggerType)) return;
         // The subflow-retry half, a decline for the same reasons: an
         // after-record-change run waits for its `subflow` / `map` children, so
@@ -989,7 +992,7 @@ export class ExtensionsModule {
         // backoff ladder (ruling 6810500711, letter D). The after-save judge
         // refuses that shape in the flow's own graph at registration; it cannot
         // see the child, which may register after this flow. Last, and
-        // `AutomationEngine#describeUnboundReason` reads its record last.
+        // `EnablementModule#describeUnboundReason` reads its record last.
         if (this.declineOntoSubflowRetriedCallout(flowName, resolved.triggerType)) return;
         const trigger = this.triggers.get(resolved.triggerType);
         if (!trigger) return;

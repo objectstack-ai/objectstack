@@ -81,7 +81,7 @@ export const zhHant: PlatformTranslationData = {
       },
     },
     branding: {
-      title: '品牌',
+      title: '品牌外觀',
       description: '主控台與登入頁顯示的名稱、Logo 與顏色。未設定的值沿用部署本身的品牌。',
       groups: {
         identity: { title: '身分' },
@@ -92,7 +92,7 @@ export const zhHant: PlatformTranslationData = {
           label: '產品名稱',
           help: '主控台、登入頁與瀏覽器標題中的產品名稱，也用於登入郵件、驗證器應用程式與 MCP 登入。留空則使用本部署設定時的名稱。這不是組織本身的名稱，組織本身的名稱是組織記錄上的「名稱」。',
         },
-        accent_color: { label: '主題色', help: '瀏覽器與已安裝應用程式的主題色。各應用程式保留自己的顏色。' },
+        accent_color: { label: '瀏覽器與登入頁顏色', help: '瀏覽器分頁列與已安裝應用程式的顏色，也是登入、註冊與找回密碼頁的主色。各應用程式保留自己的顏色。' },
         logo_url: { label: 'Logo 網址', help: '顯示在登入頁、載入畫面與首頁頂端列。範例：https://…/logo.svg' },
       },
     },

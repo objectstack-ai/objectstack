@@ -1,0 +1,75 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * The end user's half of the reassign door's refusal of a target that hands
+ * the request back to its submitter (`assertReassignTargetIsNotSubmitter` in
+ * `approval-service.ts`): the text the thrown `VALIDATION_FAILED` error carries
+ * as its `userMessage` (`ApiErrorSchema.userMessage`, which the approvals REST
+ * door carries to the wire and the console shows as written), beside a
+ * `message` that keeps its English, the target's address included, for the
+ * developer and the log. The decide and remind refusals ride the same channel
+ * (`no-approver-note.ts`).
+ *
+ * It names the submitter by their display name, never by an id or an
+ * address: an administrator picks a person in a picker and is refused about a
+ * person. It says why (the step keeps its submitter from approving their own
+ * request, or the administrator override never hands a request to the person
+ * who submitted it) and what to do: choose someone else.
+ */
+
+import { approvalMessageKey, interpolate } from './approval-notification-text.js';
+import type { ApprovalSentenceRender } from './admin-rescue-note.js';
+import { enMessages, type ApprovalMessageId } from './translations/messages.js';
+
+/**
+ * Which refusal it is: `excludeSubmitter` (the step sets `excludeSubmitter`),
+ * `override` (a reassign made through the administrator override, by someone
+ * other than the submitter), `overrideOwnRequest` (the override actor IS the
+ * submitter, so the refusal speaks to them).
+ */
+export type ReassignSubmitterRefusal = 'excludeSubmitter' | 'override' | 'overrideOwnRequest';
+
+const SENTENCE: Readonly<Record<ReassignSubmitterRefusal, { person: ApprovalMessageId; position: ApprovalMessageId }>> = {
+  excludeSubmitter: {
+    person: 'approvalReassignRefusedSubmitterExcluded',
+    position: 'approvalReassignRefusedSubmitterExcludedPosition',
+  },
+  override: {
+    person: 'approvalReassignRefusedOverride',
+    position: 'approvalReassignRefusedOverridePosition',
+  },
+  overrideOwnRequest: {
+    person: 'approvalReassignRefusedOverrideOwnRequest',
+    position: 'approvalReassignRefusedOverrideOwnRequestPosition',
+  },
+};
+
+/**
+ * The refusal's `userMessage`.
+ *
+ * `position` is the position the target addresses, named by its label where
+ * one is known; absent, the target names a person. `submitterName` is the
+ * submitter's display name; absent (the name could not be read), the sentence
+ * says "the submitter" and names no one, never the id. With `render`, the
+ * reader's language; a pack that lacks one of the sentences answers the whole
+ * text in English, never a sentence of each.
+ */
+export function reassignSubmitterRefusalUserMessage(
+  refusal: ReassignSubmitterRefusal,
+  target: { position?: string },
+  submitterName: string | undefined,
+  render?: ApprovalSentenceRender,
+): string {
+  const id = target.position !== undefined ? SENTENCE[refusal].position : SENTENCE[refusal].person;
+  const compose = (
+    sentence: (id: ApprovalMessageId, params: Readonly<Record<string, string>>) => string | undefined,
+  ): string | undefined => {
+    const submitter = submitterName
+      ? sentence('approvalReassignSubmitterNamed', { person: submitterName })
+      : sentence('approvalReassignSubmitterUnnamed', {});
+    if (submitter === undefined) return undefined;
+    return sentence(id, { submitter, ...(target.position !== undefined ? { position: target.position } : {}) });
+  };
+  const inReader = render ? compose((key, params) => render(approvalMessageKey(key), params)) : undefined;
+  return inReader ?? compose((key, params) => interpolate(enMessages[key], params))!;
+}

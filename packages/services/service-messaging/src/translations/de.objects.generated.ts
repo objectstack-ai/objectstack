@@ -287,11 +287,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       subject: {
         label: "Betreff / Titel",
-        help: "Der E-Mail-Betreff; eine SMS sendet ihn nur, wenn der Inhalt leer ist. Variablen: {{ title }} und {{ body }} (Titel und Text der Benachrichtigung selbst), {{ topic }} und {{ payload.<key> }} für jeden anderen Wert, den ihr Thema sendet."
+        help: "Der E-Mail-Betreff; eine SMS sendet ihn nur, wenn der Inhalt leer ist. Variablen: {{ topic }}, jeder Wert, den das gewählte Thema sendet, als {{ name }} oder {{ payload.name }} (die Themenauswahl listet sie auf), und bei Themen, die als Benachrichtigung gesendet werden, {{ title }} und {{ body }} (Titel und Text der Benachrichtigung selbst)."
       },
       body: {
         label: "Inhalt",
-        help: "Vorlageninhalt, gemäß `format` interpretiert. Variablen: {{ title }} und {{ body }} (Titel und Text der Benachrichtigung selbst), {{ topic }} und {{ payload.<key> }} für jeden anderen Wert, den ihr Thema sendet."
+        help: "Vorlageninhalt, gemäß `format` interpretiert. Variablen: {{ topic }}, jeder Wert, den das gewählte Thema sendet, als {{ name }} oder {{ payload.name }} (die Themenauswahl listet sie auf), und bei Themen, die als Benachrichtigung gesendet werden, {{ title }} und {{ body }} (Titel und Text der Benachrichtigung selbst)."
       },
       format: {
         label: "Inhaltsformat",
@@ -356,6 +356,18 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       label: {
         label: "Bezeichnung",
         help: "Diagnosebezeichnung / Ereignistyp — erscheint in X-Objectstack-Event"
+      },
+      event: {
+        label: "Ereignis",
+        help: "Welche Datensatzänderung diese Zustellung ausgelöst hat. Die Spalte Bezeichnung daneben zeigt dasselbe Ereignis so, wie das empfangende System es erhält. Leer bei einem Aufruf aus einem Flow.",
+        options: {
+          "data.record.created": "Datensatz erstellt",
+          "data.record.updated": "Datensatz aktualisiert",
+          "data.record.deleted": "Datensatz gelöscht",
+          "data.record.restored": "Datensatz wiederhergestellt",
+          "data.records.updated": "Datensätze per Massenänderung aktualisiert",
+          "data.records.deleted": "Datensätze per Massenänderung gelöscht"
+        }
       },
       url: {
         label: "Ziel-URL",

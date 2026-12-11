@@ -509,3 +509,63 @@ describe('[#37915, ADR-0150 D3] the history read naming no package, while every 
         expect(String(refused?.message).startsWith('Enable the package that holds email_template ')).toBe(true);
     });
 });
+
+/**
+ * [#36090, ADR-0150 D5, ruling 7303972758; folded reading 7314765441] `_env`
+ * of a row stamped to an installed package that ships nothing of the name,
+ * across a restart. Before the restart the registry has not read the row, so
+ * no package holds the name there (the zero-holder arrangement); after it the
+ * hydrated row is that package's. FROM (`main` 5a715a87): 200 serving the
+ * package's row before the restart, 409 naming it after. TO: 409 naming the
+ * package both times. A package-less row of the same types is the
+ * environment's own, 200 both times.
+ */
+describe('[#36090] `_env` of a row stamped to an installed package that ships nothing of the name, before and after a restart', () => {
+    const MARK = Symbol.for('objectstack.metadata-protocol.disabledHoldersOnlyRefusal');
+    const JUDGE = Symbol.for('objectstack.metadata-protocol.environmentReadRefusal');
+    /**
+     * The `_env` door's answer for the plain read, as the runtime dispatcher
+     * and `RestServer`'s qualified route admit it: the admission, then for a
+     * marked refusal the read naming no package (its 404 is `_env`'s), judged
+     * by the refusal's judgment when that read serves an item or fails.
+     */
+    const envDoor = async (protocol: ObjectStackProtocolImplementation, type: string, name: string) => {
+        const read = () => protocol.getMetaItem({ type, name } as any).then((answer) => ({ answer }), (error: unknown) => ({ error }));
+        try {
+            protocol.admitEnvironmentQualifier({ type, name });
+        } catch (refusal: any) {
+            if (refusal?.[MARK] !== true) return { status: refusal?.status, code: refusal?.code, reason: refusal?.refusal?.reason, packages: refusal?.refusal?.candidates?.map((c: any) => c.packageId) };
+            const outcome: any = await read();
+            const withheld = outcome.error === undefined && outcome.answer?.item == null;
+            if (!withheld) {
+                const restated: any = refusal[JUDGE](outcome);
+                if (restated !== undefined) return { status: restated.status, code: restated.code, reason: restated.refusal.reason, packages: restated.refusal.candidates.map((c: any) => c.packageId) };
+            }
+        }
+        const outcome: any = await read();
+        if (outcome.error !== undefined) return { status: outcome.error?.status };
+        return outcome.answer?.item == null ? { status: 404 } : { status: 200, packageId: outcome.answer.packageId ?? null };
+    };
+    const row = (type: string, name: string, packageId: string | null): Record<string, unknown> => ({
+        id: `row_${type}_${name}`, type, name, state: 'active', package_id: packageId, bundle_member: null,
+        metadata: JSON.stringify(type === 'email_template' ? { ...template('en-US', `${name} en`), name } : { name, label: name }),
+        organization_id: null, environment_id: null,
+    });
+
+    it.each(['dashboard', 'email_template'])('%s: 409 naming the package before and after a restart; a package-less row 200 both times', async (type) => {
+        const stores: Stores = new Map();
+        let { engine, protocol } = await boot(stores, true);
+        const metadata = () => { let s = stores.get('sys_metadata'); if (!s) { s = new Map(); stores.set('sys_metadata', s); } return s; };
+        for (const r of [row(type, 'stamped', OTHER), row(type, 'packageless', null)]) metadata().set(r.id as string, r);
+        // The zero-holder arrangement: before the restart no package holds either name in the registry.
+        expect(engine.registry.packageScopedHoldersOf(type as never, 'stamped', null, { includeDisabledPackages: true }) ?? []).toEqual([]);
+        const answers = async () => ({
+            stamped: await envDoor(protocol, type, 'stamped'),
+            packageless: await envDoor(protocol, type, 'packageless'),
+        });
+        const expected = { stamped: { status: 409, code: 'RESOURCE_CONFLICT', reason: 'not-held-by-qualifier', packages: [OTHER] }, packageless: { status: 200, packageId: null } };
+        expect(await answers()).toEqual(expected);
+        ({ engine, protocol } = await boot(stores, true));
+        expect(await answers()).toEqual(expected);
+    });
+});

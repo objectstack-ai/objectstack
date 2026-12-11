@@ -73,6 +73,15 @@ export interface KnowledgeSourceView {
   /** `null` when the sync state could not be read (`syncStateError` says why). */
   failures?: KnowledgeFailuresView | null;
   syncStateError?: string;
+  /** The record syncs published and not yet settled; absent at zero. */
+  backlog?: KnowledgeBacklogView;
+}
+
+/** A source's record-sync backlog in an `index_status` answer. */
+export interface KnowledgeBacklogView {
+  count?: number;
+  /** When the count last restarted at zero (the end of a reconcile); absent until one did. */
+  since?: string;
 }
 
 /**
@@ -151,6 +160,13 @@ export function describeBuild(build: KnowledgeBuildView): string {
     `${purgedPart}${c.failed ?? 0} cannot be indexed`;
   const when = build.status === 'running' ? `started ${build.startedAt ?? '?'}` : `ended ${build.finishedAt ?? '?'}`;
   return `${build.status ?? 'unknown'} (${build.trigger ?? '?'}, ${when}): ${counts}`;
+}
+
+/** One line of a source's record-sync backlog, or `undefined` when none waits. */
+export function describeBacklog(backlog: KnowledgeBacklogView | undefined): string | undefined {
+  const count = backlog?.count ?? 0;
+  if (count <= 0) return undefined;
+  return `${count} published, not yet synced${backlog?.since ? ` (counted since ${backlog.since})` : ''}`;
 }
 
 /** One line of a source's failed record syncs. */

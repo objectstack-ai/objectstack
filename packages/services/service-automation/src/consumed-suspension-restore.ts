@@ -43,6 +43,7 @@ import {
 } from './engine.js';
 import type { RunModule } from './engine-run.js';
 import type { SuspensionModule } from './engine-suspension.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
 
 /**
  * The members the moved bodies read. Each is typed off the class that owns it,
@@ -68,7 +69,7 @@ export interface ConsumedSuspensionRestoreHost {
     readonly loadSuspendedRunStrict: SuspensionModule['loadSuspendedRunStrict'];
     readonly store: SuspensionModule['store'];
     readonly resolveConsumedSuspensionWitnesses: SuspensionModule['resolveConsumedSuspensionWitnesses'];
-    readonly logger: AutomationEngine['logger'];
+    readonly logger: EngineCollaborators['logger'];
     readonly restoring: SuspensionModule['restoring'];
     readonly refuseRestore: SuspensionModule['refuseRestore'];
     readonly resuming: SuspensionModule['resuming'];

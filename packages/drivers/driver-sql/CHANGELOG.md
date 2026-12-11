@@ -1,419 +1,6 @@
 # @objectstack/driver-sql
 
-## 19.0.0-next.6
-
-### Patch Changes
-
-- 1e49699: fix(driver-sql): on MySQL, `os migrate plan` / `apply` now converts a TEXT column to the `varchar(n)` its field declares, so an index over that column can be built
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: a MySQL deployment with a text field that was created without a `maxLength`, later gained one, and is now part of an index.
-  
-  - **Before:** the column stayed `TEXT`, because the schema sync never changes an existing column's type. MySQL refuses to index a `TEXT` column, so the index was never created. No drift entry reported the column, and the only remedy was a hand-written `ALTER TABLE … MODIFY`.
-  - **Now:** `os migrate plan` reports a `narrow_varchar` entry for the column, at category `needs_confirm`. It first counts the rows whose value is longer than `n`:
-    - **No such rows:** the entry is a warning. `os migrate apply` converts the column to `varchar(n)` and keeps its NOT NULL, DEFAULT, character set, collation and comment. The next boot creates the index.
-    - **Some rows are too long:** the plan names a count and up to five row ids, and `os migrate apply` refuses the entry. The column stays `TEXT` until those values are shortened or the field declares a larger `maxLength`.
-  - The apply step checks the rows again just before it alters the column. It runs under strict SQL mode, so a value written after the plan cannot be truncated, and it waits a bounded time for the table's metadata lock.
-  - **An artifact-pinned boot** applies every entry that is not `destructive`, so it converts a clean column at boot and skips a dirty one with a warning. The entry is never `destructive`, so the boot is never refused for it.
-  - PostgreSQL and SQLite are unchanged: both can index a `text` column.
-  - The error logged when MySQL refuses such an index now names `os migrate plan` / `apply` instead of a hand-written `ALTER TABLE`.
-- 21779c2: fix(driver-sql): a `$in` / `$nin` of more than 1,000 values runs on Oracle, and one past SQL Server's 2,100-parameter ceiling is refused by name
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A literal `$in` / `$nin` list compiled to one IN list however long it was. Oracle refuses an IN list of more than 1,000 expressions (ORA-01795), so on an Oracle datasource a read naming more than 1,000 values failed. On Oracle a longer list is now emitted as several lists of at most 1,000: `$in` as their disjunction, `$nin` as their conjunction inside the same NULL-safe arm, which select the same rows.
-  
-  SQL Server refuses a request of more than 2,100 parameters, and splitting a list does not change how many it binds. A `$in` / `$nin` list of more than 2,100 values on a SQL Server datasource is now refused before any statement is built, as `INVALID_FILTER` / 400 naming the ceiling, instead of reaching the server and coming back as its own error. A statement whose lists each fit but whose parameters together pass the ceiling is still answered by the server's error.
-  
-  SQLite, PostgreSQL and MySQL, and every list within the ceilings, compile to the same SQL as before.
-- d1e41c0: fix(driver-sql): the leftover `idx_sys_assignment_rule_organization_id` index on a database created before 19.0 is now a safe drop, not a destructive one
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Upgrading to 19.0: a database created by an earlier release (on a deployment that does not wall organizations apart) still has the index `idx_sys_assignment_rule_organization_id`, which 19.0 no longer declares. Dropping it is expected and safe: it is a plain lookup index, it enforces no constraint, and no data is lost. `os migrate plan` now lists it as a **safe** `drop_index`, plain `os migrate apply` drops it (no `--allow-destructive` needed), and the boot stops warning about it once it is gone.
-  
-  - **Before:** `os migrate plan` showed `1 destructive` change for it, every boot logged a `[schema-drift] … orphaned — "os migrate apply --allow-destructive" to drop it` line, only `os migrate apply --allow-destructive` cleared it, and an artifact-pinned boot refused to start until it was cleared.
-  - **Now:** the entry is `safe`, with a message that says why it is there and that the drop is expected. Dev `autoMigrate: 'safe'` and an artifact-pinned boot drop it on their own, as they apply every safe entry.
-  - Every other orphaned index with ObjectStack's generated naming is unchanged: still `destructive`, still dropped only with `--allow-destructive`. A UNIQUE index is never treated this way.
-- Updated dependencies [80ff391]
-- Updated dependencies [37c9ccb]
-- Updated dependencies [43ae80e]
-- Updated dependencies [d769237]
-- Updated dependencies [9e0ca91]
-- Updated dependencies [147f389]
-- Updated dependencies [1a3eb7f]
-- Updated dependencies [1e0063f]
-- Updated dependencies [726956e]
-- Updated dependencies [d6508b1]
-- Updated dependencies [54e71e9]
-- Updated dependencies [d99b3da]
-- Updated dependencies [b88d069]
-- Updated dependencies [ef4e8c5]
-- Updated dependencies [c9a2c40]
-- Updated dependencies [28d9947]
-- Updated dependencies [8b98deb]
-- Updated dependencies [40bc109]
-- Updated dependencies [aa37e2d]
-- Updated dependencies [2f640d9]
-- Updated dependencies [b9be251]
-- Updated dependencies [ec852d7]
-- Updated dependencies [ac67006]
-- Updated dependencies [478d982]
-- Updated dependencies [91734b2]
-- Updated dependencies [c385d91]
-- Updated dependencies [e5d395d]
-- Updated dependencies [01503f8]
-- Updated dependencies [95469b0]
-- Updated dependencies [eb7cce2]
-- Updated dependencies [5d570e0]
-- Updated dependencies [784e769]
-- Updated dependencies [1602a49]
-- Updated dependencies [c0847eb]
-- Updated dependencies [cf323ff]
-- Updated dependencies [af29db1]
-- Updated dependencies [40b59f0]
-- Updated dependencies [03e32b3]
-- Updated dependencies [b82e007]
-- Updated dependencies [a071255]
-- Updated dependencies [4a1e898]
-- Updated dependencies [793e077]
-- Updated dependencies [57357ab]
-- Updated dependencies [d5be690]
-- Updated dependencies [6f32107]
-  - @objectstack/spec@19.0.0-next.6
-  - @objectstack/core@19.0.0-next.6
-  - @objectstack/types@19.0.0-next.6
-  - @objectstack/observability@19.0.0-next.6
-
-## 19.0.0-next.5
-
-### Patch Changes
-
-- 011532e: fix(deps): installs of `@objectstack/core` and `@objectstack/driver-sql` no longer resolve the undici 7.x and mysql2 versions Snyk reports as high and critical
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: a team that installs `@objectstack/core`, or pairs `@objectstack/driver-sql` with MySQL, and scans the installed tree (Snyk, OSV-Scanner, `npm audit`).
-  
-  - **`@objectstack/core`** declares `undici` `^7.30.2` (was `^7.30.1`). 7.30.2 fixes five high advisories (SNYK-JS-UNDICI-22291127, -22392401, -22370261, -22290988, -22291066).
-  - **`@objectstack/driver-sql`** declares its optional `mysql2` peer as `^3.25.0` (was `^3.0.0`). 3.25.0 fixes the critical GHSA-f763-mv98-7rv9. A project that already has an older mysql2 3.x gets a peer warning on install; upgrade it with `pnpm add mysql2@^3.25.0` (or the npm/yarn equivalent).
-  - No API or behaviour changes. The repository's own lockfile also moves vite to 8.4.1 and every parse5 copy to 8.1.1; neither ships in a published package's dependencies.
-- Updated dependencies [1cbcf46]
-- Updated dependencies [38f702c]
-- Updated dependencies [a549983]
-- Updated dependencies [af457fe]
-- Updated dependencies [3af1b4b]
-- Updated dependencies [301a378]
-- Updated dependencies [c19307a]
-- Updated dependencies [f32b7d6]
-- Updated dependencies [c9ea363]
-- Updated dependencies [d07ece7]
-- Updated dependencies [5c00c57]
-- Updated dependencies [f00ab66]
-- Updated dependencies [eb947b6]
-- Updated dependencies [bb2c500]
-- Updated dependencies [5c2a41a]
-- Updated dependencies [79d7153]
-- Updated dependencies [526d87e]
-- Updated dependencies [8f241d4]
-- Updated dependencies [3c0e8b4]
-- Updated dependencies [5f55f96]
-- Updated dependencies [3e83ef2]
-- Updated dependencies [42bf4c9]
-- Updated dependencies [c8bfac1]
-- Updated dependencies [011532e]
-- Updated dependencies [259cc46]
-- Updated dependencies [ec3df88]
-- Updated dependencies [14de0ff]
-- Updated dependencies [6e07cd8]
-- Updated dependencies [458575c]
-- Updated dependencies [fcdb79d]
-- Updated dependencies [3adf532]
-- Updated dependencies [8fdb82a]
-- Updated dependencies [69dd4b0]
-- Updated dependencies [69dd4b0]
-  - @objectstack/spec@19.0.0-next.5
-  - @objectstack/core@19.0.0-next.5
-  - @objectstack/observability@19.0.0-next.5
-  - @objectstack/types@19.0.0-next.5
-
-## 19.0.0-next.4
-
-### Patch Changes
-
-- Updated dependencies [c7478b3]
-- Updated dependencies [be2df75]
-- Updated dependencies [3c617a2]
-- Updated dependencies [f42afe7]
-- Updated dependencies [1de73c0]
-- Updated dependencies [6f82fd0]
-- Updated dependencies [7d6742a]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [7b68db9]
-- Updated dependencies [9da8804]
-- Updated dependencies [babd67f]
-- Updated dependencies [e542b7b]
-- Updated dependencies [f13adae]
-- Updated dependencies [8338d07]
-- Updated dependencies [58695bb]
-- Updated dependencies [5704d13]
-- Updated dependencies [3872243]
-- Updated dependencies [d7d4605]
-- Updated dependencies [44d0f88]
-- Updated dependencies [1095535]
-- Updated dependencies [dbf6d27]
-- Updated dependencies [7f72b49]
-- Updated dependencies [a294369]
-- Updated dependencies [4374517]
-- Updated dependencies [fb32a1c]
-- Updated dependencies [84d209d]
-- Updated dependencies [77d1564]
-- Updated dependencies [f28c39f]
-- Updated dependencies [7341b89]
-- Updated dependencies [1fe9c62]
-- Updated dependencies [93e0354]
-- Updated dependencies [3dfffef]
-- Updated dependencies [cef9a80]
-- Updated dependencies [f7c791f]
-- Updated dependencies [0c45d66]
-- Updated dependencies [b706ec6]
-- Updated dependencies [1f95c61]
-- Updated dependencies [1536c07]
-- Updated dependencies [08255e0]
-- Updated dependencies [93a189f]
-- Updated dependencies [69061e8]
-- Updated dependencies [1a66d75]
-- Updated dependencies [2b06762]
-- Updated dependencies [724b369]
-- Updated dependencies [8c023b2]
-- Updated dependencies [c99c8a5]
-- Updated dependencies [ad4984f]
-- Updated dependencies [a5e49ac]
-- Updated dependencies [398a798]
-- Updated dependencies [dabe860]
-- Updated dependencies [5a0bb8d]
-  - @objectstack/spec@19.0.0-next.4
-  - @objectstack/core@19.0.0-next.4
-  - @objectstack/observability@19.0.0-next.4
-  - @objectstack/types@19.0.0-next.4
-
-## 19.0.0-next.3
-
-### Patch Changes
-
-- 88ae2f9: fix(driver-sql): a plain index MySQL refuses to key is logged and the sync goes on, so the object's remaining boot steps run
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  MySQL refuses a TEXT column in a key without a key length (`ER_BLOB_KEY_WITHOUT_LENGTH`) and a key part wider than 3072 bytes (`ER_TOO_LONG_KEY`). A UNIQUE index past that refusal is carried on a hash shadow; a plain (non-unique) index has no such route. Schema sync logged the refusal and then threw it, and no caller between it and the per-object boot loop caught the throw. So on every boot, for that object, every index declared after the refused one was never attempted, and the old-key index retirement, the drift reconcile and report, the canonical datetime/time/json/boolean backfills and the MySQL `TIMESTAMP`/`TIME` widenings were all skipped, while the boot counted a schema-sync failure.
-  
-  The shape that reaches it is an upgrade: a column created as TEXT before its field declared a `maxLength` stays TEXT, so a release that adds the bound and a plain index over that column hits the refusal.
-  
-  FROM: the refusal is logged at `error` and thrown, and the object's remaining steps are skipped. TO: the refusal is logged at `error` once, on the durability channel, with the same field-level remedy, and the sync goes on. The index is still not created and still not substituted (no prefix index, no shadow column); the drift report still lists it as missing. A UNIQUE index that the hash-shadow route could not carry still throws, as before. PostgreSQL and SQLite never refuse these keys and are unchanged.
-  
-  To build the refused index, convert the column to `varchar(n)` by hand (the remedy the log line names) and let the next boot create it.
-- 4ebe9a1: fix(driver-sql): a boolean field declaring the string `'false'` / `'true'` as its default no longer reads as schema drift on SQLite
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  The schema sync stores a boolean column's literal DEFAULT in the boolean's own spelling: on SQLite, `'0'` for `defaultValue: 'false'` and `'1'` for `defaultValue: 'true'`, on both Turso faces. The drift differ compared a string declaration as text, so such a column was reported as `default_mismatch` / `set_column_default` on every drift read (the boot drift warning and `os migrate plan`), and `os migrate apply` wrote the same DEFAULT again without clearing the entry. On a `boolean` or `toggle` column the differ now reads the exact strings `'true'` and `'false'` as the booleans they spell. A column whose DEFAULT really differs from the declaration is still reported, and one apply clears it.
-- e78d743: fix(driver-sql): an array insert of more than 500 rows no longer throws on SQLite
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  `engine.insert(object, rows)` hands an array to the driver's `bulkCreate`, which sent the whole batch as one INSERT. SQLite refuses one INSERT past either of two bounds: 500 rows (`too many terms in compound SELECT`) or 32766 bound values, rows times columns (`too many SQL variables`, reached first on an object of more than 65 columns). So a batch past them threw on SQLite and on no other dialect. A REST `createMany` reaches it when `batch.maxBatchSize` is raised above 500 (it allows up to 1000), and so does any in-process `insert` of a larger array.
-  
-  On SQLite, a batch past either bound now goes as several INSERTs, in row order, inside one transaction (a savepoint of the caller's transaction when one is passed). The batch keeps every guarantee it had: all rows land or none do, the auto-number values are reserved once for the whole batch before the transaction opens and are dealt in row order, and a failed batch burns its reserved numbers exactly as a failed single INSERT does. A batch within both bounds is still sent as one INSERT with no transaction, and other dialects are unchanged.
-  
-  What to do: nothing. Callers that split their own arrays to stay under 500 rows on SQLite may stop.
-- Updated dependencies [b503291]
-- Updated dependencies [f38a3ca]
-- Updated dependencies [22e1089]
-- Updated dependencies [e606bab]
-- Updated dependencies [9670e99]
-- Updated dependencies [8455490]
-- Updated dependencies [c2a3e61]
-- Updated dependencies [4d5cfa9]
-- Updated dependencies [d33183a]
-- Updated dependencies [d578952]
-- Updated dependencies [74a15cb]
-- Updated dependencies [81f2ff8]
-- Updated dependencies [ad3d04f]
-- Updated dependencies [751e839]
-- Updated dependencies [c06dac7]
-- Updated dependencies [58b513a]
-- Updated dependencies [acf3b33]
-- Updated dependencies [4997cae]
-- Updated dependencies [7e1b2b9]
-- Updated dependencies [a56e1da]
-- Updated dependencies [1f1cd21]
-- Updated dependencies [10321fa]
-- Updated dependencies [fe0473d]
-- Updated dependencies [3550665]
-- Updated dependencies [148c6eb]
-- Updated dependencies [0a71cde]
-- Updated dependencies [c279520]
-- Updated dependencies [038ccf5]
-- Updated dependencies [191235b]
-- Updated dependencies [33a0d4f]
-- Updated dependencies [ee2ffca]
-- Updated dependencies [fd9ac00]
-- Updated dependencies [5df10ec]
-- Updated dependencies [d2caaec]
-- Updated dependencies [319b06f]
-- Updated dependencies [7870900]
-- Updated dependencies [98099ea]
-- Updated dependencies [3ffa92d]
-- Updated dependencies [2db5c6c]
-- Updated dependencies [9609c13]
-- Updated dependencies [cd10d6a]
-- Updated dependencies [da08375]
-- Updated dependencies [86ce7a3]
-- Updated dependencies [49c09ed]
-- Updated dependencies [fea0712]
-- Updated dependencies [9cbb41b]
-- Updated dependencies [08a1a89]
-- Updated dependencies [8db60b1]
-- Updated dependencies [f9c6f92]
-- Updated dependencies [d59478f]
-- Updated dependencies [a7f7f3f]
-- Updated dependencies [34daac1]
-- Updated dependencies [03f39cc]
-- Updated dependencies [898b056]
-- Updated dependencies [d085e6c]
-- Updated dependencies [bd46e3d]
-- Updated dependencies [216524a]
-- Updated dependencies [c665d05]
-- Updated dependencies [d95948d]
-- Updated dependencies [d994002]
-- Updated dependencies [7971d24]
-- Updated dependencies [ba2d960]
-- Updated dependencies [945334e]
-- Updated dependencies [4fd11b9]
-- Updated dependencies [6c5a317]
-- Updated dependencies [b29b77a]
-- Updated dependencies [f5f77c8]
-- Updated dependencies [f4d02e6]
-- Updated dependencies [f19ee34]
-- Updated dependencies [91fc398]
-- Updated dependencies [c1fb1fe]
-- Updated dependencies [a5fe764]
-- Updated dependencies [d042837]
-- Updated dependencies [c35318c]
-- Updated dependencies [1dccbb1]
-- Updated dependencies [62eecbc]
-- Updated dependencies [b993a58]
-- Updated dependencies [a5e71ae]
-- Updated dependencies [0d68ce2]
-- Updated dependencies [2d6102c]
-- Updated dependencies [4b57756]
-- Updated dependencies [0346b57]
-- Updated dependencies [e6b424b]
-- Updated dependencies [94b3463]
-- Updated dependencies [d316627]
-- Updated dependencies [f576dee]
-- Updated dependencies [643519b]
-- Updated dependencies [c8b1dbb]
-- Updated dependencies [f950e92]
-- Updated dependencies [fc198b2]
-- Updated dependencies [5d8d69d]
-- Updated dependencies [fd06b7a]
-  - @objectstack/spec@19.0.0-next.3
-  - @objectstack/core@19.0.0-next.3
-  - @objectstack/types@19.0.0-next.3
-  - @objectstack/observability@19.0.0-next.3
-
-## 19.0.0-next.2
-
-### Patch Changes
-
-- Updated dependencies [34f7078]
-- Updated dependencies [0b539b6]
-- Updated dependencies [ab04434]
-- Updated dependencies [abf1eeb]
-- Updated dependencies [c23e556]
-- Updated dependencies [b4c99b8]
-- Updated dependencies [27ee984]
-- Updated dependencies [dbe0716]
-- Updated dependencies [3c53b85]
-- Updated dependencies [0b87f12]
-- Updated dependencies [b316afa]
-- Updated dependencies [8b47659]
-- Updated dependencies [a145e24]
-- Updated dependencies [6e2a8f2]
-  - @objectstack/spec@19.0.0-next.2
-  - @objectstack/core@19.0.0-next.2
-  - @objectstack/observability@19.0.0-next.2
-  - @objectstack/types@19.0.0-next.2
-
-## 19.0.0-next.1
-
-### Patch Changes
-
-- Updated dependencies [0296d97]
-- Updated dependencies [bb76b8c]
-- Updated dependencies [d9bc148]
-- Updated dependencies [c42a045]
-- Updated dependencies [58570d8]
-- Updated dependencies [81c68b3]
-- Updated dependencies [eb683b8]
-- Updated dependencies [561fe12]
-- Updated dependencies [f722411]
-- Updated dependencies [c3a4a30]
-- Updated dependencies [b1c41e5]
-- Updated dependencies [ea1b70a]
-- Updated dependencies [dedc16c]
-- Updated dependencies [adb65d1]
-- Updated dependencies [adb65d1]
-- Updated dependencies [87af66e]
-- Updated dependencies [ddd5941]
-- Updated dependencies [d58bf7a]
-- Updated dependencies [bebc2cf]
-- Updated dependencies [c3da753]
-- Updated dependencies [9a65a48]
-- Updated dependencies [9b99640]
-- Updated dependencies [712df42]
-- Updated dependencies [579b857]
-- Updated dependencies [50b4bf8]
-- Updated dependencies [6b7b305]
-- Updated dependencies [91875c7]
-- Updated dependencies [520cf3f]
-- Updated dependencies [1bc265f]
-- Updated dependencies [39fafc0]
-- Updated dependencies [b1490f2]
-- Updated dependencies [44ccf94]
-- Updated dependencies [1dbf19a]
-- Updated dependencies [7e638ba]
-- Updated dependencies [14badad]
-- Updated dependencies [f4d6bc5]
-- Updated dependencies [3e87d7b]
-- Updated dependencies [8071f35]
-- Updated dependencies [f07d63a]
-- Updated dependencies [709a087]
-- Updated dependencies [54dc93a]
-- Updated dependencies [56c9cae]
-- Updated dependencies [c826e8a]
-- Updated dependencies [8fbae19]
-- Updated dependencies [b620c4b]
-- Updated dependencies [babd660]
-  - @objectstack/spec@19.0.0-next.1
-  - @objectstack/core@19.0.0-next.1
-  - @objectstack/types@19.0.0-next.1
-  - @objectstack/observability@19.0.0-next.1
-
-## 19.0.0-next.0
+## 19.0.0
 
 ### Minor Changes
 
@@ -504,6 +91,33 @@
   - **Writes.** A declared scalar `boolean` / `toggle` value is now bound as the text `'1'` / `'0'`. A column the driver created still stores the integer `1` / `0`, so its stored form does not change; a retyped TEXT column stores `'1'` / `'0'`, which reads back as the boolean that was written.
   - **Filters.** A boolean comparand on such a field is bound the same way, so `= false`, `= true` and `in [false]` select exactly the rows that read as that boolean.
   - **Existing rows.** The boot's boolean storage convergence now also rewrites the `'1.0'` / `'0.0'` that earlier writes left, the same as it rewrites `'true'` / `'false'`; `os migrate plan` counts them under `normalize_boolean_storage`. Nothing to run by hand: the next start converges them.
+- 88ae2f9: fix(driver-sql): a plain index MySQL refuses to key is logged and the sync goes on, so the object's remaining boot steps run
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  MySQL refuses a TEXT column in a key without a key length (`ER_BLOB_KEY_WITHOUT_LENGTH`) and a key part wider than 3072 bytes (`ER_TOO_LONG_KEY`). A UNIQUE index past that refusal is carried on a hash shadow; a plain (non-unique) index has no such route. Schema sync logged the refusal and then threw it, and no caller between it and the per-object boot loop caught the throw. So on every boot, for that object, every index declared after the refused one was never attempted, and the old-key index retirement, the drift reconcile and report, the canonical datetime/time/json/boolean backfills and the MySQL `TIMESTAMP`/`TIME` widenings were all skipped, while the boot counted a schema-sync failure.
+  
+  The shape that reaches it is an upgrade: a column created as TEXT before its field declared a `maxLength` stays TEXT, so a release that adds the bound and a plain index over that column hits the refusal.
+  
+  FROM: the refusal is logged at `error` and thrown, and the object's remaining steps are skipped. TO: the refusal is logged at `error` once, on the durability channel, with the same field-level remedy, and the sync goes on. The index is still not created and still not substituted (no prefix index, no shadow column); the drift report still lists it as missing. A UNIQUE index that the hash-shadow route could not carry still throws, as before. PostgreSQL and SQLite never refuse these keys and are unchanged.
+  
+  To build the refused index, convert the column to `varchar(n)` by hand (the remedy the log line names) and let the next boot create it.
+- 1e49699: fix(driver-sql): on MySQL, `os migrate plan` / `apply` now converts a TEXT column to the `varchar(n)` its field declares, so an index over that column can be built
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a MySQL deployment with a text field that was created without a `maxLength`, later gained one, and is now part of an index.
+  
+  - **Before:** the column stayed `TEXT`, because the schema sync never changes an existing column's type. MySQL refuses to index a `TEXT` column, so the index was never created. No drift entry reported the column, and the only remedy was a hand-written `ALTER TABLE … MODIFY`.
+  - **Now:** `os migrate plan` reports a `narrow_varchar` entry for the column, at category `needs_confirm`. It first counts the rows whose value is longer than `n`:
+    - **No such rows:** the entry is a warning. `os migrate apply` converts the column to `varchar(n)` and keeps its NOT NULL, DEFAULT, character set, collation and comment. The next boot creates the index.
+    - **Some rows are too long:** the plan names a count and up to five row ids, and `os migrate apply` refuses the entry. The column stays `TEXT` until those values are shortened or the field declares a larger `maxLength`.
+  - The apply step checks the rows again just before it alters the column. It runs under strict SQL mode, so a value written after the plan cannot be truncated, and it waits a bounded time for the table's metadata lock.
+  - **An artifact-pinned boot** applies every entry that is not `destructive`, so it converts a clean column at boot and skips a dirty one with a warning. The entry is never `destructive`, so the boot is never refused for it.
+  - PostgreSQL and SQLite are unchanged: both can index a `text` column.
+  - The error logged when MySQL refuses such an index now names `os migrate plan` / `apply` instead of a hand-written `ALTER TABLE`.
 - 643fe3b: feat(driver-sql, driver-turso): the SQL drivers compile the `SharedRecordIds` fixed-read leaf to a subquery (ADR-0155, step 3 of 6)
   
   Clause-②: yes
@@ -663,6 +277,52 @@
   - `declaresSqliteNowColumnDefault(field)`: whether a field's SQLite column DEFAULT is the `NOW()` expression.
   - `sqliteNowBackfillSql(table, added)`: the NULL-only fill statement.
   - `quoteSqliteIdentifier(name)`: the SQLite identifier spelling that both faces write.
+- 4ebe9a1: fix(driver-sql): a boolean field declaring the string `'false'` / `'true'` as its default no longer reads as schema drift on SQLite
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The schema sync stores a boolean column's literal DEFAULT in the boolean's own spelling: on SQLite, `'0'` for `defaultValue: 'false'` and `'1'` for `defaultValue: 'true'`, on both Turso faces. The drift differ compared a string declaration as text, so such a column was reported as `default_mismatch` / `set_column_default` on every drift read (the boot drift warning and `os migrate plan`), and `os migrate apply` wrote the same DEFAULT again without clearing the entry. On a `boolean` or `toggle` column the differ now reads the exact strings `'true'` and `'false'` as the booleans they spell. A column whose DEFAULT really differs from the declaration is still reported, and one apply clears it.
+- e78d743: fix(driver-sql): an array insert of more than 500 rows no longer throws on SQLite
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `engine.insert(object, rows)` hands an array to the driver's `bulkCreate`, which sent the whole batch as one INSERT. SQLite refuses one INSERT past either of two bounds: 500 rows (`too many terms in compound SELECT`) or 32766 bound values, rows times columns (`too many SQL variables`, reached first on an object of more than 65 columns). So a batch past them threw on SQLite and on no other dialect. A REST `createMany` reaches it when `batch.maxBatchSize` is raised above 500 (it allows up to 1000), and so does any in-process `insert` of a larger array.
+  
+  On SQLite, a batch past either bound now goes as several INSERTs, in row order, inside one transaction (a savepoint of the caller's transaction when one is passed). The batch keeps every guarantee it had: all rows land or none do, the auto-number values are reserved once for the whole batch before the transaction opens and are dealt in row order, and a failed batch burns its reserved numbers exactly as a failed single INSERT does. A batch within both bounds is still sent as one INSERT with no transaction, and other dialects are unchanged.
+  
+  What to do: nothing. Callers that split their own arrays to stay under 500 rows on SQLite may stop.
+- 21779c2: fix(driver-sql): a `$in` / `$nin` of more than 1,000 values runs on Oracle, and one past SQL Server's 2,100-parameter ceiling is refused by name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A literal `$in` / `$nin` list compiled to one IN list however long it was. Oracle refuses an IN list of more than 1,000 expressions (ORA-01795), so on an Oracle datasource a read naming more than 1,000 values failed. On Oracle a longer list is now emitted as several lists of at most 1,000: `$in` as their disjunction, `$nin` as their conjunction inside the same NULL-safe arm, which select the same rows.
+  
+  SQL Server refuses a request of more than 2,100 parameters, and splitting a list does not change how many it binds. A `$in` / `$nin` list of more than 2,100 values on a SQL Server datasource is now refused before any statement is built, as `INVALID_FILTER` / 400 naming the ceiling, instead of reaching the server and coming back as its own error. A statement whose lists each fit but whose parameters together pass the ceiling is still answered by the server's error.
+  
+  SQLite, PostgreSQL and MySQL, and every list within the ceilings, compile to the same SQL as before.
+- 011532e: fix(deps): installs of `@objectstack/core` and `@objectstack/driver-sql` no longer resolve the undici 7.x and mysql2 versions Snyk reports as high and critical
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a team that installs `@objectstack/core`, or pairs `@objectstack/driver-sql` with MySQL, and scans the installed tree (Snyk, OSV-Scanner, `npm audit`).
+  
+  - **`@objectstack/core`** declares `undici` `^7.30.2` (was `^7.30.1`). 7.30.2 fixes five high advisories (SNYK-JS-UNDICI-22291127, -22392401, -22370261, -22290988, -22291066).
+  - **`@objectstack/driver-sql`** declares its optional `mysql2` peer as `^3.25.0` (was `^3.0.0`). 3.25.0 fixes the critical GHSA-f763-mv98-7rv9. A project that already has an older mysql2 3.x gets a peer warning on install; upgrade it with `pnpm add mysql2@^3.25.0` (or the npm/yarn equivalent).
+  - No API or behaviour changes. The repository's own lockfile also moves vite to 8.4.1 and every parse5 copy to 8.1.1; neither ships in a published package's dependencies.
+- d1e41c0: fix(driver-sql): the leftover `idx_sys_assignment_rule_organization_id` index on a database created before 19.0 is now a safe drop, not a destructive one
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Upgrading to 19.0: a database created by an earlier release (on a deployment that does not wall organizations apart) still has the index `idx_sys_assignment_rule_organization_id`, which 19.0 no longer declares. Dropping it is expected and safe: it is a plain lookup index, it enforces no constraint, and no data is lost. `os migrate plan` now lists it as a **safe** `drop_index`, plain `os migrate apply` drops it (no `--allow-destructive` needed), and the boot stops warning about it once it is gone.
+  
+  - **Before:** `os migrate plan` showed `1 destructive` change for it, every boot logged a `[schema-drift] … orphaned — "os migrate apply --allow-destructive" to drop it` line, only `os migrate apply --allow-destructive` cleared it, and an artifact-pinned boot refused to start until it was cleared.
+  - **Now:** the entry is `safe`, with a message that says why it is there and that the drop is expected. Dev `autoMigrate: 'safe'` and an artifact-pinned boot drop it on their own, as they apply every safe entry.
+  - Every other orphaned index with ObjectStack's generated naming is unchanged: still `destructive`, still dropped only with `--allow-destructive`. A UNIQUE index is never treated this way.
 - 702b0cf: fix(driver-sql)!: a boolean field is stored as a boolean whatever spelling the caller sends
   
   Clause-②: no (narrowing)
@@ -681,16 +341,32 @@
   Metadata-protocol: none
   
   The drift plan's `safe` column entries for a declared field (`widen_date_to_datetime`, `widen_varchar`, `drop_column_default`) now name the remedy per object kind, as the `relax_not_null` entry already does. For an object authored in this environment, publishing the object applies the entry. For an object a package provides, which is sealed and cannot be published here, the message names `os migrate apply`, which applies it for either kind. Before, the date-to-datetime entry told a package object's reader to publish the object, which cannot apply it.
+- Updated dependencies [2fa5aec]
+- Updated dependencies [18cba2c]
+- Updated dependencies [1a55571]
+- Updated dependencies [c7478b3]
+- Updated dependencies [0296d97]
 - Updated dependencies [8236d9b]
 - Updated dependencies [1d28405]
 - Updated dependencies [b02484e]
 - Updated dependencies [7a3f86c]
 - Updated dependencies [9abc732]
+- Updated dependencies [80ff391]
 - Updated dependencies [52a2398]
+- Updated dependencies [b503291]
+- Updated dependencies [f38a3ca]
+- Updated dependencies [1cbcf46]
 - Updated dependencies [1c05546]
+- Updated dependencies [38f702c]
 - Updated dependencies [42b4d09]
+- Updated dependencies [22e1089]
 - Updated dependencies [4ffe9d3]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
+- Updated dependencies [c2a3e61]
 - Updated dependencies [b38e133]
+- Updated dependencies [34f7078]
 - Updated dependencies [f796089]
 - Updated dependencies [8f49499]
 - Updated dependencies [b68f9ae]
@@ -698,7 +374,10 @@
 - Updated dependencies [8e46424]
 - Updated dependencies [f4dbcc2]
 - Updated dependencies [9c29d73]
+- Updated dependencies [4d5cfa9]
 - Updated dependencies [0739dee]
+- Updated dependencies [0b539b6]
+- Updated dependencies [bb76b8c]
 - Updated dependencies [89364b4]
 - Updated dependencies [dfc6bbf]
 - Updated dependencies [97b9d1e]
@@ -712,8 +391,13 @@
 - Updated dependencies [4b1eb0e]
 - Updated dependencies [c0716ed]
 - Updated dependencies [7bd5d28]
+- Updated dependencies [cf4d9b2]
 - Updated dependencies [8856afc]
+- Updated dependencies [d9bc148]
 - Updated dependencies [9062756]
+- Updated dependencies [c42a045]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
 - Updated dependencies [cdb327f]
 - Updated dependencies [6ffa816]
 - Updated dependencies [09ba0c7]
@@ -721,6 +405,7 @@
 - Updated dependencies [e75a528]
 - Updated dependencies [5dd856f]
 - Updated dependencies [5dd856f]
+- Updated dependencies [be2df75]
 - Updated dependencies [61722e9]
 - Updated dependencies [8384d18]
 - Updated dependencies [f6902e9]
@@ -741,7 +426,9 @@
 - Updated dependencies [f7b172f]
 - Updated dependencies [a0b01fa]
 - Updated dependencies [5d2ce34]
+- Updated dependencies [ab04434]
 - Updated dependencies [59392ed]
+- Updated dependencies [74a15cb]
 - Updated dependencies [c99156e]
 - Updated dependencies [c8e9bec]
 - Updated dependencies [7ee7a61]
@@ -756,6 +443,7 @@
 - Updated dependencies [4fb7169]
 - Updated dependencies [d953558]
 - Updated dependencies [af566c2]
+- Updated dependencies [81f2ff8]
 - Updated dependencies [cedc094]
 - Updated dependencies [bb1c55d]
 - Updated dependencies [d7c257e]
@@ -772,16 +460,22 @@
 - Updated dependencies [8df7bf2]
 - Updated dependencies [170ca48]
 - Updated dependencies [d33bf5a]
+- Updated dependencies [ad3d04f]
 - Updated dependencies [236c804]
 - Updated dependencies [c261a7c]
+- Updated dependencies [58570d8]
 - Updated dependencies [f548bdc]
 - Updated dependencies [e72f2aa]
 - Updated dependencies [f2a990b]
 - Updated dependencies [a23164e]
 - Updated dependencies [8c5a81e]
+- Updated dependencies [81c68b3]
 - Updated dependencies [6db1dc2]
 - Updated dependencies [78437e2]
+- Updated dependencies [751e839]
 - Updated dependencies [ed4d322]
+- Updated dependencies [eb683b8]
+- Updated dependencies [c06dac7]
 - Updated dependencies [0628e08]
 - Updated dependencies [b7fe94a]
 - Updated dependencies [0b2118f]
@@ -793,6 +487,7 @@
 - Updated dependencies [ad92dfd]
 - Updated dependencies [bb89b2d]
 - Updated dependencies [8da2b7e]
+- Updated dependencies [abf1eeb]
 - Updated dependencies [ec545de]
 - Updated dependencies [7c9b22b]
 - Updated dependencies [9742142]
@@ -804,7 +499,9 @@
 - Updated dependencies [70d07fd]
 - Updated dependencies [73f2cf4]
 - Updated dependencies [60e79ed]
+- Updated dependencies [561fe12]
 - Updated dependencies [595844b]
+- Updated dependencies [f722411]
 - Updated dependencies [28588d0]
 - Updated dependencies [3b58921]
 - Updated dependencies [c45dd80]
@@ -812,6 +509,8 @@
 - Updated dependencies [cb2d6aa]
 - Updated dependencies [d463c46]
 - Updated dependencies [7501d0c]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
 - Updated dependencies [45ef94e]
 - Updated dependencies [573a376]
 - Updated dependencies [cbc06ff]
@@ -819,13 +518,25 @@
 - Updated dependencies [d24e4ab]
 - Updated dependencies [f66340a]
 - Updated dependencies [fed637c]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
+- Updated dependencies [37c9ccb]
 - Updated dependencies [7a7ab47]
+- Updated dependencies [c23e556]
 - Updated dependencies [08f4bad]
+- Updated dependencies [c3a4a30]
 - Updated dependencies [70f454a]
 - Updated dependencies [8644ce7]
 - Updated dependencies [8aecf6d]
+- Updated dependencies [b4c99b8]
 - Updated dependencies [8ddadc1]
 - Updated dependencies [a03bc4e]
+- Updated dependencies [a56e1da]
+- Updated dependencies [27ee984]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [b1c41e5]
+- Updated dependencies [ea1b70a]
+- Updated dependencies [10321fa]
 - Updated dependencies [021524c]
 - Updated dependencies [129e637]
 - Updated dependencies [13f5466]
@@ -842,11 +553,13 @@
 - Updated dependencies [4f9a3f8]
 - Updated dependencies [1cda7ea]
 - Updated dependencies [9c57bd2]
+- Updated dependencies [43ae80e]
 - Updated dependencies [5078f2f]
 - Updated dependencies [01967c3]
 - Updated dependencies [5078f2f]
 - Updated dependencies [8b1841f]
 - Updated dependencies [012f0a1]
+- Updated dependencies [dedc16c]
 - Updated dependencies [227e952]
 - Updated dependencies [422df61]
 - Updated dependencies [06c1f54]
@@ -856,14 +569,20 @@
 - Updated dependencies [0439a04]
 - Updated dependencies [5bf7242]
 - Updated dependencies [f92d271]
+- Updated dependencies [adb65d1]
+- Updated dependencies [adb65d1]
 - Updated dependencies [3d4f423]
 - Updated dependencies [d7f299c]
 - Updated dependencies [f9fda2a]
 - Updated dependencies [91138ec]
 - Updated dependencies [9981f27]
+- Updated dependencies [87af66e]
 - Updated dependencies [3801775]
 - Updated dependencies [40570d6]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
 - Updated dependencies [2a6f26a]
+- Updated dependencies [ddd5941]
 - Updated dependencies [b7dee0e]
 - Updated dependencies [68250f6]
 - Updated dependencies [fd462c5]
@@ -871,21 +590,270 @@
 - Updated dependencies [6831e04]
 - Updated dependencies [efaafe3]
 - Updated dependencies [875ae40]
+- Updated dependencies [1de73c0]
 - Updated dependencies [da50177]
+- Updated dependencies [fe0473d]
 - Updated dependencies [7e9c50c]
+- Updated dependencies [6f82fd0]
 - Updated dependencies [5cf9941]
 - Updated dependencies [204356a]
 - Updated dependencies [59571b2]
 - Updated dependencies [c94191d]
 - Updated dependencies [ebac615]
+- Updated dependencies [d58bf7a]
+- Updated dependencies [dbe0716]
+- Updated dependencies [3550665]
 - Updated dependencies [98b17fe]
+- Updated dependencies [148c6eb]
+- Updated dependencies [bebc2cf]
 - Updated dependencies [8d60333]
 - Updated dependencies [db46566]
+- Updated dependencies [0a71cde]
+- Updated dependencies [c279520]
+- Updated dependencies [038ccf5]
 - Updated dependencies [2776e88]
+- Updated dependencies [c3da753]
+- Updated dependencies [191235b]
+- Updated dependencies [9a65a48]
+- Updated dependencies [9b99640]
+- Updated dependencies [712df42]
+- Updated dependencies [33a0d4f]
 - Updated dependencies [083e040]
+- Updated dependencies [579b857]
+- Updated dependencies [50b4bf8]
+- Updated dependencies [6b7b305]
+- Updated dependencies [91875c7]
+- Updated dependencies [520cf3f]
+- Updated dependencies [1bc265f]
+- Updated dependencies [39fafc0]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [b1490f2]
+- Updated dependencies [44ccf94]
+- Updated dependencies [1dbf19a]
+- Updated dependencies [7e638ba]
+- Updated dependencies [7d6742a]
+- Updated dependencies [14badad]
+- Updated dependencies [f4d6bc5]
+- Updated dependencies [3e87d7b]
+- Updated dependencies [8071f35]
+- Updated dependencies [f07d63a]
+- Updated dependencies [709a087]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [54dc93a]
+- Updated dependencies [3c53b85]
+- Updated dependencies [56c9cae]
+- Updated dependencies [5df10ec]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [c826e8a]
+- Updated dependencies [8fbae19]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [b620c4b]
+- Updated dependencies [7870900]
+- Updated dependencies [98099ea]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [0b87f12]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [da08375]
+- Updated dependencies [b316afa]
+- Updated dependencies [8b47659]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [d769237]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [a145e24]
+- Updated dependencies [d59478f]
+- Updated dependencies [6e2a8f2]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [d085e6c]
+- Updated dependencies [bd46e3d]
+- Updated dependencies [9da8804]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [216524a]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [a549983]
+- Updated dependencies [ba2d960]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [6c5a317]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f5f77c8]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [f19ee34]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [a5fe764]
+- Updated dependencies [d042837]
+- Updated dependencies [af457fe]
+- Updated dependencies [c35318c]
+- Updated dependencies [1dccbb1]
+- Updated dependencies [babd67f]
+- Updated dependencies [62eecbc]
+- Updated dependencies [b993a58]
+- Updated dependencies [e542b7b]
+- Updated dependencies [a5e71ae]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [2d6102c]
+- Updated dependencies [4b57756]
+- Updated dependencies [0346b57]
+- Updated dependencies [f13adae]
+- Updated dependencies [e6b424b]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [94b3463]
+- Updated dependencies [5704d13]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [643519b]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [3872243]
+- Updated dependencies [147f389]
+- Updated dependencies [d7d4605]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [f950e92]
+- Updated dependencies [fc198b2]
+- Updated dependencies [44d0f88]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [b9292dd]
+- Updated dependencies [d78a817]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [77d1564]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [f28c39f]
+- Updated dependencies [7341b89]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [0c45d66]
+- Updated dependencies [c19307a]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1e0063f]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [724b369]
+- Updated dependencies [c9ea363]
+- Updated dependencies [8c023b2]
+- Updated dependencies [d07ece7]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [bb2c500]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [726956e]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d6508b1]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [54e71e9]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [011532e]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [3adf532]
+- Updated dependencies [d99b3da]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [2475dac]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [2affdcd]
+- Updated dependencies [28d9947]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [478d982]
+- Updated dependencies [91734b2]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [860fa47]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [33a4274]
+- Updated dependencies [b82e007]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [5c80f89]
+- Updated dependencies [00347b5]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [1fa1195]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [a071255]
+- Updated dependencies [01e2725]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [5d8d69d]
 - Updated dependencies [66c854d]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
+- Updated dependencies [98a4b0c]
 - Updated dependencies [372ce7c]
 - Updated dependencies [c059e60]
+- Updated dependencies [398a798]
+- Updated dependencies [57357ab]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [fd06b7a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [babd660]
 - Updated dependencies [df8a1b8]
 - Updated dependencies [75925e1]
 - Updated dependencies [7d50dc8]
@@ -893,15 +861,19 @@
 - Updated dependencies [20d025f]
 - Updated dependencies [64b278e]
 - Updated dependencies [695b9db]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
 - Updated dependencies [ecd4b2b]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
 - Updated dependencies [d280de9]
 - Updated dependencies [f9dd033]
 - Updated dependencies [6296909]
 - Updated dependencies [660e7cd]
-  - @objectstack/spec@19.0.0-next.0
-  - @objectstack/types@19.0.0-next.0
-  - @objectstack/core@19.0.0-next.0
-  - @objectstack/observability@19.0.0-next.0
+  - @objectstack/spec@19.0.0
+  - @objectstack/types@19.0.0
+  - @objectstack/core@19.0.0
+  - @objectstack/observability@19.0.0
 
 ## 18.6.0
 

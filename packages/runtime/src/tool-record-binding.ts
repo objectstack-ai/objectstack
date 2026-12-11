@@ -87,6 +87,31 @@ export function reservedToolRecordNameReason(name: string): string | undefined {
     return undefined;
 }
 
+/**
+ * The record's policy fields as the door reads them (ADR-0109 amendment,
+ * "Policy fields"), from the stored body and failing closed:
+ *
+ *  - `effect`: `'read'` only when the record says exactly that; absent, or any
+ *    other stored value, reads as `'write'` (a reader that meets a record
+ *    without it treats the call as `write`);
+ *  - `requiresConfirmation`: the record's own key asks for a confirmation
+ *    whenever it is present and not `false` (the parse admits `true` alone).
+ *
+ * `effect` is read on a flow binding only; on an action binding the parse
+ * refuses it and the door asks the action's own flag instead.
+ */
+export interface ToolRecordPolicy {
+    readonly effect: 'read' | 'write';
+    readonly requiresConfirmation: boolean;
+}
+
+/** See {@link ToolRecordPolicy}. */
+export function toolRecordPolicyOf(record: unknown): ToolRecordPolicy {
+    const effect = isPlainObject(record) ? record.effect : undefined;
+    const own = isPlainObject(record) ? record.requiresConfirmation : undefined;
+    return { effect: effect === 'read' ? 'read' : 'write', requiresConfirmation: own !== undefined && own !== false };
+}
+
 /** The names the record's `parameters` declare (`parameters.properties`), none when it declares no object there. */
 export function declaredToolParameters(record: unknown): string[] {
     const parameters = isPlainObject(record) ? record.parameters : undefined;

@@ -541,3 +541,86 @@ describe('the period key {current_iso_week} is a resolvable placeholder', () => 
     ]);
   });
 });
+
+// [#35396] A dashboard's `globalFilters[].defaultValue` is not a filter
+// condition, so the shared walk never reaches it; yet a text filter's string
+// default reaches the widgets' query as a filter value, where a misspelt
+// placeholder is refused (`FILTER_TOKEN_UNKNOWN`, 400). It is judged with the
+// same classifier, code and hint as a value inside a filter.
+describe('a dashboard global filter default', () => {
+  const dashboardWith = (globalFilters: unknown[]) => ({
+    dashboards: [{ name: 'costs', widgets: [], globalFilters }],
+  });
+
+  it('a misspelt placeholder in a text default is refused, named by the dashboard and the filter', () => {
+    const findings = validateFilterTokens(
+      dashboardWith([{ name: 'week', field: 'cost_week', type: 'text', defaultValue: '{current_iso_wek}' }]),
+    );
+    expect(findings.map((f) => [f.rule, f.severity, f.path, f.where])).toEqual([
+      [FILTER_TOKEN_UNKNOWN, 'error', 'dashboards[0].globalFilters[0].defaultValue', 'dashboard "costs" · global filter "week"'],
+    ]);
+    expect(findings[0].hint).toContain('{current_iso_week}');
+  });
+
+  it('a filter with no name is named by its field, and one with neither by its index', () => {
+    const findings = validateFilterTokens(
+      dashboardWith([
+        { field: 'owner', type: 'text', defaultValue: '{current_user}' },
+        { type: 'text', defaultValue: '{whoever_is_watching}' },
+      ]),
+    );
+    expect(findings.map((f) => f.where)).toEqual([
+      'dashboard "costs" · global filter "owner"',
+      'dashboard "costs" · global filter "#1"',
+    ]);
+  });
+
+  it.each([
+    ['the period key', '{current_iso_week}'],
+    ['a context token', '{current_user_id}'],
+    ['a plain literal', '2026-W47'],
+    ['a literal that merely contains braces', 'week {47} of the year'],
+  ])('%s raises no finding', (_label, defaultValue) => {
+    expect(validateFilterTokens(dashboardWith([{ name: 'week', field: 'cost_week', type: 'text', defaultValue }]))).toEqual([]);
+  });
+
+  it('a default with no declared type is judged like a text one', () => {
+    const findings = validateFilterTokens(dashboardWith([{ name: 'week', field: 'cost_week', defaultValue: '{current_iso_wek}' }]));
+    expect(findings.map((f) => f.path)).toEqual(['dashboards[0].globalFilters[0].defaultValue']);
+  });
+
+  it('{record_id} is refused by name: a dashboard has no record in context', () => {
+    const findings = validateFilterTokens(dashboardWith([{ name: 'rec', field: 'account', type: 'lookup', defaultValue: '{record_id}' }]));
+    expect(findings).toHaveLength(1);
+    expect(findings[0].rule).toBe(FILTER_TOKEN_UNKNOWN);
+    expect(findings[0].message).toContain('no record in context on this surface (a dashboard)');
+  });
+
+  it('a date default is left to the schema, and a number or boolean default is untouched', () => {
+    expect(
+      validateFilterTokens(
+        dashboardWith([
+          { name: 'when', field: 'created_at', type: 'date', defaultValue: '{tomorow}' },
+          { name: 'n', field: 'amount', type: 'number', defaultValue: 3 },
+          { name: 'b', field: 'active', type: 'select', defaultValue: true },
+        ]),
+      ),
+    ).toEqual([]);
+  });
+
+  it('follows the widget findings of the same dashboard', () => {
+    const findings = validateFilterTokens({
+      dashboards: [
+        {
+          name: 'costs',
+          widgets: [{ id: 'w', filter: { owner: '{current_user}' } }],
+          globalFilters: [{ name: 'week', field: 'cost_week', type: 'text', defaultValue: '{current_iso_wek}' }],
+        },
+      ],
+    });
+    expect(findings.map((f) => f.path)).toEqual([
+      'dashboards[0].widgets[0].filter.owner',
+      'dashboards[0].globalFilters[0].defaultValue',
+    ]);
+  });
+});

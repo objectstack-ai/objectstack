@@ -33,6 +33,7 @@ import type {
 } from './engine.js';
 import type { SuspensionModule } from './engine-suspension.js';
 import type { ExtensionsModule } from './engine-extensions.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
 
 /**
  * The members the moved bodies read, each typed as the member itself, so a
@@ -49,7 +50,7 @@ import type { ExtensionsModule } from './engine-extensions.js';
  * suspension module, as it did through `this`.
  */
 export interface DispatchClaimsHost {
-    readonly logger: AutomationEngine['logger'];
+    readonly logger: EngineCollaborators['logger'];
     advanceClaimDegradationWarned: SuspensionModule['advanceClaimDegradationWarned'];
     readonly resolveSuspendedNodeType: SuspensionModule['resolveSuspendedNodeType'];
     readonly nodeExecutors: ExtensionsModule['nodeExecutors'];

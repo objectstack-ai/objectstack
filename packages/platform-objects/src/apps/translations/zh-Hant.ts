@@ -66,7 +66,7 @@ export const zhHant: TranslationData = {
         group_notifications: { label: '訊息通知' },
         group_login_security: { label: '登入與安全' },
         group_integrations_dev: { label: '整合與開發', keywords: ['整合', '進階'] },
-        nav_marketplace_browse: { label: '瀏覽應用程式市場' },
+        nav_marketplace_browse: { label: '應用程式市場', keywords: ['瀏覽應用程式市場'] },
         nav_packages: { label: '已安裝應用程式', keywords: ['套件'] },
         nav_cloud_connection: { label: '雲端連線' },
 
@@ -98,15 +98,14 @@ export const zhHant: TranslationData = {
         nav_api_keys: { label: 'API 金鑰' },
         nav_access_directory: { label: '職位與權限' },
 
-        // 核准中心 = the Approvals Inbox component (#7234) — the surface with
-        // decision actions. The three below are the engine's raw tables; the
-        // first and last read as plugin-approvals' zh-Hant object labels.
-        nav_approvals_inbox: { label: '核准中心' },
+        // Approvals: the engine's tables, kept as the admin view. The inbox left
+        // Setup for the approvals app; its key is tombstoned in
+        // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: '核准請求' },
         nav_approval_actions: { label: '核准歷史' },
-        // `核准委派` matches sys_approval_delegation's object label; `（外出）`
-        // renders the entry's own "(OOO)" qualifier.
-        nav_approval_delegations: { label: '核准委派（外出）' },
+        // `核准委派` is sys_approval_delegation's object label, the page the entry
+        // opens (epic #39050); the former 「（外出）」 qualifier stays a search word.
+        nav_approval_delegations: { label: '核准委派', keywords: ['外出'] },
 
         // Each nav_settings_* entry reads as its hub card's title in
         // service-settings' zh-Hant bundle (`setup-nav-hub-parity.test.ts`), so
@@ -121,7 +120,7 @@ export const zhHant: TranslationData = {
         nav_settings_company: { label: '公司資訊', keywords: ['公司'] },
         nav_settings_mail: { label: '郵件通道', keywords: ['郵件投遞'] },
         nav_settings_sms: { label: '簡訊通道', keywords: ['簡訊投遞'] },
-        nav_settings_branding: { label: '品牌' },
+        nav_settings_branding: { label: '品牌外觀', keywords: ['品牌'] },
         nav_settings_auth: { label: '登入方式', keywords: ['驗證'] },
         nav_settings_access_policy: { label: '存取原則' },
         nav_settings_storage: { label: '檔案儲存' },
@@ -162,7 +161,6 @@ export const zhHant: TranslationData = {
         group_overview: { label: '總覽' },
         nav_app_builder: { label: '應用程式建構器' },
         nav_metadata_directory: { label: '全部中繼資料類型' },
-        nav_packages: { label: '套件' },
         group_data_model: { label: '資料模型' },
         nav_objects: { label: '物件' },
         group_ux: { label: '使用者體驗' },
@@ -271,11 +269,11 @@ export const zhHant: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: '雲端連線',
-      subtitle: '將此執行階段連接到 ObjectStack 控制平面，即可瀏覽並安裝組織的私有套件。',
+      description: '將此執行階段連接到 ObjectStack 控制平面，即可瀏覽並安裝組織的私有套件。',
     },
     connect_agent: {
       label: '連接 AI 助理',
-      subtitle: '在 Claude、豆包等 AI 助理裡直接查資料、辦事情。',
+      description: '在 Claude、豆包等 AI 助理裡直接查資料、辦事情。',
     },
     authorized_assistants: {
       label: '已授權的 AI 助理',

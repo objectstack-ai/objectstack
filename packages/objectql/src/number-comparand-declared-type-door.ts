@@ -55,9 +55,9 @@
  *   outside the comparand-type door's accepted set (`undefined`, a plain
  *   object, a `Map`) passes the verdict and is refused by that door, one call
  *   later, in its own words. A `{placeholder}` is refused too, unresolved: every
- *   filter token resolves to an id or a date, never a number (the contract
- *   argues it), and this door runs before `resolveWhereTokens`, as its
- *   temporal neighbour records it must.
+ *   filter token resolves to an id, a date or an ISO week key, never a number
+ *   (the contract argues it), and this door runs before `resolveWhereTokens`,
+ *   as its temporal neighbour records it must.
  * - **Narrow** a string the grammar does read as a number to that number,
  *   copy-on-write, so every backend receives the one value the string names:
  *   the caller's filter is never edited, and a filter with nothing to narrow

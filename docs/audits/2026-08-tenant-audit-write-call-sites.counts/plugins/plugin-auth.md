@@ -14,25 +14,25 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 113 |
-| Object name statically decidable | 61 |
+| Write call sites | 114 |
+| Object name statically decidable | 62 |
 | Object name chosen at run time | 52 |
-| Object name spelled inline | 47 |
+| Object name spelled inline | 48 |
 | Object name spelled through a `const` | 14 |
 | Object name is an `object: string` parameter | 4 |
 | Object name is some other run-time expression | 48 |
-| Against a tenancy-enabled object | 59 |
+| Against a tenancy-enabled object | 60 |
 | Against an object declaring tenancy off | 2 |
-| Threading a tenant context | 67 |
+| Threading a tenant context | 68 |
 | Provably carrying none (options read, no context key) | 17 |
 | …and decidably tenancy-enabled | 3 |
 | Options argument unreadable | 29 |
 | …and decidably tenancy-enabled | 16 |
 | Threading a decidably elevated (`isSystem`) context | 48 |
 | Threading a decidably non-elevated context | 0 |
-| Threading a context of undecidable elevation | 48 |
+| Threading a context of undecidable elevation | 49 |
 | Receiver carried a readable engine type | 84 |
-| Receiver erased, placed by the object NAME | 26 |
+| Receiver erased, placed by the object NAME | 27 |
 | Receiver erased, placed by an `object: string` PARAMETER | 2 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 1 |
 
@@ -54,6 +54,7 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/plugins/plugin-auth/src/admin-user-endpoints.ts` | `insert` | `sys_audit_log` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/admin-user-endpoints.ts` | `update` | `sys_user` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/admin-user-endpoints.ts` | `insert` | `sys_user_permission_set` | enabled | context, elevation undecidable | 1 |
+| `packages/plugins/plugin-auth/src/admin-user-endpoints.ts` | `insert` | `sys_user_position` | enabled | context, elevation undecidable | 1 |
 | `packages/plugins/plugin-auth/src/adopt-membership.ts` | `update` | `SystemObjectName.MEMBER` | undecidable | PROVABLY NONE | 1 |
 | `packages/plugins/plugin-auth/src/audience-gate-test-support.ts` | `insert` | `sys_invitation` | enabled | elevated | 1 |
 | `packages/plugins/plugin-auth/src/auth-manager-database-hooks.ts` | `update` | `sys_user` | enabled | options unreadable | 2 |

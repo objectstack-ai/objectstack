@@ -365,6 +365,20 @@ export function registerDefaultMetadataSchemas(): void {
     createFields: ['label', 'name', 'description', 'permissionSets'],
   });
 
+  // objectstack#40519 — a tool record is refused without a `binding`
+  // (ADR-0109 amendment A4), but the schema declares the key optional (the
+  // requirement is a cross-key rule), so the required-fields default left the
+  // Binding row off the create form and no tool could be saved. The create
+  // form asks for the rows a valid record needs, through the served form's
+  // `tool-parameters` and `tool-binding` widgets. `effect` follows the
+  // binding (objectstack#40564, ADR-0109 "Policy fields"): a record bound to
+  // a flow is refused without it, and one bound to an action leaves it empty
+  // (the served row's `visibleWhen` draws it under a flow binding only).
+  registerMetadataResource({
+    type: 'tool',
+    createFields: ['label', 'name', 'description', 'parameters', 'binding', 'effect'],
+  });
+
   // objectstack#26649 — two locales of one template are two members of one
   // name; the list tells them apart by `locale` and opens each by it.
   registerMetadataResource({ type: 'email_template', bundleMemberField: 'locale' });

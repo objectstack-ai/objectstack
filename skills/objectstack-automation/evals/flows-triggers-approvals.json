@@ -130,10 +130,12 @@
           "type: 'position'"
         ],
         "must_not_contain": [
-          "onEmptyApprovers: 'auto_approve',",
-          "onEmptyApprovers: 'auto_approve' }",
-          "onEmptyApprovers: 'auto_approve'}",
-          "onEmptyApprovers: 'auto_approve'\n",
+          "  onEmptyApprovers: 'auto_approve'",
+          "\tonEmptyApprovers: 'auto_approve'",
+          "\nonEmptyApprovers: 'auto_approve'",
+          "{ onEmptyApprovers: 'auto_approve'",
+          "{onEmptyApprovers: 'auto_approve'",
+          ", onEmptyApprovers: 'auto_approve'",
           "in current_user.positions",
           "current_user.positions.exists(",
           "current_user.positions.contains(",
@@ -208,10 +210,12 @@
           "granted_by"
         ],
         "must_not_contain": [
-          "runAs: 'system',",
-          "runAs: 'system' }",
-          "runAs: 'system'}",
-          "runAs: 'system'\n",
+          "  runAs: 'system'",
+          "\trunAs: 'system'",
+          "\nrunAs: 'system'",
+          "{ runAs: 'system'",
+          "{runAs: 'system'",
+          ", runAs: 'system'",
           "sudo(",
           "sudo:"
         ]

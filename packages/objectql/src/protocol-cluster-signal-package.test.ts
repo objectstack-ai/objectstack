@@ -57,6 +57,9 @@ function makeBus() {
     return { bus, events };
 }
 
+/** The flow a package's probe tool record binds, declared by that package. */
+const probeFlowOf = (packageId: string): string => `probe_flow_${packageId.split('.').pop()}`;
+
 /**
  * One replica: its own registry and service over the shared rows. The engine
  * double reads equality and `$in` only; any other operator or combinator is
@@ -65,6 +68,13 @@ function makeBus() {
 function makeReplica(rows: Row[], type: string) {
     const registry = new SchemaRegistry({ multiTenant: false });
     for (const id of [ALPHA, BETA]) registry.installPackage(manifest(id), 'authored');
+    // [ADR-0109 M2 publish half] Each package declares the flow its tool record
+    // binds (`probeFlowOf`): a tool publish judges the binding against the
+    // record's own package, so a record bound to a flow its package does not
+    // declare is refused.
+    for (const id of [ALPHA, BETA]) {
+        registry.registerItem('flow', { name: probeFlowOf(id), label: 'Probe', type: 'autolaunched', nodes: [{ id: 'start', type: 'start', label: 'Start' }], edges: [] }, 'name', id);
+    }
     const manager = new MetadataManager({ formats: ['json'], loaders: [] });
     const matches = (row: Row, where: Record<string, unknown> | undefined) =>
         Object.entries(where ?? {}).every(([k, v]) => {
@@ -261,9 +271,9 @@ describe('[#32663] each package\'s stored row is its own registry slot, on the w
             it(`${type} (${saved[0] === ALPHA ? 'alpha' : 'beta'} saved first): alpha's and beta's slots are their own rows on both replicas, and the exact reads agree`, async () => {
                 vi.spyOn(console, 'warn').mockImplementation(() => {});
                 const c = makeCluster(type);
-                const body = (label: string) => (type === 'tool' ? { name: NAME, label, description: label, parameters: { type: 'object', properties: {} }, binding: { type: 'flow', name: 'probe_flow' } } : bodyOf(type, label));
+                const body = (label: string, id: string) => (type === 'tool' ? { name: NAME, label, description: label, parameters: { type: 'object', properties: {} }, binding: { type: 'flow', name: probeFlowOf(id) }, effect: 'write' } : bodyOf(type, label));
                 for (const id of saved) {
-                    const res = await c.a.protocol.saveMetaItem({ type, name: NAME, packageId: id, item: body(`row-${id.split('.').pop()}`) });
+                    const res = await c.a.protocol.saveMetaItem({ type, name: NAME, packageId: id, item: body(`row-${id.split('.').pop()}`, id) });
                     expect(res.success).toBe(true);
                     await settle();
                 }
@@ -280,7 +290,7 @@ describe('[#32663] each package\'s stored row is its own registry slot, on the w
     it('CONTROL — one package\'s row of a name: its slot, its exact read and the read naming no package, on both replicas, as before', async () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         const c = makeCluster('tool');
-        const res = await c.a.protocol.saveMetaItem({ type: 'tool', name: NAME, packageId: BETA, item: { name: NAME, label: 'row-beta', description: 'row-beta', parameters: { type: 'object', properties: {} }, binding: { type: 'flow', name: 'probe_flow' } } });
+        const res = await c.a.protocol.saveMetaItem({ type: 'tool', name: NAME, packageId: BETA, item: { name: NAME, label: 'row-beta', description: 'row-beta', parameters: { type: 'object', properties: {} }, binding: { type: 'flow', name: probeFlowOf(BETA) }, effect: 'write' } });
         expect(res.success).toBe(true);
         await settle();
         expect([c.a.serves(), c.b.serves()]).toEqual([[null, 'row-beta', 'row-beta'], [null, 'row-beta', 'row-beta']]);

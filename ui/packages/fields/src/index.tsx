@@ -3452,6 +3452,7 @@ const WIDGET_CELL_RENDERER_TYPES: ReadonlySet<string> = new Set([
   'shareable-object-ref',
   'recipient-picker',
   'queue-ref',
+  'sharing-rule-ref',
   'filter-condition',
   'position-ref',
   'permission-ref',
@@ -4213,6 +4214,9 @@ registerFieldRenderer('shareable-object-ref', TextCellRenderer);
 registerFieldRenderer('recipient-picker', TextCellRenderer);
 // A queue's machine name: the host's face names it by the queue's label.
 registerFieldRenderer('queue-ref', TextCellRenderer);
+// A sharing grant's rule (organization rule row id, or declared rule name): the
+// host's face names it by the rule's label (objectstack#39706).
+registerFieldRenderer('sharing-rule-ref', TextCellRenderer);
 // The registry-name keys draw their label in this package: the reader is the
 // edit widget's own `listMetadataItems` catalog, one shared read per data
 // source and type, which `check:eager-closure` weighs with the rest of it.
@@ -4899,6 +4903,7 @@ const FIELD_TYPES_SKIP_FALLBACK = new Set([
   'filter-condition',
   'recipient-picker',
   'queue-ref',
+  'sharing-rule-ref',
   'position-ref',
   'permission-ref',
   'notification-topic',

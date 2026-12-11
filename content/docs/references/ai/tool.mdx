@@ -24,7 +24,7 @@ const result = ToolSchema.parse(data);
 
 ## Tool
 
-AI tool definition. [READ-ONLY PROJECTION — not an execution entry point] Authoring a tool as metadata does NOT make it runnable: this schema has no `implementation`/`handler` field and no framework executor loads a metadata-authored tool. The runtime executes a separately-registered `AIToolDefinition` (cloud `@objectstack/service-ai`); tool metadata is a one-way projection for App Studio/discovery. Do not expect a hand-authored tool to run in the open edition. Every authored record names the action or flow it will run in `binding` (required); nothing resolves a binding yet.
+AI tool definition. [READ-ONLY PROJECTION — not an execution entry point] Authoring a tool as metadata does NOT make it runnable: this schema has no `implementation`/`handler` field and no framework executor loads a metadata-authored tool. The runtime executes a separately-registered `AIToolDefinition` (cloud `@objectstack/service-ai`); tool metadata is a one-way projection for App Studio/discovery. Do not expect a hand-authored tool to run in the open edition. Every authored record names the action or flow it will run in `binding` (required); the tool-record door resolves it, and no host calls that door yet.
 
 ### Properties
 
@@ -37,6 +37,8 @@ AI tool definition. [READ-ONLY PROJECTION — not an execution entry point] Auth
 | **outputSchema** | `Record<string, any>` | optional | [EXPERIMENTAL — not enforced] JSON Schema for tool output; nothing reads it on a tool record — declare it as `ai.outputSchema` on the action, where the cloud AI runtime validates the action result against it. |
 | **objectName** | `string` | optional | Object this tool is shown against (snake_case; display only). On an action binding it must equal binding.objectName, which is what names the target. |
 | **binding** | `{ type: 'action'; objectName?: string; name: string; input?: Record<string, string \| number \| boolean \| null \| object \| object> } \| { type: 'flow'; name: string; input?: Record<string, string \| number \| boolean \| null \| object \| object> }` | optional | [PLANNED — no tool record runs yet] The action or flow this tool runs: `{ type: "action", objectName?, name, input? }` or `{ type: "flow", name, input? }`. Required on every authored tool record. |
+| **effect** | `Enum<'read' \| 'write'>` | optional | [PLANNED — no tool record runs yet] Flow binding only: 'read' (a call changes nothing; a flow of the record's own package runs without asking) or 'write' (every call waits for the asking person's confirmation). Required on a flow binding; refused on an action binding. |
+| **requiresConfirmation** | `true` | optional | [PLANNED — no tool record runs yet] true: the asking person confirms every call of this tool before it runs, and an AI service account cannot use it. Only tightens: omit it rather than writing false. |
 | **protection** | `{ lock: Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>; reason: string; docsUrl?: string }` | optional | Package author protection block — lock policy for this tool. |
 | **_lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | optional | Item-level lock — controls overlay & delete (ADR-0010). |
 | **_lockReason** | `string` | optional | Human-readable reason shown when a write is refused by _lock. |

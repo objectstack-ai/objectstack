@@ -16,6 +16,10 @@
  * (`FlowEvaluation`, ./engine-evaluation.ts) is the one writer: the engine's
  * setters delegate to it.
  *
+ * [#38708] It also carries the one piece of per-engine state two modules
+ * share by the same reference: {@link EngineCollaborators.advancingRuns}, which
+ * the suspension module's resume fills and the run module reads and clears.
+ *
  * The module imports nothing from `engine.ts`. `index.ts` re-exports nothing
  * from this module.
  */
@@ -30,6 +34,13 @@ import type {
     FlowRecordExpander,
 } from './engine-extension-contracts.js';
 import type { RefusalI18nService } from './engine-signals.js';
+import type { SuspendedRun } from './engine-resume.js';
+
+/**
+ * [#38708] The runs one engine is advancing in this process, by run id, each
+ * with the pause its resume claimed ({@link EngineCollaborators.advancingRuns}).
+ */
+export type AdvancingRuns = Map<string, SuspendedRun>;
 
 /** The logger and the late-set readers of one `AutomationEngine`. */
 export class EngineCollaborators {
@@ -51,6 +62,23 @@ export class EngineCollaborators {
     organizationLocaleResolver: FlowOrganizationLocaleResolver | null = null;
     /** [#22450] The lazy `i18n` service reader — see `AutomationEngine#setI18nServiceSource`. */
     i18nServiceSource?: () => RefusalI18nService | undefined;
+
+    /**
+     * [#38708] Runs this process is advancing: set once a resume has claimed
+     * the run's pause (`claimAdvance` answered `claimed` or `unguarded`,
+     * `run-resume.ts`), and taken out at the run's next ring entry (it parked
+     * again or ended, `RunModule.recordLog`) or when the resume returns,
+     * whichever comes first. While a run is here, `AutomationEngine.getRun`
+     * answers `running` for it: its pause row is gone and it has not parked
+     * again or ended, so the stored rows alone read it as paused with its
+     * pause gone, or as no row (#37767, N30 of contract review 7270552441).
+     *
+     * ⛔ Per PROCESS, like the suspension module's `resuming` gate: another
+     * process reading the same run still reads the stored rows. Nothing is
+     * written for it, so a process that dies mid-resume leaves no `running`
+     * behind.
+     */
+    readonly advancingRuns: AdvancingRuns = new Map();
 
     /** @param logger the engine's logger, fixed for the engine's lifetime. */
     constructor(readonly logger: Logger) {}

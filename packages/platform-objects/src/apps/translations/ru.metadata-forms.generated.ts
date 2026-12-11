@@ -3390,7 +3390,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "Привязка",
-        description: "Действие или поток этого пакета, который выполняет инструмент (обязательно). Пока привязки ничем не разрешаются, поэтому ни одна запись инструмента не выполняется."
+        description: "Действие или поток, которые запускает инструмент (обязательно): объявленные этим пакетом либо, для инструмента в пакете настройки приложения, объявленные этим приложением."
       }
     },
     fields: {
@@ -3412,7 +3412,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       parameters: {
         label: "Параметры",
-        helpText: "Входные параметры — определите свойства, например: {name: {type: \"string\", description: \"...\"}}"
+        helpText: "Что модель передаёт при вызове инструмента: по одной строке на параметр, с типом, описанием и признаком обязательности"
       },
       outputSchema: {
         label: "Схема вывода",
@@ -3420,7 +3420,11 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "Привязка",
-        helpText: "Действие: {type: \"action\", objectName: \"...\", name: \"...\"} (для действия верхнего уровня objectName не указывайте). Поток: {type: \"flow\", name: \"...\"}. Необязательный input сопоставляет вход цели с константой, {param: \"...\"} или {context: \"current_user\"}."
+        helpText: "Выберите действие (объекта или верхнего уровня) или поток этого пакета (или приложения, которое настраивает пакет настройки), затем сопоставьте каждый его вход с константой, одним из параметров выше или текущим пользователем."
+      },
+      effect: {
+        label: "Эффект",
+        helpText: "Обязательно для привязки к процессу и не допускается для привязки к действию. read: вызов ничего не меняет, поэтому процесс этого пакета запускается без запроса. write: каждый вызов ждёт подтверждения пользователя."
       }
     }
   },
@@ -3472,11 +3476,21 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       tools: {
         label: "Инструменты",
-        helpText: "Имена инструментов (поддерживается подстановка: action_*)"
+        helpText: "Имена инструментов, по одному на запись (действие объекта — action_<object>__<action>)"
       },
       context: {
         label: "Пакет контекста",
         helpText: "Пакет контекста, с которым работает этот навык (его имя). Требует get_record_context в инструментах. Через MCP промпт тогда принимает необязательный ID записи"
+      },
+      answersFrom: {
+        label: "Основа ответов",
+        helpText: "Объекты и поля с текстом, на который должны опираться ответы. Встроенный ассистент не отвечает, пока не выполнит поиск по этому тексту или не прочитает его. Требуется search_knowledge в инструментах"
+      },
+      "answersFrom.object": {
+        label: "Объект"
+      },
+      "answersFrom.fields": {
+        label: "Текстовые поля"
       },
       triggerConditions: {
         label: "Условия активации",
@@ -3616,6 +3630,14 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           keyword: "Только ключевые слова (по словам)",
           hybrid: "Гибридный (оба)"
         }
+      },
+      "source.expand": {
+        label: "Bring with a hit",
+        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+      },
+      "source.expand.window": {
+        label: "Neighbouring passages",
+        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
       },
       "source.where": {
         label: "Records to index",

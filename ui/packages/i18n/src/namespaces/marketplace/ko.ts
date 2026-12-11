@@ -11,6 +11,24 @@
  */
 const ko = {
   marketplace: {
+    // objectstack#39798 — the install's question about an earlier install's sample rows, and the not-loaded notice.
+    earlierSampleData: {
+      title: "이전 설치의 샘플 데이터가 아직 남아 있습니다",
+      body: "{{name}}의 이전 설치에서 만든 샘플 레코드 {{count}}개가 아직 남아 있습니다. 이번 설치는 아직 자체 샘플 데이터를 불러오지 않았습니다. 어떻게 할까요?",
+      body_one: "{{name}}의 이전 설치에서 만든 샘플 레코드 {{count}}개가 아직 남아 있습니다. 이번 설치는 아직 자체 샘플 데이터를 불러오지 않았습니다. 어떻게 할까요?",
+      body_other: "{{name}}의 이전 설치에서 만든 샘플 레코드 {{count}}개가 아직 남아 있습니다. 이번 설치는 아직 자체 샘플 데이터를 불러오지 않았습니다. 어떻게 할까요?",
+      bodyInLanguages: "{{name}}의 이전 설치에서 만든 샘플 레코드 {{count}}개가 아직 남아 있습니다({{languages}}). 이번 설치는 아직 자체 샘플 데이터를 불러오지 않았습니다. 어떻게 할까요?",
+      bodyInLanguages_one: "{{name}}의 이전 설치에서 만든 샘플 레코드 {{count}}개가 아직 남아 있습니다({{languages}}). 이번 설치는 아직 자체 샘플 데이터를 불러오지 않았습니다. 어떻게 할까요?",
+      bodyInLanguages_other: "{{name}}의 이전 설치에서 만든 샘플 레코드 {{count}}개가 아직 남아 있습니다({{languages}}). 이번 설치는 아직 자체 샘플 데이터를 불러오지 않았습니다. 어떻게 할까요?",
+      keep: "그대로 두고 새 샘플 데이터도 불러오기",
+      clear: "이 레코드 {{count}}개를 삭제하고 새 샘플 데이터 불러오기",
+      clear_one: "이 레코드 {{count}}개를 삭제하고 새 샘플 데이터 불러오기",
+      clear_other: "이 레코드 {{count}}개를 삭제하고 새 샘플 데이터 불러오기",
+      none: "샘플 데이터 없이 계속",
+      notLoadedRestored: "이 앱은 데이터베이스 초기화 후 복원되었습니다. 샘플 데이터는 불러오지 않았습니다.",
+      notLoadedHeld: "이 앱은 샘플 데이터 없이 설치되었습니다.",
+      load: "샘플 데이터 불러오기",
+    },
     objectExtensions: {
       title: "기존 개체를 변경합니다",
       intro: "설치하면 이 환경에 이미 있는 다음 개체가 변경됩니다:",
@@ -230,7 +248,7 @@ const ko = {
       preview: {
         title: "{{name}}을(를) 설치하시겠습니까?",
         reinstallTitle: "{{name}}을(를) 다시 설치하시겠습니까?",
-        keepsCustomizations: "이 환경에서 {{name}}에 적용한 사용자 지정은 유지됩니다. 재설치는 패키지 자체의 메타데이터만 교체하며, 사용자 지정 패키지에 저장된 변경 사항은 그대로 남습니다.",
+        keepsCustomizations: "이 환경에서 {{name}}에 적용한 사용자 지정은 유지됩니다. 덮어쓰기 설치는 패키지 자체의 메타데이터만 교체하며, 사용자 지정 패키지에 저장된 변경 사항은 그대로 남습니다.",
         intro: "설치하면 이 런타임에 다음이 추가됩니다.",
         reading: "이 패키지가 추가하는 내용을 읽는 중…",
         unreadable: "설치 전에 이 패키지가 추가하는 내용을 읽을 수 없습니다. 설치 결과에 로드된 내용이 표시됩니다.",
@@ -243,6 +261,8 @@ const ko = {
         suggestsEveryone: "설치 후 로그인한 모든 사용자(Everyone 위치)에게 \"{{set}}\"을(를) 부여할 것을 제안합니다. 수락하기 전에는 아무것도 부여되지 않습니다.",
         // objectstack#39681 — the reinstall's opening line, and the language the sample records load in.
         reinstallIntro: '다시 설치하면 이 패키지가 다음 내용으로 다시 등록됩니다:',
+        // objectstack#39472 — the opening line of an install over an OLDER version: the update's, not the reinstall's.
+        updateIntro: '업데이트하면 설치된 v{{from}} 위에 v{{version}}이(가) 다음 내용으로 설치됩니다:',
         sampleLanguage: '샘플 데이터 언어',
         sampleLanguageReading: '읽는 중…',
         sampleLanguageAll: '앱에 포함된 모든 언어',

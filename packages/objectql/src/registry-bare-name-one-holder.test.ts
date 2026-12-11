@@ -333,6 +333,21 @@ describe('the cold boot\'s reading', () => {
   });
 });
 
+describe('the cold-boot warning says what a further package meets, per type', () => {
+  const clash = (type: string) => ({
+    type, name: 'n1', incomingPackageId: 'com.acme.beta', existingHolder: { kind: 'package', packageId: 'com.acme.alpha' },
+  }) as never;
+
+  it('a registry type is refused at install; a function installs and its owner group stays unbound', () => {
+    expect(bareNameColdBootWarning([clash('picklist')])).toContain('declaring the name is refused at install.');
+    const fn = bareNameColdBootWarning([clash('function')]);
+    expect(fn).not.toContain('refused at install');
+    expect(fn).toContain('stay unbound');
+    const mixed = bareNameColdBootWarning([clash('picklist'), clash('function')]);
+    expect(mixed).toContain('is refused at install (a function is the exception');
+  });
+});
+
 describe('the refusal reports, and only refuses, what the ruling covers', () => {
   it('every conflicting name is listed in one refusal, and a refused package claims none of its names', async () => {
     const { register } = await boot();

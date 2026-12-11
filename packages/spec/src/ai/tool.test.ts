@@ -20,6 +20,7 @@ describe('ToolSchema', () => {
         required: ['objectName'],
       },
       binding: { type: 'flow', name: 'list_records_flow' },
+      effect: 'read',
     };
 
     const result = ToolSchema.parse(tool);
@@ -69,6 +70,7 @@ describe('ToolSchema', () => {
         description: 'Test',
         parameters: {},
         binding: { type: 'flow', name: 'some_flow' },
+        effect: 'write',
       })).not.toThrow();
     });
 
@@ -118,6 +120,7 @@ describe('defineTool', () => {
         },
       },
       binding: { type: 'flow', name: 'search_orders', input: { status: { param: 'status' } } },
+      effect: 'read',
     });
 
     expect(tool.name).toBe('search_orders');
@@ -132,13 +135,14 @@ describe('defineTool', () => {
     })).toThrow();
   });
 
-  // ── #3715 / ADR-0033 §2 — the retired `requiresConfirmation` safety flag ──
-  // Removing a key from a NON-strict schema would swap one silent no-op for
-  // another (zod strips it wordlessly). These pin the loud rejection AND the
-  // prescription it must carry — the parse error is the one channel a consumer
-  // bumping @objectstack/spec is guaranteed to hit.
+  // ── #3715 / ADR-0033 §2, then ADR-0109 "Policy fields" — `requiresConfirmation` ──
+  // The tool-level flag was retired because nothing read it (a safety flag
+  // that is merely accepted is false compliance). It returned to the tool
+  // record with its reader, the tool-record door, which refuses an unconfirmed
+  // call. What must never come back is the silent strip: on a record the door
+  // never runs (no binding) the key is refused at its own path, not dropped.
 
-  it('REJECTS the retired `requiresConfirmation` instead of silently stripping it', () => {
+  it('a record with no binding that carries `requiresConfirmation` is refused at that key, never silently stripped', () => {
     const authored = {
       name: 'delete_everything',
       label: 'Delete Everything',
@@ -146,22 +150,10 @@ describe('defineTool', () => {
       parameters: {},
       requiresConfirmation: true,
     };
-    expect(() => ToolSchema.parse(authored)).toThrow(/requiresConfirmation/);
-    expect(() => defineTool(authored as never)).toThrow();
-  });
-
-  it('the rejection names the REAL gate, not merely the removal', () => {
-    let message = '';
-    try {
-      ToolSchema.parse({
-        name: 't', label: 'T', description: 'd', parameters: {}, requiresConfirmation: true,
-      });
-    } catch (e) {
-      message = String((e as Error).message);
-    }
-    // FROM → TO: the action-level flag is the only path that stops execution.
-    expect(message).toMatch(/ai\.requiresConfirmation/);
-    expect(message).toMatch(/ADR-0033/);
+    const result = ToolSchema.safeParse(authored);
+    expect(result.success).toBe(false);
+    expect(result.success ? [] : result.error.issues.map((i) => i.path.join('.'))).toEqual(['binding', 'requiresConfirmation']);
+    expect(() => defineTool(authored as never)).toThrow(/requiresConfirmation/);
   });
 
   it('rejects an unrelated unknown key too (strictness is not special-cased)', () => {
@@ -266,9 +258,9 @@ describe('defineTool', () => {
     // fold is what brings this surface under it. `history` sat in the middle
     // until #5955 and pushed the fix past ~character 220 on the single-line
     // renderers several consumers use.
-    const message = rejectionMessage({ requiresConfirmation: true, labl: 'x' });
+    const message = rejectionMessage({ permissions: ['x'], labl: 'x' });
     const preamble = 'Unrecognized key(s) on the tool definition:';
-    const fix = 'action.ai.requiresConfirmation';
+    const fix = 'action.requiredPermissions';
     const history = 'the silent-strip class';
 
     expect(message.startsWith(preamble)).toBe(true);
@@ -321,7 +313,7 @@ describe('ToolSchema binding (ADR-0109 amendment)', () => {
   });
 
   it('parses a flow binding', () => {
-    expect(ToolSchema.safeParse({ ...base, binding: { type: 'flow', name: 'lead_qualification' } }).success).toBe(true);
+    expect(ToolSchema.safeParse({ ...base, binding: { type: 'flow', name: 'lead_qualification' }, effect: 'write' }).success).toBe(true);
   });
 
   it('refuses a bindingless record at `binding`, naming both forms and the delete route', () => {
@@ -357,7 +349,7 @@ describe('ToolSchema binding (ADR-0109 amendment)', () => {
     ['a parameter reference', { param: 'reason' }],
     ['the current user', { context: 'current_user' }],
   ])('accepts %s as an input value', (_label, value) => {
-    expect(ToolSchema.safeParse({ ...base, binding: { type: 'flow', name: 'f', input: { target: value } } }).success).toBe(true);
+    expect(ToolSchema.safeParse({ ...base, binding: { type: 'flow', name: 'f', input: { target: value } }, effect: 'write' }).success).toBe(true);
   });
 
   it.each([
@@ -365,7 +357,7 @@ describe('ToolSchema binding (ADR-0109 amendment)', () => {
     ['an array constant', ['a', 'b']],
     ['an unknown context value', { context: 'current_org' }],
   ])('refuses %s as an input value, at that input', (_label, value) => {
-    const issues = issuesOf({ ...base, binding: { type: 'flow', name: 'f', input: { target: value } } });
+    const issues = issuesOf({ ...base, binding: { type: 'flow', name: 'f', input: { target: value } }, effect: 'write' });
     expect(issues.map((i) => i.path.join('.'))).toEqual(['binding.input.target']);
     expect(issues[0]!.message).toMatch(/scalar constant/);
   });
@@ -373,14 +365,14 @@ describe('ToolSchema binding (ADR-0109 amendment)', () => {
   it('refuses a reference with an extra key, naming the key', () => {
     // The union answers with its closest member's issue here: the reference
     // form is recognised, and the key it does not take is the one named.
-    const issues = issuesOf({ ...base, binding: { type: 'flow', name: 'f', input: { target: { param: 'reason', fallback: 'x' } } } });
+    const issues = issuesOf({ ...base, binding: { type: 'flow', name: 'f', input: { target: { param: 'reason', fallback: 'x' } } }, effect: 'write' });
     expect(issues).toHaveLength(1);
     expect(issues[0]!.path.slice(0, 3)).toEqual(['binding', 'input', 'target']);
     expect(issues[0]!.message).toContain('fallback');
   });
 
   it('refuses `{ param }` naming a parameter the record does not declare', () => {
-    const issues = issuesOf({ ...base, binding: { type: 'flow', name: 'f', input: { target: { param: 'missing' } } } });
+    const issues = issuesOf({ ...base, binding: { type: 'flow', name: 'f', input: { target: { param: 'missing' } } }, effect: 'write' });
     expect(issues.map((i) => i.path.join('.'))).toEqual(['binding.input.target.param']);
     expect(issues[0]!.message).toContain("'missing'");
     expect(issues[0]!.message).toContain("'reason'");
@@ -391,7 +383,7 @@ describe('ToolSchema binding (ADR-0109 amendment)', () => {
     ['an MCP door tool', 'run_action'],
     ['the action tool family', 'action_lead__qualify'],
   ])('refuses a record named as %s', (_label, name) => {
-    const issues = issuesOf({ ...base, name, binding: { type: 'flow', name: 'f' } });
+    const issues = issuesOf({ ...base, name, binding: { type: 'flow', name: 'f' }, effect: 'write' });
     expect(issues.map((i) => i.path.join('.'))).toEqual(['name']);
   });
 
@@ -404,13 +396,93 @@ describe('ToolSchema binding (ADR-0109 amendment)', () => {
     expect(ToolSchema.safeParse({ ...base, objectName: 'lead', binding: { type: 'action', objectName: 'lead', name: 'qualify' } }).success)
       .toBe(true);
     // A flow binding names no object, so the record-level key only labels the tool.
-    expect(ToolSchema.safeParse({ ...base, objectName: 'lead', binding: { type: 'flow', name: 'f' } }).success).toBe(true);
+    expect(ToolSchema.safeParse({ ...base, objectName: 'lead', binding: { type: 'flow', name: 'f' }, effect: 'write' }).success).toBe(true);
+  });
+});
+
+// ── ADR-0109 amendment, "Policy fields" (M2): `effect` and the record's own
+// `requiresConfirmation` join `ToolSchema` with the tool-record door that reads
+// them (ADR-0049: a policy key ships with its enforcement). `effect` is read on
+// a `flow` binding, and required there (the amendment: "`effect` is required on
+// a record whose binding is of type `flow`"); on an `action` binding no rule
+// reads it, so it is refused there. `requiresConfirmation: true` asks the
+// person on every call, on either binding; it only ever tightens, so `false`
+// is refused rather than parsed and ignored ("Not decided by this amendment"
+// point 5).
+
+describe('ToolSchema policy fields (ADR-0109 amendment, "Policy fields")', () => {
+  const base = {
+    name: 'lookup_lead',
+    label: 'Lookup Lead',
+    description: 'Looks a lead up',
+    parameters: { type: 'object', properties: { reason: { type: 'string' } } },
+  };
+  const flow = { type: 'flow', name: 'lead_lookup' } as const;
+  const action = { type: 'action', objectName: 'lead', name: 'qualify' } as const;
+
+  const issuesOf = (value: unknown) => {
+    const result = ToolSchema.safeParse(value);
+    expect(result.success).toBe(false);
+    return result.success ? [] : result.error.issues;
+  };
+
+  it('a flow binding takes `effect: \'read\'` or `effect: \'write\'`', () => {
+    for (const effect of ['read', 'write'] as const) {
+      const parsed = ToolSchema.safeParse({ ...base, binding: flow, effect });
+      expect(parsed.success, effect).toBe(true);
+      expect(parsed.success && parsed.data.effect).toBe(effect);
+    }
   });
 
-  it.each(['effect', 'requiresConfirmation'])('`%s` is not parsed: no reader ships with this release (ADR-0049)', (key) => {
-    const issues = issuesOf({ ...base, binding: { type: 'flow', name: 'f' }, [key]: key === 'effect' ? 'read' : true });
+  it('refuses a flow binding without `effect`, at `effect`, naming both values (required, never a silent default)', () => {
+    const issues = issuesOf({ ...base, binding: flow });
+    expect(issues.map((i) => i.path.join('.'))).toEqual(['effect']);
+    expect(issues[0]!.code).toBe('custom');
+    expect(issues[0]!.message).toContain("effect: 'write'");
+    expect(issues[0]!.message).toContain("effect: 'read'");
+    // CONTROL: an action binding needs no `effect` (and refuses one, below).
+    expect(ToolSchema.safeParse({ ...base, binding: action }).success).toBe(true);
+  });
+
+  it('refuses an `effect` that is neither value, at `effect`', () => {
+    const issues = issuesOf({ ...base, binding: flow, effect: 'delete' });
+    expect(issues.map((i) => i.path.join('.'))).toEqual(['effect']);
+    expect(issues[0]!.code).not.toBe('unrecognized_keys');
+  });
+
+  it('refuses `effect` on an action binding, at `effect`, naming the keys that do confirm an action call', () => {
+    for (const effect of ['read', 'write']) {
+      const issues = issuesOf({ ...base, binding: action, effect });
+      expect(issues.map((i) => i.path.join('.'))).toEqual(['effect']);
+      expect(issues[0]!.code).toBe('custom');
+      expect(issues[0]!.message).toContain('requiresConfirmation: true');
+      expect(issues[0]!.message).toContain('ai.requiresConfirmation');
+    }
+  });
+
+  it('`requiresConfirmation: true` parses on an action binding and on a flow binding', () => {
+    expect(ToolSchema.safeParse({ ...base, binding: action, requiresConfirmation: true }).success).toBe(true);
+    expect(ToolSchema.safeParse({ ...base, binding: flow, effect: 'read', requiresConfirmation: true }).success).toBe(true);
+  });
+
+  it('refuses `requiresConfirmation: false`, at that key: the key only tightens', () => {
+    const issues = issuesOf({ ...base, binding: action, requiresConfirmation: false });
+    expect(issues.map((i) => i.path.join('.'))).toEqual(['requiresConfirmation']);
+    expect(issues[0]!.code).not.toBe('unrecognized_keys');
+    expect(issues[0]!.message).toContain('omit the key');
+  });
+
+  it('a record with no binding (a platform record) carries neither key: nothing would read it', () => {
+    const platform = { ...base, name: 'query_records', _provenance: 'platform' };
+    expect(ToolSchema.safeParse(platform).success).toBe(true);
+    expect(issuesOf({ ...platform, effect: 'read' }).map((i) => i.path.join('.'))).toEqual(['effect']);
+    expect(issuesOf({ ...platform, requiresConfirmation: true }).map((i) => i.path.join('.'))).toEqual(['requiresConfirmation']);
+  });
+
+  it('the strict parse still refuses the removed keys, each with its prescription', () => {
+    const issues = issuesOf({ ...base, binding: flow, effect: 'write', permissions: ['x'] });
     expect(issues[0]!.code).toBe('unrecognized_keys');
-    expect(issues[0]!.message).toContain(`\`tool.${key}\``);
+    expect(issues[0]!.message).toContain('`tool.permissions` was removed');
   });
 });
 
@@ -431,7 +503,7 @@ describe('a stack\'s tool records (ADR-0109 amendment A4)', () => {
     description: 'Qualifies a lead',
     parameters: { type: 'object', properties: {} },
   };
-  const bound = { ...record, binding: { type: 'flow', name: 'lead_qualification' } };
+  const bound = { ...record, binding: { type: 'flow', name: 'lead_qualification' }, effect: 'write' };
   const issuesOf = (stack: unknown) => {
     const result = ObjectStackDefinitionSchema.safeParse(stack);
     return result.success ? [] : result.error.issues.map((i) => [i.path.join('.'), i.message] as const);
@@ -444,6 +516,15 @@ describe('a stack\'s tool records (ADR-0109 amendment A4)', () => {
     expect(issues[0]![1]).toContain("type: 'flow'");
     // CONTROL: the same record with a binding parses.
     expect(issuesOf({ manifest: manifest('com.acme.crm'), tools: [bound] })).toEqual([]);
+  });
+
+  it('the upgrade entry\'s acceptance walk: no binding → `tools.0.binding`; a flow binding alone → `tools.0.effect`; with `effect` it parses', () => {
+    const at = (tool: unknown) => issuesOf({ manifest: manifest('com.acme.crm'), tools: [tool] }).map(([path]) => path);
+    expect(at(record)).toEqual(['tools.0.binding']);
+    const flowOnly = { ...record, binding: { type: 'flow', name: 'lead_qualification' } };
+    expect(at(flowOnly)).toEqual(['tools.0.effect']);
+    expect(issuesOf({ manifest: manifest('com.acme.crm'), tools: [flowOnly] })[0]![1]).toContain("effect: 'write'");
+    expect(at({ ...flowOnly, effect: 'write' })).toEqual([]);
   });
 
   it('refuses `_provenance: \'platform\'` on a tool record at that key, in the artifact door\'s words', () => {

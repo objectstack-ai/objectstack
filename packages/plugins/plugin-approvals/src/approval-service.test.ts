@@ -13,11 +13,16 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { APPROVAL_REVISE_NODE_TYPE, templateSlotSource } from '@objectstack/spec/automation';
 import {
   ApprovalService, ApproverDirectoryUnreadableError, REMIND_COOLDOWN_MS, ESCALATION_ENABLED_FLIP_CUTOFF_MS, SLA_ACTOR_ID,
+  slotLabelSourceOf,
 } from './approval-service.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
 import { ApproverResolver } from './approval-service/approver-resolver.js';
 import { ApprovalRuns } from './approval-service/approval-runs.js';
+import { ApprovalDisplay } from './approval-service/approval-display.js';
+import { ApprovalNotifier } from './approval-service/approval-notifier.js';
+import { approvalNotice } from './approval-service/notice.js';
+import { approvalNotificationText } from './approval-notification-text.js';
 import { PLATFORM_ADMIN_ADDRESS } from './approver-address.js';
 import { bindApprovalLockHook, bindDelegationWriteGuard, unbindAllHooks } from './lifecycle-hooks.js';
 import { filterApproversWhoCanRead } from './approver-org-scope.js';
@@ -2298,6 +2303,20 @@ describe('ApprovalService (node era)', () => {
     expect(acts.at(-1)).toMatchObject({ action: 'approve', actor_id: 'u9', comment: 'Via action link' });
     // replay
     expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: false, reason: 'consumed' });
+  });
+
+  it('[ruling 6271152775] redeem: the decision names the person in the request\'s organization, with no permission arrays beside them', async () => {
+    // A `runAs:'user'` consumer keeps carried arrays verbatim, so empty ones
+    // would leave it on the member baseline instead of the person's own grants.
+    svc.attachAutomation({ async resume() { /* noop */ } });
+    const { id: reqId } = (await svc.openNodeRequest(openInput(['u9']), CTX)) as { id: string };
+    const { approve } = await svc.issueActionTokens(reqId, 'u9');
+    const decide = vi.spyOn(svc, 'decide');
+    expect(await svc.redeemActionToken(approve)).toMatchObject({ ok: true, action: 'approve' });
+    expect(decide).toHaveBeenCalledTimes(1);
+    // And the request's organization, so that consumer resolves the person in it.
+    expect(engine._tables['sys_approval_request'].find((r: any) => r.id === reqId)?.organization_id).toBe('t1');
+    expect(decide.mock.calls[0][2]).toEqual({ isSystem: true, userId: 'u9', tenantId: 't1' });
   });
 
   it('redeem: a reject records the reason typed on the confirm page as its comment', async () => {
@@ -8326,5 +8345,290 @@ describe('ApprovalRuns — the service\'s one runs module', () => {
         status.mockRestore();
       }
     });
+  });
+
+  describe('the resume members: the module resumes, the host journals', () => {
+    const MOVED_RESUME = ['serviceResume', 'assertRunResumable', 'missingRunCapability', 'resumeRecordedOutcome'];
+    /** An engine whose resume reports the repairable exit: the run consumed its pause and stranded. */
+    const strandingEngine = () => ({
+      async resume() { return { success: false, status: 'stranded', error: 'a step after the pause failed' }; },
+    }) as any;
+
+    it('the service carries none of the resume members; journalStrandedContinuation stays the service\'s own', () => {
+      const { svc, runs } = build();
+      for (const name of MOVED_RESUME) {
+        expect((svc as any)[name], name).toBeUndefined();
+        expect(typeof (runs as any)[name], name).toBe('function');
+        expect(Object.prototype.hasOwnProperty.call(ApprovalRuns.prototype, name), name).toBe(true);
+      }
+      expect(Object.prototype.hasOwnProperty.call(ApprovalService.prototype, 'journalStrandedContinuation')).toBe(true);
+      expect(Object.prototype.hasOwnProperty.call(ApprovalRuns.prototype, 'journalStrandedContinuation')).toBe(false);
+    });
+
+    it('a decision resumes through the one instance: a resume planted on the module is the door\'s answer', async () => {
+      const { svc, runs } = build({ automation: reviseEngine() });
+      const req = await svc.openNodeRequest(openInput(['u9']), CTX) as any;
+      (runs as any).resumeRecordedOutcome = async () => { throw new Error('RESUME_FAILED: planted on the module'); };
+      await expect(svc.decide(req.id, { decision: 'approve', actorId: 'u9' }, SYS)).rejects.toThrow(/planted on the module/);
+    });
+
+    it('a stranded resume journals through the service\'s own method, reached from the module\'s resume', async () => {
+      const { engine, svc, runs } = build({ automation: strandingEngine() });
+      const req = await svc.openNodeRequest(openInput(['u9']), CTX) as any;
+      const resumed = vi.spyOn(runs, 'resumeRecordedOutcome');
+      const journal = vi.spyOn(svc as any, 'journalStrandedContinuation');
+      await expect(svc.decide(req.id, { decision: 'approve', actorId: 'u9' }, SYS)).rejects.toThrow(/RESUME_FAILED/);
+      expect(resumed).toHaveBeenCalledTimes(1);
+      expect(journal).toHaveBeenCalledTimes(1);
+      expect(journal).toHaveBeenCalledWith(req.id, expect.objectContaining({ decision: 'approve' }));
+      expect(journal.mock.invocationCallOrder[0]).toBeGreaterThan(resumed.mock.invocationCallOrder[0]);
+      // The host's write landed: the row carries the continuation the resume was carrying.
+      const row = (await engine.find('sys_approval_request', { where: { id: req.id } }))[0];
+      expect(JSON.parse(row.node_config_json).__strandedContinuation).toMatchObject({ decision: 'approve' });
+    });
+
+    it('the module asks the late-attached engine on every call: pre-flight, capability and resume', async () => {
+      const errors: unknown[][] = [];
+      const { svc, runs } = build({ logger: { info() {}, warn() {}, error: (...a: unknown[]) => { errors.push(a); }, debug() {} } });
+      // No engine yet: no pre-flight, and the missing capability is reported on the host's logger.
+      await expect(runs.assertRunResumable('run_1', 'req_1')).resolves.toBeUndefined();
+      expect(runs.missingRunCapability('run_1', 'req_1', 'the approve decision', 'resume')).toMatch(/\[RESUME_FAILED\]/);
+      expect(errors).toHaveLength(1);
+      svc.attachAutomation({ async resume() { /* resumed */ }, async hasSuspendedRun() { return false; } } as any);
+      await expect(runs.assertRunResumable('run_1', 'req_1')).rejects.toThrow(/RESUME_TARGET_LOST/);
+      expect(runs.missingRunCapability('run_1', 'req_1', 'the approve decision', 'resume')).toBeUndefined();
+      await expect(runs.resumeRecordedOutcome('run_1', 'req_1', 'the approve decision', {}, 'approve'))
+        .resolves.toEqual({ resumed: true });
+      svc.attachAutomation(strandingEngine());
+      await expect(runs.serviceResume('run_1', {})).rejects.toThrow(/resume of run 'run_1' failed/);
+      expect(errors).toHaveLength(1);
+    });
+  });
+
+  describe('the batch and voided-run members: the module cancels and wakes, through the one instance', () => {
+    const MOVED_VOID = ['batchAboveItem', 'resumeBatchOfRecalledItem', 'cancelRunsOfVoidedRequest', 'voidedRunChain'];
+
+    it('the service carries none of the batch and voided-run members; each is the module\'s', () => {
+      const { svc, runs } = build();
+      for (const name of MOVED_VOID) {
+        expect((svc as any)[name], name).toBeUndefined();
+        expect(typeof (runs as any)[name], name).toBe('function');
+        expect(Object.prototype.hasOwnProperty.call(ApprovalRuns.prototype, name), name).toBe(true);
+      }
+    });
+
+    it('a record delete cancels through the one instance: a cancel planted on the module is the door\'s answer', async () => {
+      const { svc, runs } = build({ automation: reviseEngine() });
+      const req = await svc.openNodeRequest(openInput(['u9']), CTX) as any;
+      const seen: unknown[][] = [];
+      (runs as any).cancelRunsOfVoidedRequest = async (...a: unknown[]) => { seen.push(a); return { cancelled: ['planted_run'], left: [] }; };
+      const out = await svc.cancelForDeletedRecord('opportunity', 'opp1');
+      expect(out.cancelled).toEqual([req.id]);
+      expect(out.cancelledRuns).toEqual(['planted_run']);
+      expect(seen).toHaveLength(1);
+      expect(seen[0].slice(0, 2)).toEqual([req.id, 'run_1']);
+    });
+
+    it('the module asks the late-attached engine on every call: chain, batch, cancel and wake', async () => {
+      const errors: unknown[][] = [];
+      const { svc, runs } = build({ logger: { info() {}, warn() {}, error: (...a: unknown[]) => { errors.push(a); }, debug() {} } });
+      // No engine yet: no batch is read, and the run a delete voided is left, told once on the host's logger.
+      await expect(runs.batchAboveItem('rec_run')).resolves.toEqual({});
+      await expect(runs.cancelRunsOfVoidedRequest('req_1', 'run_1', 'rec_run')).resolves.toEqual({ cancelled: [], left: ['run_1'] });
+      expect(errors).toHaveLength(1);
+      const cancels: string[] = [];
+      svc.attachAutomation({
+        async suspensionOf(id: string) { return id === 'rec_run' ? { correlation: 'subflow:run_1' } : undefined; },
+        async suspendedMapParentOf(id: string) { return id === 'rec_run' ? { runId: 'batch_1', flowName: 'batch_flow', nodeId: 'm' } : undefined; },
+        async cancelRun(id: string) { cancels.push(id); return true; },
+        async getFlow() { return { nodes: [{ id: 'm', type: 'map' }] }; },
+        async resume() { /* resumed */ },
+      } as any);
+      const woke = vi.spyOn(runs, 'serviceResume');
+      await expect(runs.voidedRunChain('req_1', 'run_1', 'rec_run')).resolves.toEqual(['rec_run', 'run_1']);
+      await expect(runs.batchAboveItem('rec_run')).resolves.toEqual({ parent: { runId: 'batch_1', flowName: 'batch_flow', nodeId: 'm' } });
+      await expect(runs.cancelRunsOfVoidedRequest('req_1', 'run_1', 'rec_run'))
+        .resolves.toEqual({ cancelled: ['run_1', 'rec_run'], left: [] });
+      expect(cancels).toEqual(['run_1', 'rec_run']);
+      // The batch above the top of the chain is woken by the module's own resume.
+      expect(woke).toHaveBeenCalledTimes(1);
+      expect(woke).toHaveBeenCalledWith('batch_1', {});
+      expect(errors).toHaveLength(1);
+    });
+  });
+});
+
+describe('ApprovalDisplay — the service\'s one display module', () => {
+  const MOVED_DISPLAY = [
+    'servedFields', 'servedSubjectFields', 'redactPayloads', 'resolveDisplayField', 'resolveUserNames', 'readUserNames',
+    'slotLabels', 'slateLabels', 'actionRow', 'objectLabelOf', 'resolveFieldLabels', 'readerLabels', 'notePositionLabels',
+    'recipientContext',
+  ];
+  const MOVED_DISPLAY_STATIC = ['titleCandidates', 'pickTitle', 'titleAsServed'];
+  const build = (extra: Record<string, unknown> = {}) => {
+    const engine = makeFakeEngine();
+    const svc = new ApprovalService({ engine: engine as any, ...extra });
+    return { engine, svc, display: (svc as any).display as ApprovalDisplay };
+  };
+
+  it('the service holds exactly one instance, carries none of the moved members, and the static title readers are the module\'s', () => {
+    const { svc, display } = build();
+    expect(display).toBeInstanceOf(ApprovalDisplay);
+    expect((svc as any).display).toBe(display);
+    expect(build().display).not.toBe(display);
+    for (const name of MOVED_DISPLAY) {
+      expect((svc as any)[name], name).toBeUndefined();
+      expect(Object.prototype.hasOwnProperty.call(ApprovalDisplay.prototype, name), name).toBe(true);
+    }
+    for (const name of MOVED_DISPLAY_STATIC) {
+      expect((ApprovalService as any)[name], name).toBeUndefined();
+      expect(typeof (ApprovalDisplay as any)[name], name).toBe('function');
+    }
+  });
+
+  it('the system reads use the host\'s one system context, the same object the other modules hold', () => {
+    const { svc, display } = build();
+    const shared = (display as any).systemContext;
+    expect(shared).toBeDefined();
+    expect(shared).toBe((svc as any).holders.systemContext);
+    expect(shared).toBe((svc as any).resolver.systemContext);
+  });
+
+  it('reads the field-visibility slot when it asks: a source attached after construction is the one read', async () => {
+    const { svc, display } = build();
+    expect((await display.servedFields(['opportunity'], CTX)).get('opportunity')).toBeUndefined();
+    svc.attachFieldVisibility({ async getReadableFields() { return ['name']; }, async getQueryableFields() { return ['name']; } } as any);
+    expect((await display.servedFields(['opportunity'], CTX)).get('opportunity')).toEqual(['name']);
+    svc.attachFieldVisibility({ async getReadableFields() { return ['amount']; }, async getQueryableFields() { return ['amount']; } } as any);
+    expect((await display.servedFields(['opportunity'], CTX)).get('opportunity')).toEqual(['amount']);
+  });
+
+  it('the slot-label source the backfill reads answers through the one instance', async () => {
+    const { svc, display } = build();
+    (display as any).slotLabels = async (slots: readonly string[]) => slots.map((x) => `planted:${x}`);
+    await expect(slotLabelSourceOf(svc).slotLabels(['u_alice'])).resolves.toEqual(['planted:u_alice']);
+  });
+
+  it('asks the tenancy-posture slot on every call', () => {
+    const { svc, display } = build();
+    expect((display as any).tenancyPosture()).toBeUndefined();
+    svc.attachTenancyPosture(() => 'strict');
+    expect((display as any).tenancyPosture()).toBe('strict');
+  });
+
+  describe('the display composites: titles, subjects, lookup targets and the free-text arm', () => {
+    const MOVED_COMPOSITES = [
+      'resolveLookupFields', 'admittedTargetObjects', 'titlesAsServed', 'resolveSubjectDisplays', 'subjectNamesFor',
+      'freeTextMayMatchSnapshot',
+    ];
+
+    it('the service carries none of the composites; each is the module\'s', () => {
+      const { svc } = build();
+      for (const name of MOVED_COMPOSITES) {
+        expect((svc as any)[name], name).toBeUndefined();
+        expect(Object.prototype.hasOwnProperty.call(ApprovalDisplay.prototype, name), name).toBe(true);
+      }
+    });
+
+    it('reads the object-read-admission slot when it asks: an admission attached after construction is the one read', async () => {
+      const { svc, display } = build();
+      await expect(display.admittedTargetObjects(['account', 'contact'], CTX)).resolves.toEqual(['account', 'contact']);
+      svc.attachObjectReadAdmission(() => ({ async canReadObject(object: string) { return object === 'account'; } }) as any);
+      await expect(display.admittedTargetObjects(['account', 'contact'], CTX)).resolves.toEqual(['account']);
+      svc.attachObjectReadAdmission(() => ({ async canReadObject(object: string) { return object === 'contact'; } }) as any);
+      await expect(display.admittedTargetObjects(['account', 'contact'], CTX)).resolves.toEqual(['contact']);
+    });
+
+    it('the list door names its subjects through the one instance', async () => {
+      const { engine, svc, display } = build();
+      engine._tables['opportunity'] = [{ id: 'opp1', amount: 100 }];
+      await svc.openNodeRequest(openInput(['u9']), CTX);
+      const subjects = vi.spyOn(display, 'resolveSubjectDisplays');
+      const listed = await svc.listRequests({}, SYS);
+      expect(listed.length).toBeGreaterThan(0);
+      expect(subjects).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('the inbox row display, its lookup-target exposure decision and the action-row render (#38665 step 5c)', () => {
+    it('the service carries neither enrichRows nor its exposure decision, and keeps localizeActionRows as its public face', () => {
+      const { svc } = build();
+      for (const name of ['enrichRows', 'servesPayloadDisplayTarget']) {
+        expect((svc as any)[name], name).toBeUndefined();
+        expect(Object.prototype.hasOwnProperty.call(ApprovalDisplay.prototype, name), name).toBe(true);
+      }
+      expect(Object.prototype.hasOwnProperty.call(ApprovalService.prototype, 'localizeActionRows')).toBe(true);
+      expect(Object.prototype.hasOwnProperty.call(ApprovalDisplay.prototype, 'localizeActionRows')).toBe(true);
+    });
+
+    it('the public localizeActionRows renders through the one instance, with the caller\'s rows and context', async () => {
+      const { svc, display } = build();
+      const rows = [{ request_id: 'r1', action: 'comment', id: 'a1', actor_id: null }];
+      const render = vi.spyOn(display, 'localizeActionRows').mockResolvedValue(undefined);
+      await svc.localizeActionRows(rows, CTX);
+      expect(render).toHaveBeenCalledTimes(1);
+      expect(render.mock.calls[0][0]).toBe(rows);
+      expect(render.mock.calls[0][1]).toBe(CTX);
+    });
+
+    it('the list door and the by-id read decorate their rows through the one instance', async () => {
+      const { engine, svc, display } = build();
+      engine._tables['opportunity'] = [{ id: 'opp1', amount: 100 }];
+      await svc.openNodeRequest(openInput(['u9']), CTX);
+      const enrich = vi.spyOn(display, 'enrichRows');
+      const listed = await svc.listRequests({}, SYS);
+      expect(listed.length).toBeGreaterThan(0);
+      expect(enrich).toHaveBeenCalledTimes(1);
+      expect(enrich.mock.calls[0][0]).toBe(listed);
+      await svc.getRequest(listed[0].id, SYS);
+      expect(enrich).toHaveBeenCalledTimes(2);
+    });
+  });
+});
+
+describe('ApprovalNotifier — the service\'s one notifier (#38665 step 5d)', () => {
+  const MOVED_NOTIFIER = ['notify', 'notifyDecisionOutcome', 'approvalsInboxLink'];
+  const build = (extra: Record<string, unknown> = {}) => {
+    const engine = makeFakeEngine();
+    const svc = new ApprovalService({ engine: engine as any, ...extra });
+    return { engine, svc, notifier: (svc as any).notifier as ApprovalNotifier };
+  };
+
+  it('the service holds exactly one instance over its one display module, and carries none of the moved members', () => {
+    const { svc, notifier } = build();
+    expect(notifier).toBeInstanceOf(ApprovalNotifier);
+    expect(build().notifier).not.toBe(notifier);
+    expect((notifier as any).display).toBe((svc as any).display);
+    expect((notifier as any).systemContext).toBe((svc as any).display.systemContext);
+    for (const name of MOVED_NOTIFIER) {
+      expect((svc as any)[name], name).toBeUndefined();
+      expect(Object.prototype.hasOwnProperty.call(ApprovalNotifier.prototype, name), name).toBe(true);
+    }
+    for (const name of ['attachMessaging', 'actionLinkUrl']) {
+      expect(Object.prototype.hasOwnProperty.call(ApprovalService.prototype, name), name).toBe(true);
+    }
+  });
+
+  it('reads the messaging slot when it sends: a surface attached after construction is the one sent through', async () => {
+    const { svc, notifier } = build();
+    const send = () => notifier.notify({
+      topic: 'approval.comment', audience: ['u_sub'], organizationId: null,
+      ...approvalNotice(approvalNotificationText({ title: 'approvalReturnedTitle', literalBody: 'x' })),
+    } as any);
+    await expect(send()).resolves.toBe(0);
+    const first: unknown[] = [];
+    svc.attachMessaging({ emit: async (e: unknown) => { first.push(e); } } as any);
+    await expect(send()).resolves.toBe(1);
+    const second: unknown[] = [];
+    svc.attachMessaging({ emit: async (e: unknown) => { second.push(e); } } as any);
+    await expect(send()).resolves.toBe(1);
+    expect([first.length, second.length]).toEqual([1, 1]);
+  });
+
+  it('opening a request tells its approvers through the one instance', async () => {
+    const { svc, notifier } = build({ messaging: { emit: async () => {} } });
+    const sent = vi.spyOn(notifier, 'notify');
+    await svc.openNodeRequest(openInput(['u9']), CTX);
+    expect(sent.mock.calls.some(([input]) => (input as any).topic === 'approval.requested')).toBe(true);
   });
 });

@@ -62,7 +62,7 @@ import { type Dict, isDict } from '../shared.js';
  *   package's action, a misspelling), or its object cannot be told;
  * - lists the same actions in an order another list of the object contradicts;
  * - needs `actionLayout.selection` on an object the stack does not declare, or
- *   on one that already has a different `selection` arm.
+ *   on one whose declared `selection` arm does not keep the lists' order.
  *
  * An object whose `selection` arm already keeps the lists' order needs
  * nothing more: its lists move and the arm is left as declared. It keeps it
@@ -328,7 +328,7 @@ function planObject(
       + `them (${plan.names.map((n) => `\`${n}\``).join(', ')}), which is not their default order. Keeping it needs `
       + 'the object\'s `actionLayout.selection` to name them all in that order (`pinned`, then `more`), '
       + `as ${JSON.stringify(arm)} does, which `
-      + `${target ? `the arm it declares, ${JSON.stringify(declaredArm)}, is not` : 'this metadata does not declare the object to carry'}. `
+      + `${target ? `the arm it declares, ${JSON.stringify(declaredArm)}, does not` : 'this metadata does not declare the object to carry'}. `
       + 'Left as stored; add `\'selection\'` to the `locations` of each action they name, write the order you '
       + 'keep as the object\'s `actionLayout.selection`, and delete the key on each view.';
     return plan;

@@ -178,6 +178,7 @@ export const es: TranslationData = {
     },
   },
   permissions: {
+    biz_member: { label: 'Miembros de la aplicación de inicio', description: 'Consulta, crea y edita empresas, contactos y artículos de ayuda.' },
     biz_staff: {
       label: 'Personal de la aplicación de inicio',
       description: 'Consulta y exporta empresas, contactos y artículos de ayuda.',

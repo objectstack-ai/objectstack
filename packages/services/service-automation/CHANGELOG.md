@@ -1,964 +1,6 @@
 # @objectstack/service-automation
 
-## 19.0.0-next.6
-
-### Minor Changes
-
-- 80ff391: fix(automation)!: a child flow started from a subflow or map step admits the acting user against the child's requiredPermissions
-  
-  Clause-②: yes (narrowing) — widened: the public `AutomationEngine.childFlowStartRefusal(flowName, context)` method
-  Metadata-protocol: semantic
-  
-  <!-- adr-0087: not-required (no-migration-prescription) no key of any schema is added, removed or re-shaped and no stored row is converted: what moves is who a subflow or map step may start a gated child flow for, and the fix (grant the capability, or restructure the flows) is an author's choice made by hand, not a mechanical conversion -->
-  
-  **BREAKING** for an app whose flow starts a child flow that declares `requiredPermissions` from a `subflow` step or a `map` step, for a user who does not hold every capability the child names. No switch restores the old behaviour.
-  
-  - **The rule.** A flow's `requiredPermissions` says who may start it, and a wrapper is no way around it: a child flow started from a parent's `subflow` step, or from a `map` step for one of its items, admits the acting user against the child's `requiredPermissions` with the same capability check every door that starts a flow by name asks of it. The user the run acts for (the trigger's user, or after a human decision the decider) must hold every capability the child names, whatever the parent's `runAs`: a parent that runs as the system lifts its data operations past that user's grants, not the child's admission.
-  - **The answer.** The step fails and the child never starts, so it has no run. The run's `innerRefusal` carries the door's own refusal, `PERMISSION_DENIED` with the message that names the declared and the missing capabilities, so a door that answers the parent's failure (`400 FLOW_FAILED`) names it in `details.innerRefusal`. The failure is a runtime one: a `fault` edge routes it like any other failed step. A `map` asks once per entry, before the entry starts its first item.
-  - **A run that names no user.** It starts a gated child as the system principal only when it carries the server-set system mark, as stated in the note "a flow run counts as a system start at a sub-flow step only with the system mark" of this release (a schedule, a time-relative sweep, a door the system principal itself calls; never a record-change run). Every other run that names no user, one that carries the positions or permission sets a door forwarded for its caller included, holds no capability here: a child that names any capability fails the step with the same refusal.
-  - **Unchanged.** A child that declares no `requiredPermissions` (or an empty list) starts for every user as before, with nothing read. A run's capabilities are read through the grants resolver run setup already uses; grants that cannot be read admit no declared capability.
-  - **Who moves, and the fix.** For each flow that a `subflow` or `map` step starts and that declares `requiredPermissions`: grant every capability it names, through a permission set's `systemPermissions`, to each user who runs the parent; or restructure, by declaring the same `requiredPermissions` on the parent so the start door refuses the user before the parent runs, or by moving the gated work out of the child the parent calls.
-  - **A run with no user and no system mark.** Granting a capability does not move this run: it names no user whose grants the step could read, so a gated child refuses it whatever its caller holds. The fix is to move the gate to the entry: the parent declares the `requiredPermissions` list, so the start door judges the caller before the parent runs, and the child declares none.
-- 1e0063f: fix(formula): a macro over a date read no longer hides a date-text fault in a flow value envelope at validate and publish
-  
-  Clause-②: yes (narrowing)
-  Metadata-protocol: narrowed
-  
-  <!-- adr-0087: registered flow-value-envelope-macro-date-read-date-text-fault-refused -->
-  
-  A flow value envelope (an `assignment` value, a `create_record` / `update_record` `fields.*` value) on a record-triggered flow is checked for the date-text faults: a date field handed to a call that does not take its text, or arithmetic on that text. The check stood down where the type check found a mismatch, and a macro over a date read (`[record.due_date].exists(d, d > '2026-01-01')`) showed a mismatch the run never meets. So these values validated clean and failed the run on every row where the macro answered true:
-  
-  - `[record.due_date].exists(d, d > '2026-01-01') ? isoDate(record.picked_up_at) : 'x'`
-  - `[record.due_date].exists(d, d > '2026-01-01') && record.due_date - record.borrow_date > duration('1h')`
-  
-  - **Now:** `os validate`, `os build` and the metadata publish door type the macro variable as an element of its list, and refuse each value as `date-text-call-value-run-may-fail` or `date-text-arithmetic-value-run-may-fail`, naming the field and the `date(...)` rewrite. New in `@objectstack/formula`: the `ExprSchemaHint.flowValueEnvelopeWriteDoor` key, which the write doors set.
-  - **Stored flows:** a flow stored with such a value still loads. `registerFlow` registers it as before and logs the verdict as a warning, naming the flow, the node and the value. The value keeps failing at that step until the flow is rewritten and published.
-  - **Not refused:** the macro alone, the same value with the date field parsed first, and every value the check already refused or passed.
-  
-  Fix: parse the date field before the call or the arithmetic: `isoDate(record.picked_up_at)` → `isoDate(date(record.picked_up_at))`; for a span in whole days, `record.due_date - record.borrow_date` → `daysBetween(record.borrow_date, record.due_date)`.
-- 793e077: fix(automation)!: a decision a delegated agent makes moves the run to a segment bounded as that delegation
-  
-  Clause-②: yes (narrowing)
-  Metadata-protocol: semantic
-  
-  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no stored row is converted; three published runtime interfaces gain optional members, and what moves is what `runAs: 'user'` bounds after a decision a delegated agent makes, so the fix (grant the write to the decider and the scope to the agent, or decide in person) is a choice made by hand, not a mechanical conversion -->
-  
-  **BREAKING** for an approval decided by an OAuth-delegated agent: the flow nodes after that decision are bounded by the agent's consented scope and by the decider's own grants. To admit a write the segment is refused, grant it to the decider and have the agent consent to the scope, or have the decider decide in person.
-  
-  - **The rule.** A decision a delegated agent makes moves the run to a segment bounded as that delegation (ADR-0090 D10): the agent principal, on its scope ceiling, intersected with the decider's own grants, exactly as the same agent's own request is. It holds for `runAs: 'user'` flows and for the hooks a `runAs: 'system'` segment's writes fire, and for a stranded decision's replay.
-  - **The contract.** `ResumeSignal` (`@objectstack/spec/contracts`) gains three optional members a service that owns the suspension sets beside `resumedBy`: `onBehalfOf`, `performedBy` and `permissions`; `@objectstack/plugin-approvals`' exported `ApprovalResumeSurface` and `StrandedContinuationSignal` gain the same three. Honoured only with the in-process service marker and only for the delegator the signal names as its decider (any other delegation runs the decider's segment on an empty ceiling); they only narrow.
-  - **Unchanged.** A decision the decider makes in person and an AI service account's decision.
-  - **Outside this rule.** A send-back, a resubmit, a recall and an SLA auto-decision name no decider, so this rule does not bound them; what a recall, resubmit or send-back an OAuth-delegated agent asks for runs as is the continuation rule's.
-- d5be690: fix(automation)!: a flow run counts as a system start at a sub-flow step only with the system mark
-  
-  Clause-②: yes (narrowing) — widened: the optional `AutomationContext.startedBySystem` key
-  Metadata-protocol: semantic
-  
-  <!-- adr-0087: not-required (no-migration-prescription) no authorable key of any metadata schema is added, removed or re-shaped and no stored row is converted: the new key lives on the server-set run context, and what moves is who a subflow or map step starts a gated or elevated child for; each fix is an author's choice made by hand -->
-  
-  **BREAKING** for an app whose flow starts, from a `subflow` or `map` step, a child flow that declares `requiredPermissions` or `runAs: 'system'`, when the parent run names no user. No switch restores the old behaviour.
-  
-  - **The rule: a user is judged as that user.** A run that names a user is judged at the step as that user, whatever else its context carries: an elevated write or an action body on that user's behalf does not stand in for the user's grants.
-  - **The rule: the system only with the system mark.** A run that names no user starts a gated child as the system principal only when it carries the system mark, the new optional `AutomationContext.startedBySystem` key, and did not begin for a guest. Only the server sets it, and it is never read from a request body, query, params or flow input. It is set by a schedule, a time-relative sweep, and the trigger, action and declared-endpoint doors when the system principal itself calls them (no user, no principal kind, no guest position, no flow run and no app-automation elevation). A record-change run never carries it, whatever wrote the record. It is carried to child runs and through a pause and resume. Every other run that names no user holds no capability at the step: a child that names any capability fails the step with `PERMISSION_DENIED`.
-  - **The rule: an elevated child.** A child declared `runAs: 'system'` started from a `subflow` or `map` step is refused with `PERMISSION_DENIED` for a run that began for a guest, for a run that names no user and carries no system mark, and for a run acting for an AI service account. Where the run names a user whose principal kind cannot be read (no grants resolver wired, a resolver that throws, or one that answers nothing), the step refuses too. A run for a signed-in person, or one carrying the system mark, starts it.
-  - **The public form door.** A public form submission's write context now names the guest principal kind (`principalKind: 'guest'`). The submission's own write carries no hook session; the kind reaches every context an app-authored hook or action body elevates from it. So an elevated hook or action body run under a public form submission is now judged by the organization wall as the guest entry: on a walled tenancy posture it reads nothing from walled objects and its other writes are refused. The fix: keep that body non-elevated, or do the elevated work in a record-change flow declared `runAs: 'system'`.
-  - **The flow form.** The flow form's `requiredPermissions` help text states the rule, in every locale bundle.
-  - **Who moves, and the fix.**
-    - A record-change flow whose run names no user no longer starts a gated or elevated child, whatever wrote the record. Put the elevated steps in the record-change flow itself, declared `runAs: 'system'`, or start the work from a schedule; for a gated child, drop `requiredPermissions` from the child and gate the entry.
-    - A flow behind a signed inbound hook (`type: 'api'`) that starts a gated child: move the gate to the entry, by declaring the `requiredPermissions` list on the parent and none on the child. One that starts an elevated child: do the elevated work in the hook's own flow, declared `runAs: 'system'`.
-    - Server code that starts a flow in process for the system principal: set `startedBySystem: true` on the context it hands the engine.
-    - A run that names a user who lacks a capability: grant the capability through a permission set's `systemPermissions`.
-    - A run paused before this release that names no user and resumes at such a step is refused there: start it again from its trigger.
-
-### Patch Changes
-
-- 37c9ccb: fix(automation): a connector pull warns on its first run when the action does not declare the watermark parameter
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: an author of a connector-backed `mapping` with a `watermark`, reading the server log of the first pull.
-  
-  - A first incremental pull sends no starting point, so it passed even when the read action does not declare `watermark.param`, and every later pull was refused. The first pull now logs one warning that names the parameter and says to declare it as an `in: query` parameter of the operation. Nothing new is refused.
-  - The connector input check refuses a key the action does not declare at every door that dispatches a connector action; its internal opt-in switch is gone, so a new door cannot leave it off. Both doors already turned it on, so no answer changes.
-- 37c9ccb: refactor(automation): the flow engine reads the spec's default-branch word, and `flowDecisionEdgeBranch` documents what a run does with an edge no branch claims
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: no one at run time; a developer reading `@objectstack/spec/automation`'s `flowDecisionEdgeBranch` docs.
-  
-  - The engine's `DEFAULT_BRANCH_LABEL` is now the spec's `FLOW_DECISION_DEFAULT_BRANCH_LABEL`, imported, instead of a second spelling of `'default'`.
-  - `flowDecisionEdgeBranch` answers `undefined` for an edge a drawing leaves out; its docs now say that a run still evaluates such an edge when no out-edge claims the branch the decision computed (the engine logs a warning and evaluates every out-edge), and that the engine drops `type: 'fault'` out-edges before branch selection. No behaviour changes.
-- 37c9ccb: fix(automation): the run-history overflow prune no longer warns "Record run_… not found in sys_automation_run" after a bulk import
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: an operator or developer reading the server log while a record-triggered flow runs for many records at once (a bulk import).
-  
-  - Terminal runs of one flow that finish together each pruned the same overflow list of the flow's run history, so a row one prune deleted was deleted again by the next, which logged `run-history overflow prune failed for 'FLOW': Record run_… not found in sys_automation_run` once per run. A row a sibling prune already removed is now skipped, and the rest of that prune's overflow is still deleted. Any other delete failure is still logged as before.
-- 36e2766: refactor(automation): the engine's connector doors own their state
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Internal refactor, no behaviour change. The flow credential channel, the connector sync executor, the connector credential and connection doors and the resolver an `api` flow's named hook secret is read through now live in one module that owns their state; every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
-- cb9b2be: refactor(automation): the engine's dispatch claims own their state
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Internal refactor, no behaviour change. The persisted dispatch ledger and its in-process fallback, the two once-per-engine warnings about a weakened ledger, the record of which run each caller's context started, and the per-kernel scheduled-work policy now live in one module that owns their state; every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
-- 37c9ccb: fix(automation): the reason a flow is not armed for a call that parks on an early branch names the fix for that node
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: a flow author whose triggered flow is registered but not armed (`unboundCause: suspending_subflow_on_branch`) because a branch that calls a child flow which can suspend is taken before later edges.
-  
-  - The reason's last sentence used to always suggest routing the branches through a `decision`. It now ends the way the flow parse's own sequential refusal does: on an inclusive `decision` it says to delete `mode: 'inclusive'`; on a first-match `decision` it says to mark the otherwise-branch `isDefault: true`; on any other node it still says to route the branches through a `decision`.
-- 274182e: Clause-②: no
-  Metadata-protocol: none
-  
-  The Connector Credentials and Connector Connections Setup entries now name the Integrations & Developer group by its live id, `group_integrations_dev`, instead of the retired `group_integrations`. The entries render in the same place as before; a boot no longer logs a `nav_contribution_group_renamed` warning against the platform's own navigation.
-- f5ea436: fix(service-automation): the audit trail names the agent on the writes of a flow run an OAuth-connected agent started for a person
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  Who sees it: administrators reading the audit trail of a deployment where people connect AI agents over OAuth (MCP) and those agents start flows for them.
-  
-  - **Before:** a write the agent made directly recorded the person as `user_id` and `on_behalf_of` and the agent's OAuth client as `performed_by` in the row's `metadata`. A write made by a flow the agent started for the same person recorded only the person. That row looked the same as one the person wrote herself.
-  - **Now:** every write such a run makes records the same pair as the agent's direct write: the person, and the agent's client as `performed_by`. This holds on `runAs: 'user'` and `runAs: 'system'` runs, through a pause the agent resumes, and in the segment after a decision the agent makes (which names the deciding agent's client). A pause the person resumes herself keeps the same pair: a resumed segment runs on the context the run stored, so its writes still name the agent's client beside her, as the delegation that started the run persists.
-  - **Unchanged:** a run a person starts herself, and a run an AI service account starts, record no performer. No new audit field or value: `performed_by` / `on_behalf_of` are the keys the agent's direct write already uses. This is attribution only and changes no permission check.
-  - For hosts building custom data nodes: the exported `RunIdentityContext` type (and so `resolveRunDataContext`'s result) gains the optional `performedBy?: { clientId: string }`, set only on a delegated run.
-- 97244dd: fix(approvals)!: an agent never moves another person's run
-  
-  Clause-②: yes (narrowing)
-  Metadata-protocol: none
-  Skills-docs: none — no published skill teaches delegated-agent approval or parent-run identity; content/docs/automation/flows.mdx and approvals.mdx teach the rule
-  
-  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no stored row is converted; the exported AutomationEngine.suspensionOf and ApprovalResumeSurface.suspensionOf answers gain four optional members, and what moves is which agent act on a nested run is admitted and what a parent continues as, so the fix (the person acts in person) is a choice made by hand, not a mechanical conversion -->
-  
-  **BREAKING** for an OAuth-delegated agent acting on an approval inside a `subflow` child or a `map` item whose parent chain belongs to another person than the one the agent acts for: its decision or recall answers `403 PERMISSION_DENIED`, and a parent such an agent's act still ends continues as its own person on an empty ceiling. To move that run, the person it belongs to acts in person.
-  
-  - **The rule.** An agent never moves another person's run. A run belongs to the person it acts for when it runs as an agent's delegation, else to its own user.
-  - **Decide and recall.** When an OAuth-delegated agent decides (a vote that does not end the request included) or recalls an approval request inside a `subflow` child or a `map` item, and any parent run above the child belongs to another person than the one the agent acts for, the request answers `403 PERMISSION_DENIED`. Nothing is written: the request stays pending, its run stays parked and no parent is woken. The whole parent chain is read, up to 32 parents; a chain that cannot be read to its end (more than 32 parents, one that loops back on a run already read, or one that names a parent that is not parked) is refused, so a person's own agent is refused on a nested run whose parent is not parked, and the person acts in person.
-  - **Record delete.** A delete has already landed when it voids a pending `map` item, so it is not refused. When another person's agent made it, the batch above the item continues as its own person on an empty ceiling, keeping its own agent client when it runs as its person's delegation and its own impersonating administrator when it names one. When the engine cannot say who the batch belongs to, a delete an agent made leaves the batch parked.
-  - **Engine.** When a child's ending act is for another person than the one its parent belongs to, the parent continues as its own person on an empty ceiling, at every hop up the chain; a re-sent continuation after a repair included. `AutomationEngine.suspensionOf(runId)` now also returns `parentRunId` (the parent a parked nested run wakes), `person` (the person the run belongs to), `clientId` (the agent client a run that runs as its person's delegation acts through) and `impersonatedBy` (the administrator the run's own context names as impersonating its user). That is the widening half of this change.
-  - **Unchanged.** An approver who decides or recalls in person; a person's own agent on a chain that person started; a parent that names no person.
-- c8bb9a5: fix(automation)!: a flow run an OAuth-delegated agent starts at a launch door runs as that delegation
-  
-  Clause-②: no (narrowing)
-  Metadata-protocol: none
-  
-  <!-- adr-0087: not-required (no-migration-prescription) no metadata key, value, type or export changes: the rule is enforced on the run an agent starts, and nothing an author writes is read differently -->
-  
-  **BREAKING** for a `runAs: 'user'` flow an OAuth-delegated agent starts at a launch door: each data operation of the run is bounded by the agent's consented scope and by the person's own grants. To admit a write the run is refused, grant it to the person, have the agent consent to the scope, or declare the flow `runAs: 'system'` (its own operations are then elevated by that declaration, as below).
-  
-  - **The rule.** A flow an OAuth-delegated agent starts on a person's behalf at a launch door runs as that delegation (ADR-0090 D10), through a pause and its resume and in its `subflow` and `map` child runs:
-    - `runAs: 'user'`: every data operation inside the run is bounded by the agent's scope ceiling AND by the delegating person's own grants, exactly as the same agent's direct request is.
-    - `runAs: 'system'`: the run's own operations are elevated by the author's declaration; its writes carry the delegation, the organization wall intersects with the delegator's, and a `runAs: 'user'` hook those writes fire is bounded by the ceiling and the delegator, as the agent is.
-  - **Reach: the launch doors.** The trigger door (`POST /api/v1/automation/:flow/trigger`, also reached by an `api` action forwarding to it) and the flow action door (REST `/actions` and MCP `run_action`) hand the run the agent kind, the delegator and the agent's ceiling, with no positions. Run setup never resolves the person's own grants in the ceiling's place; a delegated run that carries no ceiling runs on an empty one. A run a record change starts is outside this rule.
-  - **A decision.** A human decision that moves a run to its decider drops the delegation with the rest of the trigger's facts: the decider acts for themselves.
-  - **Runs paused before this release.** Such a run stored no delegation and resumes on its stored context as before.
-  - **Unchanged.** A person starting a flow, and an AI service account starting one, run as before.
-- ce93cf9: fix(automation)!: a child run ended through a delegation wakes its parent bounded as that delegation
-  
-  Clause-②: yes (narrowing)
-  Metadata-protocol: none
-  
-  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no published interface gains a member; the exported ApprovalService's cancelForDeletedRecord gains one optional context parameter, and the parent run a delegated act wakes is bounded as that delegation -->
-  
-  **BREAKING** for a flow whose approval sits in a `subflow` child or a `map` item and is decided, recalled or resubmitted through an OAuth-delegated agent, or whose record that agent deletes: when that act ends the child, the parent run's next steps are bounded by the agent's consented scope and by the person's own grants, up the chain. To admit a step that is now refused, grant it to the person and have the agent consent to the scope, or have the person act in person.
-  
-  - **The rule.** A child run ended through a delegation wakes its parent bounded as that delegation (ADR-0090 D10), as the child's own segment is: the engine-built parent resume carries the same decider and delegation, so the parent's next segment runs as the agent principal on its ceiling, intersected with the person's grants, and so does every ancestor above it. It holds whether the child is resumed by its own id or through an ancestor's, at any depth, and for a recall that cancels a returned `map` item and wakes its batch. The parent is bounded when the child's ending segment runs as a delegation, whoever resumed that segment; an ending delegation that names no acting user bounds the parent on an empty ceiling. A parent woken bounded whose next steps fail and that is restored stays bounded when its continuation is re-sent. A record delete an OAuth-delegated agent makes that voids a pending `map` item wakes its batch bounded as that delegation too; a delete whose delegation names no person leaves the batch parked. That delete is the widening half of this change: the exported `ApprovalService.cancelForDeletedRecord` accepts an optional execution context, which carries the deleting writer's delegation.
-  - **Another person's run.** An agent never moves another person's run: a parent that belongs to another person than the one the ending delegation acts for continues as its own person on an empty ceiling, not as that delegation.
-  - **Unchanged.** A child whose ending segment runs for its own user, however it was ended; a parent already running as a delegation for the same person, which keeps its own delegation.
-  - **Never wider.** A parent already running as a delegation for the same person keeps its own delegation on the narrower of its own ceiling and the ending act's, whichever agent client ended the child.
-- 793e077: fix(runtime)!: a delegated agent resumes only a run that carries its own delegation
-  
-  Clause-②: yes (narrowing)
-  Metadata-protocol: none
-  
-  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes; the published AutomationEngine gains one read member (suspendedRunDelegation), and nothing an author writes is read differently -->
-  
-  **BREAKING** for an OAuth-delegated agent resuming a paused run: it is admitted only for a run that the same agent started for the same person. Any other paused run (one the person started herself, a system run, a run another agent client started) answers `403 PERMISSION_DENIED` and stays paused for the person to continue. To continue such a run, the person resumes it herself.
-  
-  - **The rule.** A resume by an OAuth-delegated agent is admitted only when the paused run's stored context carries a matching delegation: the same delegator and the same agent client. It is asked before the engine is reached, so a refused resume consumes nothing.
-  - **The two doors that resume a paused run on a caller's request.** MCP `resume_run` and `POST /api/v1/automation/:name/runs/:runId/resume` (also reached by an `api` action forwarding to it).
-  - **What a run carries.** A run an OAuth-delegated agent starts now records that agent's OAuth client beside its delegation, read by the resume doors through the automation engine's `suspendedRunDelegation(runId)`. That read is the widening half of this change: the exported `AutomationEngine` gains a public `suspendedRunDelegation` member that reports what a paused run carries. A delegated run paused before this release records no client, so only its person can continue it.
-  - **Unchanged.** A person resuming her own run, an AI service account resuming its own run, a system context, and a person approving a handed-off resume.
-- Updated dependencies [f8da76b]
-- Updated dependencies [80ff391]
-- Updated dependencies [37c9ccb]
-- Updated dependencies [43ae80e]
-- Updated dependencies [d769237]
-- Updated dependencies [9e0ca91]
-- Updated dependencies [147f389]
-- Updated dependencies [eecae94]
-- Updated dependencies [9e0ca91]
-- Updated dependencies [1a3eb7f]
-- Updated dependencies [170be52]
-- Updated dependencies [1e0063f]
-- Updated dependencies [726956e]
-- Updated dependencies [d6508b1]
-- Updated dependencies [27d92b1]
-- Updated dependencies [54e71e9]
-- Updated dependencies [4b7826d]
-- Updated dependencies [3c2f3ba]
-- Updated dependencies [d99b3da]
-- Updated dependencies [e112ad1]
-- Updated dependencies [9ae4bae]
-- Updated dependencies [9499c29]
-- Updated dependencies [bb1eb21]
-- Updated dependencies [b88d069]
-- Updated dependencies [ef4e8c5]
-- Updated dependencies [389b4f9]
-- Updated dependencies [c9a2c40]
-- Updated dependencies [28d9947]
-- Updated dependencies [c24c527]
-- Updated dependencies [8e8b136]
-- Updated dependencies [1d3472c]
-- Updated dependencies [8b98deb]
-- Updated dependencies [40bc109]
-- Updated dependencies [aa37e2d]
-- Updated dependencies [2f640d9]
-- Updated dependencies [b9be251]
-- Updated dependencies [ec852d7]
-- Updated dependencies [ac67006]
-- Updated dependencies [5df2570]
-- Updated dependencies [a817739]
-- Updated dependencies [db16a83]
-- Updated dependencies [478d982]
-- Updated dependencies [111b057]
-- Updated dependencies [6bf6e7f]
-- Updated dependencies [91734b2]
-- Updated dependencies [04bd17a]
-- Updated dependencies [c385d91]
-- Updated dependencies [e5d395d]
-- Updated dependencies [01503f8]
-- Updated dependencies [95469b0]
-- Updated dependencies [eb7cce2]
-- Updated dependencies [5d570e0]
-- Updated dependencies [784e769]
-- Updated dependencies [1602a49]
-- Updated dependencies [e1c84d2]
-- Updated dependencies [c0847eb]
-- Updated dependencies [cf323ff]
-- Updated dependencies [c20f591]
-- Updated dependencies [c1b635a]
-- Updated dependencies [af29db1]
-- Updated dependencies [40b59f0]
-- Updated dependencies [03e32b3]
-- Updated dependencies [b82e007]
-- Updated dependencies [a071255]
-- Updated dependencies [4a1e898]
-- Updated dependencies [793e077]
-- Updated dependencies [57357ab]
-- Updated dependencies [6588aec]
-- Updated dependencies [bb365d2]
-- Updated dependencies [c71328e]
-- Updated dependencies [6b61265]
-- Updated dependencies [d5be690]
-- Updated dependencies [6f32107]
-- Updated dependencies [9e8a3b9]
-  - @objectstack/plugin-auth@19.0.0-next.6
-  - @objectstack/spec@19.0.0-next.6
-  - @objectstack/platform-objects@19.0.0-next.6
-  - @objectstack/core@19.0.0-next.6
-  - @objectstack/formula@19.0.0-next.6
-  - @objectstack/metadata-protocol@19.0.0-next.6
-  - @objectstack/objectql@19.0.0-next.6
-  - @objectstack/types@19.0.0-next.6
-  - @objectstack/metadata-core@19.0.0-next.6
-
-## 19.0.0-next.5
-
-### Patch Changes
-
-- f00ab66: fix: the remaining runtime, help and console strings name the Setup path Setup shows
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: an author reading a refusal, an administrator reading a boot line, a degraded connector, a field's help text or the two-factor enrollment message, in English and in the ten translated languages. Setup was regrouped, and these strings still sent the reader to a group or page that no longer exists. Each now names the group and entry Setup shows:
-  
-  - **SMS provider** (`@objectstack/spec`, the stack `sms` block refusals and the `retries` description): Setup → Notifications → SMS Channel, was Setup → Settings → SMS Delivery. One stack definition now gives one answer; the `sms` key description already said SMS Channel.
-  - **Connector credentials** (`@objectstack/spec` connector-entry credential refusals, the `@objectstack/service-automation` degraded reason of an instance whose credential is not set): Setup → Integrations & Developer → Connector Credentials, was Setup → Connector credentials.
-  - **File storage** (`@objectstack/service-storage`, the multi-replica local-storage refusal): Setup → Audit & Data → File Storage, was Setup → Settings → File Storage.
-  - **Auth settings page** (`@objectstack/plugin-auth`, the two boot warnings about the page's live status and declared defaults): Setup → Login & Security → Sign-in Methods, was Setup → Authentication.
-  - **Default currency** (`@objectstack/plugin-auth`, the new-organization currency lines): Setup → Company Settings → Language & Region, was Setup → Localization.
-  - **API key lifetime ceiling** (`@objectstack/core`, the `400` refusal of an `expires_at` past the policy's maximum): names Setup → Login & Security → Sign-in Methods → API keys, was "the Authentication API key policy". The sentence still reads "Maximum key lifetime is N days"; the code and status do not move.
-  - **Field help** (`@objectstack/platform-objects`, `sys_organization`, `sys_business_unit`, `sys_work_calendar`): the timezone help names Setup → Company Settings → Language & Region → Default timezone (was Settings → Localization), the organization name help names Setup → Company Settings → Branding (was Settings → Branding), and the retired multi-factor flag names Setup → Login & Security → Access policy (was Settings → Access policy). The ten translated object bundles carry the same paths in each language's own Setup labels, as do their API-key help texts.
-  - **Two-factor enrollment** (`@object-ui/i18n`, en, zh-Hans, zh-Hant): an administrator turns two-factor on under Setup → Login & Security → Sign-in Methods, was Setup → Authentication.
-  
-  Only text changes; no accepted value, code or status moves.
-- 1324973: fix(service-automation): a run of a flow saved into a package records the checksum its version history row is keyed by
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: anyone running a flow that is saved into a package (Studio, `PUT /meta/flow/:name` with a package, a package install).
-  
-  - **A waiting run of a package-bound flow now records its version's real checksum.** The run used to hash the flow body as the server serves it, which carries the package stamp (`_packageId`) the stored body does not. Its `flow_checksum` then named no version in the flow's history, so after a restart or a new save the run could not find the version it started on and resumed on the current one, or not at all.
-  - **The checksum drops only the read-time provenance stamps** (`_packageId`, `_packageVersion`, `_provenance`), the three the metadata save door never stores. A flow's lock (`_lock` and its family) is stored and stays part of the checksum. A flow with no package keeps exactly the checksum it had.
-  - Runs already parked with the old checksum are not migrated.
-- deeb51e: fix(automation): a pause the engine drops before storing it is released to the node that raised it
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Who sees it: approvers and submitters on flows that fan out an approval step beside a branch that also pauses (a sub-flow whose child waits on a timer, for example), and anyone whose pausing node arms something on entry.
-  
-  - **Before:** a run parks at one place only. When a branch's pause could not be carried (a second branch paused beside it, a pause before a later branch, a pause inside a loop or other region body, or a pause arriving after a sibling had already failed the run), the engine failed the run but never told the node whose pause it dropped. An approval step in that position left its request `pending`, in the approver's inbox, with a decision answering `409 RESUME_TARGET_LOST`, until the dead-run sweep's next pass; a `wait` step left its wake-up job armed.
-  - **Now:** each such pause is released to its node with the reason `failed`, through the same release a stored pause gets when the engine ends its run. The approval step closes its request at once (`recalled`, the timeline naming the failed run), and a `wait` step drops its wake-up job. A pause the run did store is still released once, when the run ends, and never a second time.
-  - With `@objectstack/plugin-approvals` this completes the change that closes a request when the engine fails or cancels its run: the case that changeset left to the dead-run sweep is now covered too.
-- Updated dependencies [1cbcf46]
-- Updated dependencies [38f702c]
-- Updated dependencies [a549983]
-- Updated dependencies [af457fe]
-- Updated dependencies [3af1b4b]
-- Updated dependencies [301a378]
-- Updated dependencies [c19307a]
-- Updated dependencies [f32b7d6]
-- Updated dependencies [c9ea363]
-- Updated dependencies [d07ece7]
-- Updated dependencies [5c00c57]
-- Updated dependencies [f00ab66]
-- Updated dependencies [eb947b6]
-- Updated dependencies [9674b7f]
-- Updated dependencies [bb2c500]
-- Updated dependencies [4fed008]
-- Updated dependencies [198301b]
-- Updated dependencies [5c2a41a]
-- Updated dependencies [79d7153]
-- Updated dependencies [061948f]
-- Updated dependencies [526d87e]
-- Updated dependencies [8f241d4]
-- Updated dependencies [d362eaa]
-- Updated dependencies [8b1560b]
-- Updated dependencies [4eef1f5]
-- Updated dependencies [3c0e8b4]
-- Updated dependencies [5f55f96]
-- Updated dependencies [3e83ef2]
-- Updated dependencies [42bf4c9]
-- Updated dependencies [c8bfac1]
-- Updated dependencies [89b6da3]
-- Updated dependencies [011532e]
-- Updated dependencies [01edf99]
-- Updated dependencies [259cc46]
-- Updated dependencies [ec3df88]
-- Updated dependencies [14de0ff]
-- Updated dependencies [6e07cd8]
-- Updated dependencies [458575c]
-- Updated dependencies [fcdb79d]
-- Updated dependencies [3adf532]
-- Updated dependencies [bf95e78]
-- Updated dependencies [8fdb82a]
-- Updated dependencies [8fdb82a]
-- Updated dependencies [8fdb82a]
-- Updated dependencies [69dd4b0]
-- Updated dependencies [69dd4b0]
-- Updated dependencies [f7c60e5]
-  - @objectstack/platform-objects@19.0.0-next.5
-  - @objectstack/spec@19.0.0-next.5
-  - @objectstack/metadata-protocol@19.0.0-next.5
-  - @objectstack/formula@19.0.0-next.5
-  - @objectstack/core@19.0.0-next.5
-  - @objectstack/plugin-auth@19.0.0-next.5
-  - @objectstack/metadata-core@19.0.0-next.5
-  - @objectstack/objectql@19.0.0-next.5
-  - @objectstack/types@19.0.0-next.5
-
-## 19.0.0-next.4
-
-### Minor Changes
-
-- dbf6d27: fix(automation)!: a triggered flow whose fan-out or earlier branch reaches a subflow or map whose child can suspend is not armed
-  
-  Clause-②: no (narrowing)
-  Metadata-protocol: narrowed
-  Skills-docs: none — no page under `skills/**` teaches the fan-out or sequential pause shapes or the region decline this sits beside (git grep `suspending_subflow_in_region`, `fans out`: 0 hits); `content/docs/automation/flows.mdx` names the new cause
-  
-  **BREAKING** for a flow author: FROM a trigger-declaring flow arming when, on its top-level graph or that of any flow its top-level calls reach (at any depth), a `subflow` or `map` node whose child flow can suspend (the child reaches an `approval`, `approval_revise`, `screen` or `wait` from its start, or calls a flow that does) sits beside another pausing branch of one fan-out, or on a conditioned or `isDefault` branch the engine takes before another out-edge of the same node, TO that flow registered and saved but NOT armed: `GET /api/v1/automation/_status` reads `bound: false` with the new `unboundCause` `suspending_subflow_on_branch` and a reason naming the branching node, the call, the child and where it suspends, and the engine logs one `warn`. The one-line fix: chain the call and the other pausing step onto one branch, or make the call's branch the last one its node takes, or republish the child without a node that suspends; the flow arms the moment the shape is gone.
-  
-  Why. A run parks at one place and resumes from it, never back at the node that branched, so such a run loses a branch. The engine already fails it at run time by name, but only after the child's request opened, which is then left pending. The engine holds the child flow, so the arming gate now asks the flow parse's own fan-out and sequential readings with a call whose child can suspend counted as a pausing node, and declines the flow before any run opens a request. The flow parse is unchanged: it still cannot see a call's child (another record), so the flow still registers.
-  
-  `@objectstack/spec`: `FLOW_UNBOUND_CAUSES` gains `suspending_subflow_on_branch` (a closed vocabulary: a consumer that switches over it exhaustively gains a case). `concurrentPauseRefusals` and `sequentialPauseRefusals` are now exported from `@objectstack/spec/automation`, and take a list of node types (what the flow parse hands) or a predicate over a node (`FlowPauseReading`); each refusal also carries `shape`, `nodeId`, `branches` and, for the sequential reading, `untaken`. The parse's verdicts and messages do not move.
-  
-  `@objectstack/service-automation`: the arming gate's new branch half sits after the region half (a call inside a region body keeps `suspending_subflow_in_region`) and is asked again whenever a flow its calls reach is registered, as the other halves are, so an armed flow is un-armed when a child it calls is registered or republished with a step that suspends. For a `decision` that declares conditions but no fallback edge, the reason names the fix that keeps the routing: mark one branch edge `isDefault: true`. The reading goes down the call chain (maintainer ruling 7360068553): a reusable child flow that holds the shape, with no trigger of its own, declines the triggered flow that calls it, and the reason names the child and the calls that lead to it. Measured before: such a parent armed, and a concurrent shape in the child answered `paused` and then failed the parent even with a `fault` edge on its call node. The region half stays one level deep (its failure is synchronous and routable). Met only by the run-time branch refusal: a run started without a trigger (this is the arming gate); the shape held in a flow reached only through calls inside region bodies (the branch reading follows top-level calls, and a region-body call whose child can suspend is itself declined at arming by the region half); and a pausing node type a plugin registers.
-  
-  `@object-ui/app-shell`, `@object-ui/i18n`: the flow run note has a plain-words line for the new unbound cause `suspending_subflow_on_branch` (English and Chinese): a subflow that calls a flow that can pause sits on a branch beside another pausing step, or before other branches of the same step, so the flow does not start until those steps are chained onto one branch or that branch is taken last.
-  
-  No conversion rewrites the shape (which rewrite the author meant is not recorded); the ADR-0087 semantic entry `flow-branch-suspending-subflow-not-armed` carries it to the upgrade guide.
-  
-  <!-- adr-0087: registered flow-branch-suspending-subflow-not-armed -->
-- c99c8a5: fix(automation)!: a flow already published or stored that carries a durable-pause shape loads with a warning instead of being refused; new saves still refuse it (#39282)
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: semantic
-  Skills-docs: none — `skills/` describes the two durable-pause rules as authoring refusals, which they still are on every save and publish; what changes is only how an already-published or stored body is read on load
-  
-  The two rules that refuse a durable pause where the run cannot continue as written — `flow-sequential-branch-durable-pause-refused` (#38875) and `flow-concurrent-branch-durable-pause-refused` (#38838) — now judge a body differently by where it comes from:
-  
-  - **A save or a publish** (create, re-save, Studio draft, MCP `save_metadata_draft`, `registerFlow` from a write door, `os validate`, `defineFlow`) still refuses it, `422 INVALID_METADATA`, anchored at the edge, exactly as before.
-  - **A load** of a body already published or stored — an installed package's artifact (through the objectql plugin, or the metadata plugin's artifact source that `createStandaloneStack`, `os serve` and the verify harness boot through, whether the flow sits in a package, in a single-package artifact's top-level `flows`, or inside the environment-artifact envelope), a marketplace install of a published version, a stored `sys_metadata` row the engine arms at boot or on sync — loads it. The flow is armed and runs, and the load logs a finding (`[artifact_at_rest_finding]` on the artifact read, `[flow_at_rest_finding]` on arming) naming the rule, the node and the edge. The engine's registration status serves the same finding as `atRestFindings` on the `registered` state. The run-time guard still fails a run that would really drop a branch; a run whose conditions are complementary parks and resumes as written. The concurrent guard's watch lives in process memory, which the warning says.
-  - **`os migrate meta --stored`** previews such a stored row as pending, with its other conversions, and lists the rule as a TODO naming the node and the edge (it previously reported the row failed and skipped its other conversions). `--apply` still goes through the save door, so that row's rewrite is refused until it is rewritten by hand.
-  - **Copying a package (`duplicatePackage`) and an `unmanaged` import** write through the save door and stay strict: a package carrying the shape (HotCRM 7.0.1 among them) cannot be duplicated or imported unmanaged until the flow is rewritten. Installing it, from the marketplace too, and booting it are loads and are unaffected.
-  
-  Before this change one such flow (HotCRM 7.0.1's `quote_generation`) made the whole artifact fail its all-or-nothing read, so a framework pin move dropped every package of the installed app.
-  
-  New in `@objectstack/spec/automation`: `parseAtRest`, `parseWithPosture`, `ParsePosture`, `AtRestFinding`, `describeAtRestFinding`, `AT_REST_TOLERATED_RULES` and the two rule-id constants. `FlowRegistration`'s `registered` arm gains the optional `atRestFindings`.
-  
-  **BREAKING** for TypeScript callers of `@objectstack/core`'s `resolveArtifactPackageEntries` and `resolveArtifactPackageOrder`: the read posture is now a required second argument. FROM `resolveArtifactPackageEntries(artifact)` TO `resolveArtifactPackageEntries(artifact, { posture: 'at-rest' })` on a load path (an artifact already built and published) or `{ posture: 'strict' }` on a build, publish or CLI check, which behaves as before. A returned entry carries `findings` only when the at-rest read loaded past a tolerated rule. `AutomationEngine.registerFlow` and `canonicalizeStoredFlow` take an optional `{ posture }` that defaults to strict, so existing callers are unchanged. No metadata changes and no stored metadata is refused.
-  
-  <!-- adr-0087: not-required (no-migration-prescription) no key, value or metadata type is removed or renamed: an exported function gains a required argument, and a stored body is accepted on load where it was refused, which no metadata rewrite migrates -->
-
-### Patch Changes
-
-- 6f82fd0: fix(approvals): "The approval ended here" survives a restart and a re-registration of the flow, and is never served for a body the run did not run
-  
-  Clause-②: yes (widening: AutomationEngine gains getRunFlowChecksum and getFlowBodyChecksum; RunRecord gains optional flowChecksum; the exported ApprovalResumeSurface drops the optional getFlowVersionHistory and gains optional getRunFlowChecksum and getFlowBodyChecksum)
-  Metadata-protocol: none
-  
-  A decided approval request's route says where the record's approval went next, and `flow_route.outcome.ended` says the approval ended. It is served only for a run that ran the flow body armed now. That used to be proven from this process's registration history (the newest registration, registered before the run started), so every restart and every re-registration of the flow, a package reload included, dropped the line from every earlier request of that flow. Two narrow cases served it for a body the run did not run: a rollback made before the run started and undone after it, and a replica that registered an edit before another replica started the run on the older body.
-  
-  The witness is now the body's content. A run's terminal `sys_automation_run` row carries `flow_checksum`, the content checksum of the body it ran (the identity the metadata history keys a stored flow's versions by), stamped on the run's context where it starts and carried through every pause and resume. The approvals plugin serves `ended` only when that checksum equals the checksum of the body armed now. A restart, another server, or the same content registered again keeps the answer; a body with other content never answers in the run's place.
-  
-  - `@objectstack/service-automation`: `AutomationEngine.getRunFlowChecksum(runId)` (a finished run's checksum, read as `getRun` reads it: memory, then terminal row; `undefined` for a run not finished) and `AutomationEngine.getFlowBodyChecksum(flow)`; `RunRecord.flowChecksum`. A run records none when it finished before this release, its body could not be hashed, it was parked before this release and its pause pinned none, it resumed on another body because the one it started on could no longer be found, or it failed after a resume and can still be restored (a strand: its row keeps the pause's pin in `flow_checksum` for the restore, as before, and that pin is never read back as the body the run ran).
-  - `@objectstack/plugin-approvals`: reads the two; no longer reads `getFlowVersionHistory` (dropped from the exported `ApprovalResumeSurface`). A later step is now a request of the run opened after this one was decided, not merely after it opened: a node that fans out to two approval steps opens two requests of one run side by side, and the sibling is no longer served as where the approval went.
-  - `@objectstack/spec`: the `ended` sentence on `ApprovalRequestRow.flow_route.outcome` says this.
-  
-  Upgrading: a run that finished before this release has no checksum on its row, so its decided requests do not say the approval ended (they already lost the line at the restart the upgrade makes). Runs that finish after it keep the line.
-- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
-  
-  feat(automation): every write of a run carries the root run of its tree (`flowRootRunId`, ADR-0162 D5)
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  Widened: a data write a run makes (`resolveRunDataContext`, the run identity of `@objectstack/service-automation`) carries `flowRootRunId`, the run id of the root of its run tree, beside `flowRunId`; the engine carries it onto the write's `HookContext.provenance` (`@objectstack/objectql`), the platform system api strips it with the other run marks, a sandboxed body and script see it among the declared provenance members (`@objectstack/runtime`), and it is one of the fields an entry point may not set on an `ExecutionContext` (`assembleExecutionContext`, `@objectstack/core`). The approvals plugin reads it to let every run of an approval through the hold. Absent on a write that is not a run's.
-- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
-  
-  feat(automation): a delegating step records the child runs it started (ADR-0162 Execution item 8)
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  Widened: `AutomationEngine` gains the public read `runStartedFor(context)` and an optional second argument to `getRun(runId, { strict })`; a node executor's result (`NodeExecutionResult`) gains the optional `childRunIds`, and the exported step type (`StepLogEntry`) gains the optional `childRunIds` and `childRunIdsTruncated`, which the engine writes onto the step's log entry (`ExecutionStepLogSchema`, in `@objectstack/spec`).
-  
-  - **`childRunIds` on a step.** A `subflow` step names the one run it started, on every exit: paused on its child, completed, failed or refused. A `map` step names the item runs that execution of the step started. Absent on a step that started none, and on a child that paused with no run id. `getRun` serves it with the rest of the step log, so a reader can walk a run's tree from its root; before this, a parent's link to its child lived only on the parent's pause (`correlation: 'subflow:<id>'`), and only while the parent was parked.
-  - **A step names at most 200 child runs.** A `map` can start up to 10,000 item runs. A step whose execution started more than 200 names the first 200 started and carries `childRunIdsTruncated: true`, so a reader never takes the list for all of them.
-  - **What the durable history keeps of the links.** A log of more than 200 steps is compacted for history: it keeps every top-level step and every failure while those number 200 or fewer, and otherwise the most recent 200 of them, so compaction can drop a step with its link. A terminal run's step log over the history row's 64 KB cap is stored without every step's `childRunIds`, each step that named child runs marked `childRunIdsTruncated: true`, before any step is dropped; only a log still over the cap without them is halved from its head, as before. A mark costs 28 bytes on each step it lands on, so a log that fits the cap without its links by less than its marks' bytes is halved where a log that never named a child run was not.
-  - **`runStartedFor(context)`.** A run that ends inside `execute` answers no `runId` (the contract sets it on a paused run only). The engine now answers the id of the run the last `execute` call started for that very context object, whatever it ended in. A run is named once it is past the gates that skip it and leaves a history row, or where it fails before its first node and is recorded as failed; `undefined` where no run started (the flow was missing, disabled, had no start node, or its start condition or the re-entry guard skipped it). Under `errorHandling.strategy: 'retry'` it is the last attempt that started a run. The `subflow` and `map` nodes read it for a child that ended inside the call.
-  - **`getRun(runId, { strict: true })`.** A store that fails is still logged and read as `null` by default. With `strict`, its failure is thrown instead, so a caller that decides on a missing run can tell a run with no row from a store that did not answer.
-  
-  Unchanged: what a run does, the `runId` the contract returns, every existing step field, and which steps a run's history row keeps, but for the marks' bytes above.
-- 8338d07: refactor(service-automation): `AutomationEngine` becomes a delegating facade over eight facet modules, unchanged
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Internal only: no behaviour changes and nothing is added to or removed from the package entry. The bodies of 145 `AutomationEngine` members move, byte for byte, into static methods of eight facet classes (dispatch, extensions, flow slots, registration, connector doors, enablement, run and resume); each member stays on the class with its signature (and, when public, its docblock) as a one-call stub, so the published declaration of `AutomationEngine`, an instance spy and a subclass override are what they were. The engine's state stays on the class, and a facet body reaches it through a host built once per engine.
-  
-  - `@objectstack/spec`: the `flow` and `connector` liveness ledgers cite the facet modules that now hold the bodies they name (`engine-run-facet.ts#retryExecution` and the three retry-backoff keys; `engine-extensions-facet.ts#getConnectorDescriptors`); no verdict changes.
-- f3f3265: refactor(service-automation): the automation engine's top-level declarations move out of `engine.ts` into eight leaf modules, unchanged
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Internal only: no behaviour changes and nothing is added to or removed from the package entry. The 99 declarations ahead of the `AutomationEngine` class (the node executor contract, the trigger and connector contracts, the run log, the run trigger, the signals, the resume and suspension shapes, the dispatch stores and the flow registration helpers) now live in `engine-*.ts` modules, each one byte for byte as it stood; `engine.ts` re-exports every name it exported before. The published declaration carries the same 156 declarations and the same export list; the built files differ only in the order the bundler lays them out.
-- 828b6ec: fix(automation): reading one run answers the run's final row over this process's stale "paused" entry
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  Reading one automation run (`getRun`, which backs the run-detail route and the approvals plugin's judgement of a run) answered from this process's in-memory run log first, and only looked at the run history store when that log had nothing. On a deployment with more than one process, a run that paused in this process and was then resumed and finished by another process kept reading `paused` here, although the store held its `completed` (or `failed`, `cancelled`) row. The approvals plugin reads a run that is `paused` with no pause left as stopped, so it could abandon an approval whose run had in fact finished.
-  
-  Now, when this process's entry for the run is not terminal, the read asks the store for the run's terminal row, and that row answers, on the default read and on the strict read (`getRun(runId, { strict: true })`) alike. Two cases keep this process's entry as the answer:
-  
-  - **The store holds no terminal row for the run.** The `paused` entry answers as before; the run's suspension row is not read for it.
-  - **The store also holds a live pause for the run.** That is a run put back after it ended: an operator's `restoreConsumedSuspension` re-parks a failed run and records it `paused`, leaving its `failed` row in place. The `paused` entry is the later word then, and the run still reads `paused`, as it did before this change.
-  
-  A run whose entry in this process is already terminal is answered with no store read. The added cost is one read of the run's terminal row for a run whose entry here is `paused`, plus one read of its live pause only when a terminal row is found; a run with no entry in this process already paid the first read.
-  
-  Where one of these added reads fails, the default read answers this process's entry and logs, at `warn`, that it did; the strict read throws the store's failure to its caller, as it already does for the store reads it made before. The strict read's contract (a store failure is the caller's answer, never "no such run") is otherwise unchanged.
-  
-  No action is needed.
-- 5704d13: fix(plugin-approvals): an approval's run is read by the steps it logged by its end, not a fan-out branch that went on after it
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  When a flow's node fans out to branches that run together and one branch fails, the automation engine does not stop the others: they go on appending steps to the run's log after the run has ended. The approvals plugin read the last top-level step of a terminal run as where it stopped, and any later step as the run going on past a step, so a step another branch completed after the run's end moved both readings: the reconciler placed a failed run at the other branch's node (and told a failure the flow never routed as one it went on from), and took a child run with no history row as passed. Both readings now use only the steps the run completed by its `completedAt`; a run that names no `completedAt`, and a step completed in the same millisecond, read as before.
-  
-  Also: the terminal history row serializes a log under its size cap once, not twice (`@objectstack/service-automation`); the source comment over the step log's `childRunIds` no longer says a reader reaches every run of its tree from the log alone, since the list is bounded and can be shed (`@objectstack/spec`, comment only, no schema change).
-- f037f1c: fix(automation): a branch whose subflow or map child parks, where the run cannot park, fails the run instead of silently dropping work
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A run parks at one place, and a resumed run continues from the step that parked, never back at the node whose out-edges led there. The flow schema already refuses the two shapes that lose work for the steps that always pause (`approval`, `approval_revise`, `screen`, `wait`): two of them on concurrent branches of one node, and a branch that pauses before the node's other out-edges. It cannot see a `subflow` or `map`, whose pause is decided by the child flow it names, so those shapes registered and ran, and lost work without an error:
-  
-  - **Concurrent.** A node fanning out to an `approval` and to a `subflow` whose child parks on its own approval opened both requests. Decided parent first, the parent completed and the work after the `subflow` never ran. Decided child first, the child's completion consumed the parent's approval pause, the parent completed, and the parent's own request stayed `pending` with a decision answering `RESUME_TARGET_LOST`.
-  - **Sequential.** A node whose earlier true conditioned edge led into such a `subflow`, beside a later true conditioned edge to another step: the child's request opened and was decided, the run completed, and the later step never ran.
-  
-  The engine now fails such a run with a named error on the pauses that actually happen, a child flow's pause included whatever step raises it, and cancels every child run a refused `subflow` / `map` started, so nothing is left parked:
-  
-  - `durable pause on concurrent branches: node '<node>' runs its unconditional out-edges together, and more than one of those branches suspended — …`, naming each step that paused and the child flow it called;
-  - `durable pause before a later branch: node '<node>' took edge '<edge>', and node '<step>' (sub-flow '<child>') suspended on that branch while the same traversal still had to take edge '<edge>' …`, naming the edges left untaken.
-  
-  Each message ends with the fix: chain the pausing steps onto one branch, make the branch that pauses the last one the node takes, or republish the child flow without a step that pauses. The error is a guard refusal, so a `fault` edge does not route it. It is the failed run's `error`; no failure step is logged for it (it is raised by the traversal, not by a node), so the run's step log ends where its branches stopped. Inside a `loop`, `parallel` or `try_catch` body the region error is raised instead, as for any pause there.
-  
-  When it fires. A fan-out still answers at its first rejection, as it always has: when that is a pause, the run parks and the pause is stored at once, with the step log ending at the node it parked on; nothing waits on the other branches, so a branch that never settles holds nothing up. At the first branch that pauses too afterwards, or ends in this error or the region error, the run that had answered `paused` is failed, provided it still waits at the pause it answered with: that pause is withdrawn the way a resume claims it (the same node and correlation, inside the same in-process gate a resume takes), its record turns `failed` with the error (said once at `error` in the log), a parent flow waiting on it as a `subflow` fails with it, even when the parent's own pause is still being stored, and the child runs are cancelled. A run a decision has moved on by then, finished or parked again at another step, is left as it is, its new pause and that pause's child run untouched; the lost branch is logged at `error` and its child run cancelled. A decision that arrives while the engine is reading where the run waits is held until that read is done rather than refused, and goes on when the run has moved on. When the store cannot be read or claimed at that moment the run is not failed, and the `error` line says so and how to cancel it. When the two arrive before the node has answered, the run fails at once and nothing is stored. When a fan-out's first rejection is a failure, the run fails as before, and a branch that pauses after it has its child run cancelled. The after-the-answer check lives in the engine's process memory: an engine restarted between storing the pause and the late branch settling keeps the old behaviour, the run parked and the late branch's work lost without a word.
-  
-  What still runs as before: a fan-out whose one pausing branch sits beside branches that do not pause; a branch that pauses with nothing left for the node to take after it; a later conditioned edge whose condition does not hold when the earlier branch pauses; a sibling that fails (with any other error) after another branch paused, which is dropped as before.
-  
-  Not changed: what an author can write, and every door a flow passes before it runs (`objectstack validate`, the metadata save and publish, `registerFlow`, trigger arming). A request an `approval` opened before the run was refused stays `pending`; deciding it answers `409 RESUME_TARGET_LOST`; the approvals' sweep of requests whose run has ended releases it where the deployment schedules that sweep, and an administrator can recall it sooner.
-- 57657df: fix(plugin-approvals): a refused fan-out run and a run held in memory are read by the steps logged by the run's end
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  When a flow's node fans out to branches that run together, the automation engine does not stop the other branches when one branch pauses, fails or reaches an `end` that refuses. They go on adding steps to the run's log. The previous fix read a failed run by the steps it completed by its `completedAt`. Two readings still counted the later steps:
-  
-  - **A run held in memory** (`suspendedRunStore: 'memory'`, no data engine, or a pause whose durable save failed). The held suspension was the live step log. A run cancelled or failed where it waited therefore ended with the other branch's steps, and the reconciler placed it at the other branch's node. The engine now copies the step log at the pause, as a durable store already does when it saves the run, and each read gets its own copy (`@objectstack/service-automation`).
-  - **A run that reached an `end`** (`completed` or `refused`). A refusing `end` stops the run the way a failure does, and every successful step counted as passed, including a step another branch completed after the refusal. Such a step is no longer passed, so a child run it names with no history row reads as undetermined.
-  
-  A run with no `completedAt`, and a step completed in the same millisecond as the run, read as before. The readers' source comments now state that both instants come from one clock, and that the run is written from its suspension as it was at the pause.
-- 6810b2c: Three more author-facing sentences name the authoring surface App Studio, as their `@objectstack/spec` twins already do
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  The `view-container-shape` finding's hint and its `os explain` text now say the metadata door is "App Studio / `PUT /api/v1/meta/view`", matching the `viewItems` refusal in `@objectstack/spec`. The `/api/v1/meta` save refusals for `?surface=` now say "a person editing in App Studio" and "a save that is not made in App Studio". The notify node's Template help now says email templates can be "authored in App Studio". Only display text changes: the `?surface=studio` value, the `/studio` address and every identifier stay as they were.
-- Updated dependencies [c7478b3]
-- Updated dependencies [be2df75]
-- Updated dependencies [3c617a2]
-- Updated dependencies [f42afe7]
-- Updated dependencies [1de73c0]
-- Updated dependencies [6f82fd0]
-- Updated dependencies [7d6742a]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [440574f]
-- Updated dependencies [7b68db9]
-- Updated dependencies [9da8804]
-- Updated dependencies [babd67f]
-- Updated dependencies [e542b7b]
-- Updated dependencies [170f9f8]
-- Updated dependencies [ca26605]
-- Updated dependencies [fbee4b7]
-- Updated dependencies [f13adae]
-- Updated dependencies [8338d07]
-- Updated dependencies [58695bb]
-- Updated dependencies [5704d13]
-- Updated dependencies [3872243]
-- Updated dependencies [d7d4605]
-- Updated dependencies [670bc89]
-- Updated dependencies [d9b72aa]
-- Updated dependencies [44d0f88]
-- Updated dependencies [d38006b]
-- Updated dependencies [1095535]
-- Updated dependencies [dbf6d27]
-- Updated dependencies [491ea82]
-- Updated dependencies [7f72b49]
-- Updated dependencies [a294369]
-- Updated dependencies [0c6f679]
-- Updated dependencies [4374517]
-- Updated dependencies [fb32a1c]
-- Updated dependencies [84d209d]
-- Updated dependencies [fc7534a]
-- Updated dependencies [77d1564]
-- Updated dependencies [7814822]
-- Updated dependencies [f28c39f]
-- Updated dependencies [7341b89]
-- Updated dependencies [1fe9c62]
-- Updated dependencies [f927afa]
-- Updated dependencies [93e0354]
-- Updated dependencies [3dfffef]
-- Updated dependencies [cef9a80]
-- Updated dependencies [f7c791f]
-- Updated dependencies [afc64fc]
-- Updated dependencies [eb8895f]
-- Updated dependencies [3497d8e]
-- Updated dependencies [9a13387]
-- Updated dependencies [1e87dc1]
-- Updated dependencies [0c45d66]
-- Updated dependencies [b706ec6]
-- Updated dependencies [b706ec6]
-- Updated dependencies [1f95c61]
-- Updated dependencies [360820b]
-- Updated dependencies [1536c07]
-- Updated dependencies [08255e0]
-- Updated dependencies [93a189f]
-- Updated dependencies [69061e8]
-- Updated dependencies [1a66d75]
-- Updated dependencies [2b06762]
-- Updated dependencies [724b369]
-- Updated dependencies [8c023b2]
-- Updated dependencies [cf90b4b]
-- Updated dependencies [c99c8a5]
-- Updated dependencies [ad4984f]
-- Updated dependencies [a5e49ac]
-- Updated dependencies [398a798]
-- Updated dependencies [dbf103d]
-- Updated dependencies [dabe860]
-- Updated dependencies [5a0bb8d]
-- Updated dependencies [05e645b]
-- Updated dependencies [da4efea]
-  - @objectstack/spec@19.0.0-next.4
-  - @objectstack/formula@19.0.0-next.4
-  - @objectstack/metadata-core@19.0.0-next.4
-  - @objectstack/metadata-protocol@19.0.0-next.4
-  - @objectstack/plugin-auth@19.0.0-next.4
-  - @objectstack/core@19.0.0-next.4
-  - @objectstack/objectql@19.0.0-next.4
-  - @objectstack/platform-objects@19.0.0-next.4
-  - @objectstack/types@19.0.0-next.4
-
-## 19.0.0-next.3
-
-### Minor Changes
-
-- 5d8d69d: fix(service-automation)!: automation variable keys cannot use reserved object segments, and one run's writes never change a flow's defaults
-  
-  Clause-②: no (narrowing)
-  Metadata-protocol: narrowed
-  
-  <!-- adr-0087: registered flow-variable-key-reserved-segment-refused, flow-dotted-write-read-by-run-expressions-only -->
-  
-  - **BREAKING: a flow variable key may not use `__proto__`, `constructor` or `prototype` as its name or as any dot-separated part of it.** Registration (and `os migrate meta --stored`, which previews it) judges every key a flow names, in every graph it holds: each node's `id` (it heads every key the node's output is stored under), each declared variable's `name`, each `assignment` node's targets in every shape, each node's `outputVariable`, `iteratorVariable`, `indexVariable`, `errorVariable` and `idVariable`, and each `screen` field's `name`. A name is judged with surrounding whitespace trimmed.
-    - FROM: a flow naming such a key registered.
-    - TO: the flow is refused at registration, and the refusal names every such key and where it sits. A name that only contains one of the three words (`constructor_name`, `prototype_count`) is unaffected.
-    - The fix: rename the key, for example `constructor` to `constructor_name`, and save the flow again.
-  - **BREAKING: a resume signal may not carry such a key.** Each key of a caller's `output` and `inputs` is judged, a signal handed on to a paused subflow child included; the engine's own continuations (a `map` item handing back, a subflow child finishing) are not, so a run paused before this release still completes.
-    - FROM: such a key in `output` was accepted; in `inputs` on a screen with declared fields it answered 400 under `INVALID_SCREEN_INPUT`.
-    - TO: the resume answers `INVALID_SIGNAL` before anything reads the submitted values; nothing is applied, and the run stays paused for a valid submission.
-    - The fix: send the screen's declared field names, and `output` keys without those segments.
-  - **BREAKING: one run's writes never change a flow's defaults, another run's values, or the record the run was handed.** Each run binds its own copy of a declared variable's object or list default, and of the trigger record (`record` and `$record`). A dotted write whose head names a value the run holds (`cfg.mode` over a declared `cfg`, `record.x` over the trigger record) is read back by the run's expressions (conditions and CEL values); the value itself keeps what it was, and a text hole (`{{ cfg.mode }}`) and `$record` read the value. With no durable suspended-run store, a resumed run works on its own copy of its variables, as a stored run does.
-    - FROM: a text hole and `$record` read a dotted write.
-    - TO: only the run's expressions read the write; a text hole and `$record` read the value.
-    - The fix: to show or keep a value a run computed, assign it to a variable of its own (`assignments: { mode_now: { dialect: 'cel', source: 'cfg.mode' } }`) and read that variable in the text hole or the later step.
-
-### Patch Changes
-
-- 4d5cfa9: fix(automation): status rows of a flow name two packages hold carry their package, so the toggle answers the switched flow's stored state
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  `FlowRuntimeState` (`@objectstack/spec/contracts`) gains an optional `packageId`: the package of the engine slot the row reads (ADR-0150 D4, one slot per package and name), absent for a flow no package holds. `getFlowRuntimeStates()`, and so `GET /automation/_status`, now stamps it on every row of a package-held flow, so the two rows of a name two packages hold are told apart by `(packageId, name)`.
-  
-  `POST /automation/NAME/toggle` (and its namespaced address) on such a name now answers the stored state of the slot it switched, read back from that slot's own row. It used to echo the request whenever the name had two rows, so a flow republished `obsolete` while the switch awaited its durable write was answered `enabled: true` though it does not run. The request is still echoed by a service that does not implement `getFlowRuntimeStates`, by one whose reading holds no row of the switched flow, or, on a door serving no package's slot, when two or more rows carry the name; the composed runtime never reaches that last case, because the bare `toggleFlow` refuses a name two packages hold.
-  
-  A reader that means one package's flow of a shared name picks its row by both `packageId` and `name`; a row picked by `name` alone may be the other holder's.
-- Updated dependencies [b503291]
-- Updated dependencies [f38a3ca]
-- Updated dependencies [1d19acf]
-- Updated dependencies [22e1089]
-- Updated dependencies [e606bab]
-- Updated dependencies [9670e99]
-- Updated dependencies [8455490]
-- Updated dependencies [c2a3e61]
-- Updated dependencies [4d5cfa9]
-- Updated dependencies [d33183a]
-- Updated dependencies [d578952]
-- Updated dependencies [2568c7c]
-- Updated dependencies [74a15cb]
-- Updated dependencies [81f2ff8]
-- Updated dependencies [6ee2a63]
-- Updated dependencies [bd5407e]
-- Updated dependencies [ad3d04f]
-- Updated dependencies [751e839]
-- Updated dependencies [c06dac7]
-- Updated dependencies [58b513a]
-- Updated dependencies [acf3b33]
-- Updated dependencies [4997cae]
-- Updated dependencies [7e1b2b9]
-- Updated dependencies [a56e1da]
-- Updated dependencies [1f1cd21]
-- Updated dependencies [10321fa]
-- Updated dependencies [fce6f78]
-- Updated dependencies [c4472c8]
-- Updated dependencies [fc74cfb]
-- Updated dependencies [1d959b0]
-- Updated dependencies [fe0473d]
-- Updated dependencies [3550665]
-- Updated dependencies [148c6eb]
-- Updated dependencies [0a71cde]
-- Updated dependencies [c279520]
-- Updated dependencies [c279520]
-- Updated dependencies [c279520]
-- Updated dependencies [038ccf5]
-- Updated dependencies [191235b]
-- Updated dependencies [33a0d4f]
-- Updated dependencies [ee2ffca]
-- Updated dependencies [e2a0e90]
-- Updated dependencies [fd9ac00]
-- Updated dependencies [5df10ec]
-- Updated dependencies [d2caaec]
-- Updated dependencies [319b06f]
-- Updated dependencies [7870900]
-- Updated dependencies [98099ea]
-- Updated dependencies [3ffa92d]
-- Updated dependencies [2db5c6c]
-- Updated dependencies [9609c13]
-- Updated dependencies [cd10d6a]
-- Updated dependencies [da08375]
-- Updated dependencies [86ce7a3]
-- Updated dependencies [49c09ed]
-- Updated dependencies [fea0712]
-- Updated dependencies [9cbb41b]
-- Updated dependencies [809c270]
-- Updated dependencies [08a1a89]
-- Updated dependencies [8db60b1]
-- Updated dependencies [f9c6f92]
-- Updated dependencies [d59478f]
-- Updated dependencies [a7f7f3f]
-- Updated dependencies [34daac1]
-- Updated dependencies [03f39cc]
-- Updated dependencies [898b056]
-- Updated dependencies [e81a44f]
-- Updated dependencies [d085e6c]
-- Updated dependencies [bd46e3d]
-- Updated dependencies [7d6692e]
-- Updated dependencies [216524a]
-- Updated dependencies [c665d05]
-- Updated dependencies [d95948d]
-- Updated dependencies [d994002]
-- Updated dependencies [7971d24]
-- Updated dependencies [61cde6d]
-- Updated dependencies [ba2d960]
-- Updated dependencies [945334e]
-- Updated dependencies [4fd11b9]
-- Updated dependencies [6c5a317]
-- Updated dependencies [b29b77a]
-- Updated dependencies [f5f77c8]
-- Updated dependencies [f4d02e6]
-- Updated dependencies [f19ee34]
-- Updated dependencies [f7252bc]
-- Updated dependencies [91fc398]
-- Updated dependencies [c1fb1fe]
-- Updated dependencies [a5fe764]
-- Updated dependencies [d042837]
-- Updated dependencies [f459c86]
-- Updated dependencies [c35318c]
-- Updated dependencies [1dccbb1]
-- Updated dependencies [62eecbc]
-- Updated dependencies [b993a58]
-- Updated dependencies [a5e71ae]
-- Updated dependencies [5bb397d]
-- Updated dependencies [4895661]
-- Updated dependencies [0d68ce2]
-- Updated dependencies [2d6102c]
-- Updated dependencies [4b57756]
-- Updated dependencies [8426fa0]
-- Updated dependencies [0346b57]
-- Updated dependencies [e6b424b]
-- Updated dependencies [2f8383f]
-- Updated dependencies [94b3463]
-- Updated dependencies [d316627]
-- Updated dependencies [f576dee]
-- Updated dependencies [643519b]
-- Updated dependencies [59faf74]
-- Updated dependencies [c8b1dbb]
-- Updated dependencies [f950e92]
-- Updated dependencies [fc198b2]
-- Updated dependencies [5ca4e9e]
-- Updated dependencies [2d8b7fa]
-- Updated dependencies [f8dcd3e]
-- Updated dependencies [5d8d69d]
-- Updated dependencies [fd06b7a]
-- Updated dependencies [53a5506]
-  - @objectstack/spec@19.0.0-next.3
-  - @objectstack/objectql@19.0.0-next.3
-  - @objectstack/metadata-protocol@19.0.0-next.3
-  - @objectstack/formula@19.0.0-next.3
-  - @objectstack/platform-objects@19.0.0-next.3
-  - @objectstack/metadata-core@19.0.0-next.3
-  - @objectstack/core@19.0.0-next.3
-  - @objectstack/types@19.0.0-next.3
-  - @objectstack/plugin-auth@19.0.0-next.3
-
-## 19.0.0-next.2
-
-### Patch Changes
-
-- Updated dependencies [34f7078]
-- Updated dependencies [0b539b6]
-- Updated dependencies [ab04434]
-- Updated dependencies [abf1eeb]
-- Updated dependencies [c23e556]
-- Updated dependencies [b4c99b8]
-- Updated dependencies [27ee984]
-- Updated dependencies [dbe0716]
-- Updated dependencies [3c53b85]
-- Updated dependencies [0b87f12]
-- Updated dependencies [b316afa]
-- Updated dependencies [8b47659]
-- Updated dependencies [a145e24]
-- Updated dependencies [6e2a8f2]
-- Updated dependencies [0c190a8]
-  - @objectstack/spec@19.0.0-next.2
-  - @objectstack/platform-objects@19.0.0-next.2
-  - @objectstack/core@19.0.0-next.2
-  - @objectstack/metadata-protocol@19.0.0-next.2
-  - @objectstack/plugin-auth@19.0.0-next.2
-  - @objectstack/formula@19.0.0-next.2
-  - @objectstack/metadata-core@19.0.0-next.2
-  - @objectstack/objectql@19.0.0-next.2
-  - @objectstack/types@19.0.0-next.2
-
-## 19.0.0-next.1
-
-### Patch Changes
-
-- eb683b8: feat(security)!: View All and Modify All stop opening fields; `viewAllFields` is the one "every field" bit
-  
-  **BREAKING** (19.0.0): View All (`viewAllRecords`) and Modify All (`modifyAllRecords`) widen records only. They no longer cast a field vote, so a field that a permission set hides (`readable: false`) or locks (`editable: false`) stays hidden or locked for their holders. Reading every field of an object is `viewAllFields: true` on that object's entry; it votes read, never edit.
-  
-  Clause-②: yes (narrowing)
-  Metadata-protocol: semantic
-  
-  <!-- adr-0087: registered permission-view-all-fields-beside-record-bypass -->
-  
-  FROM → TO:
-  
-  - `objects.<name>: { viewAllRecords: true }` read every field of the object another set hides → it reads none of them. TO keep that read: `{ viewAllRecords: true, viewAllFields: true }`.
-  - `objects.<name>: { modifyAllRecords: true }` read and edited every field, the set's own rows included → it reads and edits only what the field rows allow. TO keep the read: `{ modifyAllRecords: true, viewAllFields: true }`, except a field the set's own `readable: false` row hides: that row now hides the field from the set's holders even with the bit, so delete it where they should still read the field. The edit is not restored by any bit, for a field another set locks or a field the set's own field row names without `editable: true` (an omitted `editable` is `false`): grant it with an explicit `editable: true` row in the set that should edit it.
-  - The same holds on a `'*'` entry.
-  
-  **Check your permission sets in one step.** A permission set is affected when one of its `objects` entries, the `'*'` entry included, has `viewAllRecords: true` or `modifyAllRecords: true` and does not have `viewAllFields: true`. For each such entry, add `viewAllFields: true` to it if the set should still read every field of that object. Beside View All that is all the read needs: with the bit, the set reads what View All read before. Beside Modify All it is not: the set's own `readable: false` rows now bind (before, Modify All overrode them), so a field such a row hides stays hidden from the set's holders until you delete the row. For the edit, Modify All no longer grants one: where its holders must still edit a field another set locks, or a field the set's own field row names without `editable: true`, add an explicit `editable: true` row in the set that should edit it.
-  
-  - Sets in your source: `os migrate meta --from 18 --write` adds `viewAllFields: true` beside every such bit (ADR-0087 conversion `permission-view-all-fields-beside-record-bypass`).
-  - Sets saved in a running deployment (Studio-saved, stored in `sys_metadata`): they are **not** rewritten on upgrade, and from 19 they are read with the new meaning. Studio's permission matrix has no control for `viewAllFields` today (it keeps the key when it saves a set that already carries it), so add it to the set's entry through the metadata API. To find them, run `os migrate meta --stored`: it lists each affected entry of a stored set under `viewAllFieldsReview` (read-only), and you fix each listed entry by adding `viewAllFields: true` to it through the metadata API.
-  
-  The protocol-19 upgrade guide carries the same check as the semantic entry `permission-view-all-modify-all-cast-no-field-vote`.
-  
-  The error direction is safe: an unconverted set sees **fewer** fields after the upgrade, never more. No field that was hidden opens. A set whose object has no field row in any set changes nothing at all, because a field no set names already follows the object grant.
-  
-  Also in this change:
-  
-  - The built-in admin sets (`admin_full_access`, `organization_admin`) already carry `viewAllFields: true` on their `'*'` entry, so they still read every field. They no longer edit a field that another set they hold locks.
-  - Explain no longer reports a row-conditioned field lock as "superseded by the Modify All Data field vote": the lock binds per row for every caller.
-  - `@objectstack/lint`: the warning `security-superuser-field-mask-inert` is retired, since a set's own field rows now bind beside its own View All or Modify All. `security-cross-set-field-reopen` now reports only a field one set hides that another set's `viewAllFields` re-opens. `security-controlled-by-parent-master-reference-hidden` and the roll-up source-visibility rules now judge a mask beside Modify All like any other mask.
-  - `@objectstack/spec` and `@objectstack/metadata-core`: the conversion is a default flip, retired from the load path from day one. Only `os migrate meta --from 18` replays it: the authoring funnel skips it (it is retired from the load path), and the artifact-ingestion door (`DEFAULT_FLIPS_NOT_REPLAYED_HERE`) and every stored-row read (`applyConversionsToStoredItem`, `os migrate meta --stored` included) refuse it by id, so an artifact or stored set is read with the 19 meaning and never handed a field read its author did not write.
-  - `@objectstack/core`: `superuserFieldVote` is replaced by `viewAllFieldsReadVote(sets, object, field)`, which answers whether a set's `viewAllFields` reads the field. `holdsSuperuserBypass` is unchanged and answers the record bypass only.
-  - `@objectstack/scenarios`: the persona-grant scoring no longer treats Modify All as overriding a field lock.
-  - `@objectstack/cli` and `@objectstack/service-automation`: test comments only, restated for the 19 meaning.
-- 712df42: fix(automation): a screen flow refuses a required field holding only spaces at the field, and an engine screen refusal reaches the user in their language, at the field it names
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  A required text field on a flow screen that held only spaces passed the screen dialog's check. The server trims, so it refused the submission, and the dialog showed the server's sentence as it was: English in every language, listing the screen's API field names (`Invalid screen input: Screen field "resolution" is required — declared fields: 'resolution', 'resolved_by_article'`).
-  
-  Now the dialog counts a value of only spaces as no answer, as the server does, and refuses it under the field with the same message an empty field gets, in the user's language. Nothing is sent.
-  
-  When the server still refuses a screen's values, `400 INVALID_SCREEN_INPUT` now carries its findings in `error.details.fields`: one `{ field, code, message }` entry per violated field, with an ADR-0114 field code, the same entries a `VALIDATION_FAILED` carries. `AutomationResult` gains the optional `fields` the engine fills them from, mirrored on `TriggerFlowResponseSchema`. `error.message` is unchanged. The Console's flow runner marks each field it names, by its label and in the user's language, moves focus to the first, and its banner reads "Some values on this step weren't accepted. Check them and try again." instead of the server's sentence, also against a server that sends no findings. Nothing to migrate: a client that reads only `error.code` and `error.message` sees what it saw before.
-- 8071f35: fix(automation): a record-change flow's run history and its notification deliveries land again when the triggering write runs in a unit of work
-  
-  Clause-②: yes (widening) — `ObjectQL` is exported from the `@objectstack/objectql` entry, and it gains two public methods, `runOutsideOpenUnits(body)` and `runAfterOpenUnitsCommit(body)`; `@objectstack/core` gains the root export `wakeAfterOpenUnitsCommit(engine, wake)`; the `@objectstack/service-automation` interface `SuspendedRunStoreEngine` gains the matching optional member `runOutsideOpenUnits`, so an engine that does not supply it still satisfies the interface. No existing signature or accepted input narrows. `DispatchLoop`'s change is to the async context its ticks run in, and the dispatchers' change is to when a wake is sent, not to any API. The level stays `patch` because nothing a metadata author can write changes (`Metadata-protocol: none`).
-  Metadata-protocol: none
-  
-  On 19.0.0-next.0 a record-change flow fired by a write whose object carries a metadata `before*` hook, or a blocking `after*` hook that can abort, finished inside the unit of work the write door opens for that write. Two pieces of work the run starts and does not await then ran on that unit's transaction after it had committed, and the database answered "Transaction query already complete":
-  
-  - the run's terminal history row (`sys_automation_run`) never landed, so the run was missing from the Runs surfaces and from every read of its history, with an `error` line naming the persist;
-  - a `notify` node's outbox wake started the notification dispatcher's tick in the same unit, so the tick's delivery updates failed, and with them the audit rows (`sys_activity`) those updates write.
-  
-  Both now run outside the unit:
-  
-  - `ObjectQL.runOutsideOpenUnits(body)` is new: it runs work its caller starts and does not await outside every unit of work open at the call, the same exit an `async: true` hook's run takes. Its calls run on their own connection, and a rollback of the unit open at the call does not undo them.
-  - The durable run-history store writes a finished run's row through it.
-  - `DispatchLoop` (the notification, HTTP-delivery, database-queue and audit-seal loops) runs every tick in the async context it was constructed in, never in the context of the caller of `start()`, `wake()` or `wakeAt()`.
-  - A wake for a row the open unit just wrote is sent at that unit's commit, and not at all when it rolls back: `ObjectQL.runAfterOpenUnitsCommit(body)` is new, and the notification and HTTP outboxes' wake and the database queue's `publish` and `replay` wake go through it (`wakeAfterOpenUnitsCommit` in `@objectstack/core`). A tick woken inside the unit runs outside it, and on a pooled driver (Postgres, MySQL) it could not see the row yet, so the row would have waited for a later, backed-off tick. A unit opened by `ScopedContext`'s `beginTransaction` trio holds the wake back while an engine call carrying its handle runs; a wake made outside such a call, by code that holds the trio handle only explicitly, goes at once, and on a pooled driver waits one backed-off tick.
-  - A loop's home is the context it is constructed in, so a loop is constructed at boot; `DbQueueAdapter`'s first `subscribe()` under `autoStart` starts it too and belongs at boot.
-  
-  What a reader sees change: a run's history row is written beside the run, not inside the triggering write's unit, so it is not rolled back with that write, and it can land a moment after the write has returned. Read it the way you read any history row written by a run that is not awaited: wait for it to land rather than reading it once straight after the write.
-- f19ae3a: feat(automation): every run of a tree is handed its root run and the run that carries its record, and each approval request records both in columns of its own
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: none
-  
-  ADR-0162 Execution item 7, "The root run". A `subflow` body or a `map` item knew only its immediate parent (`$parentRunId`), so nothing could tell which runs, and which requests, belong to one whole approval.
-  
-  - **`@objectstack/service-automation`.** The engine stamps every run's context with its root run, `$rootRun`: `{ runId, flowName, object, startedAt }`, the run the tree was started on, its flow's key, the object it was started on (its context's `object`, with or without a record; `null` when it names none, never a `map` item's own object) and when it started. A run with no parent is its own root, also on each retry attempt; a child carries its parent's over, at any depth, and the stamp rides every suspension. Beside it, `$recordRun`: `{ runId, object, recordId }`, the highest run from this one up over which the record does not change, which is the root run or a `map` item run whose item is a record (a `subflow` child, and an item that is not a record, inherit their parent's). New: `AutomationEngine.rootRunOf(context)` and `recordRunOf(context)`, which answer them, and the `RootRun` and `RecordRun` types. A run parked before this release carries neither and gets both when it is resumed, derived in one walk of its links to its parents, before the suspension is consumed: a parent the store cannot read refuses that resume with `STORE_UNAVAILABLE` (nothing consumed, retry verbatim), and a parent that is no longer parked stamps the run `null` on both, said once at `warn`, while the run goes on; a child such a run starts inherits the `null`, and a `null` stamp is not walked again.
-  - **`@objectstack/plugin-approvals`.** The approval node hands both to `openNodeRequest` (new optional `rootRun` and `recordRun` inputs, types `ApprovalRootRun` and `ApprovalRecordRun`), and each request records `root_run_id`, `root_run_started_at` and `record_run_id` as it opens, three new read-only columns on `sys_approval_request` (in its free-text search set beside `flow_run_id`) with indexes on `(root_run_id, object_name, record_id)` and `(record_run_id)`. A run the engine could not place (the derivation above could not read its tree whole), and any run on an automation service without `rootRunOf`, opens its approval step as before, with the three columns empty. `ApprovalRootRun` and `ApprovalRecordRun` are exported from the plugin's index.
-  
-  Nothing to migrate. The columns are added by schema sync; requests opened before this release keep them empty.
-- Updated dependencies [0296d97]
-- Updated dependencies [bb76b8c]
-- Updated dependencies [d9bc148]
-- Updated dependencies [c42a045]
-- Updated dependencies [58570d8]
-- Updated dependencies [81c68b3]
-- Updated dependencies [eb683b8]
-- Updated dependencies [561fe12]
-- Updated dependencies [0196476]
-- Updated dependencies [f722411]
-- Updated dependencies [c3a4a30]
-- Updated dependencies [b1c41e5]
-- Updated dependencies [ea1b70a]
-- Updated dependencies [dedc16c]
-- Updated dependencies [adb65d1]
-- Updated dependencies [adb65d1]
-- Updated dependencies [87af66e]
-- Updated dependencies [ddd5941]
-- Updated dependencies [d58bf7a]
-- Updated dependencies [bebc2cf]
-- Updated dependencies [031a19d]
-- Updated dependencies [c3da753]
-- Updated dependencies [9a65a48]
-- Updated dependencies [9b99640]
-- Updated dependencies [712df42]
-- Updated dependencies [579b857]
-- Updated dependencies [68aa1be]
-- Updated dependencies [d92684a]
-- Updated dependencies [50b4bf8]
-- Updated dependencies [6b7b305]
-- Updated dependencies [6679160]
-- Updated dependencies [91875c7]
-- Updated dependencies [520cf3f]
-- Updated dependencies [1bc265f]
-- Updated dependencies [39fafc0]
-- Updated dependencies [b1490f2]
-- Updated dependencies [92b4167]
-- Updated dependencies [44ccf94]
-- Updated dependencies [1dbf19a]
-- Updated dependencies [14badad]
-- Updated dependencies [f4d6bc5]
-- Updated dependencies [3e87d7b]
-- Updated dependencies [8071f35]
-- Updated dependencies [f07d63a]
-- Updated dependencies [709a087]
-- Updated dependencies [54dc93a]
-- Updated dependencies [56c9cae]
-- Updated dependencies [c826e8a]
-- Updated dependencies [8fbae19]
-- Updated dependencies [e69fa46]
-- Updated dependencies [b620c4b]
-- Updated dependencies [f7f9345]
-- Updated dependencies [babd660]
-  - @objectstack/objectql@19.0.0-next.1
-  - @objectstack/spec@19.0.0-next.1
-  - @objectstack/platform-objects@19.0.0-next.1
-  - @objectstack/core@19.0.0-next.1
-  - @objectstack/metadata-core@19.0.0-next.1
-  - @objectstack/formula@19.0.0-next.1
-  - @objectstack/metadata-protocol@19.0.0-next.1
-  - @objectstack/types@19.0.0-next.1
-  - @objectstack/plugin-auth@19.0.0-next.1
-
-## 19.0.0-next.0
+## 19.0.0
 
 ### Minor Changes
 
@@ -985,6 +27,21 @@
   - A connector pull whose target definition cannot be read now says whether the object is not registered or the metadata read failed.
   - A connector pull keeps the job run id and trigger only when the run record can hold them: a trigger other than `schedule` or `manual`, or a run id longer than 255 characters, is left out instead of failing the run record's open.
   - `JobHandlerContext` (`@objectstack/runtime`) declares `trigger` and `runId`: the handler run form spreads the job service's context into the handler's, so every `handler` job already receives `trigger`, and `runId` under the database job adapter. The jobs guide lists both.
+- 80ff391: fix(automation)!: a child flow started from a subflow or map step admits the acting user against the child's requiredPermissions
+  
+  Clause-②: yes (narrowing) — widened: the public `AutomationEngine.childFlowStartRefusal(flowName, context)` method
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no key of any schema is added, removed or re-shaped and no stored row is converted: what moves is who a subflow or map step may start a gated child flow for, and the fix (grant the capability, or restructure the flows) is an author's choice made by hand, not a mechanical conversion -->
+  
+  **BREAKING** for an app whose flow starts a child flow that declares `requiredPermissions` from a `subflow` step or a `map` step, for a user who does not hold every capability the child names. No switch restores the old behaviour.
+  
+  - **The rule.** A flow's `requiredPermissions` says who may start it, and a wrapper is no way around it: a child flow started from a parent's `subflow` step, or from a `map` step for one of its items, admits the acting user against the child's `requiredPermissions` with the same capability check every door that starts a flow by name asks of it. The user the run acts for (the trigger's user, or after a human decision the decider) must hold every capability the child names, whatever the parent's `runAs`: a parent that runs as the system lifts its data operations past that user's grants, not the child's admission.
+  - **The answer.** The step fails and the child never starts, so it has no run. The run's `innerRefusal` carries the door's own refusal, `PERMISSION_DENIED` with the message that names the declared and the missing capabilities, so a door that answers the parent's failure (`400 FLOW_FAILED`) names it in `details.innerRefusal`. The failure is a runtime one: a `fault` edge routes it like any other failed step. A `map` asks once per entry, before the entry starts its first item.
+  - **A run that names no user.** It starts a gated child as the system principal only when it carries the server-set system mark, as stated in the note "a flow run counts as a system start at a sub-flow step only with the system mark" of this release (a schedule, a time-relative sweep, a door the system principal itself calls; never a record-change run). Every other run that names no user, one that carries the positions or permission sets a door forwarded for its caller included, holds no capability here: a child that names any capability fails the step with the same refusal.
+  - **Unchanged.** A child that declares no `requiredPermissions` (or an empty list) starts for every user as before, with nothing read. A run's capabilities are read through the grants resolver run setup already uses; grants that cannot be read admit no declared capability.
+  - **Who moves, and the fix.** For each flow that a `subflow` or `map` step starts and that declares `requiredPermissions`: grant every capability it names, through a permission set's `systemPermissions`, to each user who runs the parent; or restructure, by declaring the same `requiredPermissions` on the parent so the start door refuses the user before the parent runs, or by moving the gated work out of the child the parent calls.
+  - **A run with no user and no system mark.** Granting a capability does not move this run: it names no user whose grants the step could read, so a gated child refuses it whatever its caller holds. The fix is to move the gate to the entry: the parent declares the `requiredPermissions` list, so the start door judges the caller before the parent runs, and the child declares none.
 - f4dbcc2: feat(lint): five publish-time checks for metadata that passes the schema and does nothing at run time, and four build probes over what landed
   
   Clause-②: no (narrowing: four publish-time refusals of metadata the schema accepts today)
@@ -1056,9 +113,123 @@
   One-line fix: write the rewrite the refusal names.
   
   `registerFlow`'s advisory pass now hands the validator `faultOutcome: 'run-fails'` on a record-triggered flow and on a time-relative sweep of the typed object, the same flows `os validate` declares it on. On those flows its logged type-mismatch lines now use the wording `os validate` prints. It still only logs and never throws.
+- dbf6d27: fix(automation)!: a triggered flow whose fan-out or earlier branch reaches a subflow or map whose child can suspend is not armed
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no page under `skills/**` teaches the fan-out or sequential pause shapes or the region decline this sits beside (git grep `suspending_subflow_in_region`, `fans out`: 0 hits); `content/docs/automation/flows.mdx` names the new cause
+  
+  **BREAKING** for a flow author: FROM a trigger-declaring flow arming when, on its top-level graph or that of any flow its top-level calls reach (at any depth), a `subflow` or `map` node whose child flow can suspend (the child reaches an `approval`, `approval_revise`, `screen` or `wait` from its start, or calls a flow that does) sits beside another pausing branch of one fan-out, or on a conditioned or `isDefault` branch the engine takes before another out-edge of the same node, TO that flow registered and saved but NOT armed: `GET /api/v1/automation/_status` reads `bound: false` with the new `unboundCause` `suspending_subflow_on_branch` and a reason naming the branching node, the call, the child and where it suspends, and the engine logs one `warn`. The one-line fix: chain the call and the other pausing step onto one branch, or make the call's branch the last one its node takes, or republish the child without a node that suspends; the flow arms the moment the shape is gone.
+  
+  Why. A run parks at one place and resumes from it, never back at the node that branched, so such a run loses a branch. The engine already fails it at run time by name, but only after the child's request opened, which is then left pending. The engine holds the child flow, so the arming gate now asks the flow parse's own fan-out and sequential readings with a call whose child can suspend counted as a pausing node, and declines the flow before any run opens a request. The flow parse is unchanged: it still cannot see a call's child (another record), so the flow still registers.
+  
+  `@objectstack/spec`: `FLOW_UNBOUND_CAUSES` gains `suspending_subflow_on_branch` (a closed vocabulary: a consumer that switches over it exhaustively gains a case). `concurrentPauseRefusals` and `sequentialPauseRefusals` are now exported from `@objectstack/spec/automation`, and take a list of node types (what the flow parse hands) or a predicate over a node (`FlowPauseReading`); each refusal also carries `shape`, `nodeId`, `branches` and, for the sequential reading, `untaken`. The parse's verdicts and messages do not move.
+  
+  `@objectstack/service-automation`: the arming gate's new branch half sits after the region half (a call inside a region body keeps `suspending_subflow_in_region`) and is asked again whenever a flow its calls reach is registered, as the other halves are, so an armed flow is un-armed when a child it calls is registered or republished with a step that suspends. For a `decision` that declares conditions but no fallback edge, the reason names the fix that keeps the routing: mark one branch edge `isDefault: true`. The reading goes down the call chain (maintainer ruling 7360068553): a reusable child flow that holds the shape, with no trigger of its own, declines the triggered flow that calls it, and the reason names the child and the calls that lead to it. Measured before: such a parent armed, and a concurrent shape in the child answered `paused` and then failed the parent even with a `fault` edge on its call node. The region half stays one level deep (its failure is synchronous and routable). Met only by the run-time branch refusal: a run started without a trigger (this is the arming gate); the shape held in a flow reached only through calls inside region bodies (the branch reading follows top-level calls, and a region-body call whose child can suspend is itself declined at arming by the region half); and a pausing node type a plugin registers.
+  
+  `@object-ui/app-shell`, `@object-ui/i18n`: the flow run note has a plain-words line for the new unbound cause `suspending_subflow_on_branch` (English and Chinese): a subflow that calls a flow that can pause sits on a branch beside another pausing step, or before other branches of the same step, so the flow does not start until those steps are chained onto one branch or that branch is taken last.
+  
+  No conversion rewrites the shape (which rewrite the author meant is not recorded); the ADR-0087 semantic entry `flow-branch-suspending-subflow-not-armed` carries it to the upgrade guide.
+  
+  <!-- adr-0087: registered flow-branch-suspending-subflow-not-armed -->
+- 1e0063f: fix(formula): a macro over a date read no longer hides a date-text fault in a flow value envelope at validate and publish
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered flow-value-envelope-macro-date-read-date-text-fault-refused -->
+  
+  A flow value envelope (an `assignment` value, a `create_record` / `update_record` `fields.*` value) on a record-triggered flow is checked for the date-text faults: a date field handed to a call that does not take its text, or arithmetic on that text. The check stood down where the type check found a mismatch, and a macro over a date read (`[record.due_date].exists(d, d > '2026-01-01')`) showed a mismatch the run never meets. So these values validated clean and failed the run on every row where the macro answered true:
+  
+  - `[record.due_date].exists(d, d > '2026-01-01') ? isoDate(record.picked_up_at) : 'x'`
+  - `[record.due_date].exists(d, d > '2026-01-01') && record.due_date - record.borrow_date > duration('1h')`
+  
+  - **Now:** `os validate`, `os build` and the metadata publish door type the macro variable as an element of its list, and refuse each value as `date-text-call-value-run-may-fail` or `date-text-arithmetic-value-run-may-fail`, naming the field and the `date(...)` rewrite. New in `@objectstack/formula`: the `ExprSchemaHint.flowValueEnvelopeWriteDoor` key, which the write doors set.
+  - **Stored flows:** a flow stored with such a value still loads. `registerFlow` registers it as before and logs the verdict as a warning, naming the flow, the node and the value. The value keeps failing at that step until the flow is rewritten and published.
+  - **Not refused:** the macro alone, the same value with the date field parsed first, and every value the check already refused or passed.
+  
+  Fix: parse the date field before the call or the arithmetic: `isoDate(record.picked_up_at)` → `isoDate(date(record.picked_up_at))`; for a span in whole days, `record.due_date - record.borrow_date` → `daysBetween(record.borrow_date, record.due_date)`.
+- c99c8a5: fix(automation)!: a flow already published or stored that carries a durable-pause shape loads with a warning instead of being refused; new saves still refuse it (#39282)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  Skills-docs: none — `skills/` describes the two durable-pause rules as authoring refusals, which they still are on every save and publish; what changes is only how an already-published or stored body is read on load
+  
+  The two rules that refuse a durable pause where the run cannot continue as written — `flow-sequential-branch-durable-pause-refused` (#38875) and `flow-concurrent-branch-durable-pause-refused` (#38838) — now judge a body differently by where it comes from:
+  
+  - **A save or a publish** (create, re-save, Studio draft, MCP `save_metadata_draft`, `registerFlow` from a write door, `os validate`, `defineFlow`) still refuses it, `422 INVALID_METADATA`, anchored at the edge, exactly as before.
+  - **A load** of a body already published or stored — an installed package's artifact (through the objectql plugin, or the metadata plugin's artifact source that `createStandaloneStack`, `os serve` and the verify harness boot through, whether the flow sits in a package, in a single-package artifact's top-level `flows`, or inside the environment-artifact envelope), a marketplace install of a published version, a stored `sys_metadata` row the engine arms at boot or on sync — loads it. The flow is armed and runs, and the load logs a finding (`[artifact_at_rest_finding]` on the artifact read, `[flow_at_rest_finding]` on arming) naming the rule, the node and the edge. The engine's registration status serves the same finding as `atRestFindings` on the `registered` state. The run-time guard still fails a run that would really drop a branch; a run whose conditions are complementary parks and resumes as written. The concurrent guard's watch lives in process memory, which the warning says.
+  - **`os migrate meta --stored`** previews such a stored row as pending, with its other conversions, and lists the rule as a TODO naming the node and the edge (it previously reported the row failed and skipped its other conversions). `--apply` still goes through the save door, so that row's rewrite is refused until it is rewritten by hand.
+  - **Copying a package (`duplicatePackage`) and an `unmanaged` import** write through the save door and stay strict: a package carrying the shape (HotCRM 7.0.1 among them) cannot be duplicated or imported unmanaged until the flow is rewritten. Installing it, from the marketplace too, and booting it are loads and are unaffected.
+  
+  Before this change one such flow (HotCRM 7.0.1's `quote_generation`) made the whole artifact fail its all-or-nothing read, so a framework pin move dropped every package of the installed app.
+  
+  New in `@objectstack/spec/automation`: `parseAtRest`, `parseWithPosture`, `ParsePosture`, `AtRestFinding`, `describeAtRestFinding`, `AT_REST_TOLERATED_RULES` and the two rule-id constants. `FlowRegistration`'s `registered` arm gains the optional `atRestFindings`.
+  
+  **BREAKING** for TypeScript callers of `@objectstack/core`'s `resolveArtifactPackageEntries` and `resolveArtifactPackageOrder`: the read posture is now a required second argument. FROM `resolveArtifactPackageEntries(artifact)` TO `resolveArtifactPackageEntries(artifact, { posture: 'at-rest' })` on a load path (an artifact already built and published) or `{ posture: 'strict' }` on a build, publish or CLI check, which behaves as before. A returned entry carries `findings` only when the at-rest read loaded past a tolerated rule. `AutomationEngine.registerFlow` and `canonicalizeStoredFlow` take an optional `{ posture }` that defaults to strict, so existing callers are unchanged. No metadata changes and no stored metadata is refused.
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no key, value or metadata type is removed or renamed: an exported function gains a required argument, and a stored body is accepted on load where it was refused, which no metadata rewrite migrates -->
+- 5d8d69d: fix(service-automation)!: automation variable keys cannot use reserved object segments, and one run's writes never change a flow's defaults
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered flow-variable-key-reserved-segment-refused, flow-dotted-write-read-by-run-expressions-only -->
+  
+  - **BREAKING: a flow variable key may not use `__proto__`, `constructor` or `prototype` as its name or as any dot-separated part of it.** Registration (and `os migrate meta --stored`, which previews it) judges every key a flow names, in every graph it holds: each node's `id` (it heads every key the node's output is stored under), each declared variable's `name`, each `assignment` node's targets in every shape, each node's `outputVariable`, `iteratorVariable`, `indexVariable`, `errorVariable` and `idVariable`, and each `screen` field's `name`. A name is judged with surrounding whitespace trimmed.
+    - FROM: a flow naming such a key registered.
+    - TO: the flow is refused at registration, and the refusal names every such key and where it sits. A name that only contains one of the three words (`constructor_name`, `prototype_count`) is unaffected.
+    - The fix: rename the key, for example `constructor` to `constructor_name`, and save the flow again.
+  - **BREAKING: a resume signal may not carry such a key.** Each key of a caller's `output` and `inputs` is judged, a signal handed on to a paused subflow child included; the engine's own continuations (a `map` item handing back, a subflow child finishing) are not, so a run paused before this release still completes.
+    - FROM: such a key in `output` was accepted; in `inputs` on a screen with declared fields it answered 400 under `INVALID_SCREEN_INPUT`.
+    - TO: the resume answers `INVALID_SIGNAL` before anything reads the submitted values; nothing is applied, and the run stays paused for a valid submission.
+    - The fix: send the screen's declared field names, and `output` keys without those segments.
+  - **BREAKING: one run's writes never change a flow's defaults, another run's values, or the record the run was handed.** Each run binds its own copy of a declared variable's object or list default, and of the trigger record (`record` and `$record`). A dotted write whose head names a value the run holds (`cfg.mode` over a declared `cfg`, `record.x` over the trigger record) is read back by the run's expressions (conditions and CEL values); the value itself keeps what it was, and a text hole (`{{ cfg.mode }}`) and `$record` read the value. With no durable suspended-run store, a resumed run works on its own copy of its variables, as a stored run does.
+    - FROM: a text hole and `$record` read a dotted write.
+    - TO: only the run's expressions read the write; a text hole and `$record` read the value.
+    - The fix: to show or keep a value a run computed, assign it to a variable of its own (`assignments: { mode_now: { dialect: 'cel', source: 'cfg.mode' } }`) and read that variable in the text hole or the later step.
+- 793e077: fix(automation)!: a decision a delegated agent makes moves the run to a segment bounded as that delegation
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no stored row is converted; three published runtime interfaces gain optional members, and what moves is what `runAs: 'user'` bounds after a decision a delegated agent makes, so the fix (grant the write to the decider and the scope to the agent, or decide in person) is a choice made by hand, not a mechanical conversion -->
+  
+  **BREAKING** for an approval decided by an OAuth-delegated agent: the flow nodes after that decision are bounded by the agent's consented scope and by the decider's own grants. To admit a write the segment is refused, grant it to the decider and have the agent consent to the scope, or have the decider decide in person.
+  
+  - **The rule.** A decision a delegated agent makes moves the run to a segment bounded as that delegation (ADR-0090 D10): the agent principal, on its scope ceiling, intersected with the decider's own grants, exactly as the same agent's own request is. It holds for `runAs: 'user'` flows and for the hooks a `runAs: 'system'` segment's writes fire, and for a stranded decision's replay.
+  - **The contract.** `ResumeSignal` (`@objectstack/spec/contracts`) gains three optional members a service that owns the suspension sets beside `resumedBy`: `onBehalfOf`, `performedBy` and `permissions`; `@objectstack/plugin-approvals`' exported `ApprovalResumeSurface` and `StrandedContinuationSignal` gain the same three. Honoured only with the in-process service marker and only for the delegator the signal names as its decider (any other delegation runs the decider's segment on an empty ceiling); they only narrow.
+  - **Unchanged.** A decision the decider makes in person and an AI service account's decision.
+  - **Outside this rule.** A send-back, a resubmit, a recall and an SLA auto-decision name no decider, so this rule does not bound them; what a recall, resubmit or send-back an OAuth-delegated agent asks for runs as is the continuation rule's.
+- d5be690: fix(automation)!: a flow run counts as a system start at a sub-flow step only with the system mark
+  
+  Clause-②: yes (narrowing) — widened: the optional `AutomationContext.startedBySystem` key
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key of any metadata schema is added, removed or re-shaped and no stored row is converted: the new key lives on the server-set run context, and what moves is who a subflow or map step starts a gated or elevated child for; each fix is an author's choice made by hand -->
+  
+  **BREAKING** for an app whose flow starts, from a `subflow` or `map` step, a child flow that declares `requiredPermissions` or `runAs: 'system'`, when the parent run names no user. No switch restores the old behaviour.
+  
+  - **The rule: a user is judged as that user.** A run that names a user is judged at the step as that user, whatever else its context carries: an elevated write or an action body on that user's behalf does not stand in for the user's grants.
+  - **The rule: the system only with the system mark.** A run that names no user starts a gated child as the system principal only when it carries the system mark, the new optional `AutomationContext.startedBySystem` key, and did not begin for a guest. Only the server sets it, and it is never read from a request body, query, params or flow input. It is set by a schedule, a time-relative sweep, and the trigger, action and declared-endpoint doors when the system principal itself calls them (no user, no principal kind, no guest position, no flow run and no app-automation elevation). A record-change run never carries it, whatever wrote the record. It is carried to child runs and through a pause and resume. Every other run that names no user holds no capability at the step: a child that names any capability fails the step with `PERMISSION_DENIED`.
+  - **The rule: an elevated child.** A child declared `runAs: 'system'` started from a `subflow` or `map` step is refused with `PERMISSION_DENIED` for a run that began for a guest, for a run that names no user and carries no system mark, and for a run acting for an AI service account. Where the run names a user whose principal kind cannot be read (no grants resolver wired, a resolver that throws, or one that answers nothing), the step refuses too. A run for a signed-in person, or one carrying the system mark, starts it.
+  - **The public form door.** A public form submission's write context now names the guest principal kind (`principalKind: 'guest'`). The submission's own write carries no hook session; the kind reaches every context an app-authored hook or action body elevates from it. So an elevated hook or action body run under a public form submission is now judged by the organization wall as the guest entry: on a walled tenancy posture it reads nothing from walled objects and its other writes are refused. The fix: keep that body non-elevated, or do the elevated work in a record-change flow declared `runAs: 'system'`.
+  - **The flow form.** The flow form's `requiredPermissions` help text states the rule, in every locale bundle.
+  - **Who moves, and the fix.**
+    - A record-change flow whose run names no user no longer starts a gated or elevated child, whatever wrote the record. Put the elevated steps in the record-change flow itself, declared `runAs: 'system'`, or start the work from a schedule; for a gated child, drop `requiredPermissions` from the child and gate the entry.
+    - A flow behind a signed inbound hook (`type: 'api'`) that starts a gated child: move the gate to the entry, by declaring the `requiredPermissions` list on the parent and none on the child. One that starts an elevated child: do the elevated work in the hook's own flow, declared `runAs: 'system'`.
+    - Server code that starts a flow in process for the system principal: set `startedBySystem: true` on the context it hands the engine.
+    - A run that names a user who lacks a capability: grant the capability through a permission set's `systemPermissions`.
+    - A run paused before this release that names no user and resumes at such a step is refused there: start it again from its trigger.
 
 ### Patch Changes
 
+- 30ee8b6: refactor(automation): enablement and the activation ledger live in one module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor. Whether a flow may run, the local projection of the activation ledger (`sys_metadata_activation`) and the store behind it, the binding of a package-less disable row to a name's first holder, the record of the flows the scheduled-work policy refused to arm, and the subflow guards with their five decline records now live in one enablement module each engine builds. The toggle door, boot hydration and the package-less bind are still the ledger's only writers, now all in that module. Each engine still keeps its own ledger, refusals and declines. Every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
 - 1d28405: feat(objectql)!: every row a sync-in pull writes records where it came from, and nothing else may write those columns
   
   Clause-②: no (narrowing)
@@ -1073,6 +244,15 @@
   - **Both pulls stamp them.** A connector pull and a datasource pull write `_sync_source` (the mapping), `_sync_external_id` (the row's `upsertKey` value as text; a key of several fields is a JSON array of the values in `upsertKey` order, such as `["10","A-1"]`), `_sync_pulled_at` and `_sync_run_id` (the `sys_sync_run` row; not written when no run ledger is composed) on every row. `_sync_deleted_at` exists but stays empty until delete marking (D3) lands. A mapping whose `fieldMapping` targets a `_sync_` column is refused with `400 mapping_target_refused` when it runs (it was refused before as an unknown target). A connector pull whose target object's definition cannot be read is now refused the same way before it calls the connector, instead of writing rows it cannot stamp; the datasource pull already refused it.
   - **BREAKING: a `_sync_` column in any other write is refused.** The engine refuses an insert or update naming a `_sync_` key with `400 ERR_SYNC_PROVENANCE_WRITE_REFUSED`, before middleware, defaults and hooks run, whatever the caller's context, `isSystem` included. A `_sync_` key a `beforeInsert` or `beforeUpdate` hook assigns, changes or removes is refused the same way before the driver is called, on any write, the pull's own included, so the pull's stamps are stored exactly as it wrote them. Only the pull's own write is admitted (`markSyncPullWrite`, exported from `@objectstack/objectql` with `SYNC_PULL_WRITE`, `SyncProvenanceWriteRefusedError` and `SYNC_PROVENANCE_WRITE_REFUSED_CODE`). The mark is consumed by that write, so a hook or flow it triggers writes as any other system caller and is refused the same way. Fix: leave the `_sync_` columns out of the write and out of your hooks; the next pull of the mapping stamps them.
   - Load-time diagnostics leave the injected `_sync_` columns out when they judge a served synced object, so it is not flagged for the reserved prefix; an author field under a `_sync_` name is still refused.
+- 37c9ccb: fix(automation): a connector pull warns on its first run when the action does not declare the watermark parameter
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an author of a connector-backed `mapping` with a `watermark`, reading the server log of the first pull.
+  
+  - A first incremental pull sends no starting point, so it passed even when the read action does not declare `watermark.param`, and every later pull was refused. The first pull now logs one warning that names the parameter and says to declare it as an `in: query` parameter of the operation. Nothing new is refused.
+  - The connector input check refuses a key the action does not declare at every door that dispatches a connector action; its internal opt-in switch is gone, so a new door cannot leave it off. Both doors already turned it on, so no answer changes.
 - 8f49499: fix(approvals): a recall or subflow-parent strand reports the hook refusal that stranded the run
   
   Clause-②: yes
@@ -1093,6 +273,16 @@
   A flow with its own record trigger or time-relative sweep gets the date-text check on its value envelopes (`update_record` / `create_record` `fields.*`, `assignment` values). Example: `timestamp(record.borrow_date)` over a `date` field. The check is refused at `os validate` / `os build` and at `registerFlow`. It stays refused when another flow also starts the same flow through a `subflow` or `map` node, because the flow's own trigger hands it a row of the typed object on every run it starts. The set of refused flows does not change.
   
   The refusal now also says how to share the steps with such a parent. Move the shared steps into a child flow with no trigger of its own, which is judged untyped because its `record` is whatever each caller hands it. Then start that child from both flows. Both doors append the same sentence after the verdict's own fix. The stored pass of `os migrate meta --stored` lists that sentence too.
+- 4d5cfa9: fix(automation): status rows of a flow name two packages hold carry their package, so the toggle answers the switched flow's stored state
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `FlowRuntimeState` (`@objectstack/spec/contracts`) gains an optional `packageId`: the package of the engine slot the row reads (ADR-0150 D4, one slot per package and name), absent for a flow no package holds. `getFlowRuntimeStates()`, and so `GET /automation/_status`, now stamps it on every row of a package-held flow, so the two rows of a name two packages hold are told apart by `(packageId, name)`.
+  
+  `POST /automation/NAME/toggle` (and its namespaced address) on such a name now answers the stored state of the slot it switched, read back from that slot's own row. It used to echo the request whenever the name had two rows, so a flow republished `obsolete` while the switch awaited its durable write was answered `enabled: true` though it does not run. The request is still echoed by a service that does not implement `getFlowRuntimeStates`, by one whose reading holds no row of the switched flow, or, on a door serving no package's slot, when two or more rows carry the name; the composed runtime never reaches that last case, because the bare `toggleFlow` refuses a name two packages hold.
+  
+  A reader that means one package's flow of a shared name picks its row by both `packageId` and `name`; a row picked by `name` alone may be the other holder's.
 - 3ce6b65: fix(service-automation): the "invalid expression" registration refusal names the template-braces rule only when a refusal it lists is a brace refusal
   
   Clause-②: no
@@ -1113,6 +303,39 @@
   - **Who is answered:** a signed-in caller who can read the record. The record is read as the caller through the `/data` door's own `get`, so a record they cannot read answers `404 RECORD_NOT_FOUND` exactly as an absent one, and the engine is never asked. Anonymous `401`; a malformed body `400 VALIDATION_FAILED`; a `changes` key that is not a declared field of the object `400 VALIDATION_FAILED` on that key, the engine never asked; a read that answers no record `404 RECORD_NOT_FOUND`; any query parameter `400 VALIDATION_ERROR`; an engine without the read `501`.
   - **Which flows:** enabled `record_change` flows of the object, armed on their trigger, whose `triggerType` binds an update, and whose start condition holds for the record read with `changes` applied (`previous` is the record read). The condition goes through the engine's one start-condition gate, the one every run passes; the token grammar `@objectstack/trigger-record-change` binds hooks by moved into the spec (`recordChangeTriggerHookEvents`) so the preview reads the same rule, with no second copy. A condition that cannot be evaluated against the record is not listed. Hooks are never listed.
   - **Per flow:** `name`, the authored `label` (a client translates it by name) and `startsApproval`, true for a flow holding an `approval` node (ADR-0019). No description, condition or nodes.
+- eb683b8: feat(security)!: View All and Modify All stop opening fields; `viewAllFields` is the one "every field" bit
+  
+  **BREAKING** (19.0.0): View All (`viewAllRecords`) and Modify All (`modifyAllRecords`) widen records only. They no longer cast a field vote, so a field that a permission set hides (`readable: false`) or locks (`editable: false`) stays hidden or locked for their holders. Reading every field of an object is `viewAllFields: true` on that object's entry; it votes read, never edit.
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: semantic
+  
+  <!-- adr-0087: registered permission-view-all-fields-beside-record-bypass -->
+  
+  FROM → TO:
+  
+  - `objects.<name>: { viewAllRecords: true }` read every field of the object another set hides → it reads none of them. TO keep that read: `{ viewAllRecords: true, viewAllFields: true }`.
+  - `objects.<name>: { modifyAllRecords: true }` read and edited every field, the set's own rows included → it reads and edits only what the field rows allow. TO keep the read: `{ modifyAllRecords: true, viewAllFields: true }`, except a field the set's own `readable: false` row hides: that row now hides the field from the set's holders even with the bit, so delete it where they should still read the field. The edit is not restored by any bit, for a field another set locks or a field the set's own field row names without `editable: true` (an omitted `editable` is `false`): grant it with an explicit `editable: true` row in the set that should edit it.
+  - The same holds on a `'*'` entry.
+  
+  **Check your permission sets in one step.** A permission set is affected when one of its `objects` entries, the `'*'` entry included, has `viewAllRecords: true` or `modifyAllRecords: true` and does not have `viewAllFields: true`. For each such entry, add `viewAllFields: true` to it if the set should still read every field of that object. Beside View All that is all the read needs: with the bit, the set reads what View All read before. Beside Modify All it is not: the set's own `readable: false` rows now bind (before, Modify All overrode them), so a field such a row hides stays hidden from the set's holders until you delete the row. For the edit, Modify All no longer grants one: where its holders must still edit a field another set locks, or a field the set's own field row names without `editable: true`, add an explicit `editable: true` row in the set that should edit it.
+  
+  - Sets in your source: `os migrate meta --from 18 --write` adds `viewAllFields: true` beside every such bit (ADR-0087 conversion `permission-view-all-fields-beside-record-bypass`).
+  - Sets saved in a running deployment (Studio-saved, stored in `sys_metadata`): they are **not** rewritten on upgrade, and from 19 they are read with the new meaning. Studio's permission matrix has no control for `viewAllFields` today (it keeps the key when it saves a set that already carries it), so add it to the set's entry through the metadata API. To find them, run `os migrate meta --stored`: it lists each affected entry of a stored set under `viewAllFieldsReview` (read-only), and you fix each listed entry by adding `viewAllFields: true` to it through the metadata API.
+  
+  The protocol-19 upgrade guide carries the same check as the semantic entry `permission-view-all-modify-all-cast-no-field-vote`.
+  
+  The error direction is safe: an unconverted set sees **fewer** fields after the upgrade, never more. No field that was hidden opens. A set whose object has no field row in any set changes nothing at all, because a field no set names already follows the object grant.
+  
+  Also in this change:
+  
+  - The built-in admin sets (`admin_full_access`, `organization_admin`) already carry `viewAllFields: true` on their `'*'` entry, so they still read every field. They no longer edit a field that another set they hold locks.
+  - Explain no longer reports a row-conditioned field lock as "superseded by the Modify All Data field vote": the lock binds per row for every caller.
+  - `@objectstack/lint`: the warning `security-superuser-field-mask-inert` is retired, since a set's own field rows now bind beside its own View All or Modify All. `security-cross-set-field-reopen` now reports only a field one set hides that another set's `viewAllFields` re-opens. `security-controlled-by-parent-master-reference-hidden` and the roll-up source-visibility rules now judge a mask beside Modify All like any other mask.
+  - `@objectstack/spec` and `@objectstack/metadata-core`: the conversion is a default flip, retired from the load path from day one. Only `os migrate meta --from 18` replays it: the authoring funnel skips it (it is retired from the load path), and the artifact-ingestion door (`DEFAULT_FLIPS_NOT_REPLAYED_HERE`) and every stored-row read (`applyConversionsToStoredItem`, `os migrate meta --stored` included) refuse it by id, so an artifact or stored set is read with the 19 meaning and never handed a field read its author did not write.
+  - `@objectstack/core`: `superuserFieldVote` is replaced by `viewAllFieldsReadVote(sets, object, field)`, which answers whether a set's `viewAllFields` reads the field. `holdsSuperuserBypass` is unchanged and answers the record bypass only.
+  - `@objectstack/scenarios`: the persona-grant scoring no longer treats Modify All as overriding a field lock.
+  - `@objectstack/cli` and `@objectstack/service-automation`: test comments only, restated for the 19 meaning.
 - 70194ff: feat(audit): a record's activity stream shows each changed field's old → new values by default, with a new `fieldHistory` off switch on the object and the field, and a reader is served only the changes of fields they may read
   
   Clause-②: yes (widening)
@@ -1135,12 +358,366 @@
   Metadata-protocol: none
   
   `AutomationEngine.listRecordUpdateStarts` (served at `POST /api/v1/automation/_record-starts`) set `startsApproval` only when the listed flow itself held an approval node, so a flow that starts its approval inside a flow it calls was listed without the mark. The mark now follows the flows a run calls through `subflow` and `map` nodes, at every region depth and with a shared flow name resolved the way the run dispatches it, asking each flow the same one approval test. A call to a flow the engine does not hold, or holds disabled, is not followed, and a flow that calls itself or a cycle of flows ends.
+- 37c9ccb: refactor(automation): the flow engine reads the spec's default-branch word, and `flowDecisionEdgeBranch` documents what a run does with an edge no branch claims
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: no one at run time; a developer reading `@objectstack/spec/automation`'s `flowDecisionEdgeBranch` docs.
+  
+  - The engine's `DEFAULT_BRANCH_LABEL` is now the spec's `FLOW_DECISION_DEFAULT_BRANCH_LABEL`, imported, instead of a second spelling of `'default'`.
+  - `flowDecisionEdgeBranch` answers `undefined` for an edge a drawing leaves out; its docs now say that a run still evaluates such an edge when no out-edge claims the branch the decision computed (the engine logs a warning and evaluates every out-edge), and that the engine drops `type: 'fault'` out-edges before branch selection. No behaviour changes.
+- 6f82fd0: fix(approvals): "The approval ended here" survives a restart and a re-registration of the flow, and is never served for a body the run did not run
+  
+  Clause-②: yes (widening: AutomationEngine gains getRunFlowChecksum and getFlowBodyChecksum; RunRecord gains optional flowChecksum; the exported ApprovalResumeSurface drops the optional getFlowVersionHistory and gains optional getRunFlowChecksum and getFlowBodyChecksum)
+  Metadata-protocol: none
+  
+  A decided approval request's route says where the record's approval went next, and `flow_route.outcome.ended` says the approval ended. It is served only for a run that ran the flow body armed now. That used to be proven from this process's registration history (the newest registration, registered before the run started), so every restart and every re-registration of the flow, a package reload included, dropped the line from every earlier request of that flow. Two narrow cases served it for a body the run did not run: a rollback made before the run started and undone after it, and a replica that registered an edit before another replica started the run on the older body.
+  
+  The witness is now the body's content. A run's terminal `sys_automation_run` row carries `flow_checksum`, the content checksum of the body it ran (the identity the metadata history keys a stored flow's versions by), stamped on the run's context where it starts and carried through every pause and resume. The approvals plugin serves `ended` only when that checksum equals the checksum of the body armed now. A restart, another server, or the same content registered again keeps the answer; a body with other content never answers in the run's place.
+  
+  - `@objectstack/service-automation`: `AutomationEngine.getRunFlowChecksum(runId)` (a finished run's checksum, read as `getRun` reads it: memory, then terminal row; `undefined` for a run not finished) and `AutomationEngine.getFlowBodyChecksum(flow)`; `RunRecord.flowChecksum`. A run records none when it finished before this release, its body could not be hashed, it was parked before this release and its pause pinned none, it resumed on another body because the one it started on could no longer be found, or it failed after a resume and can still be restored (a strand: its row keeps the pause's pin in `flow_checksum` for the restore, as before, and that pin is never read back as the body the run ran).
+  - `@objectstack/plugin-approvals`: reads the two; no longer reads `getFlowVersionHistory` (dropped from the exported `ApprovalResumeSurface`). A later step is now a request of the run opened after this one was decided, not merely after it opened: a node that fans out to two approval steps opens two requests of one run side by side, and the sibling is no longer served as where the approval went.
+  - `@objectstack/spec`: the `ended` sentence on `ApprovalRequestRow.flow_route.outcome` says this.
+  
+  Upgrading: a run that finished before this release has no checksum on its row, so its decided requests do not say the approval ended (they already lost the line at the restart the upgrade makes). Runs that finish after it keep the line.
 - 66452df: feat(platform-objects,services,plugins): platform select options declare the colours they render with
   
   Clause-②: no
   Metadata-protocol: semantic
   
   The renderer now colours a select option only when its author declared a colour. Every platform-shipped option that took its colour from the renderer's value table now declares that colour itself, in the same palette family, so no platform badge turns neutral: `sys_notification.severity` and `inbox_message.severity` (info blue, warning yellow, critical red), and the status and state options of jobs, imports, emails, flow and sync runs, credentials, deliveries, receipts, uploads, files, invitations, signing and trusted keys, tasks, approval requests, metadata rows and audience-binding suggestions, and the `completed` activity type. Stored values and labels are unchanged.
+- 712df42: fix(automation): a screen flow refuses a required field holding only spaces at the field, and an engine screen refusal reaches the user in their language, at the field it names
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A required text field on a flow screen that held only spaces passed the screen dialog's check. The server trims, so it refused the submission, and the dialog showed the server's sentence as it was: English in every language, listing the screen's API field names (`Invalid screen input: Screen field "resolution" is required — declared fields: 'resolution', 'resolved_by_article'`).
+  
+  Now the dialog counts a value of only spaces as no answer, as the server does, and refuses it under the field with the same message an empty field gets, in the user's language. Nothing is sent.
+  
+  When the server still refuses a screen's values, `400 INVALID_SCREEN_INPUT` now carries its findings in `error.details.fields`: one `{ field, code, message }` entry per violated field, with an ADR-0114 field code, the same entries a `VALIDATION_FAILED` carries. `AutomationResult` gains the optional `fields` the engine fills them from, mirrored on `TriggerFlowResponseSchema`. `error.message` is unchanged. The Console's flow runner marks each field it names, by its label and in the user's language, moves focus to the first, and its banner reads "Some values on this step weren't accepted. Check them and try again." instead of the server's sentence, also against a server that sends no findings. Nothing to migrate: a client that reads only `error.code` and `error.message` sees what it saw before.
+- 8071f35: fix(automation): a record-change flow's run history and its notification deliveries land again when the triggering write runs in a unit of work
+  
+  Clause-②: yes (widening) — `ObjectQL` is exported from the `@objectstack/objectql` entry, and it gains two public methods, `runOutsideOpenUnits(body)` and `runAfterOpenUnitsCommit(body)`; `@objectstack/core` gains the root export `wakeAfterOpenUnitsCommit(engine, wake)`; the `@objectstack/service-automation` interface `SuspendedRunStoreEngine` gains the matching optional member `runOutsideOpenUnits`, so an engine that does not supply it still satisfies the interface. No existing signature or accepted input narrows. `DispatchLoop`'s change is to the async context its ticks run in, and the dispatchers' change is to when a wake is sent, not to any API. The level stays `patch` because nothing a metadata author can write changes (`Metadata-protocol: none`).
+  Metadata-protocol: none
+  
+  On 19.0.0-next.0 a record-change flow fired by a write whose object carries a metadata `before*` hook, or a blocking `after*` hook that can abort, finished inside the unit of work the write door opens for that write. Two pieces of work the run starts and does not await then ran on that unit's transaction after it had committed, and the database answered "Transaction query already complete":
+  
+  - the run's terminal history row (`sys_automation_run`) never landed, so the run was missing from the Runs surfaces and from every read of its history, with an `error` line naming the persist;
+  - a `notify` node's outbox wake started the notification dispatcher's tick in the same unit, so the tick's delivery updates failed, and with them the audit rows (`sys_activity`) those updates write.
+  
+  Both now run outside the unit:
+  
+  - `ObjectQL.runOutsideOpenUnits(body)` is new: it runs work its caller starts and does not await outside every unit of work open at the call, the same exit an `async: true` hook's run takes. Its calls run on their own connection, and a rollback of the unit open at the call does not undo them.
+  - The durable run-history store writes a finished run's row through it.
+  - `DispatchLoop` (the notification, HTTP-delivery, database-queue and audit-seal loops) runs every tick in the async context it was constructed in, never in the context of the caller of `start()`, `wake()` or `wakeAt()`.
+  - A wake for a row the open unit just wrote is sent at that unit's commit, and not at all when it rolls back: `ObjectQL.runAfterOpenUnitsCommit(body)` is new, and the notification and HTTP outboxes' wake and the database queue's `publish` and `replay` wake go through it (`wakeAfterOpenUnitsCommit` in `@objectstack/core`). A tick woken inside the unit runs outside it, and on a pooled driver (Postgres, MySQL) it could not see the row yet, so the row would have waited for a later, backed-off tick. A unit opened by `ScopedContext`'s `beginTransaction` trio holds the wake back while an engine call carrying its handle runs; a wake made outside such a call, by code that holds the trio handle only explicitly, goes at once, and on a pooled driver waits one backed-off tick.
+  - A loop's home is the context it is constructed in, so a loop is constructed at boot; `DbQueueAdapter`'s first `subscribe()` under `autoStart` starts it too and belongs at boot.
+  
+  What a reader sees change: a run's history row is written beside the run, not inside the triggering write's unit, so it is not rolled back with that write, and it can land a moment after the write has returned. Read it the way you read any history row written by a run that is not awaited: wait for it to land rather than reading it once straight after the write.
+- f19ae3a: feat(automation): every run of a tree is handed its root run and the run that carries its record, and each approval request records both in columns of its own
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  ADR-0162 Execution item 7, "The root run". A `subflow` body or a `map` item knew only its immediate parent (`$parentRunId`), so nothing could tell which runs, and which requests, belong to one whole approval.
+  
+  - **`@objectstack/service-automation`.** The engine stamps every run's context with its root run, `$rootRun`: `{ runId, flowName, object, startedAt }`, the run the tree was started on, its flow's key, the object it was started on (its context's `object`, with or without a record; `null` when it names none, never a `map` item's own object) and when it started. A run with no parent is its own root, also on each retry attempt; a child carries its parent's over, at any depth, and the stamp rides every suspension. Beside it, `$recordRun`: `{ runId, object, recordId }`, the highest run from this one up over which the record does not change, which is the root run or a `map` item run whose item is a record (a `subflow` child, and an item that is not a record, inherit their parent's). New: `AutomationEngine.rootRunOf(context)` and `recordRunOf(context)`, which answer them, and the `RootRun` and `RecordRun` types. A run parked before this release carries neither and gets both when it is resumed, derived in one walk of its links to its parents, before the suspension is consumed: a parent the store cannot read refuses that resume with `STORE_UNAVAILABLE` (nothing consumed, retry verbatim), and a parent that is no longer parked stamps the run `null` on both, said once at `warn`, while the run goes on; a child such a run starts inherits the `null`, and a `null` stamp is not walked again.
+  - **`@objectstack/plugin-approvals`.** The approval node hands both to `openNodeRequest` (new optional `rootRun` and `recordRun` inputs, types `ApprovalRootRun` and `ApprovalRecordRun`), and each request records `root_run_id`, `root_run_started_at` and `record_run_id` as it opens, three new read-only columns on `sys_approval_request` (in its free-text search set beside `flow_run_id`) with indexes on `(root_run_id, object_name, record_id)` and `(record_run_id)`. A run the engine could not place (the derivation above could not read its tree whole), and any run on an automation service without `rootRunOf`, opens its approval step as before, with the three columns empty. `ApprovalRootRun` and `ApprovalRecordRun` are exported from the plugin's index.
+  
+  Nothing to migrate. The columns are added by schema sync; requests opened before this release keep them empty.
+- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(automation): every write of a run carries the root run of its tree (`flowRootRunId`, ADR-0162 D5)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Widened: a data write a run makes (`resolveRunDataContext`, the run identity of `@objectstack/service-automation`) carries `flowRootRunId`, the run id of the root of its run tree, beside `flowRunId`; the engine carries it onto the write's `HookContext.provenance` (`@objectstack/objectql`), the platform system api strips it with the other run marks, a sandboxed body and script see it among the declared provenance members (`@objectstack/runtime`), and it is one of the fields an entry point may not set on an `ExecutionContext` (`assembleExecutionContext`, `@objectstack/core`). The approvals plugin reads it to let every run of an approval through the hold. Absent on a write that is not a run's.
+- 440574f: **Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(automation): a delegating step records the child runs it started (ADR-0162 Execution item 8)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Widened: `AutomationEngine` gains the public read `runStartedFor(context)` and an optional second argument to `getRun(runId, { strict })`; a node executor's result (`NodeExecutionResult`) gains the optional `childRunIds`, and the exported step type (`StepLogEntry`) gains the optional `childRunIds` and `childRunIdsTruncated`, which the engine writes onto the step's log entry (`ExecutionStepLogSchema`, in `@objectstack/spec`).
+  
+  - **`childRunIds` on a step.** A `subflow` step names the one run it started, on every exit: paused on its child, completed, failed or refused. A `map` step names the item runs that execution of the step started. Absent on a step that started none, and on a child that paused with no run id. `getRun` serves it with the rest of the step log, so a reader can walk a run's tree from its root; before this, a parent's link to its child lived only on the parent's pause (`correlation: 'subflow:<id>'`), and only while the parent was parked.
+  - **A step names at most 200 child runs.** A `map` can start up to 10,000 item runs. A step whose execution started more than 200 names the first 200 started and carries `childRunIdsTruncated: true`, so a reader never takes the list for all of them.
+  - **What the durable history keeps of the links.** A log of more than 200 steps is compacted for history: it keeps every top-level step and every failure while those number 200 or fewer, and otherwise the most recent 200 of them, so compaction can drop a step with its link. A terminal run's step log over the history row's 64 KB cap is stored without every step's `childRunIds`, each step that named child runs marked `childRunIdsTruncated: true`, before any step is dropped; only a log still over the cap without them is halved from its head, as before. A mark costs 28 bytes on each step it lands on, so a log that fits the cap without its links by less than its marks' bytes is halved where a log that never named a child run was not.
+  - **`runStartedFor(context)`.** A run that ends inside `execute` answers no `runId` (the contract sets it on a paused run only). The engine now answers the id of the run the last `execute` call started for that very context object, whatever it ended in. A run is named once it is past the gates that skip it and leaves a history row, or where it fails before its first node and is recorded as failed; `undefined` where no run started (the flow was missing, disabled, had no start node, or its start condition or the re-entry guard skipped it). Under `errorHandling.strategy: 'retry'` it is the last attempt that started a run. The `subflow` and `map` nodes read it for a child that ended inside the call.
+  - **`getRun(runId, { strict: true })`.** A store that fails is still logged and read as `null` by default. With `strict`, its failure is thrown instead, so a caller that decides on a missing run can tell a run with no row from a store that did not answer.
+  
+  Unchanged: what a run does, the `runId` the contract returns, every existing step field, and which steps a run's history row keeps, but for the marks' bytes above.
+- 37c9ccb: fix(automation): the run-history overflow prune no longer warns "Record run_… not found in sys_automation_run" after a bulk import
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an operator or developer reading the server log while a record-triggered flow runs for many records at once (a bulk import).
+  
+  - Terminal runs of one flow that finish together each pruned the same overflow list of the flow's run history, so a row one prune deleted was deleted again by the next, which logged `run-history overflow prune failed for 'FLOW': Record run_… not found in sys_automation_run` once per run. A row a sibling prune already removed is now skipped, and the rest of that prune's overflow is still deleted. Any other delete failure is still logged as before.
+- 8338d07: refactor(service-automation): `AutomationEngine` becomes a delegating facade over eight facet modules, unchanged
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal only: no behaviour changes and nothing is added to or removed from the package entry. The bodies of 145 `AutomationEngine` members move, byte for byte, into static methods of eight facet classes (dispatch, extensions, flow slots, registration, connector doors, enablement, run and resume); each member stays on the class with its signature (and, when public, its docblock) as a one-call stub, so the published declaration of `AutomationEngine`, an instance spy and a subclass override are what they were. The engine's state stays on the class, and a facet body reaches it through a host built once per engine.
+  
+  - `@objectstack/spec`: the `flow` and `connector` liveness ledgers cite the facet modules that now hold the bodies they name (`engine-run-facet.ts#retryExecution` and the three retry-backoff keys; `engine-extensions-facet.ts#getConnectorDescriptors`); no verdict changes.
+- f3f3265: refactor(service-automation): the automation engine's top-level declarations move out of `engine.ts` into eight leaf modules, unchanged
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal only: no behaviour changes and nothing is added to or removed from the package entry. The 99 declarations ahead of the `AutomationEngine` class (the node executor contract, the trigger and connector contracts, the run log, the run trigger, the signals, the resume and suspension shapes, the dispatch stores and the flow registration helpers) now live in `engine-*.ts` modules, each one byte for byte as it stood; `engine.ts` re-exports every name it exported before. The published declaration carries the same 156 declarations and the same export list; the built files differ only in the order the bundler lays them out.
+- 828b6ec: fix(automation): reading one run answers the run's final row over this process's stale "paused" entry
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Reading one automation run (`getRun`, which backs the run-detail route and the approvals plugin's judgement of a run) answered from this process's in-memory run log first, and only looked at the run history store when that log had nothing. On a deployment with more than one process, a run that paused in this process and was then resumed and finished by another process kept reading `paused` here, although the store held its `completed` (or `failed`, `cancelled`) row. The approvals plugin reads a run that is `paused` with no pause left as stopped, so it could abandon an approval whose run had in fact finished.
+  
+  Now, when this process's entry for the run is not terminal, the read asks the store for the run's terminal row, and that row answers, on the default read and on the strict read (`getRun(runId, { strict: true })`) alike. Two cases keep this process's entry as the answer:
+  
+  - **The store holds no terminal row for the run.** The `paused` entry answers as before; the run's suspension row is not read for it.
+  - **The store also holds a live pause for the run.** That is a run put back after it ended: an operator's `restoreConsumedSuspension` re-parks a failed run and records it `paused`, leaving its `failed` row in place. The `paused` entry is the later word then, and the run still reads `paused`, as it did before this change.
+  
+  A run whose entry in this process is already terminal is answered with no store read. The added cost is one read of the run's terminal row for a run whose entry here is `paused`, plus one read of its live pause only when a terminal row is found; a run with no entry in this process already paid the first read.
+  
+  Where one of these added reads fails, the default read answers this process's entry and logs, at `warn`, that it did; the strict read throws the store's failure to its caller, as it already does for the store reads it made before. The strict read's contract (a store failure is the caller's answer, never "no such run") is otherwise unchanged.
+  
+  No action is needed.
+- 5704d13: fix(plugin-approvals): an approval's run is read by the steps it logged by its end, not a fan-out branch that went on after it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a flow's node fans out to branches that run together and one branch fails, the automation engine does not stop the others: they go on appending steps to the run's log after the run has ended. The approvals plugin read the last top-level step of a terminal run as where it stopped, and any later step as the run going on past a step, so a step another branch completed after the run's end moved both readings: the reconciler placed a failed run at the other branch's node (and told a failure the flow never routed as one it went on from), and took a child run with no history row as passed. Both readings now use only the steps the run completed by its `completedAt`; a run that names no `completedAt`, and a step completed in the same millisecond, read as before.
+  
+  Also: the terminal history row serializes a log under its size cap once, not twice (`@objectstack/service-automation`); the source comment over the step log's `childRunIds` no longer says a reader reaches every run of its tree from the log alone, since the list is bounded and can be shed (`@objectstack/spec`, comment only, no schema change).
+- f037f1c: fix(automation): a branch whose subflow or map child parks, where the run cannot park, fails the run instead of silently dropping work
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A run parks at one place, and a resumed run continues from the step that parked, never back at the node whose out-edges led there. The flow schema already refuses the two shapes that lose work for the steps that always pause (`approval`, `approval_revise`, `screen`, `wait`): two of them on concurrent branches of one node, and a branch that pauses before the node's other out-edges. It cannot see a `subflow` or `map`, whose pause is decided by the child flow it names, so those shapes registered and ran, and lost work without an error:
+  
+  - **Concurrent.** A node fanning out to an `approval` and to a `subflow` whose child parks on its own approval opened both requests. Decided parent first, the parent completed and the work after the `subflow` never ran. Decided child first, the child's completion consumed the parent's approval pause, the parent completed, and the parent's own request stayed `pending` with a decision answering `RESUME_TARGET_LOST`.
+  - **Sequential.** A node whose earlier true conditioned edge led into such a `subflow`, beside a later true conditioned edge to another step: the child's request opened and was decided, the run completed, and the later step never ran.
+  
+  The engine now fails such a run with a named error on the pauses that actually happen, a child flow's pause included whatever step raises it, and cancels every child run a refused `subflow` / `map` started, so nothing is left parked:
+  
+  - `durable pause on concurrent branches: node '<node>' runs its unconditional out-edges together, and more than one of those branches suspended — …`, naming each step that paused and the child flow it called;
+  - `durable pause before a later branch: node '<node>' took edge '<edge>', and node '<step>' (sub-flow '<child>') suspended on that branch while the same traversal still had to take edge '<edge>' …`, naming the edges left untaken.
+  
+  Each message ends with the fix: chain the pausing steps onto one branch, make the branch that pauses the last one the node takes, or republish the child flow without a step that pauses. The error is a guard refusal, so a `fault` edge does not route it. It is the failed run's `error`; no failure step is logged for it (it is raised by the traversal, not by a node), so the run's step log ends where its branches stopped. Inside a `loop`, `parallel` or `try_catch` body the region error is raised instead, as for any pause there.
+  
+  When it fires. A fan-out still answers at its first rejection, as it always has: when that is a pause, the run parks and the pause is stored at once, with the step log ending at the node it parked on; nothing waits on the other branches, so a branch that never settles holds nothing up. At the first branch that pauses too afterwards, or ends in this error or the region error, the run that had answered `paused` is failed, provided it still waits at the pause it answered with: that pause is withdrawn the way a resume claims it (the same node and correlation, inside the same in-process gate a resume takes), its record turns `failed` with the error (said once at `error` in the log), a parent flow waiting on it as a `subflow` fails with it, even when the parent's own pause is still being stored, and the child runs are cancelled. A run a decision has moved on by then, finished or parked again at another step, is left as it is, its new pause and that pause's child run untouched; the lost branch is logged at `error` and its child run cancelled. A decision that arrives while the engine is reading where the run waits is held until that read is done rather than refused, and goes on when the run has moved on. When the store cannot be read or claimed at that moment the run is not failed, and the `error` line says so and how to cancel it. When the two arrive before the node has answered, the run fails at once and nothing is stored. When a fan-out's first rejection is a failure, the run fails as before, and a branch that pauses after it has its child run cancelled. The after-the-answer check lives in the engine's process memory: an engine restarted between storing the pause and the late branch settling keeps the old behaviour, the run parked and the late branch's work lost without a word.
+  
+  What still runs as before: a fan-out whose one pausing branch sits beside branches that do not pause; a branch that pauses with nothing left for the node to take after it; a later conditioned edge whose condition does not hold when the earlier branch pauses; a sibling that fails (with any other error) after another branch paused, which is dropped as before.
+  
+  Not changed: what an author can write, and every door a flow passes before it runs (`objectstack validate`, the metadata save and publish, `registerFlow`, trigger arming). A request an `approval` opened before the run was refused stays `pending`; deciding it answers `409 RESUME_TARGET_LOST`; the approvals' sweep of requests whose run has ended releases it where the deployment schedules that sweep, and an administrator can recall it sooner.
+- 36e2766: refactor(automation): the engine's connector doors own their state
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor, no behaviour change. The flow credential channel, the connector sync executor, the connector credential and connection doors and the resolver an `api` flow's named hook secret is read through now live in one module that owns their state; every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
+- cb9b2be: refactor(automation): the engine's dispatch claims own their state
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor, no behaviour change. The persisted dispatch ledger and its in-process fallback, the two once-per-engine warnings about a weakened ledger, the record of which run each caller's context started, and the per-kernel scheduled-work policy now live in one module that owns their state; every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
+- c69722e: refactor(automation): flow evaluation reads one collaborators holder
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor. The engine's logger and the readers a host attaches after the engine is built (named functions, object schemas, user grants, the record lookup expander, the organization's default currency and language, and the `i18n` service) now live in one holder each engine builds and hands to every part of the engine that reads one. The bodies that build a run's context and variables, evaluate conditions and value envelopes, render flow text and terminal messages and resolve a named function now live in one evaluation module over that holder. Each engine still keeps its own readers. Every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
+- aca32d2: **Shipped in 19.0.0-next.6**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  refactor(automation): the engine's node-type registry owns its state
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor, no behaviour change. The registered node executors and their published action descriptors, the node-type vocabulary seal, and the two once-per-engine warnings about it (a vocabulary never sealed, a pausing node type that declares no resume authority) now live in one module that owns their state; every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
+- 51a31e0: refactor(automation): running a flow and the run log own their state
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor. The in-memory run log and its bound, the per-run summary level, the re-entrancy guard's set of running flow and record pairs, and the body checksum kept beside each finished run now live in one run module with the bodies that run a flow and read runs back; each engine still keeps its own. Every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
+  
+  One fix rides with it: when a second package takes a flow name and the first package's runs move to its qualified key, a finished run the in-memory log still holds kept its run history but `getRunFlowChecksum` answered `undefined` for it. It now answers the checksum of the body the run ran, as it did before the move.
+- 82dfb09: refactor(automation): suspensions and resume own their state
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor. The runs parked at a node and the durable store behind them, the runs that store never accepted, the in-process resume and restore guards, the failed descendants waiting for an ancestor's pause, the consumed-suspension journal, the stranded subflow parents and the once-per-engine advance-claim warning now live in one suspension module with the bodies that persist, claim, load, resume, fail, restore and list suspended runs; each engine still keeps its own. Every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
+- 951cd61: refactor(automation): the engine's trigger bindings and connector registries own their state
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor, no behaviour change. The registered triggers and the flow-to-trigger bindings, the connector instances, the connector provider factories and which of them ask the credential handle, and the once-per-slot notice of a trigger that fired for a disabled package's flow now live in the same module as the node-type registry, which owns their state; each engine still keeps its own. Every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
+- 57657df: fix(plugin-approvals): a refused fan-out run and a run held in memory are read by the steps logged by the run's end
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a flow's node fans out to branches that run together, the automation engine does not stop the other branches when one branch pauses, fails or reaches an `end` that refuses. They go on adding steps to the run's log. The previous fix read a failed run by the steps it completed by its `completedAt`. Two readings still counted the later steps:
+  
+  - **A run held in memory** (`suspendedRunStore: 'memory'`, no data engine, or a pause whose durable save failed). The held suspension was the live step log. A run cancelled or failed where it waited therefore ended with the other branch's steps, and the reconciler placed it at the other branch's node. The engine now copies the step log at the pause, as a durable store already does when it saves the run, and each read gets its own copy (`@objectstack/service-automation`).
+  - **A run that reached an `end`** (`completed` or `refused`). A refusing `end` stops the run the way a failure does, and every successful step counted as passed, including a step another branch completed after the refusal. Such a step is no longer passed, so a child run it names with no history row reads as undetermined.
+  
+  A run with no `completedAt`, and a step completed in the same millisecond as the run, read as before. The readers' source comments now state that both instants come from one clock, and that the run is written from its suspension as it was at the pause.
+- 6810b2c: Three more author-facing sentences name the authoring surface App Studio, as their `@objectstack/spec` twins already do
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The `view-container-shape` finding's hint and its `os explain` text now say the metadata door is "App Studio / `PUT /api/v1/meta/view`", matching the `viewItems` refusal in `@objectstack/spec`. The `/api/v1/meta` save refusals for `?surface=` now say "a person editing in App Studio" and "a save that is not made in App Studio". The notify node's Template help now says email templates can be "authored in App Studio". Only display text changes: the `?surface=studio` value, the `/studio` address and every identifier stay as they were.
+- 37c9ccb: fix(automation): the reason a flow is not armed for a call that parks on an early branch names the fix for that node
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: a flow author whose triggered flow is registered but not armed (`unboundCause: suspending_subflow_on_branch`) because a branch that calls a child flow which can suspend is taken before later edges.
+  
+  - The reason's last sentence used to always suggest routing the branches through a `decision`. It now ends the way the flow parse's own sequential refusal does: on an inclusive `decision` it says to delete `mode: 'inclusive'`; on a first-match `decision` it says to mark the otherwise-branch `isDefault: true`; on any other node it still says to route the branches through a `decision`.
+- f00ab66: fix: the remaining runtime, help and console strings name the Setup path Setup shows
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an author reading a refusal, an administrator reading a boot line, a degraded connector, a field's help text or the two-factor enrollment message, in English and in the ten translated languages. Setup was regrouped, and these strings still sent the reader to a group or page that no longer exists. Each now names the group and entry Setup shows:
+  
+  - **SMS provider** (`@objectstack/spec`, the stack `sms` block refusals and the `retries` description): Setup → Notifications → SMS Channel, was Setup → Settings → SMS Delivery. One stack definition now gives one answer; the `sms` key description already said SMS Channel.
+  - **Connector credentials** (`@objectstack/spec` connector-entry credential refusals, the `@objectstack/service-automation` degraded reason of an instance whose credential is not set): Setup → Integrations & Developer → Connector Credentials, was Setup → Connector credentials.
+  - **File storage** (`@objectstack/service-storage`, the multi-replica local-storage refusal): Setup → Audit & Data → File Storage, was Setup → Settings → File Storage.
+  - **Auth settings page** (`@objectstack/plugin-auth`, the two boot warnings about the page's live status and declared defaults): Setup → Login & Security → Sign-in Methods, was Setup → Authentication.
+  - **Default currency** (`@objectstack/plugin-auth`, the new-organization currency lines): Setup → Company Settings → Language & Region, was Setup → Localization.
+  - **API key lifetime ceiling** (`@objectstack/core`, the `400` refusal of an `expires_at` past the policy's maximum): names Setup → Login & Security → Sign-in Methods → API keys, was "the Authentication API key policy". The sentence still reads "Maximum key lifetime is N days"; the code and status do not move.
+  - **Field help** (`@objectstack/platform-objects`, `sys_organization`, `sys_business_unit`, `sys_work_calendar`): the timezone help names Setup → Company Settings → Language & Region → Default timezone (was Settings → Localization), the organization name help names Setup → Company Settings → Branding (was Settings → Branding), and the retired multi-factor flag names Setup → Login & Security → Access policy (was Settings → Access policy). The ten translated object bundles carry the same paths in each language's own Setup labels, as do their API-key help texts.
+  - **Two-factor enrollment** (`@object-ui/i18n`, en, zh-Hans, zh-Hant): an administrator turns two-factor on under Setup → Login & Security → Sign-in Methods, was Setup → Authentication.
+  
+  Only text changes; no accepted value, code or status moves.
+- 274182e: Clause-②: no
+  Metadata-protocol: none
+  
+  The Connector Credentials and Connector Connections Setup entries now name the Integrations & Developer group by its live id, `group_integrations_dev`, instead of the retired `group_integrations`. The entries render in the same place as before; a boot no longer logs a `nav_contribution_group_renamed` warning against the platform's own navigation.
+- 1324973: fix(service-automation): a run of a flow saved into a package records the checksum its version history row is keyed by
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone running a flow that is saved into a package (Studio, `PUT /meta/flow/:name` with a package, a package install).
+  
+  - **A waiting run of a package-bound flow now records its version's real checksum.** The run used to hash the flow body as the server serves it, which carries the package stamp (`_packageId`) the stored body does not. Its `flow_checksum` then named no version in the flow's history, so after a restart or a new save the run could not find the version it started on and resumed on the current one, or not at all.
+  - **The checksum drops only the read-time provenance stamps** (`_packageId`, `_packageVersion`, `_provenance`), the three the metadata save door never stores. A flow's lock (`_lock` and its family) is stored and stays part of the checksum. A flow with no package keeps exactly the checksum it had.
+  - Runs already parked with the old checksum are not migrated.
+- deeb51e: fix(automation): a pause the engine drops before storing it is released to the node that raised it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: approvers and submitters on flows that fan out an approval step beside a branch that also pauses (a sub-flow whose child waits on a timer, for example), and anyone whose pausing node arms something on entry.
+  
+  - **Before:** a run parks at one place only. When a branch's pause could not be carried (a second branch paused beside it, a pause before a later branch, a pause inside a loop or other region body, or a pause arriving after a sibling had already failed the run), the engine failed the run but never told the node whose pause it dropped. An approval step in that position left its request `pending`, in the approver's inbox, with a decision answering `409 RESUME_TARGET_LOST`, until the dead-run sweep's next pass; a `wait` step left its wake-up job armed.
+  - **Now:** each such pause is released to its node with the reason `failed`, through the same release a stored pause gets when the engine ends its run. The approval step closes its request at once (`recalled`, the timeline naming the failed run), and a `wait` step drops its wake-up job. A pause the run did store is still released once, when the run ends, and never a second time.
+  - With `@objectstack/plugin-approvals` this completes the change that closes a request when the engine fails or cancels its run: the case that changeset left to the dead-run sweep is now covered too.
+- f5ea436: fix(service-automation): the audit trail names the agent on the writes of a flow run an OAuth-connected agent started for a person
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Who sees it: administrators reading the audit trail of a deployment where people connect AI agents over OAuth (MCP) and those agents start flows for them.
+  
+  - **Before:** a write the agent made directly recorded the person as `user_id` and `on_behalf_of` and the agent's OAuth client as `performed_by` in the row's `metadata`. A write made by a flow the agent started for the same person recorded only the person. That row looked the same as one the person wrote herself.
+  - **Now:** every write such a run makes records the same pair as the agent's direct write: the person, and the agent's client as `performed_by`. This holds on `runAs: 'user'` and `runAs: 'system'` runs, through a pause the agent resumes, and in the segment after a decision the agent makes (which names the deciding agent's client). A pause the person resumes herself keeps the same pair: a resumed segment runs on the context the run stored, so its writes still name the agent's client beside her, as the delegation that started the run persists.
+  - **Unchanged:** a run a person starts herself, and a run an AI service account starts, record no performer. No new audit field or value: `performed_by` / `on_behalf_of` are the keys the agent's direct write already uses. This is attribution only and changes no permission check.
+  - For hosts building custom data nodes: the exported `RunIdentityContext` type (and so `resolveRunDataContext`'s result) gains the optional `performedBy?: { clientId: string }`, set only on a delegated run.
+- 89c571b: fix(automation): a run that ends without pausing records the checksum of the flow body it ran
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone reading which flow version a finished run ran, through `AutomationEngine#getRunFlowChecksum` or the `flow_checksum` column of the run's terminal `sys_automation_run` row (the approvals plugin reads the former).
+  
+  - **Before:** a run that completed, failed (including failing before its first node) or was refused in its first leg recorded no checksum: `getRunFlowChecksum(runId)` answered `undefined` and the terminal row's `flow_checksum` was empty. Only a run that paused and resumed recorded one.
+  - **After:** every run that ends in its first leg records the checksum of the body it ran, the same value a paused-then-resumed run of that body records, on its terminal row and through `getRunFlowChecksum`. A run that fails before its first node, because a value it was handed contains itself, records it too, on its terminal row and through `getRunFlowChecksum`. Rows written before this release stay empty.
+- 2611a72: fix(automation): a run that ends on a retry attempt records the checksum of the flow body it ran
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: anyone reading which flow version a finished run ran, through `AutomationEngine#getRunFlowChecksum` or the `flow_checksum` column of the run's terminal `sys_automation_run` row (the approvals plugin reads the former), for flows with `errorHandling.strategy: 'retry'`.
+  
+  - **Before:** a retry attempt (attempt 2 and later) that completed, failed or was refused recorded no checksum: `getRunFlowChecksum(runId)` answered `undefined` for that attempt's run and its terminal row's `flow_checksum` was empty.
+  - **After:** every retry attempt that ends completed, failed or refused records the checksum of the body it ran, on its terminal row and through `getRunFlowChecksum`. Rows written before this release stay empty.
+- 97244dd: fix(approvals)!: an agent never moves another person's run
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  Skills-docs: none — no published skill teaches delegated-agent approval or parent-run identity; content/docs/automation/flows.mdx and approvals.mdx teach the rule
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no stored row is converted; the exported AutomationEngine.suspensionOf and ApprovalResumeSurface.suspensionOf answers gain four optional members, and what moves is which agent act on a nested run is admitted and what a parent continues as, so the fix (the person acts in person) is a choice made by hand, not a mechanical conversion -->
+  
+  **BREAKING** for an OAuth-delegated agent acting on an approval inside a `subflow` child or a `map` item whose parent chain belongs to another person than the one the agent acts for: its decision or recall answers `403 PERMISSION_DENIED`, and a parent such an agent's act still ends continues as its own person on an empty ceiling. To move that run, the person it belongs to acts in person.
+  
+  - **The rule.** An agent never moves another person's run. A run belongs to the person it acts for when it runs as an agent's delegation, else to its own user.
+  - **Decide and recall.** When an OAuth-delegated agent decides (a vote that does not end the request included) or recalls an approval request inside a `subflow` child or a `map` item, and any parent run above the child belongs to another person than the one the agent acts for, the request answers `403 PERMISSION_DENIED`. Nothing is written: the request stays pending, its run stays parked and no parent is woken. The whole parent chain is read, up to 32 parents; a chain that cannot be read to its end (more than 32 parents, one that loops back on a run already read, or one that names a parent that is not parked) is refused, so a person's own agent is refused on a nested run whose parent is not parked, and the person acts in person.
+  - **Record delete.** A delete has already landed when it voids a pending `map` item, so it is not refused. When another person's agent made it, the batch above the item continues as its own person on an empty ceiling, keeping its own agent client when it runs as its person's delegation and its own impersonating administrator when it names one. When the engine cannot say who the batch belongs to, a delete an agent made leaves the batch parked.
+  - **Engine.** When a child's ending act is for another person than the one its parent belongs to, the parent continues as its own person on an empty ceiling, at every hop up the chain; a re-sent continuation after a repair included. `AutomationEngine.suspensionOf(runId)` now also returns `parentRunId` (the parent a parked nested run wakes), `person` (the person the run belongs to), `clientId` (the agent client a run that runs as its person's delegation acts through) and `impersonatedBy` (the administrator the run's own context names as impersonating its user). That is the widening half of this change.
+  - **Unchanged.** An approver who decides or recalls in person; a person's own agent on a chain that person started; a parent that names no person.
+- c8bb9a5: fix(automation)!: a flow run an OAuth-delegated agent starts at a launch door runs as that delegation
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no metadata key, value, type or export changes: the rule is enforced on the run an agent starts, and nothing an author writes is read differently -->
+  
+  **BREAKING** for a `runAs: 'user'` flow an OAuth-delegated agent starts at a launch door: each data operation of the run is bounded by the agent's consented scope and by the person's own grants. To admit a write the run is refused, grant it to the person, have the agent consent to the scope, or declare the flow `runAs: 'system'` (its own operations are then elevated by that declaration, as below).
+  
+  - **The rule.** A flow an OAuth-delegated agent starts on a person's behalf at a launch door runs as that delegation (ADR-0090 D10), through a pause and its resume and in its `subflow` and `map` child runs:
+    - `runAs: 'user'`: every data operation inside the run is bounded by the agent's scope ceiling AND by the delegating person's own grants, exactly as the same agent's direct request is.
+    - `runAs: 'system'`: the run's own operations are elevated by the author's declaration; its writes carry the delegation, the organization wall intersects with the delegator's, and a `runAs: 'user'` hook those writes fire is bounded by the ceiling and the delegator, as the agent is.
+  - **Reach: the launch doors.** The trigger door (`POST /api/v1/automation/:flow/trigger`, also reached by an `api` action forwarding to it) and the flow action door (REST `/actions` and MCP `run_action`) hand the run the agent kind, the delegator and the agent's ceiling, with no positions. Run setup never resolves the person's own grants in the ceiling's place; a delegated run that carries no ceiling runs on an empty one. A run a record change starts is outside this rule.
+  - **A decision.** A human decision that moves a run to its decider drops the delegation with the rest of the trigger's facts: the decider acts for themselves.
+  - **Runs paused before this release.** Such a run stored no delegation and resumes on its stored context as before.
+  - **Unchanged.** A person starting a flow, and an AI service account starting one, run as before.
+- ce93cf9: fix(automation)!: a child run ended through a delegation wakes its parent bounded as that delegation
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes and no published interface gains a member; the exported ApprovalService's cancelForDeletedRecord gains one optional context parameter, and the parent run a delegated act wakes is bounded as that delegation -->
+  
+  **BREAKING** for a flow whose approval sits in a `subflow` child or a `map` item and is decided, recalled or resubmitted through an OAuth-delegated agent, or whose record that agent deletes: when that act ends the child, the parent run's next steps are bounded by the agent's consented scope and by the person's own grants, up the chain. To admit a step that is now refused, grant it to the person and have the agent consent to the scope, or have the person act in person.
+  
+  - **The rule.** A child run ended through a delegation wakes its parent bounded as that delegation (ADR-0090 D10), as the child's own segment is: the engine-built parent resume carries the same decider and delegation, so the parent's next segment runs as the agent principal on its ceiling, intersected with the person's grants, and so does every ancestor above it. It holds whether the child is resumed by its own id or through an ancestor's, at any depth, and for a recall that cancels a returned `map` item and wakes its batch. The parent is bounded when the child's ending segment runs as a delegation, whoever resumed that segment; an ending delegation that names no acting user bounds the parent on an empty ceiling. A parent woken bounded whose next steps fail and that is restored stays bounded when its continuation is re-sent. A record delete an OAuth-delegated agent makes that voids a pending `map` item wakes its batch bounded as that delegation too; a delete whose delegation names no person leaves the batch parked. That delete is the widening half of this change: the exported `ApprovalService.cancelForDeletedRecord` accepts an optional execution context, which carries the deleting writer's delegation.
+  - **Another person's run.** An agent never moves another person's run: a parent that belongs to another person than the one the ending delegation acts for continues as its own person on an empty ceiling, not as that delegation.
+  - **Unchanged.** A child whose ending segment runs for its own user, however it was ended; a parent already running as a delegation for the same person, which keeps its own delegation.
+  - **Never wider.** A parent already running as a delegation for the same person keeps its own delegation on the narrower of its own ceiling and the ending act's, whichever agent client ended the child.
+- 793e077: fix(runtime)!: a delegated agent resumes only a run that carries its own delegation
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable metadata key, value or metadata type changes; the published AutomationEngine gains one read member (suspendedRunDelegation), and nothing an author writes is read differently -->
+  
+  **BREAKING** for an OAuth-delegated agent resuming a paused run: it is admitted only for a run that the same agent started for the same person. Any other paused run (one the person started herself, a system run, a run another agent client started) answers `403 PERMISSION_DENIED` and stays paused for the person to continue. To continue such a run, the person resumes it herself.
+  
+  - **The rule.** A resume by an OAuth-delegated agent is admitted only when the paused run's stored context carries a matching delegation: the same delegator and the same agent client. It is asked before the engine is reached, so a refused resume consumes nothing.
+  - **The two doors that resume a paused run on a caller's request.** MCP `resume_run` and `POST /api/v1/automation/:name/runs/:runId/resume` (also reached by an `api` action forwarding to it).
+  - **What a run carries.** A run an OAuth-delegated agent starts now records that agent's OAuth client beside its delegation, read by the resume doors through the automation engine's `suspendedRunDelegation(runId)`. That read is the widening half of this change: the exported `AutomationEngine` gains a public `suspendedRunDelegation` member that reports what a paused run carries. A delegated run paused before this release records no client, so only its person can continue it.
+  - **Unchanged.** A person resuming her own run, an AI service account resuming its own run, a system context, and a person approving a handed-off resume.
 - 695b9db: fix(plugin-security)!: an app-authored elevation's reads and writes are judged by its caller's organization wall
   
   Clause-②: no (narrowing)
@@ -1180,27 +757,46 @@
   No CEL spelling read such a key before. Two edges nobody relies on do read differently: a head bound only by such a key (`x` in `x.__proto__.y`) is now unbound instead of an empty map; and a stdlib function that stringifies its argument (`trim`, `joinNonEmpty`, a date coercion) now faults on a builder-made container instead of returning placeholder text for it.
   
   **Unchanged.** Every other key, dotted keys included: `step.result` still nests, and `step.result`, `vars.step.result` and `vars["$error"]` read as before. `constructor` and `prototype` stay ordinary keys: a variable named `prototype` is still read as `vars["prototype"]`, and a bare `constructor` and `step.prototype` still read. When a dotted key's head names a value the run holds, its tail is still written into that value. The run's variable map itself is untouched.
+- Updated dependencies [2fa5aec]
+- Updated dependencies [18cba2c]
+- Updated dependencies [919e7a0]
+- Updated dependencies [1a55571]
+- Updated dependencies [c7478b3]
+- Updated dependencies [0296d97]
 - Updated dependencies [8236d9b]
 - Updated dependencies [1d28405]
 - Updated dependencies [8c629b2]
 - Updated dependencies [b02484e]
+- Updated dependencies [f8da76b]
 - Updated dependencies [c6558d0]
 - Updated dependencies [7a3f86c]
 - Updated dependencies [9abc732]
+- Updated dependencies [80ff391]
 - Updated dependencies [52a2398]
+- Updated dependencies [b503291]
 - Updated dependencies [cc03bdc]
+- Updated dependencies [f38a3ca]
 - Updated dependencies [ef39b2c]
 - Updated dependencies [a73edb3]
 - Updated dependencies [93fa4f9]
 - Updated dependencies [22af9e6]
+- Updated dependencies [1d19acf]
+- Updated dependencies [1cbcf46]
 - Updated dependencies [1c05546]
 - Updated dependencies [9fea316]
+- Updated dependencies [38f702c]
 - Updated dependencies [42b4d09]
+- Updated dependencies [22e1089]
 - Updated dependencies [4ffe9d3]
 - Updated dependencies [5f18b9b]
 - Updated dependencies [e6e5224]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
 - Updated dependencies [94a2d8b]
+- Updated dependencies [c2a3e61]
 - Updated dependencies [b38e133]
+- Updated dependencies [34f7078]
 - Updated dependencies [f796089]
 - Updated dependencies [8f49499]
 - Updated dependencies [d053c7d]
@@ -1223,7 +819,10 @@
 - Updated dependencies [fe3ebc8]
 - Updated dependencies [bf69cb4]
 - Updated dependencies [4026c44]
+- Updated dependencies [4d5cfa9]
 - Updated dependencies [0739dee]
+- Updated dependencies [0b539b6]
+- Updated dependencies [bb76b8c]
 - Updated dependencies [89364b4]
 - Updated dependencies [dfc6bbf]
 - Updated dependencies [97b9d1e]
@@ -1239,9 +838,14 @@
 - Updated dependencies [c0716ed]
 - Updated dependencies [7bd5d28]
 - Updated dependencies [9e65474]
+- Updated dependencies [cf4d9b2]
 - Updated dependencies [8856afc]
 - Updated dependencies [c480f33]
+- Updated dependencies [d9bc148]
 - Updated dependencies [9062756]
+- Updated dependencies [c42a045]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
 - Updated dependencies [65b67be]
 - Updated dependencies [1caee8c]
 - Updated dependencies [cdb327f]
@@ -1260,7 +864,9 @@
 - Updated dependencies [78fd762]
 - Updated dependencies [a35187e]
 - Updated dependencies [c321914]
+- Updated dependencies [be2df75]
 - Updated dependencies [07b1754]
+- Updated dependencies [2568c7c]
 - Updated dependencies [61722e9]
 - Updated dependencies [37f7814]
 - Updated dependencies [8384d18]
@@ -1289,9 +895,11 @@
 - Updated dependencies [f7b172f]
 - Updated dependencies [a0b01fa]
 - Updated dependencies [5d2ce34]
+- Updated dependencies [ab04434]
 - Updated dependencies [fd06b11]
 - Updated dependencies [59392ed]
 - Updated dependencies [fcbebf2]
+- Updated dependencies [74a15cb]
 - Updated dependencies [986a0f2]
 - Updated dependencies [c99156e]
 - Updated dependencies [c8e9bec]
@@ -1310,12 +918,14 @@
 - Updated dependencies [4fb7169]
 - Updated dependencies [d953558]
 - Updated dependencies [af566c2]
+- Updated dependencies [81f2ff8]
 - Updated dependencies [cedc094]
 - Updated dependencies [886ba45]
 - Updated dependencies [bb1c55d]
 - Updated dependencies [d7c257e]
 - Updated dependencies [40e22f1]
 - Updated dependencies [17ed9e7]
+- Updated dependencies [6ee2a63]
 - Updated dependencies [fa30414]
 - Updated dependencies [5dbcc02]
 - Updated dependencies [cf7e443]
@@ -1325,6 +935,7 @@
 - Updated dependencies [2e07e61]
 - Updated dependencies [643fe3b]
 - Updated dependencies [0a3dd40]
+- Updated dependencies [bd5407e]
 - Updated dependencies [a7292a5]
 - Updated dependencies [6b51822]
 - Updated dependencies [f3c9d42]
@@ -1332,9 +943,11 @@
 - Updated dependencies [170ca48]
 - Updated dependencies [d33bf5a]
 - Updated dependencies [a98c077]
+- Updated dependencies [ad3d04f]
 - Updated dependencies [236c804]
 - Updated dependencies [d71fe59]
 - Updated dependencies [c261a7c]
+- Updated dependencies [58570d8]
 - Updated dependencies [0e91213]
 - Updated dependencies [f548bdc]
 - Updated dependencies [e72f2aa]
@@ -1343,9 +956,13 @@
 - Updated dependencies [a23164e]
 - Updated dependencies [8c5a81e]
 - Updated dependencies [6943af1]
+- Updated dependencies [81c68b3]
 - Updated dependencies [6db1dc2]
 - Updated dependencies [78437e2]
+- Updated dependencies [751e839]
 - Updated dependencies [ed4d322]
+- Updated dependencies [eb683b8]
+- Updated dependencies [c06dac7]
 - Updated dependencies [0628e08]
 - Updated dependencies [b7fe94a]
 - Updated dependencies [b7fe94a]
@@ -1360,12 +977,14 @@
 - Updated dependencies [ad92dfd]
 - Updated dependencies [bb89b2d]
 - Updated dependencies [8da2b7e]
+- Updated dependencies [abf1eeb]
 - Updated dependencies [ec545de]
 - Updated dependencies [7c9b22b]
 - Updated dependencies [9742142]
 - Updated dependencies [f3a8a13]
 - Updated dependencies [543585d]
 - Updated dependencies [70194ff]
+- Updated dependencies [7be1eed]
 - Updated dependencies [0002eaf]
 - Updated dependencies [0002eaf]
 - Updated dependencies [7a5ae65]
@@ -1373,7 +992,10 @@
 - Updated dependencies [70d07fd]
 - Updated dependencies [73f2cf4]
 - Updated dependencies [60e79ed]
+- Updated dependencies [561fe12]
+- Updated dependencies [0196476]
 - Updated dependencies [595844b]
+- Updated dependencies [f722411]
 - Updated dependencies [28588d0]
 - Updated dependencies [3b58921]
 - Updated dependencies [c45dd80]
@@ -1382,6 +1004,8 @@
 - Updated dependencies [d463c46]
 - Updated dependencies [7501d0c]
 - Updated dependencies [756df0a]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
 - Updated dependencies [45ef94e]
 - Updated dependencies [573a376]
 - Updated dependencies [cbc06ff]
@@ -1389,14 +1013,26 @@
 - Updated dependencies [d24e4ab]
 - Updated dependencies [f66340a]
 - Updated dependencies [fed637c]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
+- Updated dependencies [37c9ccb]
 - Updated dependencies [24ff03c]
 - Updated dependencies [7a7ab47]
+- Updated dependencies [c23e556]
 - Updated dependencies [08f4bad]
+- Updated dependencies [c3a4a30]
 - Updated dependencies [70f454a]
 - Updated dependencies [8644ce7]
 - Updated dependencies [8aecf6d]
+- Updated dependencies [b4c99b8]
 - Updated dependencies [8ddadc1]
 - Updated dependencies [a03bc4e]
+- Updated dependencies [a56e1da]
+- Updated dependencies [27ee984]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [b1c41e5]
+- Updated dependencies [ea1b70a]
+- Updated dependencies [10321fa]
 - Updated dependencies [021524c]
 - Updated dependencies [129e637]
 - Updated dependencies [13f5466]
@@ -1416,11 +1052,13 @@
 - Updated dependencies [1cda7ea]
 - Updated dependencies [9c57bd2]
 - Updated dependencies [fbb62e1]
+- Updated dependencies [43ae80e]
 - Updated dependencies [5078f2f]
 - Updated dependencies [01967c3]
 - Updated dependencies [5078f2f]
 - Updated dependencies [8b1841f]
 - Updated dependencies [012f0a1]
+- Updated dependencies [dedc16c]
 - Updated dependencies [227e952]
 - Updated dependencies [422df61]
 - Updated dependencies [06c1f54]
@@ -1430,15 +1068,25 @@
 - Updated dependencies [0439a04]
 - Updated dependencies [5bf7242]
 - Updated dependencies [f92d271]
+- Updated dependencies [adb65d1]
+- Updated dependencies [adb65d1]
+- Updated dependencies [fce6f78]
 - Updated dependencies [3d4f423]
 - Updated dependencies [d7f299c]
 - Updated dependencies [f9fda2a]
 - Updated dependencies [91138ec]
 - Updated dependencies [9981f27]
+- Updated dependencies [87af66e]
 - Updated dependencies [3801775]
 - Updated dependencies [40570d6]
+- Updated dependencies [c4472c8]
+- Updated dependencies [fc74cfb]
+- Updated dependencies [1d959b0]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
 - Updated dependencies [8e1e15b]
 - Updated dependencies [2a6f26a]
+- Updated dependencies [ddd5941]
 - Updated dependencies [b7dee0e]
 - Updated dependencies [68250f6]
 - Updated dependencies [fd462c5]
@@ -1446,29 +1094,382 @@
 - Updated dependencies [6831e04]
 - Updated dependencies [efaafe3]
 - Updated dependencies [875ae40]
+- Updated dependencies [1de73c0]
 - Updated dependencies [da50177]
+- Updated dependencies [fe0473d]
 - Updated dependencies [7e9c50c]
+- Updated dependencies [6f82fd0]
 - Updated dependencies [5cf9941]
 - Updated dependencies [204356a]
 - Updated dependencies [59571b2]
 - Updated dependencies [c94191d]
 - Updated dependencies [ebac615]
+- Updated dependencies [d58bf7a]
+- Updated dependencies [dbe0716]
+- Updated dependencies [3550665]
 - Updated dependencies [98b17fe]
+- Updated dependencies [148c6eb]
+- Updated dependencies [bebc2cf]
 - Updated dependencies [8d60333]
 - Updated dependencies [db46566]
+- Updated dependencies [0a71cde]
 - Updated dependencies [088852b]
 - Updated dependencies [66452df]
+- Updated dependencies [031a19d]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [038ccf5]
 - Updated dependencies [2776e88]
+- Updated dependencies [c3da753]
+- Updated dependencies [191235b]
+- Updated dependencies [9a65a48]
+- Updated dependencies [9b99640]
+- Updated dependencies [712df42]
+- Updated dependencies [33a0d4f]
 - Updated dependencies [083e040]
+- Updated dependencies [579b857]
+- Updated dependencies [68aa1be]
+- Updated dependencies [d92684a]
+- Updated dependencies [50b4bf8]
+- Updated dependencies [6b7b305]
+- Updated dependencies [6679160]
+- Updated dependencies [91875c7]
+- Updated dependencies [520cf3f]
+- Updated dependencies [1bc265f]
+- Updated dependencies [39fafc0]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [b1490f2]
+- Updated dependencies [92b4167]
+- Updated dependencies [44ccf94]
+- Updated dependencies [1dbf19a]
+- Updated dependencies [7d6742a]
+- Updated dependencies [14badad]
+- Updated dependencies [f4d6bc5]
+- Updated dependencies [3e87d7b]
+- Updated dependencies [8071f35]
+- Updated dependencies [e2a0e90]
+- Updated dependencies [f07d63a]
+- Updated dependencies [709a087]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [54dc93a]
+- Updated dependencies [3c53b85]
+- Updated dependencies [56c9cae]
+- Updated dependencies [5df10ec]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [c826e8a]
+- Updated dependencies [8fbae19]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [e69fa46]
+- Updated dependencies [b620c4b]
+- Updated dependencies [7870900]
+- Updated dependencies [98099ea]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [0b87f12]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [da08375]
+- Updated dependencies [b316afa]
+- Updated dependencies [8b47659]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [d769237]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [809c270]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [a145e24]
+- Updated dependencies [d59478f]
+- Updated dependencies [6e2a8f2]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [e81a44f]
+- Updated dependencies [d085e6c]
+- Updated dependencies [bd46e3d]
+- Updated dependencies [7d6692e]
+- Updated dependencies [9da8804]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [216524a]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [a549983]
+- Updated dependencies [61cde6d]
+- Updated dependencies [ba2d960]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [6c5a317]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f5f77c8]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [f19ee34]
+- Updated dependencies [f7252bc]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [a5fe764]
+- Updated dependencies [d042837]
+- Updated dependencies [f459c86]
+- Updated dependencies [af457fe]
+- Updated dependencies [c35318c]
+- Updated dependencies [1dccbb1]
+- Updated dependencies [babd67f]
+- Updated dependencies [62eecbc]
+- Updated dependencies [b993a58]
+- Updated dependencies [e542b7b]
+- Updated dependencies [a5e71ae]
+- Updated dependencies [5bb397d]
+- Updated dependencies [4895661]
+- Updated dependencies [170f9f8]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [ca26605]
+- Updated dependencies [2d6102c]
+- Updated dependencies [4b57756]
+- Updated dependencies [fbee4b7]
+- Updated dependencies [8426fa0]
+- Updated dependencies [0346b57]
+- Updated dependencies [f13adae]
+- Updated dependencies [e6b424b]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [2f8383f]
+- Updated dependencies [94b3463]
+- Updated dependencies [5704d13]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [643519b]
+- Updated dependencies [59faf74]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [3872243]
+- Updated dependencies [147f389]
+- Updated dependencies [eecae94]
+- Updated dependencies [9e0ca91]
+- Updated dependencies [d7d4605]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [f950e92]
+- Updated dependencies [670bc89]
+- Updated dependencies [d9b72aa]
+- Updated dependencies [fc198b2]
+- Updated dependencies [44d0f88]
+- Updated dependencies [d38006b]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [951cd61]
+- Updated dependencies [c69722e]
+- Updated dependencies [51a31e0]
+- Updated dependencies [aca32d2]
+- Updated dependencies [491ea82]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [3af1b4b]
+- Updated dependencies [301a378]
+- Updated dependencies [b9292dd]
+- Updated dependencies [eec55aa]
+- Updated dependencies [0c6f679]
+- Updated dependencies [d78a817]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [fc7534a]
+- Updated dependencies [77d1564]
+- Updated dependencies [7814822]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [f28c39f]
+- Updated dependencies [7341b89]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [f927afa]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [afc64fc]
+- Updated dependencies [eb8895f]
+- Updated dependencies [3497d8e]
+- Updated dependencies [9a13387]
+- Updated dependencies [1e87dc1]
+- Updated dependencies [0c45d66]
+- Updated dependencies [c19307a]
+- Updated dependencies [b706ec6]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [170be52]
+- Updated dependencies [1e0063f]
+- Updated dependencies [360820b]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [f32b7d6]
+- Updated dependencies [724b369]
+- Updated dependencies [c9ea363]
+- Updated dependencies [8c023b2]
+- Updated dependencies [cf90b4b]
+- Updated dependencies [d07ece7]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [5c00c57]
+- Updated dependencies [f00ab66]
+- Updated dependencies [eb947b6]
+- Updated dependencies [9674b7f]
+- Updated dependencies [bb2c500]
+- Updated dependencies [4251444]
+- Updated dependencies [4fed008]
+- Updated dependencies [198301b]
+- Updated dependencies [5c2a41a]
+- Updated dependencies [79d7153]
+- Updated dependencies [726956e]
+- Updated dependencies [061948f]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [d6508b1]
+- Updated dependencies [d362eaa]
+- Updated dependencies [27d92b1]
+- Updated dependencies [8b1560b]
+- Updated dependencies [4eef1f5]
+- Updated dependencies [3c0e8b4]
+- Updated dependencies [5f55f96]
+- Updated dependencies [54e71e9]
+- Updated dependencies [3e83ef2]
+- Updated dependencies [4b7826d]
+- Updated dependencies [42bf4c9]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [89b6da3]
+- Updated dependencies [011532e]
+- Updated dependencies [01edf99]
+- Updated dependencies [259cc46]
+- Updated dependencies [ec3df88]
+- Updated dependencies [14de0ff]
+- Updated dependencies [6e07cd8]
+- Updated dependencies [458575c]
+- Updated dependencies [fcdb79d]
+- Updated dependencies [3adf532]
+- Updated dependencies [3c2f3ba]
+- Updated dependencies [d99b3da]
+- Updated dependencies [e112ad1]
+- Updated dependencies [9ae4bae]
+- Updated dependencies [bf95e78]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [8fdb82a]
+- Updated dependencies [9499c29]
+- Updated dependencies [bb1eb21]
+- Updated dependencies [2475dac]
+- Updated dependencies [b88d069]
+- Updated dependencies [ef4e8c5]
+- Updated dependencies [389b4f9]
+- Updated dependencies [c9a2c40]
+- Updated dependencies [2affdcd]
+- Updated dependencies [7017e4e]
+- Updated dependencies [28d9947]
+- Updated dependencies [c24c527]
+- Updated dependencies [8e8b136]
+- Updated dependencies [1d3472c]
+- Updated dependencies [8b98deb]
+- Updated dependencies [40bc109]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [2f640d9]
+- Updated dependencies [b9be251]
+- Updated dependencies [ec852d7]
+- Updated dependencies [ac67006]
+- Updated dependencies [8f24289]
+- Updated dependencies [1265a30]
+- Updated dependencies [5df2570]
+- Updated dependencies [a817739]
+- Updated dependencies [db16a83]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [6bf6e7f]
+- Updated dependencies [91734b2]
+- Updated dependencies [04bd17a]
+- Updated dependencies [c385d91]
+- Updated dependencies [e5d395d]
+- Updated dependencies [860fa47]
+- Updated dependencies [01503f8]
+- Updated dependencies [95469b0]
+- Updated dependencies [eb7cce2]
+- Updated dependencies [5d570e0]
+- Updated dependencies [784e769]
+- Updated dependencies [1602a49]
+- Updated dependencies [e1c84d2]
+- Updated dependencies [c0847eb]
+- Updated dependencies [cf323ff]
+- Updated dependencies [c20f591]
+- Updated dependencies [c1b635a]
+- Updated dependencies [af29db1]
+- Updated dependencies [40b59f0]
+- Updated dependencies [03e32b3]
+- Updated dependencies [33a4274]
+- Updated dependencies [b82e007]
+- Updated dependencies [04a5aaf]
+- Updated dependencies [fd4fd3d]
+- Updated dependencies [5c80f89]
+- Updated dependencies [b931a45]
+- Updated dependencies [f2bc960]
+- Updated dependencies [7b6f234]
+- Updated dependencies [00347b5]
+- Updated dependencies [35d5985]
+- Updated dependencies [8824573]
+- Updated dependencies [2c9ddde]
+- Updated dependencies [b5b76c3]
+- Updated dependencies [58c5982]
+- Updated dependencies [92fef93]
+- Updated dependencies [7692477]
+- Updated dependencies [77cffda]
+- Updated dependencies [1fa1195]
+- Updated dependencies [24810d7]
+- Updated dependencies [bc3a0ac]
+- Updated dependencies [a071255]
+- Updated dependencies [9fd31c7]
+- Updated dependencies [01e2725]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [5ca4e9e]
+- Updated dependencies [2d8b7fa]
+- Updated dependencies [72e54d5]
+- Updated dependencies [f8dcd3e]
+- Updated dependencies [5d8d69d]
 - Updated dependencies [66c854d]
 - Updated dependencies [92ab056]
+- Updated dependencies [4a1e898]
+- Updated dependencies [793e077]
 - Updated dependencies [b3247dd]
+- Updated dependencies [98a4b0c]
 - Updated dependencies [372ce7c]
 - Updated dependencies [c059e60]
+- Updated dependencies [398a798]
+- Updated dependencies [57357ab]
+- Updated dependencies [9d58002]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [fd06b7a]
+- Updated dependencies [69dd4b0]
+- Updated dependencies [6588aec]
+- Updated dependencies [0c190a8]
 - Updated dependencies [97f3420]
+- Updated dependencies [f7f9345]
+- Updated dependencies [babd660]
 - Updated dependencies [df8a1b8]
 - Updated dependencies [75925e1]
+- Updated dependencies [dbf103d]
+- Updated dependencies [ed32a0a]
 - Updated dependencies [7d50dc8]
+- Updated dependencies [bb365d2]
+- Updated dependencies [f7c60e5]
 - Updated dependencies [852270a]
 - Updated dependencies [595e9cb]
 - Updated dependencies [20d025f]
@@ -1476,23 +1477,33 @@
 - Updated dependencies [4e55e4e]
 - Updated dependencies [64b278e]
 - Updated dependencies [4101f1f]
+- Updated dependencies [53a5506]
 - Updated dependencies [695b9db]
+- Updated dependencies [c71328e]
+- Updated dependencies [6b61265]
 - Updated dependencies [6927c3f]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
 - Updated dependencies [ecd4b2b]
 - Updated dependencies [1e692d1]
+- Updated dependencies [05e645b]
+- Updated dependencies [d5be690]
+- Updated dependencies [6f32107]
 - Updated dependencies [d280de9]
 - Updated dependencies [f9dd033]
 - Updated dependencies [6296909]
 - Updated dependencies [660e7cd]
-  - @objectstack/spec@19.0.0-next.0
-  - @objectstack/objectql@19.0.0-next.0
-  - @objectstack/metadata-protocol@19.0.0-next.0
-  - @objectstack/plugin-auth@19.0.0-next.0
-  - @objectstack/types@19.0.0-next.0
-  - @objectstack/platform-objects@19.0.0-next.0
-  - @objectstack/formula@19.0.0-next.0
-  - @objectstack/core@19.0.0-next.0
-  - @objectstack/metadata-core@19.0.0-next.0
+- Updated dependencies [da4efea]
+- Updated dependencies [9e8a3b9]
+  - @objectstack/spec@19.0.0
+  - @objectstack/objectql@19.0.0
+  - @objectstack/platform-objects@19.0.0
+  - @objectstack/formula@19.0.0
+  - @objectstack/metadata-protocol@19.0.0
+  - @objectstack/plugin-auth@19.0.0
+  - @objectstack/types@19.0.0
+  - @objectstack/core@19.0.0
+  - @objectstack/metadata-core@19.0.0
 
 ## 18.6.0
 

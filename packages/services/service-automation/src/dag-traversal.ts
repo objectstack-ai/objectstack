@@ -41,11 +41,13 @@ import {
     type NodeExecutionResult,
     type StepLogEntry,
 } from './engine.js';
+import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { DispatchModule } from './engine-dispatch.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
 import type { SuspensionModule } from './engine-suspension.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
+import type { EnablementModule } from './engine-enablement.js';
 import { createEvalUser, type EvalUserParsed } from '@objectstack/spec/identity';
 import { DroppedFieldsEventSchema, type DroppedFieldsEvent } from '@objectstack/spec/data';
 import { structuralConditionRefusal } from '@objectstack/spec/automation';
@@ -77,6 +79,8 @@ import { stampFlowRunSlot } from './flow-slots.js';
 import { stampRootRun } from './root-run.js';
 import { stampRunFlowChecksum } from './run-flow-checksum.js';
 import { copyForScopeDescent, copyHeldValue, isSkippedScopeKey, scopeContainer } from './scope-key-segments.js';
+import type { FlowSlotsModule } from './engine-flow-slots.js';
+import type { EngineCollaborators } from './engine-collaborators.js';
 
 /**
  * The value the flow CEL scope binds as `current_user` for a run (#19939 —
@@ -196,39 +200,40 @@ function decisionTakesEveryBranch(node: FlowNodeParsed): boolean {
  * scope, the envelope refusals and the terminal message) off
  * `FlowEvaluation` (#38905 item 6), which calls {@link celScope},
  * {@link evaluateCondition}, {@link evaluateValueEnvelope},
- * {@link seedDeclaredVariables} and {@link seedRunVariables} itself. Each
- * function takes the `Pick` of the members its own body reads, and its caller
+ * {@link seedDeclaredVariables} and {@link seedRunVariables} itself, and the
+ * enablement gate and its refusal message off `EnablementModule` (#38905
+ * item 7). Each function takes the `Pick` of the members its own body reads, and its caller
  * passes exactly those. Methods go as late-bound closures, so a spy or test
  * double set on the instance is still the one called. Fields go by value: each
  * is assigned once, at construction, and never reassigned, so the value passed
  * is the field, including where an async body reads it after an `await`.
  */
 export interface DagTraversalHost {
-    readonly flowSlotPackage: AutomationEngine['flowSlotPackage'];
-    readonly renderRefusalMessage: AutomationEngine['renderRefusalMessage'];
+    readonly flowSlotPackage: FlowSlotsModule['flowSlotPackage'];
+    readonly renderRefusalMessage: FlowCatalogModule['renderRefusalMessage'];
     readonly nodeExecutors: ExtensionsModule['nodeExecutors'];
     readonly executeWithTimeout: RunModule['executeWithTimeout'];
-    readonly setNodeError: AutomationEngine['setNodeError'];
+    readonly setNodeError: FlowCatalogModule['setNodeError'];
     readonly executeNode: ExtensionsModule['executeNode'];
     readonly refuseUndeclaredSuspension: SuspensionModule['refuseUndeclaredSuspension'];
     readonly traverseNext: RunModule['traverseNext'];
-    readonly logger: AutomationEngine['logger'];
+    readonly logger: EngineCollaborators['logger'];
     readonly evaluateCondition: AutomationEngine['evaluateCondition'];
     readonly valueEnvelopeRefusals: FlowEvaluation['valueEnvelopeRefusals'];
     readonly celScope: FlowEvaluation['celScope'];
     readonly seedDeclaredVariables: FlowEvaluation['seedDeclaredVariables'];
     readonly flows: AutomationEngine['flows'];
-    readonly isFlowEnabled: AutomationEngine['isFlowEnabled'];
-    readonly describeDisabledFlow: AutomationEngine['describeDisabledFlow'];
+    readonly isFlowEnabled: EnablementModule['isFlowEnabled'];
+    readonly describeDisabledFlow: EnablementModule['describeDisabledFlow'];
     readonly nextRunId: RunModule['nextRunId'];
     readonly noteRunStarted: DispatchModule['noteRunStarted'];
     readonly seedRunVariables: FlowEvaluation['seedRunVariables'];
     readonly resolveRunContext: FlowEvaluation['resolveRunContext'];
-    readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'];
+    readonly validateNodeInputSchemas: FlowCatalogModule['validateNodeInputSchemas'];
     readonly recordLog: RunModule['recordLog'];
     readonly finishRefusedRun: RunModule['finishRefusedRun'];
     readonly persistSuspendedRun: SuspensionModule['persistSuspendedRun'];
-    readonly flowChecksumOf: AutomationEngine['flowChecksumOf'];
+    readonly flowChecksumOf: FlowCatalogModule['flowChecksumOf'];
     readonly renderFlowTerminalMessage: FlowEvaluation['renderFlowTerminalMessage'];
     readonly resolveSuspensionChainForCancel: SuspensionModule['resolveSuspensionChainForCancel'];
     readonly cancelRun: AutomationEngine['cancelRun'];

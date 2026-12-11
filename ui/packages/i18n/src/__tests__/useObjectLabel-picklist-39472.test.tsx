@@ -78,3 +78,39 @@ describe('useObjectLabel().picklistLabel / picklistOptionLabel (objectstack#3947
     expect(result.current.labels.picklistOptionLabel('lead_source', 'web', 'Web')).toBe('Web');
   });
 });
+
+describe('useObjectLabel().picklistDescription — `picklists.NAME.description`', () => {
+  it('zh-CN: reads the list\'s translated description', () => {
+    const result = hookIn('zh-CN', {
+      picklists: { lead_source: { label: '线索来源', description: '线索最初从哪里来', options: {} } },
+    });
+    expect(result.current.labels.picklistDescription('lead_source', 'Where a lead first came from'))
+      .toBe('线索最初从哪里来');
+    // The label and the description are separate leaves.
+    expect(result.current.labels.picklistLabel('lead_source', '')).toBe('线索来源');
+  });
+
+  it('a miss answers the fallback, the empty string included', () => {
+    const result = hookIn('zh-CN', {
+      picklists: { lead_source: { label: '线索来源', options: { web: '网站' } } },
+    });
+    expect(result.current.labels.picklistDescription('lead_source', '')).toBe('');
+    expect(result.current.labels.picklistDescription('lead_source', 'Where a lead first came from'))
+      .toBe('Where a lead first came from');
+    expect(result.current.labels.picklistDescription('industry', 'Industries')).toBe('Industries');
+  });
+
+  it('never answers an option label as the description', () => {
+    const result = hookIn('zh-CN', {
+      picklists: { lead_source: { options: { description: '描述选项' } } },
+    });
+    expect(result.current.labels.picklistDescription('lead_source', '')).toBe('');
+    expect(result.current.labels.picklistOptionLabel('lead_source', 'description', '')).toBe('描述选项');
+  });
+
+  it('en with no bundle: the fallback', () => {
+    const result = hookIn('en');
+    expect(result.current.labels.picklistDescription('lead_source', 'Where a lead first came from'))
+      .toBe('Where a lead first came from');
+  });
+});

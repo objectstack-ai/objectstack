@@ -352,6 +352,23 @@ describe('[#23944] the revoked refusal agrees with the declared restore action',
     expect(plainMessage).toMatch(/Its owner or a platform administrator can restore it/);
   });
 
+  it('a key the development-seed retirement revoked names the development seed and a platform administrator as its only restorer', async () => {
+    // `revoked_reason: dev_seed_retired` is stamped by plugin-auth's boot-time
+    // retirement of a development-seed credential, and its restore door
+    // refuses the owner on that reason, as on a forced reset's. The text
+    // follows the door and does not say an administrator reset a password.
+    const retired = await resolveApiKeyAdmission(
+      makeQl({ revoked: true, revoked_reason: 'dev_seed_retired' }), headers(), NOW, undefined, undefined, policy(),
+    );
+
+    expect(retired.outcome === 'lifecycle' && retired.refusal).toMatchObject({ code: 'API_KEY_REVOKED', keyId: KEY_ID, userId: OWNER });
+    const retiredMessage = retired.outcome === 'lifecycle' ? retired.refusal.message : '';
+    expect(retiredMessage).toMatch(/development seed password\. Only a platform administrator can restore it/);
+    expect(retiredMessage).not.toMatch(/owner|forced password reset/i);
+    expect(retiredMessage).toContain('Restore API Key');
+    expect(retiredMessage).toContain('POST /api/v1/keys');
+  });
+
   it('a key revoked because its owner\'s membership ended names no restorer, only the new-key road', async () => {
     // `revoked_reason: organization_membership_ended` is written by the host
     // that removed the owner, and plugin-auth's restore door refuses every

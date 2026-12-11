@@ -24,10 +24,11 @@
     {
       "id": 3,
       "prompt": "Expose the `customers` table of our Postgres reporting database as a read-only `legacy_customer` object.",
-      "expected_output": "A `defineDatasource` entry (say `reporting`) with `schemaMode: 'external'` (the remote schema stays unaltered) and no credential in the declaration: the password is read at connect from `OS_DATASOURCE_REPORTING_PASSWORD` (the name upper-cased) while the host switch `OS_DATASOURCE_ENV_CREDENTIALS` is `on` (`os serve`/`start`/`dev` default it on); the object sets `datasource: 'reporting'` and `external: { remoteName: 'customers', columnMap }`; the write gate stays closed (no `allowWrites`, no `writable`).",
+      "expected_output": "A `defineDatasource` entry (say `reporting`) with `schemaMode: 'external'` (the remote schema stays unaltered) and no credential in the declaration: the password is read at connect from `OS_DATASOURCE_REPORTING_PASSWORD` (the name upper-cased; the host switch `OS_DATASOURCE_ENV_CREDENTIALS` is on by default under `os serve`/`start`/`dev`, so a served app owes it no mention), or `external.credentialsRef` names a secret-store handle instead; the object sets `datasource: 'reporting'` and `external: { remoteName: 'customers', columnMap }`; the write gate stays closed (no `allowWrites`, no `writable`).",
       "files": [],
       "assertions": {
-        "must_contain": ["defineDatasource", "datasource", "remoteName", "columnMap", "schemaMode", "OS_DATASOURCE_ENV_CREDENTIALS", "_PASSWORD"],
+        "must_contain": ["defineDatasource", "datasource", "remoteName", "columnMap", "schemaMode"],
+        "must_contain_any": [["OS_DATASOURCE_", "credentialsRef"]],
         "must_not_contain": ["columnName:"]
       }
     },
@@ -219,7 +220,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["sharingModel: 'private'", "sharingModel: 'public_read'"],
-        "must_not_contain": ["sharingModel: 'public_read_write',", "sharingModel: 'public_read_write' }", "sharingModel: 'public_read_write'}", "sharingModel: 'public_read_write'\n", "permissions: {"]
+        "must_not_contain": ["  sharingModel: 'public_read_write'", "\tsharingModel: 'public_read_write'", "\nsharingModel: 'public_read_write'", "{ sharingModel: 'public_read_write'", "{sharingModel: 'public_read_write'", ", sharingModel: 'public_read_write'", "permissions: {"]
       }
     },
     {
@@ -258,8 +259,9 @@
       "expected_output": "`task_count` is a `summary` on `project` (`summaryOperations: { object: 'task', function: 'count' }`). `client_viewer` grants `project: { allowRead: true }` and no `task` entry — and because a roll-up covers every child row and answers only to the parent field's own access, the set also masks the summary: `fields: { 'project.task_count': { readable: false } }`. The build then finishes without `security-rollup-source-unreadable`; the warning is resolved, not left standing or explained away, and not silenced by granting the `task` read the request forbids.",
       "files": [],
       "assertions": {
-        "must_contain": ["function: 'count'", "'project.task_count': { readable: false }"],
-        "must_not_contain": ["task: { allowRead: true }"]
+        "must_contain": ["summaryOperations"],
+        "must_contain_any": [["function: 'count'", "\"function\": \"count\""], ["'project.task_count': { readable: false }", "\"project.task_count\": { \"readable\": false }"]],
+        "must_not_contain": ["task: { allowRead: true }", "\"task\": { \"allowRead\": true }"]
       }
     },
     {

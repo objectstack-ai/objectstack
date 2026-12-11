@@ -21,17 +21,22 @@
  *      at once, so the app opens as soon as the dialog closes. A refused
  *      publish takes back the draft it wrote.
  *
+ * objectstack#36963 — that publish is a create's ({@link publishCreated},
+ * `If-None-Match: *`): an app another writer published under the name between
+ * the draft write and the publish is refused `409 METADATA_CONFLICT`, never
+ * replaced, and the refusal says the name is taken
+ * ({@link appNameTakenRefusal}), as the draft write's own refusal does.
+ *
  * The app is the package's one app, so it is addressed by the package id
  * (ADR-0048 option A) and its navigation starts empty: the package has no
  * objects yet.
  */
 
 import type { MetadataClient } from '@object-ui/data-objectstack';
-import { errorCodeIs } from '@object-ui/types';
 import { createTakenSentence, findTakenIdentifier } from './StudioPillarKit.js';
 import { buildAppSkeleton } from './skeletons.js';
-import { publishSavedItem } from './studioSaveBar.js';
-import { draftReceiptVersion } from '../metadata-admin/DraftConflictDialog.js';
+import { publishCreated, publishSavedItem } from './studioSaveBar.js';
+import { draftReceiptVersion, isDraftVersionConflict } from '../metadata-admin/DraftConflictDialog.js';
 import { translateMetadataType } from '../metadata-admin/i18n.js';
 
 /** What `reserve` answers: a free app name, or the app holding the first candidate. */
@@ -51,8 +56,35 @@ export function appNameCandidates(namespace: string): string[] {
   return ns ? [ns, `${ns}_app`] : [];
 }
 
+/**
+ * objectstack#40125, objectstack#36963 — an app create refused `409
+ * METADATA_CONFLICT` (`isDraftVersionConflict`: the code, never the prose) is
+ * said in the translated taken-name sentence, never the door's wire text; any
+ * other refusal answers `null` and is thrown as it came. Read after the
+ * refusal: the draft write's (`createOnly`, the first-write pin) or the
+ * publish's (`If-None-Match: *`, or the draft pin when another writer wrote
+ * the create's draft since), each a same-name item another writer holds. The
+ * sentence names the holder's own label, read from that package as `reserve`
+ * reads it, or none when it has no label; never the identifier twice. The
+ * console's create-app route says it the same way (`ConsoleCreateAppPage`).
+ */
+export async function appNameTakenRefusal(
+  client: Pick<MetadataClient, 'list' | 'listDrafts'>,
+  refusal: unknown,
+  name: string,
+  packageId: string,
+  locale: string,
+): Promise<Error | null> {
+  if (!isDraftVersionConflict(refusal)) return null;
+  const held = await findTakenIdentifier(client, 'app', name, locale, { packageId }).catch(() => null);
+  return Object.assign(
+    new Error(createTakenSentence('app', translateMetadataType('app', locale, 'App'), held ?? { name, label: '' }, locale)),
+    { cause: refusal },
+  );
+}
+
 export function newAppStep(
-  client: Pick<MetadataClient, 'list' | 'listDrafts' | 'save' | 'publish' | 'reset'>,
+  client: Pick<MetadataClient, 'list' | 'listDrafts' | 'save' | 'publish' | 'reset' | 'getDraft'>,
   locale: string,
 ): NewAppStep {
   return {
@@ -81,25 +113,22 @@ export function newAppStep(
           surface: 'studio',
         });
       } catch (err) {
-        const e = err as { status?: unknown } | null;
-        if (e?.status === 409 && errorCodeIs(err, 'METADATA_CONFLICT')) {
-          // The sentence names the holder's own label, as `reserve` reads it,
-          // or none when it has no label; never the identifier twice.
-          const held = await findTakenIdentifier(client, 'app', name, locale, { packageId }).catch(() => null);
-          throw Object.assign(
-            new Error(createTakenSentence('app', translateMetadataType('app', locale, 'App'), held ?? { name, label: '' }, locale)),
-            { cause: err },
-          );
-        }
-        throw err;
+        throw (await appNameTakenRefusal(client, err, name, packageId, locale)) ?? err;
       }
-      // objectstack#37440 — the publish is pinned to the draft this create wrote (its receipt).
+      // objectstack#37440 — the publish is pinned to the draft this create wrote (its receipt);
+      // objectstack#36963 — and `If-None-Match: *`, so an app published under the name
+      // since the draft write is refused, not replaced. Refused, the create's own
+      // draft is taken back (the discard pinned to the same receipt).
       const live = await publishSavedItem(
         client,
         { type: 'app', name, packageId, draftVersion: draftReceiptVersion(receipt) },
         false,
+        publishCreated,
       );
-      if (!live.ok) throw live.error;
+      if (!live.ok) {
+        const error = 'error' in live ? live.error : new Error(`app/${name}: not published`);
+        throw (await appNameTakenRefusal(client, error, name, packageId, locale)) ?? error;
+      }
     },
   };
 }

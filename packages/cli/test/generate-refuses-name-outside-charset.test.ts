@@ -138,7 +138,7 @@ function emissionsFor(type: string, name: string) {
     { label: fileName, source: target.generate(name, undefined, probeBindings(target)) },
     {
       label: 'index.ts',
-      source: `export { default as ${toCamelCase(name)} } from './${fileName.replace(/\.ts$/, '')}';`,
+      source: `export { default as ${toCamelCase(name)} } from './${fileName.replace(/\.ts$/, '.js')}';`,
     },
   ];
 }

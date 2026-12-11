@@ -307,6 +307,7 @@ describe('#5262 — rehydrate heal leaves walled deployments to the per-org repl
     it('`group` is a walled posture too', async () => {
         await rehydrateUnder({ posture: 'group' }, 'group');
         expect(loadCalls).toHaveLength(0);
+        expect(restoreMark()).toBeUndefined();
     });
 
     it('falls back to the requested posture with no tenancy service wired', async () => {
@@ -314,9 +315,14 @@ describe('#5262 — rehydrate heal leaves walled deployments to the per-org repl
         expect(loadCalls).toHaveLength(0);
     });
 
-    it('DEGRADED boot DOES heal — same reasoning as the install path', async () => {
+    // [#39798 D2] An unwalled restore seeds nothing either; what the posture
+    // decides is whether the restore is MARKED for Setup's one-click load.
+    const restoreMark = () => new LocalManifestSource(dir).read(MANIFEST.id).entry?.sampleDataNotLoaded;
+
+    it('DEGRADED boot is unwalled — same reasoning as the install path: restored without samples, marked', async () => {
         await rehydrateUnder({ posture: 'isolated' }, 'single');
-        expect(loadCalls).toHaveLength(1);
+        expect(loadCalls).toHaveLength(0);
+        expect(restoreMark()).toEqual({ reason: 'restored' });
     });
 
     it('legacy-boolean-only deployment keeps working — back-compat', async () => {
@@ -324,9 +330,10 @@ describe('#5262 — rehydrate heal leaves walled deployments to the per-org repl
         expect(loadCalls).toHaveLength(0);
     });
 
-    it('single-org deployments still heal', async () => {
+    it('single-org deployments: restored without samples, marked', async () => {
         await rehydrateUnder({ posture: 'single' }, 'single');
-        expect(loadCalls).toHaveLength(1);
+        expect(loadCalls).toHaveLength(0);
+        expect(restoreMark()).toEqual({ reason: 'restored' });
     });
 });
 

@@ -33,6 +33,7 @@ import {
 } from '../read-scope-sql.js';
 import { nonTextColumnResolver, textOperatorPolarity } from '../non-text-column.js';
 import { declaredValueShapeResolver, whereEmptyLeafSql } from '../empty-operator-sql.js';
+import { readScopeJsonColumnClassResolver, refuseWhereJsonColumnComparison } from '../json-column-comparison-refusal.js';
 // [#20986] The one resolver of the object a relationship-path hop reads.
 import { columnObjectOf, relationshipReferenceOf, resolvePathHops, type HopReference } from '../hop-object.js';
 import { invalidMemberError } from '../dataset-refusal.js';
@@ -1236,6 +1237,8 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
       // to, and refuses one it cannot resolve, as `execute()` does.
       // [#20445] …and the same declared value shape, so the echoed scope
       // prints the `$empty` arm the executed native statement runs.
+      // [#36190] …and the same storing driver's JSON-column class, so the
+      // echo refuses the media-column comparison the executed one refuses.
       // [#21505] …and the same temporal coercion pair, so the echo prints
       // the storage-form comparand and column the executed statement binds.
       // [ADR-0155 D2, Q2 as ruled] …and the object and the refusal sink, so a
@@ -1249,6 +1252,7 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
         dialect: sqlDialectFor(ctx, tableName),
         context: ctx.context,
         declaredValueShape: declaredValueShapeResolver(ctx, tableName),
+        jsonColumnFieldClass: readScopeJsonColumnClassResolver(ctx, tableName),
         coerceTemporalFilterValue: ctx.coerceTemporalFilterValue
           ? (field, value) => ctx.coerceTemporalFilterValue!(tableName, field, value)
           : undefined,
@@ -2243,6 +2247,18 @@ export class ObjectQLStrategy implements AnalyticsStrategy {
         bind: (v) => { params.push(v); return `$${params.length}`; },
       });
     }
+
+    // [#36265] A scalar comparison or text operator on a column the host
+    // declares multi-valued or JSON-stored (or a single-value media column the
+    // storing driver keeps as JSON) is refused `INVALID_FILTER` / 400, in the
+    // words `NativeSQLStrategy.buildFilterClause` refuses it with, before
+    // anything binds. The engine refuses the same leaf when the query runs, so
+    // an echo that printed `tags IN ($1)` described a statement nothing runs.
+    // `contains` / `notContains` and the null predicates above are not refused.
+    // Only when the caller handed both a target and a context (see the
+    // parameter note above): without them there is no declaration to ask.
+    // See `json-column-comparison-refusal.ts`.
+    if (target && ctx) refuseWhereJsonColumnComparison({ ctx, target, operator });
 
     if (!values || values.length === 0) return null;
 

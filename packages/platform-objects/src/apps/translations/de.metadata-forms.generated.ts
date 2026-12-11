@@ -3390,7 +3390,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "Bindung",
-        description: "Welche Aktion oder welcher Flow dieses Pakets vom Werkzeug ausgeführt wird (erforderlich). Noch löst nichts eine Bindung auf, daher wird kein Werkzeug-Datensatz ausgeführt."
+        description: "Die Aktion oder der Flow, den das Werkzeug ausführt (erforderlich): einer, den dieses Paket deklariert, oder bei einem Werkzeug im Anpassungspaket einer App einer, den diese App deklariert."
       }
     },
     fields: {
@@ -3412,7 +3412,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       parameters: {
         label: "Parameter",
-        helpText: "Eingabeparameter – definieren Sie Eigenschaften wie: {name: {type: \"string\", description: \"...\"}}"
+        helpText: "Was das Modell beim Aufruf des Tools übergibt: eine Zeile pro Parameter, mit Typ, Beschreibung und ob er erforderlich ist"
       },
       outputSchema: {
         label: "Ausgabeschema",
@@ -3420,7 +3420,11 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "Bindung",
-        helpText: "Eine Aktion: {type: \"action\", objectName: \"...\", name: \"...\"} (objectName bei einer Aktion auf oberster Ebene weglassen). Ein Flow: {type: \"flow\", name: \"...\"}. Das optionale input ordnet einer Zieleingabe eine Konstante, {param: \"...\"} oder {context: \"current_user\"} zu."
+        helpText: "Wählen Sie eine Aktion (objektgebunden oder auf oberster Ebene) oder einen Flow dieses Pakets (oder der App, die ein Anpassungspaket anpasst) und ordnen Sie dann jede seiner Eingaben einer Konstante, einem der obigen Parameter oder dem aktuellen Benutzer zu."
+      },
+      effect: {
+        label: "Wirkung",
+        helpText: "Bei einer Flow-Bindung erforderlich, bei einer Aktions-Bindung nicht zulässig. read: Ein Aufruf ändert nichts, daher läuft ein Flow dieses Pakets ohne Rückfrage. write: Jeder Aufruf wartet auf die Bestätigung der Person."
       }
     }
   },
@@ -3472,11 +3476,21 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       tools: {
         label: "Werkzeuge",
-        helpText: "Werkzeugnamen (unterstützt Platzhalter: action_*)"
+        helpText: "Werkzeugnamen, einer pro Eintrag (eine Aktion an einem Objekt als action_<object>__<action>)"
       },
       context: {
         label: "Kontextpaket",
         helpText: "Kontextpaket, mit dem dieser Skill arbeitet (sein Name). Erfordert get_record_context unter Tools. Über MCP nimmt der Prompt dann eine optionale Datensatz-ID an"
+      },
+      answersFrom: {
+        label: "Antwortgrundlage",
+        helpText: "Objekte und Felder mit dem Text, auf dem die Antworten beruhen müssen. Der Assistent im Produkt antwortet dann erst, wenn er diesen Text durchsucht oder gelesen hat. Erfordert search_knowledge unter Tools"
+      },
+      "answersFrom.object": {
+        label: "Objekt"
+      },
+      "answersFrom.fields": {
+        label: "Textfelder"
       },
       triggerConditions: {
         label: "Auslösebedingungen",
@@ -3616,6 +3630,14 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           keyword: "Nur Stichwort (nach Wörtern)",
           hybrid: "Hybrid (beides)"
         }
+      },
+      "source.expand": {
+        label: "Bring with a hit",
+        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+      },
+      "source.expand.window": {
+        label: "Neighbouring passages",
+        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
       },
       "source.where": {
         label: "Records to index",

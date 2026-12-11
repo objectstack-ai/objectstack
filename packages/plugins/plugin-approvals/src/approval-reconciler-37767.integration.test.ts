@@ -552,9 +552,9 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
     });
     /** The decision is recorded, and the process stops before the run is resumed. */
     const withoutResume = async <T>(fn: () => Promise<T>): Promise<T> => {
-      const resume = (svc as any).resumeRecordedOutcome;
-      (svc as any).resumeRecordedOutcome = async () => { throw new Error('the process stopped'); };
-      try { return await fn(); } finally { (svc as any).resumeRecordedOutcome = resume; }
+      const resume = (svc as any).runs.resumeRecordedOutcome;
+      (svc as any).runs.resumeRecordedOutcome = async () => { throw new Error('the process stopped'); };
+      try { return await fn(); } finally { (svc as any).runs.resumeRecordedOutcome = resume; }
     };
     const kept = (r: any) => JSON.parse(String(r.node_config_json ?? '{}')).__runsRead;
     const notified = (topic: string) => notices.filter((n) => n.topic === topic).map((n) => n.audience);
@@ -1577,12 +1577,43 @@ describe('[ADR-0162 item 8] the door reads every run, and the reconciler judges 
               inside = { readAs, judged, marks: await marks('t_s14_live') };
             });
             await automation.resume(runId);
-            expect(inside, 'inside the passage the run reports paused with its pause gone, and the first judgement to read it so cannot tell').toEqual({
-              readAs: ['paused', undefined], judged: { undetermined: 1 }, marks: [true],
+            // [#38708] The engine reports the run it is advancing as running,
+            // which the plugin cannot tell at any age.
+            expect(inside, 'inside the passage the run reports running with its pause gone, and the judgement cannot tell').toEqual({
+              readAs: ['running', undefined], judged: { undetermined: 1 }, marks: [true],
             });
             expect(await steps('t_s14_live'), 'the run went on to its second step').toEqual([['first', 'approved'], ['second', 'pending']]);
             expect(await marks('t_s14_live'), 'the opening of the second step answers the mark of the first, as any opening does').toEqual([false, false]);
             expect((await svc.reconcileMarkedApprovals()).scanned, 'the approval is in its second step: nothing is left to judge').toBe(0);
+          });
+
+          // [#38708, N30 of contract review 7270552441] Two judgements in a
+          // row that both fall inside one passage of the run: before the
+          // engine reported the run it advances, both read it as paused with
+          // its pause gone, and the second placed it.
+          it('[#38708] a resume held open across two judgements is not placed: the engine reports the run it is advancing as running', async () => {
+            await start('wait_between', 'crm_ticket', 't_38708_held');
+            await decide('t_38708_held', 'approve', 'approver');
+            const [first] = await requestsOn('t_38708_held');
+            const runId = String(first.record_run_id);
+            await age('t_38708_held');
+            expect((await svc.reconcileMarkedApprovals()).judged).toEqual({ in_progress: 1 });
+
+            const inside: unknown[] = [];
+            during.set('probe', async () => {
+              for (let i = 0; i < 2; i++) {
+                const readAs = [(await automation.getRun(runId))?.status, (await automation.getRun(runId, { strict: true }))?.status];
+                inside.push({ readAs, judged: (await svc.reconcileMarkedApprovals()).judged, marks: await marks('t_38708_held') });
+              }
+            });
+            await automation.resume(runId);
+            expect(inside, 'both judgements inside the passage read the run as running and cannot tell; nothing is placed').toEqual([
+              { readAs: ['running', 'running'], judged: { undetermined: 1 }, marks: [true] },
+              { readAs: ['running', 'running'], judged: { undetermined: 1 }, marks: [true] },
+            ]);
+            expect(await steps('t_38708_held'), 'the run went on to its second step').toEqual([['first', 'approved'], ['second', 'pending']]);
+            const after = await automation.getRun(runId);
+            expect(after?.status, 'parked again at the second step: the run reads paused once more').toBe('paused');
           });
 
           it('[S14] a run with no row on one judgement and back on the next is not placed; one that stays without a row is placed by the judgement after', async () => {

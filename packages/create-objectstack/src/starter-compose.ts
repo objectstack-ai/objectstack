@@ -8,10 +8,10 @@
 //   2. the example's `src/` (`examples/app-starter/src/` in the repository,
 //      copied to `dist/starter-app/` by the build): every directory
 //      it has replaces the Blank's directory of the same name;
-//   3. the project overlay (`starter-layer/overlay/`): what a scaffolded
-//      project needs and an installed package does not — the member set every
-//      signed-in member holds and the security barrel that adds it — and the
-//      project's test (`starter-layer/tests/app-test.ts`, landing as `app.test.ts`).
+//   3. the project's own test (`starter-layer/tests/app-test.ts`, landing as
+//      `app.test.ts`). The member set every signed-in member holds is the
+//      example's own (`src/security/member.permission.ts`): an environment that
+//      installs the Starter as a package needs it as much as a project does.
 //
 // Then the example's identity (its namespace prefix and package id) is moved
 // onto the Blank's, so the scaffolder's one identity rewrite turns both into
@@ -24,6 +24,7 @@ import path from 'node:path';
 
 import { copyDir, findTemplateCollisions } from './template-copy.js';
 import {
+  filesUnder,
   findStaleNamespacePrefixes,
   findStalePackageIdentity,
   readTemplateNamespace,
@@ -38,7 +39,7 @@ import {
  * scripts and tests that walk it.
  */
 export const STARTER_APP_DIR = 'starter-app';
-/** The project overlay and the Starter's README sections, beside the templates directory. */
+/** The project's test and the Starter's README sections, beside the templates directory. */
 export const STARTER_LAYER_DIR = 'starter-layer';
 
 function layerDir(templatesDir: string): string {
@@ -72,13 +73,10 @@ export function starterAppDir(templatesDir: string): string {
 /** Each layer a Starter project is copied from, and where it lands. */
 export function starterLayers(templatesDir: string): { src: string; dest: string }[] {
   const app = starterAppDir(templatesDir);
-  return [
-    ...fs
-      .readdirSync(path.join(app, 'src'), { withFileTypes: true })
-      .filter((e) => e.isDirectory())
-      .map((e) => ({ src: path.join(app, 'src', e.name), dest: path.join('src', e.name) })),
-    { src: path.join(layerDir(templatesDir), 'overlay'), dest: '' },
-  ];
+  return fs
+    .readdirSync(path.join(app, 'src'), { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map((e) => ({ src: path.join(app, 'src', e.name), dest: path.join('src', e.name) }));
 }
 
 /**
@@ -96,7 +94,9 @@ export function findStarterCollisions(templatesDir: string, targetDir: string): 
  * Turn a freshly copied Blank project in `targetDir` into a Starter project.
  * `blankFiles` are the project-relative paths the Blank copy just wrote: in
  * each `src/` directory the example replaces, only those are removed, so a
- * file the person already had there stays. Returns the paths it wrote.
+ * file the person already had there stays — and the identity moves below read
+ * and rewrite only the files the Blank copy and this composition wrote, so it
+ * stays byte-identical too. Returns the paths it wrote.
  */
 export function composeStarter(templatesDir: string, targetDir: string, blankFiles: Iterable<string>): string[] {
   const app = starterAppDir(templatesDir);
@@ -112,48 +112,16 @@ export function composeStarter(templatesDir: string, targetDir: string, blankFil
   fs.copyFileSync(path.join(layerDir(templatesDir), STARTER_TEST.from), path.join(targetDir, STARTER_TEST.to));
   written.push(STARTER_TEST.to);
 
-  addMemberTranslations(templatesDir, targetDir);
-  untranslatePackageName(app, targetDir);
-  moveIdentityOntoTemplate(app, targetDir);
+  // Every `src/` file of the scaffold's own, relative to `src/`: the Blank's
+  // that are still there, and this composition's.
+  const ours = filesUnder(
+    [...blank.filter((rel) => fs.existsSync(path.join(targetDir, rel))), ...written],
+    'src',
+  );
+  untranslatePackageName(app, targetDir, ours);
+  moveIdentityOntoTemplate(app, targetDir, ours);
   spliceReadme(templatesDir, targetDir);
   return written;
-}
-
-/** One language's label and description of the member set. */
-type MemberTranslation = { label: string; description: string };
-
-/**
- * The member set is the project's, not the example's, so its translations are
- * too: each language's entry goes into that language's `permissions` block.
- * The source language (`en`) has none: the set's own label is in it.
- */
-function addMemberTranslations(templatesDir: string, targetDir: string) {
-  const file = path.join(layerDir(templatesDir), 'member-translations.json');
-  const byTag: Record<string, MemberTranslation> = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const memberName = readMemberSetName(targetDir);
-  const dir = path.join(targetDir, 'src', 'translations');
-  for (const [tag, t] of Object.entries(byTag)) {
-    const bundle = path.join(dir, `${tag}.translation.ts`);
-    if (!fs.existsSync(bundle)) {
-      throw new Error(`The Starter's translations have no ${tag}.translation.ts for the member set's ${tag} label.`);
-    }
-    const text = fs.readFileSync(bundle, 'utf8');
-    const block = /^  permissions: \{\n/m.exec(text);
-    if (!block) {
-      throw new Error(`${tag}.translation.ts has no \`permissions\` block to add the member set's label to.`);
-    }
-    const at = block.index + block[0].length;
-    const entry =
-      `    ${memberName}: { label: ${quote(t.label)}, description: ${quote(t.description)} },\n`;
-    fs.writeFileSync(bundle, text.slice(0, at) + entry + text.slice(at));
-  }
-}
-
-function readMemberSetName(targetDir: string): string {
-  const file = path.join(targetDir, 'src', 'security', 'member.permission.ts');
-  const name = /\bname:\s*'([a-z0-9_]+)'/.exec(fs.readFileSync(file, 'utf8'))?.[1];
-  if (!name) throw new Error('src/security/member.permission.ts names no permission set.');
-  return name;
 }
 
 function quote(text: string): string {
@@ -166,11 +134,11 @@ function quote(text: string): string {
  * which the identity rewrite then turns into the project's: the project's own
  * name in every language until someone translates it, as in a Blank project.
  */
-function untranslatePackageName(app: string, targetDir: string) {
+function untranslatePackageName(app: string, targetDir: string, ours: readonly string[]) {
   const { id, name } = readTemplatePackageIdentity(app);
   if (!id || !name) throw new Error("The Starter app's config names no package id or name.");
   const dir = path.join(targetDir, 'src', 'translations');
-  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.translation.ts'))) {
+  for (const file of filesUnder(ours, 'translations').filter((f) => f.endsWith('.translation.ts') && !f.includes('/'))) {
     const full = path.join(dir, file);
     const text = fs.readFileSync(full, 'utf8');
     const next = text.replace(
@@ -188,14 +156,14 @@ function untranslatePackageName(app: string, targetDir: string) {
  * missed. Checked here too: a name left on the example's prefix would be
  * renamed by nothing after this.
  */
-function moveIdentityOntoTemplate(app: string, targetDir: string) {
+function moveIdentityOntoTemplate(app: string, targetDir: string, ours: readonly string[]) {
   const srcDir = path.join(targetDir, 'src');
   const fromNs = readTemplateNamespace(app);
   const toNs = readTemplateNamespace(targetDir);
   if (!fromNs || !toNs) throw new Error('The Starter app or the Blank template names no namespace.');
   if (fromNs !== toNs) {
-    rewriteObjectNamePrefix(srcDir, fromNs, toNs);
-    const stale = findStaleNamespacePrefixes(srcDir, fromNs, toNs);
+    rewriteObjectNamePrefix(srcDir, fromNs, toNs, ours);
+    const stale = findStaleNamespacePrefixes(srcDir, fromNs, toNs, ours);
     if (stale.length > 0) {
       throw new Error(
         `The Starter app's '${fromNs}_' names were not all moved: ` +
@@ -208,8 +176,8 @@ function moveIdentityOntoTemplate(app: string, targetDir: string) {
   if (!fromPkg.id || !toPkg.id || !toPkg.name) throw new Error('The Starter app or the Blank template names no package id.');
   const from = { id: fromPkg.id, name: fromPkg.name };
   const to = { id: toPkg.id, name: toPkg.name };
-  rewritePackageIdentity(srcDir, from, to);
-  const stale = findStalePackageIdentity(srcDir, from, to);
+  rewritePackageIdentity(srcDir, from, to, ours);
+  const stale = findStalePackageIdentity(srcDir, from, to, ours);
   if (stale.length > 0) {
     throw new Error(
       `The Starter app's package id '${from.id}' was not all moved: ` +

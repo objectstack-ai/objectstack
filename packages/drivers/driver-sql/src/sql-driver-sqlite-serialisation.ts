@@ -48,19 +48,20 @@ import { isDateOnInstantColumn, utcMidnightOfDay } from './date-on-instant-colum
  * as, on the dialects whose storage form is not a boolean (see the
  * `booleanFields` pass in `formatOutput`).
  *
- * A number or a boolean reads as `Boolean(value)`, as it always has. The TEXT
- * `'false'` / `'0'` reads as `false` and `'true'` / `'1'` as `true`: before the
- * engine wrote the boolean its arm judged, the readings `'true'` / `'false'`
- * that arm admits reached a SQLite column as text (the console's inline grid
- * sent them), and `Boolean('false')` presented an un-ticked row as `true`.
- * Any other string keeps the `Boolean(value)` reading it had.
+ * A number or a boolean reads as `Boolean(value)`, as it always has. A text
+ * spelling of {@link SQLITE_BOOLEAN_TEXT_SPELLINGS} reads as the boolean that
+ * table gives it, the same table the write door and a boolean filter read, so
+ * the row read, the filter and the write agree on every spelling. Any other
+ * string keeps the `Boolean(value)` reading it had.
  *
  * [#34974] `presentReadValue`'s `'boolean'` arm calls this same function, so
  * `distinct()` and an `aggregate()` group key read a stored value as `find()` does.
  */
 export function presentStoredBoolean(value: unknown): boolean {
-  if (value === 'false' || value === '0') return false;
-  if (value === 'true' || value === '1') return true;
+  if (typeof value === 'string') {
+    const spelled = SQLITE_BOOLEAN_TEXT_READINGS.get(value);
+    if (spelled !== undefined) return spelled;
+  }
   return Boolean(value);
 }
 
@@ -87,11 +88,13 @@ export function sqliteBooleanBinding(value: boolean): '1' | '0' {
 
 /**
  * The text spellings a SQLite boolean cell can hold, and the boolean each one
- * is. ONE table, read by the write door ({@link sqliteBooleanWriteReading}) and
- * by the boot convergence (`SQLITE_LEGACY_BOOLEAN_TEXT` and the `UPDATE` of
- * `backfillCanonicalBooleans`, `sql-driver-schema-sync.ts`), so the driver never
- * accepts a spelling on write that the convergence would not recognise, nor
- * converges one it would refuse to write.
+ * is. ONE table, read by the write door ({@link sqliteBooleanWriteReading}), by
+ * the boot convergence (`SQLITE_LEGACY_BOOLEAN_TEXT` and the `UPDATE` of
+ * `backfillCanonicalBooleans`, `sql-driver-schema-sync.ts`), by the row read
+ * ({@link presentStoredBoolean}) and by a boolean filter
+ * (`sql-driver-boolean-text-cell.ts`), so the driver never accepts a spelling on
+ * write that the convergence would not recognise, nor converges one it would
+ * refuse to write, and a row read and a filter give every spelling one boolean.
  *
  * `'1'` / `'0'` are canonical: what {@link sqliteBooleanBinding} binds, which
  * the NUMERIC affinity of a column the driver created folds into the INTEGER
@@ -109,6 +112,11 @@ export const SQLITE_BOOLEAN_TEXT_SPELLINGS: ReadonlyArray<{ readonly text: strin
   Object.freeze({ text: '1.0', value: true, legacy: true }),
   Object.freeze({ text: '0.0', value: false, legacy: true }),
 ]);
+
+/** Each text spelling of {@link SQLITE_BOOLEAN_TEXT_SPELLINGS}, and the boolean it reads as. */
+const SQLITE_BOOLEAN_TEXT_READINGS: ReadonlyMap<string, boolean> = new Map(
+  SQLITE_BOOLEAN_TEXT_SPELLINGS.map((s) => [s.text, s.value] as const),
+);
 
 /** Every value a SQLite boolean write door accepts, and the boolean it is stored as. */
 const SQLITE_BOOLEAN_WRITE_READINGS: ReadonlyMap<unknown, boolean> = new Map<unknown, boolean>([

@@ -12,7 +12,8 @@
  * letter-A ruling).
  *
  * The ladder is the spec's own sentence, walked in its order: the view's label
- * when the entry names a labelled view, else the object's / dashboard's label,
+ * when the entry names a labelled view, else the object's plural label
+ * (`pluralLabel`, else `label`; objectstack#40629) / the dashboard's label,
  * else the target's machine name. The report and page rungs the describe gained
  * later (objectstack#39426) are pinned beside these, in
  * `NavigationRenderer.reportPageLabel-39426.test.tsx`. This layer holds no metadata — the host

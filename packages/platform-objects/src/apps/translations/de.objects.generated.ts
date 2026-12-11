@@ -113,7 +113,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "Vorgesetzter",
-        help: "Der direkte Vorgesetzte dieses Benutzers. Bildet die Berichtskette, die der Hierarchiebereich `own_and_reports` durchläuft."
+        help: "Der direkte Vorgesetzte dieses Benutzers. Bildet die Berichtskette, der das Genehmigungsrouting und der Datensatzzugriff der Vorgesetzten folgen."
       },
       primary_business_unit_id: {
         label: "Primäre Geschäftseinheit",
@@ -177,6 +177,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
               member: "Mitglied",
               external: "Extern"
             }
+          },
+          businessUnitId: {
+            label: "Geschäftseinheit",
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+          },
+          positions: {
+            label: "Positionen",
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },
@@ -215,6 +223,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "Berechtigungssatz",
             helpText: "Optional. Gewährt dem neuen Benutzer diesen Berechtigungssatz, damit er seine Apps bei der ersten Anmeldung öffnen kann."
+          },
+          position: {
+            label: "Position",
+            helpText: "Optional. Die Position, die dieser Benutzer von Anfang an innehat. Genehmigungsschritte und Freigaberegeln, die eine Position nennen, erreichen nur deren Inhaber."
           }
         },
         resultDialog: {
@@ -223,7 +235,8 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "E-Mail",
             "user.phoneNumber": "Telefonnummer",
-            permissionSet: "Berechtigungssatz",
+            permissionSetLabel: "Berechtigungssatz",
+            positionLabel: "Position",
             temporaryPassword: "Temporäres Passwort: Kopieren Sie es jetzt; es wird nur einmal angezeigt und nie gespeichert"
           }
         }
@@ -318,14 +331,9 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "Als Benutzer agieren",
-        confirmText: "Eine Identitätsübernahme-Sitzung für diesen Benutzer starten? Nur für berechtigte Supportfälle verwenden – Aktionen werden protokolliert.",
-        successMessage: "Sie agieren jetzt als dieser Benutzer"
-      },
       set_user_manager: {
         label: "Vorgesetzten festlegen",
-        description: "Legen Sie den Vorgesetzten dieses Benutzers fest. Die Berichtskette steuert das Routing von Genehmigungen und den Datensatzbereich own_and_reports.",
+        description: "Legen Sie den Vorgesetzten dieses Benutzers fest. Die Berichtskette bestimmt, wer die Anträge dieses Benutzers genehmigt, und lässt Vorgesetzte die Datensätze ihrer Mitarbeitenden sehen.",
         successMessage: "Vorgesetzter aktualisiert",
         params: {
           managerId: {
@@ -334,9 +342,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      impersonate_user: {
+        label: "Als Benutzer agieren",
+        confirmText: "Eine Identitätsübernahme-Sitzung für diesen Benutzer starten? Nur für berechtigte Supportfälle verwenden – Aktionen werden protokolliert.",
+        successMessage: "Sie agieren jetzt als dieser Benutzer"
+      },
       remove_user_manager: {
         label: "Vorgesetzten entfernen",
-        confirmText: "Den Vorgesetzten dieses Benutzers entfernen? Bis erneut ein Vorgesetzter festgelegt wird, berichtet er an niemanden; das Genehmigungsrouting und der Datensatzbereich own_and_reports folgen der Änderung.",
+        confirmText: "Den Vorgesetzten dieses Benutzers entfernen? Bis erneut ein Vorgesetzter festgelegt wird, berichtet er an niemanden; das Genehmigungsrouting und die Datensätze, die seine Vorgesetzten sehen, folgen der Änderung.",
         successMessage: "Vorgesetzter entfernt"
       },
       list_platform_admins: {
@@ -501,7 +514,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "Widerrufsgrund",
-        help: "Warum die Sitzung widerrufen wurde (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, password_reset, …)."
+        help: "Warum die Sitzung widerrufen wurde (idle_timeout, absolute_max, concurrent_cap, ip_not_allowed, user_revoked, admin, organization_membership_ended, admin_password_reset, dev_seed_retired, password_reset, …)."
       },
       sso_provider_id: {
         label: "SSO-Anbieter",
@@ -751,6 +764,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
               member: "Mitglied",
               external: "Extern"
             }
+          },
+          businessUnitId: {
+            label: "Geschäftseinheit",
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+          },
+          positions: {
+            label: "Positionen",
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },
@@ -863,6 +884,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
               member: "Mitglied",
               external: "Extern"
             }
+          },
+          businessUnitId: {
+            label: "Geschäftseinheit",
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+          },
+          positions: {
+            label: "Positionen",
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },
@@ -1035,6 +1064,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
               member: "Mitglied",
               external: "Extern"
             }
+          },
+          businessUnitId: {
+            label: "Geschäftseinheit",
+            helpText: "Optional. Die Geschäftseinheit, der die Person beim Annehmen beitritt. Zusammen mit mindestens einer Position wählen. Es werden nur Einheiten aufgeführt, in die Sie Personen einordnen dürfen."
+          },
+          positions: {
+            label: "Positionen",
+            helpText: "Optional. Die Positionen, die die Person beim Annehmen innehat. Zusammen mit einer Geschäftseinheit wählen. Es werden nur Positionen aufgeführt, die Sie vergeben dürfen."
           }
         }
       },
@@ -1113,11 +1150,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "Nach Organisation"
-      },
       all_teams: {
         label: "Alle"
+      },
+      by_org: {
+        label: "Nach Organisation"
       }
     },
     _actions: {
@@ -1249,7 +1286,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "Organigramm"
+        label: "Organigramm",
+        emptyState: {
+          title: "Noch keine Geschäftseinheiten",
+          message: "Geschäftseinheiten sind Ihre Sparten, Abteilungen und Standorte. Legen Sie zuerst die oberste Einheit an, dann die Einheiten darunter; Freigaberegeln können Datensätze danach für eine Einheit und die Einheiten darunter freigeben."
+        }
       },
       active: {
         label: "Aktiv"
@@ -1328,7 +1369,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         help: "Benutzer, dem dieser API-Schlüssel gehört"
       },
       active_organization_id: {
-        label: "Aktive Organisation",
+        label: "Organisation",
         help: "Organisation, in der sich dieser Schlüssel authentifiziert – wird beim Anlegen vom Ersteller übernommen und als aktive Organisation der Anfrage festgelegt"
       },
       scopes: {
@@ -1347,9 +1388,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "Widerrufsgrund",
-        help: "Warum der Schlüssel widerrufen wurde, sofern das entscheidet, wer ihn wiederherstellen kann. Passwortzurücksetzung durch Administrator: Nur ein Plattformadministrator kann den Schlüssel wiederherstellen. Mitgliedschaft in der Organisation beendet: Der Eigentümer hat die Organisation verlassen, und niemand kann den Schlüssel wiederherstellen; ein Mitglied legt einen neuen an. Von einem Administrator gesperrt: Ein Plattformadministrator hat einen Schlüssel widerrufen, der ihm nicht gehört, und nur ein Plattformadministrator kann ihn wiederherstellen. Durch das Verzeichnis deaktiviert: Das Verzeichnis der Organisation (SCIM) hat den Eigentümer deaktiviert oder gelöscht, und niemand kann den Schlüssel wiederherstellen, auch nicht nach der Reaktivierung des Eigentümers; der Eigentümer legt einen neuen an. Wird beim Wiederherstellen des Schlüssels gelöscht. Leer bei einem Schlüssel, den sein Eigentümer in der Liste der API-Schlüssel widerrufen hat.",
+        help: "Warum der Schlüssel widerrufen wurde, sofern das entscheidet, wer ihn wiederherstellen kann. Passwortzurücksetzung durch Administrator: Nur ein Plattformadministrator kann den Schlüssel wiederherstellen. Entwicklungs-Seed zurückgezogen: Ein Server außerhalb des Entwicklungsmodus hat den Schlüssel zurückgezogen, weil sein Eigentümer noch das Passwort des Entwicklungs-Seeds hatte, und nur ein Plattformadministrator kann ihn wiederherstellen. Mitgliedschaft in der Organisation beendet: Der Eigentümer hat die Organisation verlassen, und niemand kann den Schlüssel wiederherstellen; ein Mitglied legt einen neuen an. Von einem Administrator gesperrt: Ein Plattformadministrator hat einen Schlüssel widerrufen, der ihm nicht gehört, und nur ein Plattformadministrator kann ihn wiederherstellen. Durch das Verzeichnis deaktiviert: Das Verzeichnis der Organisation (SCIM) hat den Eigentümer deaktiviert oder gelöscht, und niemand kann den Schlüssel wiederherstellen, auch nicht nach der Reaktivierung des Eigentümers; der Eigentümer legt einen neuen an. Wird beim Wiederherstellen des Schlüssels gelöscht. Leer bei einem Schlüssel, den sein Eigentümer in der Liste der API-Schlüssel widerrufen hat.",
         options: {
           admin_password_reset: "Passwortzurücksetzung durch Administrator",
+          dev_seed_retired: "Entwicklungs-Seed zurückgezogen",
           organization_membership_ended: "Mitgliedschaft in der Organisation beendet",
           administrator_suspended: "Von einem Administrator gesperrt",
           scim_deactivated: "Durch das Verzeichnis deaktiviert"
@@ -4604,9 +4646,6 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Arbeitskalender",
     description: "Arbeitskalender: die wöchentlichen Arbeitszeiten, die Zeitzone, in der sie gelten, und bis wann die Feiertage gepflegt sind. Fälligkeitsdaten, die in Arbeitszeit gezählt werden, lesen sie.",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "Code",
         help: "Maschinencode, mit dem Formeln, Genehmigungseskalationen und Pakete diesen Kalender benennen, z. B. cn_standard: Kleinbuchstaben, Ziffern und Unterstriche."
@@ -4657,6 +4696,9 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "Sonntag",
         help: "Arbeitszeiten an diesem Tag in der Zeitzone des Kalenders, HH:mm-HH:mm durch Kommas getrennt, z. B. 09:00-12:00, 13:00-18:00. Ein Zeitraum endet am selben Tag später, als er beginnt; 24:00 ist das späteste Ende. Für einen freien Tag leer lassen."
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {
@@ -4822,6 +4864,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       last_error: {
         label: "Letzter Fehler",
         help: "Der Satz der Plattform zum neuesten Fehler: der Datensatz, die Versuche und die Art des Fehlers. Nie ein Feldwert eines Datensatzes und nie der eigene Text des Anbieters."
+      },
+      sync_backlog: {
+        label: "Wartende Synchronisierungen",
+        help: "Veröffentlichte, noch nicht erledigte Datensatz-Synchronisierungen: wie weit die Suche dieser Quelle zurückliegt, während sie abgearbeitet werden. Leer, wenn keine warten. Ein abgeschlossener Abgleich der Quelle setzt den Wert auf null zurück."
+      },
+      sync_backlog_since: {
+        label: "Wartende gezählt seit",
+        help: "Wann die Zählung der Wartenden zuletzt bei null neu begann, am Ende eines Abgleichs der Quelle. Davor veröffentlichte Synchronisierungen werden nicht gezählt. Leer, bis ein Abgleich sie neu gestartet hat."
       },
       created_at: {
         label: "Erstellt am"

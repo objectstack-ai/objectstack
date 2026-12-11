@@ -19,14 +19,18 @@
       "assertions": {
         "must_contain": ["temperature", "maxTokens", "deployment"],
         "must_not_contain": [
-          "provider: 'anthropic',",
-          "provider: \"anthropic\",",
-          "provider: 'anthropic'\n",
-          "provider: \"anthropic\"\n",
-          "provider: 'anthropic' }",
-          "provider: \"anthropic\" }",
-          "provider: 'anthropic'}",
-          "provider: \"anthropic\"}",
+          "  provider: 'anthropic'",
+          "\tprovider: 'anthropic'",
+          "\nprovider: 'anthropic'",
+          "{ provider: 'anthropic'",
+          "{provider: 'anthropic'",
+          ", provider: 'anthropic'",
+          "  provider: \"anthropic\"",
+          "\tprovider: \"anthropic\"",
+          "\nprovider: \"anthropic\"",
+          "{ provider: \"anthropic\"",
+          "{provider: \"anthropic\"",
+          ", provider: \"anthropic\"",
           "\"provider\": \"anthropic\""
         ]
       }
@@ -130,7 +134,8 @@
       "files": [],
       "assertions": {
         "must_contain": ["defineSkill", "context:", "policy_document"],
-        "must_not_contain": ["permissions:", "defineAgent("]
+        "must_contain_any": [["'get_record_context'", "\"get_record_context\""]],
+        "must_not_contain": ["permissions:", "defineAgent(", "'get_record_*'", "\"get_record_*\"", "'get_record*'", "\"get_record*\"", "'get_*'", "\"get_*\""]
       }
     },
     {

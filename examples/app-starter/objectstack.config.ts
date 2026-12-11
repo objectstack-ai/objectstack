@@ -19,8 +19,10 @@ import * as knowledge from './src/knowledge/index.js';
  * A small, complete app an organization installs and then makes its own:
  * companies and contacts (`biz_company`, `biz_contact`) with a grid and a
  * board for each and the company's contacts on its record page, help articles
- * (`biz_article`) with a grid, sample rows, and one dashboard, and one role set
- * (`biz_staff`) that may read and export all three.
+ * (`biz_article`) with a grid, sample rows, and one dashboard, and two
+ * permission sets: `biz_member`, which every signed-in member holds, to read,
+ * add and edit all three, and `biz_staff`, a role set that may read and export
+ * them.
  * Tasks and notes are not part of the package: the menu points at the
  * platform's `sys_task` and `sys_note`, so they stay when the package goes.
  */
@@ -58,9 +60,11 @@ export default defineStack({
   // is held and nothing is indexed or offered to AI clients.
   knowledgeSources: Object.values(knowledge),
 
-  // Every platform locale (`PLATFORM_LOCALE_TAGS`), written out: the Console's
-  // language menu offers only the locales an app lists. `zh-Hans` is the write
-  // tag for Simplified Chinese; `zh-CN` is only read as an alias of it.
+  // Every platform locale (`PLATFORM_LOCALE_TAGS`), written out: the app's own
+  // languages. The Console's language menu offers every platform locale
+  // whatever an app lists; one the app does not list shows the app's content
+  // in `defaultLocale` and is marked `*`. `zh-Hans` is the write tag for
+  // Simplified Chinese; `zh-CN` is only read as an alias of it.
   i18n: {
     defaultLocale: 'en',
     supportedLocales: ['en', 'zh-Hans', 'zh-Hant', 'es', 'ar', 'fr', 'pt-BR', 'ru', 'de', 'ja', 'ko'],

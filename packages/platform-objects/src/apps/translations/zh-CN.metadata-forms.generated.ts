@@ -3390,7 +3390,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       binding: {
         label: "绑定",
-        description: "工具运行的本软件包操作或流程（必填）。目前还没有任何机制解析绑定，因此工具记录不会运行。"
+        description: "工具运行的操作或流程（必填）：本软件包声明的，或者对于应用定制包中的工具，该应用声明的。"
       }
     },
     fields: {
@@ -3412,7 +3412,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       parameters: {
         label: "参数",
-        helpText: "输入参数——定义形如：{name: {type: \"string\", description: \"...\"}}"
+        helpText: "模型调用工具时提供的内容：每个参数一行，包括类型、说明以及是否必填"
       },
       outputSchema: {
         label: "输出 Schema",
@@ -3420,7 +3420,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       binding: {
         label: "绑定",
-        helpText: "操作：{type: \"action\", objectName: \"...\", name: \"...\"}（顶层操作省略 objectName）。流程：{type: \"flow\", name: \"...\"}。可选的 input 将目标输入映射为常量、{param: \"...\"} 或 {context: \"current_user\"}。"
+        helpText: "选择本软件包（或定制包所定制的应用）的一个操作（属于对象或顶层）或流程，再把它的每个输入映射为常量、上方的某个参数或当前用户。"
+      },
+      effect: {
+        label: "影响",
+        helpText: "绑定流程时必填，绑定动作时不允许填写。read：调用不会改动任何数据，本包的流程无需询问即可运行。write：每次调用都要等待当事人确认。"
       }
     }
   },
@@ -3472,11 +3476,21 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       tools: {
         label: "工具",
-        helpText: "工具名（支持通配符：action_*）"
+        helpText: "工具名，每项一个（对象上的操作写作 action_<object>__<action>）"
       },
       context: {
         label: "上下文包",
         helpText: "此技能使用的上下文包（填名称）。工具中须包含 get_record_context。通过 MCP 调用时，提示词可额外接收一个可选的记录 ID"
+      },
+      answersFrom: {
+        label: "作答依据",
+        helpText: "存放作答依据原文的对象和字段。设置后，产品内助手在检索或读过这些原文之前不会给出答复。工具中须包含 search_knowledge"
+      },
+      "answersFrom.object": {
+        label: "对象"
+      },
+      "answersFrom.fields": {
+        label: "原文字段"
       },
       triggerConditions: {
         label: "触发条件",
@@ -3616,6 +3630,14 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
           keyword: "仅关键词（按词语）",
           hybrid: "混合（两者）"
         }
+      },
+      "source.expand": {
+        label: "命中时带出",
+        helpText: "命中时一并带出的内容，让答案不被截在半段。留空则不带出任何内容。设置它不会触发重建。"
+      },
+      "source.expand.window": {
+        label: "相邻段落",
+        helpText: "可选。命中段落前后各带出几段（同一文档内，1 到 9）。带出的段落不计入命中条数，答案中已有的段落不会重复带出。整篇切分（whole）下不可用：那时一篇文档只有一段。"
       },
       "source.where": {
         label: "要索引的记录",

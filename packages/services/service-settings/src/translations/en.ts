@@ -95,8 +95,8 @@ export const en: PlatformTranslationData = {
             'This is not the organization\'s own name, which is the Name on the Organization record.',
         },
         accent_color: {
-          label: 'Accent colour',
-          help: 'The browser and installed-app theme colour. Each app keeps its own colours.',
+          label: 'Browser and sign-in colour',
+          help: 'The colour of the browser tab bar and the installed app, and the main colour of the sign-in, sign-up and password pages. Each app keeps its own colours.',
         },
         logo_url: {
           label: 'Logo URL',

@@ -2,9 +2,9 @@
 
 /**
  * Add as Stop Word (objectstack#38710, step 3; the maintainer's ruling: a hint
- * while a question is tried, no whole-source list): Setup → Search Terms →
- * Add as Stop Word. The administrator names a question, a knowledge source and
- * one term the term preview of that question offers as a stop word
+ * while a question is tried, no whole-source list):
+ * Setup → Apps & AI → Search Terms → Add as Stop Word. The administrator names
+ * a question, a knowledge source and one term the term preview of that question offers as a stop word
  * (`stopWordCandidates`, `knowledge-term-preview.ts`: more than half of the
  * source's passages hold it), and this writes ONE enabled `sys_search_term`
  * entry, `kind: stop_word`, scoped to that source. Nothing is written by the
@@ -32,9 +32,9 @@
 import { withoutAppAutomationElevation } from '@objectstack/core';
 import { DEFAULT_SEGMENTER_PURPOSE, type IDataEngine } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { SEARCH_TERM_OBJECT } from './knowledge-search-terms.js';
+import { SEARCH_TERM_OBJECT, termKeyOf } from './knowledge-search-terms.js';
 import type { KnowledgeService } from './knowledge-service.js';
-import { holdsMostPassages, type KnowledgeTermPreview } from './knowledge-term-preview.js';
+import { holdsMostPassages, withoutOfferNote, type KnowledgeTermPreview } from './knowledge-term-preview.js';
 
 /** The action on `sys_search_term`, and the handler key its declaration's `target` names. */
 export const SEARCH_TERM_ADD_STOP_WORD_ACTION = 'add_stop_word';
@@ -51,16 +51,8 @@ type StopWordEngine = Pick<IDataEngine, 'find' | 'insert'>;
 
 type DoorContext = Partial<ExecutionContext> & Record<PropertyKey, unknown>;
 
-/**
- * A term's stored key: NFKC, trimmed, lower case, character by character. The
- * rule `term_key` is written by (`keyOf`, `@objectstack/service-segmenter`,
- * which this package does not depend on at run time) and the segmenter
- * contract's comparison of an entry (`SegmenterEntry.term`, NFKC and
- * case-insensitive); the two are pinned equal by this package's tests.
- */
-export function termKeyOf(term: string): string {
-  return [...term.normalize('NFKC').trim()].map((c) => c.toLowerCase()).join('');
-}
+/** A term's stored key; re-exported from where the search terms read it. */
+export { termKeyOf };
 
 function invalid(field: string, message: string): Error {
   return Object.assign(new Error(message), {
@@ -77,6 +69,9 @@ function notOfferedReason(term: string, preview: KnowledgeTermPreview): string {
   const source = preview.source ?? '';
   const held = preview.terms.find((t) => termKeyOf(t.term) === termKeyOf(term));
   if (held === undefined) {
+    if (preview.stopWords?.some((w) => termKeyOf(w) === termKeyOf(term))) {
+      return `'${term}' is already a stop word when this question is cut for '${source}': it is dropped, so it is not offered. Its entry is in Search Terms.`;
+    }
     return `'${term}' is not a term this question is cut into for '${source}', so it is not offered as a stop word. Preview the question and name one of the terms it offers.`;
   }
   if (held.passages !== undefined && preview.passages !== undefined && !holdsMostPassages(held.passages, preview.passages)) {
@@ -119,7 +114,7 @@ export function stopWordAddActionHandler(service: Pick<KnowledgeService, 'previe
       const kind = existing.kind === 'stop_word' ? 'a stop word' : 'a custom word';
       const enabled = existing.enabled === false || existing.enabled === 0 ? 'disabled' : 'enabled';
       return {
-        ...before,
+        ...withoutOfferNote(before),
         outcome: 'exists',
         message: `'${String(existing.term ?? term)}' already has an entry for '${source}' (${kind}, ${enabled}), so nothing was added. Edit that entry in Search Terms instead.`,
       };
@@ -142,7 +137,7 @@ export function stopWordAddActionHandler(service: Pick<KnowledgeService, 'previe
     );
     const after = await previewAgain();
     return {
-      ...after,
+      ...withoutOfferNote(after),
       outcome: 'added',
       message: `'${offered}' is now an enabled stop word of '${source}'. The terms below are the question cut again.`,
     };

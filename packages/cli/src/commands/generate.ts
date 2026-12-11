@@ -69,6 +69,7 @@ import {
   barrelExportsBinding,
   barrelSpecifier,
   measureStackReach,
+  relativeModuleSpecifier,
   stackCarries,
   wiringLines,
   type StackReach,
@@ -209,7 +210,7 @@ const GENERATORS: Record<string, {
   namesObject: boolean;
   /**
    * The scaffold `export const`s its binding, and the barrel line re-exports
-   * it by that name — `export { orderLine } from './order_line.object'`, the
+   * it by that name — `export { orderLine } from './order_line.object.js'`, the
    * starter's barrel shape (#32153). Absent: the barrel line re-exports the
    * file's default export under the binding's name, as it always has.
    */
@@ -1118,6 +1119,31 @@ export function barrelExportLine(type: string, name: string, moduleSpecifier: st
   };
 }
 
+/**
+ * The module specifier a barrel line names for the scaffold written as
+ * `fileName`: the file's own name with its `.ts` extension spelled `.js`, the
+ * shape every line of the starter's barrels carries
+ * (`export { Company } from './company.object.js'`). Node's own ESM resolution
+ * (`moduleResolution: "NodeNext"`) requires that extension on a relative
+ * specifier and refuses the bare one (TS2835 under TypeScript 5); `bundler`
+ * resolution, the one the starter's `tsconfig.json` uses, accepts both. So the extensionless
+ * line this command used to append compiled only under the starter's
+ * resolution, and was the one line of the barrel unlike its neighbours.
+ *
+ * The spelling is `relativeModuleSpecifier`'s, the one rule `os init` also
+ * renders every relative import of a new project through, so the two
+ * scaffolders write one shape. `fileName` may carry a directory
+ * (`src/objects/index.ts` from the config) or climb out with `../`.
+ *
+ * Derived from `fileName` rather than rebuilt from the metadata name: the
+ * infix is part of the specifier, and a specifier rebuilt from the name alone
+ * would resolve to nothing. Exported so a pin reads the specifier the command
+ * writes.
+ */
+export function barrelModuleSpecifier(fileName: string): string {
+  return relativeModuleSpecifier(fileName);
+}
+
 // ─── Retired Generators ─────────────────────────────────────────────
 
 /**
@@ -2023,11 +2049,9 @@ async function runMetadataGeneration(
       console.log('');
       process.exit(1);
     }
-    // The barrel re-export has to name the file that was actually written, so
-    // it is derived from `fileName` rather than rebuilt from `name` — the
-    // infix is part of the module specifier, and a barrel rebuilt from the
-    // metadata name alone would resolve to nothing.
-    const moduleSpecifier = `./${fileName.replace(/\.ts$/, '')}`;
+    // The barrel re-export has to name the file that was actually written —
+    // see `barrelModuleSpecifier` for its shape and why it carries `.js`.
+    const moduleSpecifier = barrelModuleSpecifier(fileName);
     const filePath = path.join(process.cwd(), dir, fileName);
 
     console.log(`  ${chalk.dim('Type:')}  ${chalk.cyan(type)} — ${generator.description}`);
@@ -2134,7 +2158,7 @@ async function runMetadataGeneration(
     // says why in its own words: a reserved word "is illegal as a `const`
     // binding and legal as an `export { default as … }` alias". `class` is
     // inside the charset (all lowercase letters), `const classViews:` parses,
-    // `export { default as class } from './class.view'` parses, and
+    // `export { default as class } from './class.view.js'` parses, and
     // `import { class } from './views'` is a syntax error at the call site.
     // So `os g view class` exited 0 and wrote a barrel entry that can never be
     // named — the failure deferred into the author's own file, where it reads

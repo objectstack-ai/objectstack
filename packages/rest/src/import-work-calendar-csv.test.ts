@@ -87,8 +87,11 @@ async function boot() {
   const protocol = new ObjectStackProtocolImplementation(engine as any);
   const rest = new RestServer(createMockServer() as any, protocol as any, { api: { requireAuth: false } } as any);
   // The request's execution context, as the kernel resolves it: the active organization is `tenantId`.
-  const session = { organizationId: ORG };
-  (rest as any).resolveExecCtx = async () => ({ userId: 'calendar-admin', tenantId: session.organizationId });
+  const session: { organizationId: string; accessibleOrgIds?: string[] } = { organizationId: ORG };
+  (rest as any).resolveExecCtx = async () => ({
+    userId: 'calendar-admin', tenantId: session.organizationId,
+    ...(session.accessibleOrgIds ? { accessible_org_ids: session.accessibleOrgIds } : {}),
+  });
   rest.registerRoutes();
   const routes = rest.getRoutes();
   const find = (method: string, path: string) => {
@@ -224,15 +227,23 @@ describe('sys_work_calendar_exception through the data doors (ADR-0157 D3, D10)'
   });
 });
 
-/** Every one-default read the hooks make, by the organization it ran in. */
-function recordDefaultReads(engine: ObjectQL): string[] {
-  const reads: string[] = [];
+/**
+ * The reads the hooks make, by the organization each ran in: the one-default
+ * read a calendar write makes (`defaults`), and the by-id read an exception
+ * write makes for the calendar it names (`calendars`).
+ */
+function recordHookReads(engine: ObjectQL): { defaults: string[]; calendars: string[] } {
+  const defaults: string[] = [];
+  const calendars: string[] = [];
   const find = engine.find.bind(engine);
   (engine as any).find = (object: string, query: any) => {
-    if (object === 'sys_work_calendar' && query?.where?.is_default === true) reads.push(String(query?.context?.tenantId ?? '(none)'));
+    const organization = String(query?.context?.tenantId ?? '(none)');
+    if (object === 'sys_work_calendar' && query?.where?.is_default === true) defaults.push(organization);
+    if (object === 'sys_work_calendar' && query?.where?.id !== undefined
+      && Array.isArray(query?.fields) && query.fields.length === 1 && query.fields[0] === 'id') calendars.push(organization);
     return find(object, query);
   };
-  return reads;
+  return { defaults, calendars };
 }
 
 async function seed(posture: 'group' | 'isolated') {
@@ -246,7 +257,8 @@ async function seed(posture: 'group' | 'isolated') {
   const storedDefault = await put('org_b', 'b_main', { is_default: true });
   const stored = await put('org_b', 'b_alt');
   const foreign = await put('org_a', 'a_main');
-  return { ctx, stored, storedDefault, foreign, reads: recordDefaultReads(ctx.engine) };
+  const { defaults: reads, calendars: calendarReads } = recordHookReads(ctx.engine);
+  return { ctx, stored, storedDefault, foreign, reads, calendarReads };
 }
 
 /** The refusal an engine write meets, or `undefined` when it lands. */
@@ -394,6 +406,102 @@ describe('an exception date names a calendar of its own organization (ADR-0157 D
     const { ctx, stored, storedDefault } = await seed('isolated');
     const own = String(((await ctx.engine.insert('sys_work_calendar_exception', day(stored), asSystem)) as any).id);
     expect(await refusalOf(ctx.engine.update('sys_work_calendar_exception', { id: own, calendar: storedDefault }, asSystem))).toBeUndefined();
+    expect(await daysOf(ctx)).toEqual([[storedDefault, '2026-10-01', 'org_b']]);
+  });
+});
+
+/**
+ * Four legs of the organization rules above, each pinned with a control: an
+ * exception's calendar under the `group` posture, an exception create with no
+ * organization outside `single`, the import door, and an update that moves an
+ * exception and repoints its calendar at once.
+ */
+describe('the work-calendar organization rules, beyond `isolated` and beyond one record (ADR-0157 D2)', () => {
+  const OWN_CALENDAR = 'An exception date names a calendar of its own organization.';
+  const UNDETERMINED = 'The organization of this exception date could not be determined';
+  const EXCEPTION_STAYS = "An exception date stays in its calendar's organization.";
+  const day = (calendar: string, date = '2026-10-01') => ({ calendar, date, kind: 'off' });
+
+  /** The refusal as a caller meets it: status, code, the field entries, and whether the message carries the reason. */
+  const refused = (err: unknown, reason: string) => {
+    const resolved = resolveThrownHttpError(err) as any;
+    return {
+      status: resolved.status,
+      code: resolved.code,
+      fields: (err as any)?.fields?.map((f: any) => [f.field, f.code]),
+      reason: String(resolved.message).includes(reason),
+    };
+  };
+  const refusedOn = (field: string) => ({ status: 400, code: 'VALIDATION_FAILED', fields: [[field, 'invalid_value']], reason: true });
+
+  const daysOf = async (ctx: Booted) =>
+    ((await ctx.engine.find('sys_work_calendar_exception', { context: { isSystem: true } as any })) as any[])
+      .map((r) => [r.calendar, String(r.date).slice(0, 10), r.organization_id])
+      .sort((a, b) => `${a[0]}${a[1]}`.localeCompare(`${b[0]}${b[1]}`));
+
+  it('group: a calendar of another organization is refused even when the caller may reach that organization', async () => {
+    const { ctx, stored, foreign, calendarReads } = await seed('group');
+    const member = { context: { userId: 'calendar-admin', tenantId: 'org_b', accessible_org_ids: ['org_a', 'org_b'] } as any };
+    const err = await refusalOf(ctx.engine.insert('sys_work_calendar_exception', day(foreign), member));
+    expect(refused(err, OWN_CALENDAR)).toEqual(refusedOn('calendar'));
+    expect(calendarReads).toEqual(['org_b']);
+
+    // CONTROL: the same caller's exception on a calendar of its own organization lands.
+    expect(await refusalOf(ctx.engine.insert('sys_work_calendar_exception', day(stored), member))).toBeUndefined();
+    expect(await daysOf(ctx)).toEqual([[stored, '2026-10-01', 'org_b']]);
+  });
+
+  it('group: an exception create with no organization is refused as undetermined, with no read', async () => {
+    const { ctx, stored, calendarReads } = await seed('group');
+    const err = await refusalOf(ctx.engine.insert('sys_work_calendar_exception', day(stored), { context: { userId: 'seed', isSystem: true } as any }));
+    expect(refused(err, UNDETERMINED)).toEqual(refusedOn('calendar'));
+    expect(calendarReads).toEqual([]);
+
+    // CONTROL: the same create, written in the calendar's organization, is read for once and lands.
+    const inOrg = { context: { userId: 'seed', tenantId: 'org_b', isSystem: true } as any };
+    expect(await refusalOf(ctx.engine.insert('sys_work_calendar_exception', day(stored), inOrg))).toBeUndefined();
+    expect(calendarReads).toEqual(['org_b']);
+    expect(await daysOf(ctx)).toEqual([[stored, '2026-10-01', 'org_b']]);
+  });
+
+  it('group: an imported row naming a calendar of another organization is refused alone, and the rest of the file lands', async () => {
+    // A member of org_b who may reach org_a: the import's own reference
+    // resolution finds org_a's calendar, so the row reaches the hooks.
+    const { ctx, stored, foreign } = await seed('group');
+    ctx.session.organizationId = 'org_b';
+    ctx.session.accessibleOrgIds = ['org_a', 'org_b'];
+    const { job, results } = await importCsv(ctx, 'sys_work_calendar_exception', [
+      'calendar,date,kind,periods,note',
+      `${stored},2026-10-01,off,,National Day`,
+      `${foreign},2026-10-02,off,,National Day`, // org_a's calendar: refused
+      `${stored},2026-09-27,on,09:00-12:00,Make-up workday`,
+    ].join('\n'));
+
+    expect(job).toMatchObject({ status: 'succeeded', total: 3, created: 2, errors: 1 });
+    expect(results[0]).toMatchObject({ row: 1, ok: true, action: 'created' });
+    expect(results[1]).toMatchObject({ row: 2, ok: false, field: 'calendar', code: 'invalid_value' });
+    expect(JSON.stringify(results[1])).toContain(OWN_CALENDAR);
+    expect(results[2]).toMatchObject({ row: 3, ok: true, action: 'created' });
+    expect(await daysOf(ctx)).toEqual([
+      [stored, '2026-09-27', 'org_b'],
+      [stored, '2026-10-01', 'org_b'],
+    ]);
+  });
+
+  it('an update that moves an exception and repoints its calendar is refused on the organization, with no read', async () => {
+    const { ctx, stored, storedDefault, foreign, calendarReads } = await seed('isolated');
+    const asSystem = { context: { userId: 'calendar-admin', tenantId: 'org_b', isSystem: true } as any };
+    const own = String(((await ctx.engine.insert('sys_work_calendar_exception', day(stored), asSystem)) as any).id);
+    calendarReads.length = 0;
+
+    const err = await refusalOf(ctx.engine.update('sys_work_calendar_exception', { id: own, organization_id: 'org_a', calendar: foreign }, asSystem));
+    expect(refused(err, EXCEPTION_STAYS)).toEqual(refusedOn('organization_id'));
+    expect(calendarReads).toEqual([]);
+    expect(await daysOf(ctx)).toEqual([[stored, '2026-10-01', 'org_b']]);
+
+    // CONTROL: the same repoint that keeps the organization is read for once, in the stored row's organization, and lands.
+    expect(await refusalOf(ctx.engine.update('sys_work_calendar_exception', { id: own, organization_id: 'org_b', calendar: storedDefault }, asSystem))).toBeUndefined();
+    expect(calendarReads).toEqual(['org_b']);
     expect(await daysOf(ctx)).toEqual([[storedDefault, '2026-10-01', 'org_b']]);
   });
 });

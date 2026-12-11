@@ -156,7 +156,9 @@ function makeStubEngine(artifacts: Array<{ type: string; name: string }> = []) {
         registry: {
             registerItem: () => {},
             registerObject: () => {},
-            listItems: () => [],
+            // [ADR-0109 M2 publish half] {@link TEST_PKG} declares the flow the
+            // probe tool record binds: a tool publish judges its binding.
+            listItems: (type: string) => (type === 'flow' ? [{ name: 'probe_flow', label: 'Probe flow', _packageId: TEST_PKG }] : []),
             getItem: () => undefined,
             // `isArtifactBacked` prefers this lookup — a hit here means the
             // name is shipped by a code package (`_packageId` provenance).
@@ -209,7 +211,7 @@ const BODIES: Record<string, Record<string, unknown>> = {
     book: { name: 'probe_item', label: 'Probe', groups: [] },
     position: { name: 'probe_item', label: 'Probe' },
     permission: { name: 'probe_item', label: 'Probe', objects: {} },
-    tool: { name: 'probe_item', label: 'Probe', description: 'p', parameters: {}, binding: { type: 'flow', name: 'probe_flow' } },
+    tool: { name: 'probe_item', label: 'Probe', description: 'p', parameters: {}, binding: { type: 'flow', name: 'probe_flow' }, effect: 'write' },
     skill: { name: 'probe_item', label: 'Probe', description: 'p', instructions: 'do it', tools: [] },
 };
 

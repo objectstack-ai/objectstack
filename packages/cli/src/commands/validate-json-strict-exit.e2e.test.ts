@@ -290,6 +290,7 @@ ${finding === 'info'
     parameters: { type: 'object', properties: {} },
     outputSchema: { type: 'object' },
     binding: { type: 'flow', name: 'strictexit_flow' },
+    effect: 'read',
   }],`}
 }, { strict: false });
 `;

@@ -50,6 +50,7 @@ const ar = {
     remove: 'إزالة {{label}}',
     selectFirst: 'اختر {{fields}} أولاً',
     selectRecord: 'اختيار سجل',
+    multipleSelection: '(تحديد متعدد)',
     // objectui#11445 — a count family: each of the six CLDR slots carries its
     // own noun form. The base key, a count-invariant form, answers a call made
     // without a count.
@@ -938,6 +939,13 @@ const ar = {
       invalidOption: "«{{value}}» ليست ضمن الخيارات المسموح بها",
       requiredValue: "هذا الحقل مطلوب",
       matchAmbiguous: "يطابق أكثر من سجل موجود — استخدم قيمة فريدة أو معرّف السجل",
+      invalidEmail: "عنوان البريد الإلكتروني غير صالح",
+      invalidPhone: "رقم الهاتف غير صالح — استخدم الصيغة الدولية التي تبدأ بـ +",
+      identityMissing: "يحتاج الصف إلى بريد إلكتروني أو رقم هاتف",
+      phoneNotEnabled: "تسجيل الدخول بالهاتف غير مفعّل هنا، لذا لا يمكن استيراد أرقام الهواتف",
+      inviteNeedsEmail: "تحتاج الدعوة إلى بريد إلكتروني في هذا الصف — أضف واحدًا أو اختر إعداد تسجيل دخول آخر",
+      inviteNeedsMailService: "تحتاج الدعوات إلى خدمة بريد تُسلِّم الرسائل — اضبط واحدة أو اختر إعداد تسجيل دخول آخر",
+      userExists: "يوجد مستخدم بهذا البريد الإلكتروني أو رقم الهاتف بالفعل",
       history: "السجل",
       historyBack: "العودة إلى الاستيراد",
       historyDescription: "عمليات الاستيراد الأخيرة لهذا الكائن.",
@@ -3969,6 +3977,13 @@ const ar = {
     unauthorized: "ليس لديك صلاحية لتنفيذ هذا الإجراء.",
     forbidden: "تم رفض الوصول.",
     unknown: "حدث خطأ غير متوقع.",
+    // A write the object's API does not serve (405 OBJECT_API_METHOD_NOT_ALLOWED),
+    // by the kind of change refused. Read by @object-ui/react apiMethodRefusalMessage.
+    apiMethodRefused: {
+      create: "لا يمكن إنشاء سجلات {{object}} جديدة هنا: لا يسمح التطبيق بإنشاء سجلات {{object}}. اطلب ذلك من المسؤول إذا كنت بحاجة إليه.",
+      update: "لا يمكن تغيير سجلات {{object}} هنا: لا يسمح التطبيق بتعديل سجلات {{object}}. اطلب ذلك من المسؤول إذا كنت بحاجة إليه.",
+      delete: "لا يمكن حذف سجلات {{object}} هنا: لا يسمح التطبيق بحذف سجلات {{object}}. اطلب ذلك من المسؤول إذا كنت بحاجة إليه.",
+    },
   },
   refusalDetails: {
     more: "المزيد",
@@ -4621,6 +4636,7 @@ const ar = {
     description: "يرجى إدخال المعلومات المطلوبة للمتابعة.",
     selectPlaceholder: "تحديد {{label}}",
     requiredError: "{{label}} مطلوب",
+    placementIncomplete: "اختر {{label}} أيضًا: يتطلب التعيين وحدة عمل ومنصبًا واحدًا على الأقل، أو لا شيء منهما.",
     unresolvedParam: 'تعذّر عرض هذه المَعلمة: الحقل الذي تستند إليه غير موجود في بيانات تعريف الكائن، لذا يتعذّر إنشاء عنصر التحكم المطلوب. اطلب من المسؤول تصحيح تعريف الإجراء.',
     carryOverHint: 'يُنقل دون تغيير (للقراءة فقط)',
     preflight: {
@@ -5235,6 +5251,10 @@ const ar = {
     cannotOpen: 'لا يمكنه فتح {{object}}',
     remedy: 'لا يمكن لهذا المستخدم فتح أي سجل من {{object}}: لا تمنح أي من مجموعات أذوناته صلاحية القراءة على {{object}}، لذا لا تأثير لمشاركة السجلات معه. عيّن له مجموعة أذونات تمنح القراءة على {{object}}.',
   },
+  sharingRuleRef: {
+    deleted: 'قاعدة محذوفة',
+    deletedHint: 'لم تعد هناك قاعدة مشاركة لهذه القيمة: تم حذف القاعدة. القيمة المخزنة: {{value}}',
+  },
   cloudWorkspaceTimezoneNotice: {
     seeded: "تم تعيين المنطقة الزمنية للبيئة إلى {{zone}} وفقًا لمتصفحك عند إنشائها. يمكنك تغييرها من الإعداد ← إعدادات الشركة ← اللغة والمنطقة.",
   },
@@ -5556,6 +5576,7 @@ const ar = {
       create_seed: "توليد بيانات تجريبية للكائنات",
       delete_field: "حذف أحد الحقول",
       delete_package: "حذف حزمة",
+      describe_flow: "قراءة تعريف التدفق",
       describe_metadata: "مراجعة البيانات الوصفية",
       describe_object: "مراجعة بنية الكائن",
       get_active_package: "التحقق من الحزمة النشطة",
@@ -5565,6 +5586,7 @@ const ar = {
       get_record_history: "قراءة سجل تعديلات هذا السجل",
       list_flow_runs: "مراجعة سجل تشغيل التدفق",
       list_metadata: "سرد البيانات الوصفية الموجودة",
+      list_my_approvals: "مراجعة الموافقات المنتظرة مني",
       list_objects: "سرد الكائنات الموجودة",
       list_packages: "سرد الحزم الموجودة",
       load_tools: "تحميل أدوات إضافية",
@@ -6800,7 +6822,7 @@ const ar = {
     clientReplace: "استبدال العميل المحفوظ",
   },
   setupAssignments: {
-    positionsTitle: "شاغلو المناصب",
+    positionsTitle: "أعضاء المناصب",
     positionsSubtitle: "اختر منصبًا لترى من يشغله، وأضف شاغلين أو أزلهم. ما يمنحه المنصب محدد في المنصب نفسه.",
     positionsList: "المناصب",
     positionsFilter: "تصفية المناصب",
@@ -6808,7 +6830,7 @@ const ar = {
     positionsEmptyBody: "لم يُعرَّف أي منصب في هذه البيئة بعد.",
     positionsPick: "اختر منصبًا لعرض شاغليه.",
     positionsLoadFailed: "تعذّرت قراءة المناصب.",
-    setsTitle: "إسناد مجموعات الأذونات",
+    setsTitle: "منح مجموعات الأذونات",
     setsSubtitle: "اختر مجموعة أذونات لترى من يملكها، مباشرةً أو عبر منصب، وأسندها إلى المستخدمين أو ألغِ إسنادها. ما تمنحه المجموعة محدد في المجموعة نفسها.",
     setsList: "مجموعات الأذونات",
     setsFilter: "تصفية مجموعات الأذونات",
@@ -7058,6 +7080,13 @@ const ar = {
     noSwitchPermission: "يتطلب تفعيل النماذج أو تعطيلها صلاحية تغيير إعدادات التطبيق، وهي ليست لديك.",
     shippedOff: "معطّل (عطّله تطبيقه)",
     statusUnknown: "غير معروف (تعذّرت قراءة نسخة التطبيق من هذا النموذج)",
+    afterSubmit: "بعد الإرسال: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "لا توجد قاعدة تعيين",
+    afterSubmitRules: "يعيّنها {{names}}",
+    afterSubmitNoFlow: "لا يوجد مسار تنبيه",
+    afterSubmitFlows: "ينبّهها {{names}}",
+    afterSubmitUnreadable: "بعد الإرسال: تعذّرت القراءة",
+    afterSubmitHowTo: "كيفية الإعداد",
   },
   slackSetup: {
     title: "رسائل Slack المباشرة",

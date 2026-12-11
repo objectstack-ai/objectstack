@@ -401,3 +401,75 @@ describe('[#36264] svc.query and svc.generateSql refuse it too, on a named diale
     });
   }
 });
+
+describe('[#36265] svc.generateSql on the ObjectQL strategy (the /analytics/sql echo) refuses it too', () => {
+  // The echo renders the statement the engine runs. The engine refuses these
+  // leaves on a JSON column, so a printed `tags IN ($1)` described a query
+  // nothing runs. Judged on every dialect, as the native compile and the draft
+  // preview judge it; `execute()` swallows an echo refusal, so the query face
+  // is not asked here.
+  const CUBE = {
+    name: OBJECT,
+    sql: OBJECT,
+    measures: { cnt: { label: 'Count', type: 'count', sql: '*' } },
+    dimensions: { label: { label: 'Label', type: 'string', sql: 'label' } },
+    public: true,
+  } as unknown as Cube;
+  const SHAPES: Record<string, ValueShapeFieldDef> = {
+    tags: { type: 'select', multiple: true },
+    label: { type: 'text' },
+  };
+  const svcFor = (dialect: string) =>
+    new AnalyticsService({
+      cubes: [CUBE],
+      logger: quiet,
+      sourceFieldMeta: (object: string, field: string) => (object === OBJECT ? SHAPES[field] : undefined),
+      sqlDialect: () => dialect,
+      hasObjectMiddleware: () => false,
+      queryCapabilities: () => ({ nativeSql: false, objectqlAggregate: true, inMemory: false }),
+      executeAggregate: async () => [],
+    } as never);
+  const echo = (svc: AnalyticsService, where: Record<string, unknown>) =>
+    svc.generateSql({ cube: OBJECT, measures: ['cnt'], where } as AnalyticsQuery);
+
+  for (const dialect of ['postgres', 'sqlite', 'unknown']) {
+    const svc = svcFor(dialect);
+    for (const [label, where] of [
+      ['$in', { tags: { $in: ['a'] } }],
+      ['$nin', { tags: { $nin: ['a'] } }],
+      ['implicit equality', { tags: 'a' }],
+    ] as const) {
+      it(`${dialect}: ${label} on a multiple: true field → 400 INVALID_FILTER naming the field, prescribing $contains`, async () => {
+        const err = await refusalOf(echo(svc, where));
+        expect(err, label).toBeInstanceOf(Error);
+        expect(err.code, `${label}: ${err.message}`).toBe('INVALID_FILTER');
+        expect(err.status, label).toBe(400);
+        expect(err.message, label).toContain('"tags"');
+        expect(err.message, label).toContain('"$contains"');
+      });
+    }
+
+    it(`${dialect}: CONTROL: $contains on the JSON field and a scalar $in still echo SQL`, async () => {
+      const contains = await echo(svc, { tags: { $contains: 'a' } });
+      expect(contains.sql).toMatch(/WHERE/);
+      const scalar = await echo(svc, { label: { $in: ['a'] } });
+      expect(scalar.sql).toMatch(/label IN \(\$\d+\)/);
+      expect(scalar.params).toContain('a');
+    });
+  }
+
+  it('one sentence with the native compile, for the same leaf', async () => {
+    const native = new AnalyticsService({
+      cubes: [CUBE],
+      logger: quiet,
+      sourceFieldMeta: (object: string, field: string) => (object === OBJECT ? SHAPES[field] : undefined),
+      sqlDialect: () => 'postgres',
+      hasObjectMiddleware: () => false,
+      queryCapabilities: () => ({ nativeSql: true, objectqlAggregate: false, inMemory: false }),
+      executeRawSql: async () => [],
+    } as never);
+    const where = { tags: { $in: ['a'] } };
+    const [fromNative, fromEcho] = await Promise.all([refusalOf(echo(native, where)), refusalOf(echo(svcFor('postgres'), where))]);
+    expect(fromEcho.message).toBe(fromNative.message);
+  });
+});

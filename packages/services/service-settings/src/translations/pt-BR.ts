@@ -110,8 +110,8 @@ export const ptBR: PlatformTranslationData = {
           help: 'O nome do produto no console, na página de login e no título do navegador, além dos e-mails de login, do aplicativo autenticador e do login MCP. Deixe em branco para usar o nome com que esta implantação foi configurada. Este não é o nome da própria organização, que é o Nome no registro da Organização.',
         },
         accent_color: {
-          label: 'Cor de destaque',
-          help: 'A cor de tema do navegador e do aplicativo instalado. Cada aplicativo mantém as próprias cores.',
+          label: 'Cor do navegador e do login',
+          help: 'A cor da barra de abas do navegador e do aplicativo instalado, e a cor principal das páginas de login, cadastro e senha. Cada aplicativo mantém as próprias cores.',
         },
         logo_url: {
           label: 'URL do logotipo',

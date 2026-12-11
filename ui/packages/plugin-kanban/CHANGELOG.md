@@ -1,368 +1,6 @@
 # @object-ui/plugin-kanban
 
-## 19.0.0-next.6
-
-### Patch Changes
-
-- Updated dependencies [1a3eb7f]
-- Updated dependencies [ee43199]
-- Updated dependencies [e15e96e]
-- Updated dependencies [4b7826d]
-- Updated dependencies [789893a]
-- Updated dependencies [fcfe54b]
-- Updated dependencies [5796b9b]
-- Updated dependencies [9979315]
-- Updated dependencies [6e9dd28]
-- Updated dependencies [538565c]
-- Updated dependencies [7642f26]
-- Updated dependencies [b88d069]
-- Updated dependencies [cadf919]
-- Updated dependencies [715cb7f]
-- Updated dependencies [8e8b136]
-- Updated dependencies [40bc109]
-- Updated dependencies [c5e4900]
-- Updated dependencies [aa37e2d]
-- Updated dependencies [ec852d7]
-- Updated dependencies [b37e2a0]
-- Updated dependencies [b4fe7d7]
-- Updated dependencies [b8b7727]
-- Updated dependencies [9d033b7]
-- Updated dependencies [43b0afa]
-- Updated dependencies [3d1482a]
-- Updated dependencies [04c6bb7]
-- Updated dependencies [7e7f128]
-- Updated dependencies [c8bd98f]
-- Updated dependencies [b1df2c9]
-- Updated dependencies [4bdc776]
-- Updated dependencies [a817739]
-- Updated dependencies [478d982]
-- Updated dependencies [111b057]
-- Updated dependencies [28ed967]
-- Updated dependencies [d89b4a4]
-- Updated dependencies [b0478d0]
-- Updated dependencies [adfb29e]
-- Updated dependencies [51ec127]
-- Updated dependencies [10023a6]
-- Updated dependencies [e913b3b]
-- Updated dependencies [14fce1d]
-- Updated dependencies [b9183ea]
-- Updated dependencies [08f57e2]
-- Updated dependencies [3591ecf]
-- Updated dependencies [5b66451]
-- Updated dependencies [6eb313c]
-- Updated dependencies [04bd17a]
-- Updated dependencies [e4ac351]
-- Updated dependencies [4e8b349]
-- Updated dependencies [39f28e8]
-- Updated dependencies [a7886d3]
-- Updated dependencies [7b7b4c0]
-- Updated dependencies [cfcbd0b]
-- Updated dependencies [81c37c2]
-- Updated dependencies [9804d81]
-- Updated dependencies [af545ea]
-- Updated dependencies [d4e6020]
-- Updated dependencies [296c0e9]
-- Updated dependencies [784e769]
-- Updated dependencies [3dbe4fe]
-- Updated dependencies [a660413]
-- Updated dependencies [57bffa6]
-- Updated dependencies [cf323ff]
-- Updated dependencies [dcf643a]
-- Updated dependencies [59afb6c]
-- Updated dependencies [af29db1]
-- Updated dependencies [3fd287b]
-- Updated dependencies [57357ab]
-- Updated dependencies [0defe10]
-- Updated dependencies [425b0ab]
-  - @object-ui/i18n@19.0.0-next.6
-  - @object-ui/fields@19.0.0-next.6
-  - @object-ui/components@19.0.0-next.6
-  - @object-ui/types@19.0.0-next.6
-  - @object-ui/plugin-detail@19.0.0-next.6
-  - @object-ui/core@19.0.0-next.6
-  - @object-ui/react@19.0.0-next.6
-  - @object-ui/permissions@19.0.0-next.6
-
-## 19.0.0-next.5
-
-### Patch Changes
-
-- Updated dependencies [c9ea363]
-- Updated dependencies [37a2151]
-- Updated dependencies [f00ab66]
-- Updated dependencies [05e97de]
-- Updated dependencies [531d132]
-- Updated dependencies [91954d3]
-- Updated dependencies [31a291a]
-- Updated dependencies [dee265e]
-- Updated dependencies [6aa7b9f]
-- Updated dependencies [bc67b32]
-- Updated dependencies [d7ac4ab]
-- Updated dependencies [4868231]
-- Updated dependencies [801dda1]
-- Updated dependencies [9e6a192]
-- Updated dependencies [bbc6411]
-- Updated dependencies [c335a23]
-- Updated dependencies [64188fb]
-- Updated dependencies [3787cb6]
-- Updated dependencies [526d87e]
-- Updated dependencies [8f241d4]
-- Updated dependencies [91d5e9b]
-- Updated dependencies [09a1d7b]
-- Updated dependencies [4494911]
-- Updated dependencies [6477f39]
-- Updated dependencies [0b9a11b]
-- Updated dependencies [e57fb78]
-- Updated dependencies [44cf0fc]
-- Updated dependencies [9cd8e52]
-- Updated dependencies [c8bfac1]
-- Updated dependencies [f61773f]
-- Updated dependencies [d11b7fd]
-- Updated dependencies [1177710]
-- Updated dependencies [8d081ed]
-- Updated dependencies [259cc46]
-- Updated dependencies [c0724ea]
-- Updated dependencies [347998b]
-- Updated dependencies [fb26c1c]
-- Updated dependencies [22d5eee]
-- Updated dependencies [5baf187]
-- Updated dependencies [04eba3d]
-  - @object-ui/types@19.0.0-next.5
-  - @object-ui/components@19.0.0-next.5
-  - @object-ui/i18n@19.0.0-next.5
-  - @object-ui/core@19.0.0-next.5
-  - @object-ui/plugin-detail@19.0.0-next.5
-  - @object-ui/permissions@19.0.0-next.5
-  - @object-ui/fields@19.0.0-next.5
-  - @object-ui/react@19.0.0-next.5
-
-## 19.0.0-next.4
-
-### Patch Changes
-
-- Updated dependencies [a8fddca]
-- Updated dependencies [0f2778c]
-- Updated dependencies [f42afe7]
-- Updated dependencies [1de73c0]
-- Updated dependencies [5064289]
-- Updated dependencies [67d87f3]
-- Updated dependencies [d38006b]
-- Updated dependencies [dbf6d27]
-- Updated dependencies [878aebd]
-- Updated dependencies [d79520c]
-- Updated dependencies [84d209d]
-- Updated dependencies [444dce6]
-- Updated dependencies [1f92981]
-- Updated dependencies [dc4a2cd]
-- Updated dependencies [93e0354]
-- Updated dependencies [3dfffef]
-- Updated dependencies [cef9a80]
-- Updated dependencies [f7c791f]
-- Updated dependencies [53ca731]
-- Updated dependencies [3818f27]
-- Updated dependencies [06d5dff]
-- Updated dependencies [b98173c]
-- Updated dependencies [1f95c61]
-- Updated dependencies [599a005]
-- Updated dependencies [6a3e3ac]
-- Updated dependencies [1a66d75]
-- Updated dependencies [4b1be66]
-- Updated dependencies [724b369]
-- Updated dependencies [9743edf]
-- Updated dependencies [cf90b4b]
-- Updated dependencies [1b8349f]
-- Updated dependencies [291563f]
-- Updated dependencies [6b2e596]
-  - @object-ui/i18n@19.0.0-next.4
-  - @object-ui/components@19.0.0-next.4
-  - @object-ui/core@19.0.0-next.4
-  - @object-ui/types@19.0.0-next.4
-  - @object-ui/react@19.0.0-next.4
-  - @object-ui/plugin-detail@19.0.0-next.4
-  - @object-ui/permissions@19.0.0-next.4
-  - @object-ui/fields@19.0.0-next.4
-
-## 19.0.0-next.3
-
-### Patch Changes
-
-- c279520: feat(plugin-kanban): the object's whole-record hand lock (`uiReadonlyWhen`) holds here
-  
-  Clause-②: yes (widening: one new optional authorable key, `ObjectSchema.uiReadonlyWhen`)
-  Metadata-protocol: added
-  
-  An object's `uiReadonlyWhen` is the hand lock of every field that declares none of its own: a card drag judges the lane field against the object's whole-record lock at the drop, through the one verdict of `@object-ui/core`. Writes outside the console are unchanged.
-- 6ce1975: fix(kanban): a list view board laned by a lookup draws its "Uncategorized" lane when every record with an empty lookup sits past the first page
-  
-  Clause-②: yes (widening) — `@object-ui/plugin-kanban` `bucketCardsIntoColumns` (exported from the package entry) gains the optional sixth parameter `keepUncolumned`, default `false`
-  Metadata-protocol: none
-  
-  A list view hands its kanban one page of the view's query. On a board laned by a lookup field, the grouped lane read already counts every lane, the records with an empty lookup included, and the lanes whose records all sit past the page are drawn from it. The trailing "Uncategorized" lane was not: it was drawn only by the cards it held, so when every record with an empty lookup sat past the first page those records had no lane on the board at all. The board now draws that lane from the read's count, last, with its whole count and the "Cards not loaded" line. A source with no grouped door, or a read that is refused or cut, draws it from the page's cards as before. Boards laned by a text field or by declared options are unchanged. Nothing to migrate.
-- f294277: fix(kanban): a list view board laned by a lookup loads the rest of a lane's cards with "Load more"
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A list view hands its kanban one page of the view's query. On a board laned by a lookup field, the grouped lane read counts every lane, so a lane could read 30 while drawing the 13 cards of it on the page, and a lane whose records all sat past the page (the trailing "Uncategorized" lane included) read 10 with no card and no way to see them. Each lane that draws fewer cards than the read counts now has "Load more" at its foot. It reads the lane's next records under the view's filter, sort and search, starting right after the lane's cards on the page, and adds them to the lane. The list's page and the cards a lane loaded are read again together when the list refetches. A source with no grouped door, or a read that is refused or cut, offers no "Load more", as before. Boards laned by a text field or by declared options are unchanged. Nothing to migrate.
-- f19350b: fix(kanban): a windowed swimlane board counts each whole swimlane, and each whole column when it queries itself
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A kanban drawn in swimlanes that holds only a window of its query (a page a list view hands it, or its own fetch that filled its `limit`) wrote each swimlane row's count from the cards it held, marked `+`, and a board that queried itself wrote its column counts the same way. Such a board now asks one grouped read on the lane field and the swimlane field together, each group's record count under the board's filter and search, and writes every swimlane row's whole count from it; a board that queries itself also writes every column's whole count from the same read. A board that holds every record of its query asks nothing more. A source with no grouped door, or a read that is refused or cut, keeps the counts marked `+`, as before. Nothing to migrate.
-- ec087c2: fix(kanban): a list view board laned by a text field draws its "Uncategorized" lane when every record with no value sits past the first page, and loads the rest of a lane's cards with "Load more"
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A list view hands its kanban one page of the view's query, and on a board laned by a text field the grouped lane read already counts each whole lane. The trailing "Uncategorized" lane was drawn only by the cards it held, so when every record with no value, or an empty one, sat past the first page those records had no lane on the board; and a lane that counted 30 records while drawing the page's 13 offered no way to load the rest. Both now behave as on a board laned by a lookup: "Uncategorized" is drawn last from the read's count with the "Cards not loaded" line, and a lane that draws fewer cards than it counts offers "Load more", reading its next records under the view's filter, order and search ("Uncategorized" reads the records whose value is empty or blank). A source with no grouped door, or a read that is refused or cut, draws the page's cards as before. A text value whose records all sit past the page still draws no lane of its own. Boards laned by a field's options already page each lane under a list view and are unchanged. Nothing to migrate.
-- cd19179: fix(kanban): a list view board laned by a text field draws a lane for a value whose records all sit past the first page
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A list view hands its kanban one page of the view's query. On a board laned by a text field, the grouped lane read already counted every value, but a value whose records all sat past the page got no lane: its records were counted and could not be found on the board. The board now draws that lane after the page's lanes, as it does for a lookup field, titled by the stored value itself, with its whole count, the "Cards not loaded" line and "Load more". A source with no grouped door, or a read that is refused or cut, draws the page's lanes only, as before. Boards laned by a number, boolean or date field still draw the page's lanes only. Nothing to migrate.
-- Updated dependencies [1332e2c]
-- Updated dependencies [bcb7e7f]
-- Updated dependencies [23cefa0]
-- Updated dependencies [6123f2b]
-- Updated dependencies [58b513a]
-- Updated dependencies [acf3b33]
-- Updated dependencies [5f741ed]
-- Updated dependencies [a56e1da]
-- Updated dependencies [e68d23b]
-- Updated dependencies [fce6f78]
-- Updated dependencies [fe0473d]
-- Updated dependencies [ffa9559]
-- Updated dependencies [c279520]
-- Updated dependencies [c279520]
-- Updated dependencies [079edad]
-- Updated dependencies [c573d28]
-- Updated dependencies [eb03564]
-- Updated dependencies [d2caaec]
-- Updated dependencies [319b06f]
-- Updated dependencies [9609c13]
-- Updated dependencies [cd10d6a]
-- Updated dependencies [32dc5d8]
-- Updated dependencies [9957484]
-- Updated dependencies [ce51400]
-- Updated dependencies [d528ebc]
-- Updated dependencies [ccdfe62]
-- Updated dependencies [eec2bc3]
-- Updated dependencies [3d1de0b]
-- Updated dependencies [7b90456]
-- Updated dependencies [34daac1]
-- Updated dependencies [03f39cc]
-- Updated dependencies [887f4de]
-- Updated dependencies [9603893]
-- Updated dependencies [bc31d45]
-- Updated dependencies [d9c5f45]
-- Updated dependencies [c665d05]
-- Updated dependencies [ea82c96]
-- Updated dependencies [0124851]
-- Updated dependencies [3fbcce2]
-- Updated dependencies [28c2fe8]
-- Updated dependencies [714124a]
-- Updated dependencies [dee7531]
-- Updated dependencies [0d68ce2]
-- Updated dependencies [643519b]
-- Updated dependencies [e130fd4]
-- Updated dependencies [0b30bb6]
-- Updated dependencies [5fbb899]
-  - @object-ui/i18n@19.0.0-next.3
-  - @object-ui/types@19.0.0-next.3
-  - @object-ui/core@19.0.0-next.3
-  - @object-ui/components@19.0.0-next.3
-  - @object-ui/plugin-detail@19.0.0-next.3
-  - @object-ui/fields@19.0.0-next.3
-  - @object-ui/react@19.0.0-next.3
-  - @object-ui/permissions@19.0.0-next.3
-
-## 19.0.0-next.2
-
-### Patch Changes
-
-- Updated dependencies [5b32625]
-- Updated dependencies [5f48cb0]
-- Updated dependencies [34f7078]
-- Updated dependencies [74cd5b6]
-- Updated dependencies [0b539b6]
-- Updated dependencies [ab04434]
-- Updated dependencies [27ee984]
-- Updated dependencies [8361dfc]
-- Updated dependencies [4af32b9]
-- Updated dependencies [3df181b]
-- Updated dependencies [bb13a30]
-- Updated dependencies [7e4df28]
-  - @object-ui/i18n@19.0.0-next.2
-  - @object-ui/react@19.0.0-next.2
-  - @object-ui/components@19.0.0-next.2
-  - @object-ui/fields@19.0.0-next.2
-  - @object-ui/plugin-detail@19.0.0-next.2
-  - @object-ui/core@19.0.0-next.2
-  - @object-ui/permissions@19.0.0-next.2
-  - @object-ui/types@19.0.0-next.2
-
-## 19.0.0-next.1
-
-### Minor Changes
-
-- f722411: feat(kanban): a card footer with each record's open comment threads and attachments (`kanban.cardFooter`)
-  
-  Clause-②: yes (widening)
-  Metadata-protocol: added
-  
-  `KanbanConfigSchema` gains one optional key with no default; a view that does not declare it renders as before, and reads nothing more:
-  
-  - `cardFooter: { comments?: boolean, attachments?: boolean }` — the counts each card shows at its foot. `comments: true` shows how many of the record's comment threads are open (top-level and not resolved), the number the record page's comments icon shows with two exceptions: a reply whose parent was deleted is not counted (the record page shows it as a thread of its own), and a comment written before the record pair (`object_name` + `record_id`) existed is not counted until `os migrate comment-parent-pair --apply` has stamped it (the record page reads by `thread_id`). `attachments: true` shows how many files are attached to the record. A count of zero draws nothing. An unknown member is refused by name, so a later foot item is one more member.
-  
-  Each count is read once for the whole board, in one grouped read per counted object over the cards the board has loaded, never one read per card, and under the reader's permissions: `sys_comment` grouped by `record_id`, asked only on an object whose discussion is on (`enable.feeds`), and `sys_attachment` grouped by `parent_id`, asked only on an object that takes files (`enable.files`). A refused read draws no count. A cut answer (the door's default page size, `OS_DATA_DEFAULT_PAGE_SIZE`) is never read as the whole set: the reader asks again, still grouped, over the cards the answer did not name, up to `MAX_COUNT_ROUNDS` (20) reads in all; a card still unnamed after that draws no count. The counts are asked again when the board reloads and when a comment or an attachment is written (the data-invalidation bus), and a card already counted keeps its count while a new set of cards is asked. The record Attachments panel now announces an upload and the uploader's own delete on that bus, since both go through the storage route rather than the data source; the record page announces a thread resolved or reopened (the resolution door) and a member's delete of their own comment (the own-comment door) the same way. The reader is shared in `@object-ui/plugin-detail` (`useRecordCounts`, with `askRecordCounts` and its bound `MAX_COUNT_ROUNDS`, `compileCommentCountQuery`, `compileAttachmentCountQuery` and `readRecordCounts`), so a list row can use it next.
-  
-  On a board, 视图设置 offers 「显示评论数」 and 「显示附件数」 beside the two card toggles, each only where the object has that count; both start off. Both producers of the board node (`ListView` and `ObjectView#generateViewSchema`) and the Console relay the key.
-
-### Patch Changes
-
-- 0f8e13b: fix(plugin-kanban): a kanban drawn in swimlanes shows the lane statistic the view settings offer
-  
-  Clause-②: no
-  Metadata-protocol: none
-  
-  A board drawn in swimlanes (a view with grouping, or `swimlaneField`) drew no lane statistic, although the view settings offer count, sum, avg, min and max on every kanban. A picked "Sum of amount" showed nothing. The board now draws the statistic once per column, in a foot row under every swimlane. The figure is the column's across every swimlane, the same one the flat board draws, read by the same grouped lane read (grouped by the column field alone). No cell (column × swimlane) draws a figure of its own, because no read groups by the swimlane field.
-  
-  On a board whose host hands it one page of rows with their query (lanes over a lookup field in a list view), the swimlane layout's column counts and header totals are now the whole lane's from that same read. While the read is pending, refused or cut, they are the page's figures marked `+`. A swimlane row's own count is the cards drawn, and it carries `+` unless the page holds every record of the query. A swimlane board does not add the lanes that exist only past the page, unlike the flat board, which adds them.
-- Updated dependencies [81c68b3]
-- Updated dependencies [f722411]
-- Updated dependencies [ea1b70a]
-- Updated dependencies [adb65d1]
-- Updated dependencies [d58bf7a]
-- Updated dependencies [c3da753]
-- Updated dependencies [4e10d4b]
-- Updated dependencies [4111380]
-- Updated dependencies [712df42]
-- Updated dependencies [c2bfa3e]
-- Updated dependencies [68aa1be]
-- Updated dependencies [d92684a]
-- Updated dependencies [3eb778d]
-- Updated dependencies [6e8f663]
-- Updated dependencies [6e8f663]
-- Updated dependencies [2980483]
-- Updated dependencies [1028438]
-- Updated dependencies [8fbae19]
-- Updated dependencies [e50ab8f]
-- Updated dependencies [21ad7c5]
-- Updated dependencies [0a3ea67]
-- Updated dependencies [1f97fce]
-- Updated dependencies [d1139f9]
-  - @object-ui/i18n@19.0.0-next.1
-  - @object-ui/plugin-detail@19.0.0-next.1
-  - @object-ui/fields@19.0.0-next.1
-  - @object-ui/core@19.0.0-next.1
-  - @object-ui/react@19.0.0-next.1
-  - @object-ui/components@19.0.0-next.1
-  - @object-ui/types@19.0.0-next.1
-  - @object-ui/permissions@19.0.0-next.1
-
-## 19.0.0-next.0
+## 19.0.0
 
 ### Minor Changes
 
@@ -378,6 +16,18 @@
   - `hideEmptyFields` — absent means `true`: a card leaves out an empty field; `false` keeps its line.
   
   On a board, the view settings show the lane field, which lanes show and in what order, the card fields (order, hide, add), the two card toggles and the lane-foot statistic, in place of the table's columns, group, row height and row colour. Each change applies at once and is held as the list's draft until Save. Each lane header gets 「+」 (a new record with the lane prefilled; an empty lane also gets a 「+ New」 row) and 「⋯」 (collapse, kept in this browser; hide). Hiding a lane moves its cards into 「未分类」, as `kanban.lanes` (#28211) always has, and the menu and the lanes list say so. The lane field picker offers select and radio fields; collapse is kept per reader, object and view. The Console now relays the view's `kanban.lanes`, which it used to drop, and both producers of the board node (`ListView` and `ObjectView#generateViewSchema`) relay the three new keys. `ObjectKanban` takes the host's `laneMenu` request (`KanbanLaneMenuRequest`). `@objectstack/lint` walks `kanban.summary.field` and refuses a `sum` over a field that is no number, a yes / no field included (`list-view-summary-field-type-refused`). Saving a board whose view declares no `kanban` block stores the lane field the board draws with the changed keys.
+- f722411: feat(kanban): a card footer with each record's open comment threads and attachments (`kanban.cardFooter`)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  `KanbanConfigSchema` gains one optional key with no default; a view that does not declare it renders as before, and reads nothing more:
+  
+  - `cardFooter: { comments?: boolean, attachments?: boolean }` — the counts each card shows at its foot. `comments: true` shows how many of the record's comment threads are open (top-level and not resolved), the number the record page's comments icon shows with two exceptions: a reply whose parent was deleted is not counted (the record page shows it as a thread of its own), and a comment written before the record pair (`object_name` + `record_id`) existed is not counted until `os migrate comment-parent-pair --apply` has stamped it (the record page reads by `thread_id`). `attachments: true` shows how many files are attached to the record. A count of zero draws nothing. An unknown member is refused by name, so a later foot item is one more member.
+  
+  Each count is read once for the whole board, in one grouped read per counted object over the cards the board has loaded, never one read per card, and under the reader's permissions: `sys_comment` grouped by `record_id`, asked only on an object whose discussion is on (`enable.feeds`), and `sys_attachment` grouped by `parent_id`, asked only on an object that takes files (`enable.files`). A refused read draws no count. A cut answer (the door's default page size, `OS_DATA_DEFAULT_PAGE_SIZE`) is never read as the whole set: the reader asks again, still grouped, over the cards the answer did not name, up to `MAX_COUNT_ROUNDS` (20) reads in all; a card still unnamed after that draws no count. The counts are asked again when the board reloads and when a comment or an attachment is written (the data-invalidation bus), and a card already counted keeps its count while a new set of cards is asked. The record Attachments panel now announces an upload and the uploader's own delete on that bus, since both go through the storage route rather than the data source; the record page announces a thread resolved or reopened (the resolution door) and a member's delete of their own comment (the own-comment door) the same way. The reader is shared in `@object-ui/plugin-detail` (`useRecordCounts`, with `askRecordCounts` and its bound `MAX_COUNT_ROUNDS`, `compileCommentCountQuery`, `compileAttachmentCountQuery` and `readRecordCounts`), so a list row can use it next.
+  
+  On a board, 视图设置 offers 「显示评论数」 and 「显示附件数」 beside the two card toggles, each only where the object has that count; both start off. Both producers of the board node (`ListView` and `ObjectView#generateViewSchema`) and the Console relay the key.
 - 8f141a2: feat(kanban): a lane's sum, average, minimum and maximum cover every record of the lane, computed in the query
   
   Clause-②: yes
@@ -503,6 +153,14 @@
   Metadata-protocol: none
   
   A collapsed kanban lane draws its title down a narrow spine. The title was set vertical and then turned 180°, which reads well for a Latin title (bottom to top, like a book spine) but stood every Chinese, Japanese or Korean character on its head, so a lane such as 「已取消」 could not be read. A title that contains Han, kana or Hangul now drops the turn and sets every character upright, reading top to bottom; a title in Latin script renders as before.
+- 0f8e13b: fix(plugin-kanban): a kanban drawn in swimlanes shows the lane statistic the view settings offer
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A board drawn in swimlanes (a view with grouping, or `swimlaneField`) drew no lane statistic, although the view settings offer count, sum, avg, min and max on every kanban. A picked "Sum of amount" showed nothing. The board now draws the statistic once per column, in a foot row under every swimlane. The figure is the column's across every swimlane, the same one the flat board draws, read by the same grouped lane read (grouped by the column field alone). No cell (column × swimlane) draws a figure of its own, because no read groups by the swimlane field.
+  
+  On a board whose host hands it one page of rows with their query (lanes over a lookup field in a list view), the swimlane layout's column counts and header totals are now the whole lane's from that same read. While the read is pending, refused or cut, they are the page's figures marked `+`. A swimlane row's own count is the cards drawn, and it carries `+` unless the page holds every record of the query. A swimlane board does not add the lanes that exist only past the page, unlike the flat board, which adds them.
 - 68b2430: fix(kanban): a list view board whose lanes come from the data counts and totals each whole lane, and a board laned by a lookup draws a lane whose records all sit past the first page
   
   Clause-②: yes (widening) — @object-ui/i18n kanban.notLoaded
@@ -515,18 +173,75 @@
   - On a board laned by a lookup (a field that names the object it references), the read's groups name every lane, so a lane whose records all sit past the page is drawn after the page's lanes, titled by its referenced record, and says how many cards it did not load (new string `kanban.notLoaded`, in every locale). A board laned by any other field draws the page's lanes only.
   - Over a source without that door, a refused read or a cut answer, the counts and the header total are the page's, marked `+`, and no lane past the page is drawn.
   - Unchanged: the swimlane layout, and an "Uncategorized" lane whose records all sit past the page, which is still not drawn.
+- c279520: feat(plugin-kanban): the object's whole-record hand lock (`uiReadonlyWhen`) holds here
+  
+  Clause-②: yes (widening: one new optional authorable key, `ObjectSchema.uiReadonlyWhen`)
+  Metadata-protocol: added
+  
+  An object's `uiReadonlyWhen` is the hand lock of every field that declares none of its own: a card drag judges the lane field against the object's whole-record lock at the drop, through the one verdict of `@object-ui/core`. Writes outside the console are unchanged.
+- 6ce1975: fix(kanban): a list view board laned by a lookup draws its "Uncategorized" lane when every record with an empty lookup sits past the first page
+  
+  Clause-②: yes (widening) — `@object-ui/plugin-kanban` `bucketCardsIntoColumns` (exported from the package entry) gains the optional sixth parameter `keepUncolumned`, default `false`
+  Metadata-protocol: none
+  
+  A list view hands its kanban one page of the view's query. On a board laned by a lookup field, the grouped lane read already counts every lane, the records with an empty lookup included, and the lanes whose records all sit past the page are drawn from it. The trailing "Uncategorized" lane was not: it was drawn only by the cards it held, so when every record with an empty lookup sat past the first page those records had no lane on the board at all. The board now draws that lane from the read's count, last, with its whole count and the "Cards not loaded" line. A source with no grouped door, or a read that is refused or cut, draws it from the page's cards as before. Boards laned by a text field or by declared options are unchanged. Nothing to migrate.
+- f294277: fix(kanban): a list view board laned by a lookup loads the rest of a lane's cards with "Load more"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A list view hands its kanban one page of the view's query. On a board laned by a lookup field, the grouped lane read counts every lane, so a lane could read 30 while drawing the 13 cards of it on the page, and a lane whose records all sat past the page (the trailing "Uncategorized" lane included) read 10 with no card and no way to see them. Each lane that draws fewer cards than the read counts now has "Load more" at its foot. It reads the lane's next records under the view's filter, sort and search, starting right after the lane's cards on the page, and adds them to the lane. The list's page and the cards a lane loaded are read again together when the list refetches. A source with no grouped door, or a read that is refused or cut, offers no "Load more", as before. Boards laned by a text field or by declared options are unchanged. Nothing to migrate.
+- f19350b: fix(kanban): a windowed swimlane board counts each whole swimlane, and each whole column when it queries itself
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A kanban drawn in swimlanes that holds only a window of its query (a page a list view hands it, or its own fetch that filled its `limit`) wrote each swimlane row's count from the cards it held, marked `+`, and a board that queried itself wrote its column counts the same way. Such a board now asks one grouped read on the lane field and the swimlane field together, each group's record count under the board's filter and search, and writes every swimlane row's whole count from it; a board that queries itself also writes every column's whole count from the same read. A board that holds every record of its query asks nothing more. A source with no grouped door, or a read that is refused or cut, keeps the counts marked `+`, as before. Nothing to migrate.
+- ec087c2: fix(kanban): a list view board laned by a text field draws its "Uncategorized" lane when every record with no value sits past the first page, and loads the rest of a lane's cards with "Load more"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A list view hands its kanban one page of the view's query, and on a board laned by a text field the grouped lane read already counts each whole lane. The trailing "Uncategorized" lane was drawn only by the cards it held, so when every record with no value, or an empty one, sat past the first page those records had no lane on the board; and a lane that counted 30 records while drawing the page's 13 offered no way to load the rest. Both now behave as on a board laned by a lookup: "Uncategorized" is drawn last from the read's count with the "Cards not loaded" line, and a lane that draws fewer cards than it counts offers "Load more", reading its next records under the view's filter, order and search ("Uncategorized" reads the records whose value is empty or blank). A source with no grouped door, or a read that is refused or cut, draws the page's cards as before. A text value whose records all sit past the page still draws no lane of its own. Boards laned by a field's options already page each lane under a list view and are unchanged. Nothing to migrate.
+- cd19179: fix(kanban): a list view board laned by a text field draws a lane for a value whose records all sit past the first page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A list view hands its kanban one page of the view's query. On a board laned by a text field, the grouped lane read already counted every value, but a value whose records all sat past the page got no lane: its records were counted and could not be found on the board. The board now draws that lane after the page's lanes, as it does for a lookup field, titled by the stored value itself, with its whole count, the "Cards not loaded" line and "Load more". A source with no grouped door, or a read that is refused or cut, draws the page's lanes only, as before. Boards laned by a number, boolean or date field still draw the page's lanes only. Nothing to migrate.
+- 7017e4e: fix(data): weekly data sweep, run 2
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - **Working-calendar exception dates (`@objectstack/objectql`).** An exception create the write hooks cannot read for (a write that runs in no organization outside `single`, or a record naming an organization other than the one the write runs in, the shape of a seed load that pins no organization in an install with several) is now refused on `calendar` with its own reason: the date's organization could not be determined, so name it on the record and write it under that organization. It used to get the calendar-of-its-own-organization sentence, which sent authors to check the calendar. The foreign-calendar and missing-calendar refusals keep their one shared reason, word for word. Still `400 VALIDATION_FAILED`, field code `invalid_value`.
+  - **Datasource and connector saves (`@objectstack/metadata-protocol`).** The `withheld-key-dropped` advisory's message no longer says nothing at runtime read the dropped value or that the row holds nothing there: after a datasource changes driver the old driver's credential was read at runtime, and the row may hold what the author sent at that position (a new URL). The rule id, path and severity are unchanged.
+  - **Standard unit names (`@objectstack/platform-objects`).** Each translated `messages.standardUnit<CODE>` name records the digest of the English base it was translated from. When `STANDARD_UNIT_NAMES` in `@objectstack/spec` changes a name, the translated bundles serve the new English name for it until that locale is re-translated, instead of the old translation with no flag, the same rule the other hand-authored bundle sections follow.
+  - **Datasource save registration (`@objectstack/service-datasource`).** A code comment now says what the registered datasource holds at each position a save dropped. No behaviour change.
+  - **Kanban swimlanes (`@object-ui/plugin-kanban`).** A swimlane field value stored as an empty text now sits in the `Uncategorized` row with the records that have no value, as the column lanes already put them in one lane. Before, those records got a row of their own and were also counted, unmarked, in `Uncategorized`'s whole count, so on a board holding a window of its query that count read too high (objectstack#38261).
+  - **Unit catalog read (`@object-ui/fields`).** The quantity display's read of the organization's units and decimal places keeps a refusal (`401` / `403`) for the session, but reads again after any other failure, which used to leave every code without its label or decimal places until a reload. A table past one page (2000 rows) is read page after page, where it used to stop at the first page in silence (objectstack#37472).
+- Updated dependencies [18cba2c]
+- Updated dependencies [1332e2c]
+- Updated dependencies [bcb7e7f]
 - Updated dependencies [2b57044]
 - Updated dependencies [a0b4ecf]
 - Updated dependencies [ee5fdc8]
+- Updated dependencies [5b32625]
 - Updated dependencies [d6d9645]
+- Updated dependencies [23cefa0]
+- Updated dependencies [5f48cb0]
+- Updated dependencies [6123f2b]
 - Updated dependencies [1c05546]
 - Updated dependencies [4ffe9d3]
 - Updated dependencies [c3fb37a]
+- Updated dependencies [34f7078]
 - Updated dependencies [c9b3f7a]
 - Updated dependencies [8896822]
+- Updated dependencies [74cd5b6]
 - Updated dependencies [dc53d4a]
 - Updated dependencies [0739dee]
 - Updated dependencies [ad15579]
+- Updated dependencies [0b539b6]
 - Updated dependencies [89364b4]
 - Updated dependencies [eed422e]
 - Updated dependencies [2df9691]
@@ -537,6 +252,7 @@
 - Updated dependencies [99a0e4f]
 - Updated dependencies [a9b36ef]
 - Updated dependencies [9f352e8]
+- Updated dependencies [a8fddca]
 - Updated dependencies [fd471d3]
 - Updated dependencies [1b2cd80]
 - Updated dependencies [6ffa816]
@@ -572,6 +288,7 @@
 - Updated dependencies [f71d488]
 - Updated dependencies [ccded86]
 - Updated dependencies [ec24363]
+- Updated dependencies [ab04434]
 - Updated dependencies [e01b8be]
 - Updated dependencies [238661f]
 - Updated dependencies [d96c878]
@@ -663,6 +380,7 @@
 - Updated dependencies [15b7f51]
 - Updated dependencies [c297dff]
 - Updated dependencies [1cd4762]
+- Updated dependencies [81c68b3]
 - Updated dependencies [3f7fdd0]
 - Updated dependencies [6db1dc2]
 - Updated dependencies [9ae874a]
@@ -728,6 +446,7 @@
 - Updated dependencies [6cfa758]
 - Updated dependencies [4f19091]
 - Updated dependencies [e377918]
+- Updated dependencies [f722411]
 - Updated dependencies [3b58921]
 - Updated dependencies [9c283a1]
 - Updated dependencies [c45dd80]
@@ -742,6 +461,8 @@
 - Updated dependencies [7501d0c]
 - Updated dependencies [4ef1ea9]
 - Updated dependencies [cb909d7]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
 - Updated dependencies [41dd132]
 - Updated dependencies [45ef94e]
 - Updated dependencies [d7411fa]
@@ -771,6 +492,7 @@
 - Updated dependencies [c54aa57]
 - Updated dependencies [53257a5]
 - Updated dependencies [03cb550]
+- Updated dependencies [5f741ed]
 - Updated dependencies [115d387]
 - Updated dependencies [e0050ba]
 - Updated dependencies [2f8e8ba]
@@ -778,6 +500,8 @@
 - Updated dependencies [fa23941]
 - Updated dependencies [183ed23]
 - Updated dependencies [08bf7d2]
+- Updated dependencies [a56e1da]
+- Updated dependencies [27ee984]
 - Updated dependencies [4d4ec16]
 - Updated dependencies [d763ee7]
 - Updated dependencies [8018e00]
@@ -785,6 +509,7 @@
 - Updated dependencies [8cce05b]
 - Updated dependencies [0d727b7]
 - Updated dependencies [ff0d1f1]
+- Updated dependencies [ea1b70a]
 - Updated dependencies [021524c]
 - Updated dependencies [4f7d6f7]
 - Updated dependencies [b848b47]
@@ -823,8 +548,13 @@
 - Updated dependencies [706c8c6]
 - Updated dependencies [c0dd417]
 - Updated dependencies [517e415]
+- Updated dependencies [0f2778c]
 - Updated dependencies [6ddb97b]
 - Updated dependencies [2af9729]
+- Updated dependencies [adb65d1]
+- Updated dependencies [e68d23b]
+- Updated dependencies [fce6f78]
+- Updated dependencies [f42afe7]
 - Updated dependencies [f339060]
 - Updated dependencies [40914bd]
 - Updated dependencies [2a6f26a]
@@ -832,9 +562,11 @@
 - Updated dependencies [68250f6]
 - Updated dependencies [6161010]
 - Updated dependencies [875ae40]
+- Updated dependencies [1de73c0]
 - Updated dependencies [8316d3d]
 - Updated dependencies [6cc6177]
 - Updated dependencies [057cedf]
+- Updated dependencies [fe0473d]
 - Updated dependencies [5cf9941]
 - Updated dependencies [5f34d65]
 - Updated dependencies [8fe4eaf]
@@ -847,32 +579,253 @@
 - Updated dependencies [2d18ba8]
 - Updated dependencies [6361b99]
 - Updated dependencies [c2f8bff]
+- Updated dependencies [d58bf7a]
 - Updated dependencies [68b2430]
+- Updated dependencies [ffa9559]
 - Updated dependencies [bbb4ad3]
 - Updated dependencies [276174a]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
 - Updated dependencies [c385d3b]
+- Updated dependencies [c3da753]
+- Updated dependencies [4e10d4b]
+- Updated dependencies [4111380]
 - Updated dependencies [061e342]
+- Updated dependencies [079edad]
+- Updated dependencies [712df42]
+- Updated dependencies [c2bfa3e]
+- Updated dependencies [68aa1be]
+- Updated dependencies [d92684a]
+- Updated dependencies [3eb778d]
+- Updated dependencies [c573d28]
+- Updated dependencies [6e8f663]
+- Updated dependencies [6e8f663]
+- Updated dependencies [eb03564]
+- Updated dependencies [2980483]
+- Updated dependencies [1028438]
+- Updated dependencies [5064289]
+- Updated dependencies [67d87f3]
+- Updated dependencies [8fbae19]
+- Updated dependencies [e50ab8f]
+- Updated dependencies [21ad7c5]
+- Updated dependencies [d2caaec]
+- Updated dependencies [0a3ea67]
+- Updated dependencies [319b06f]
+- Updated dependencies [1f97fce]
+- Updated dependencies [8361dfc]
+- Updated dependencies [9609c13]
+- Updated dependencies [4af32b9]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [3df181b]
+- Updated dependencies [bb13a30]
+- Updated dependencies [32dc5d8]
+- Updated dependencies [d1139f9]
+- Updated dependencies [9957484]
+- Updated dependencies [ce51400]
+- Updated dependencies [d528ebc]
+- Updated dependencies [ccdfe62]
+- Updated dependencies [7e4df28]
+- Updated dependencies [eec2bc3]
+- Updated dependencies [3d1de0b]
+- Updated dependencies [7b90456]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [887f4de]
+- Updated dependencies [9603893]
+- Updated dependencies [bc31d45]
+- Updated dependencies [d9c5f45]
+- Updated dependencies [c665d05]
+- Updated dependencies [ea82c96]
+- Updated dependencies [0124851]
+- Updated dependencies [3fbcce2]
+- Updated dependencies [28c2fe8]
+- Updated dependencies [714124a]
+- Updated dependencies [dee7531]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [643519b]
+- Updated dependencies [e130fd4]
+- Updated dependencies [0b30bb6]
+- Updated dependencies [d38006b]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [878aebd]
+- Updated dependencies [d79520c]
+- Updated dependencies [84d209d]
+- Updated dependencies [444dce6]
+- Updated dependencies [1a3eb7f]
+- Updated dependencies [1f92981]
+- Updated dependencies [dc4a2cd]
+- Updated dependencies [93e0354]
+- Updated dependencies [ee43199]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [53ca731]
+- Updated dependencies [3818f27]
+- Updated dependencies [06d5dff]
+- Updated dependencies [b98173c]
+- Updated dependencies [1f95c61]
+- Updated dependencies [599a005]
+- Updated dependencies [6a3e3ac]
+- Updated dependencies [1a66d75]
+- Updated dependencies [4b1be66]
+- Updated dependencies [724b369]
+- Updated dependencies [9743edf]
+- Updated dependencies [c9ea363]
+- Updated dependencies [cf90b4b]
+- Updated dependencies [1b8349f]
+- Updated dependencies [291563f]
+- Updated dependencies [6b2e596]
+- Updated dependencies [37a2151]
+- Updated dependencies [f00ab66]
+- Updated dependencies [05e97de]
+- Updated dependencies [531d132]
+- Updated dependencies [91954d3]
+- Updated dependencies [31a291a]
+- Updated dependencies [dee265e]
+- Updated dependencies [6aa7b9f]
+- Updated dependencies [bc67b32]
+- Updated dependencies [d7ac4ab]
+- Updated dependencies [4868231]
+- Updated dependencies [801dda1]
+- Updated dependencies [9e6a192]
+- Updated dependencies [bbc6411]
+- Updated dependencies [c335a23]
+- Updated dependencies [64188fb]
+- Updated dependencies [3787cb6]
+- Updated dependencies [526d87e]
+- Updated dependencies [8f241d4]
+- Updated dependencies [91d5e9b]
+- Updated dependencies [09a1d7b]
+- Updated dependencies [4494911]
+- Updated dependencies [6477f39]
+- Updated dependencies [0b9a11b]
+- Updated dependencies [e57fb78]
+- Updated dependencies [d582996]
+- Updated dependencies [44cf0fc]
+- Updated dependencies [e15e96e]
+- Updated dependencies [4b7826d]
+- Updated dependencies [9cd8e52]
+- Updated dependencies [c8bfac1]
+- Updated dependencies [f61773f]
+- Updated dependencies [d11b7fd]
+- Updated dependencies [1177710]
+- Updated dependencies [789893a]
+- Updated dependencies [8d081ed]
+- Updated dependencies [259cc46]
+- Updated dependencies [fcfe54b]
+- Updated dependencies [b92c9b8]
+- Updated dependencies [c0724ea]
+- Updated dependencies [347998b]
+- Updated dependencies [5796b9b]
+- Updated dependencies [fb26c1c]
+- Updated dependencies [9979315]
+- Updated dependencies [6e9dd28]
+- Updated dependencies [73bb48c]
+- Updated dependencies [22d5eee]
+- Updated dependencies [538565c]
+- Updated dependencies [7642f26]
+- Updated dependencies [1224c54]
+- Updated dependencies [b88d069]
+- Updated dependencies [2affdcd]
+- Updated dependencies [cadf919]
+- Updated dependencies [715cb7f]
+- Updated dependencies [0632f7e]
+- Updated dependencies [7017e4e]
+- Updated dependencies [8e8b136]
+- Updated dependencies [38dc0b5]
+- Updated dependencies [40bc109]
+- Updated dependencies [c5e4900]
+- Updated dependencies [aa37e2d]
+- Updated dependencies [ec852d7]
+- Updated dependencies [b37e2a0]
+- Updated dependencies [b4fe7d7]
+- Updated dependencies [b8b7727]
+- Updated dependencies [9d033b7]
+- Updated dependencies [43b0afa]
+- Updated dependencies [3d1482a]
+- Updated dependencies [04c6bb7]
+- Updated dependencies [7e7f128]
+- Updated dependencies [c8bd98f]
+- Updated dependencies [b1df2c9]
+- Updated dependencies [1265a30]
+- Updated dependencies [4bdc776]
+- Updated dependencies [a817739]
+- Updated dependencies [478d982]
+- Updated dependencies [111b057]
+- Updated dependencies [28ed967]
+- Updated dependencies [d89b4a4]
+- Updated dependencies [b0478d0]
+- Updated dependencies [adfb29e]
+- Updated dependencies [51ec127]
+- Updated dependencies [10023a6]
+- Updated dependencies [e913b3b]
+- Updated dependencies [14fce1d]
+- Updated dependencies [b9183ea]
+- Updated dependencies [08f57e2]
+- Updated dependencies [3591ecf]
+- Updated dependencies [5b66451]
+- Updated dependencies [6eb313c]
+- Updated dependencies [04bd17a]
+- Updated dependencies [e4ac351]
+- Updated dependencies [4e8b349]
+- Updated dependencies [39f28e8]
+- Updated dependencies [a7886d3]
+- Updated dependencies [7b7b4c0]
+- Updated dependencies [cfcbd0b]
+- Updated dependencies [81c37c2]
+- Updated dependencies [9804d81]
+- Updated dependencies [af545ea]
+- Updated dependencies [d4e6020]
+- Updated dependencies [296c0e9]
+- Updated dependencies [cf4d9b2]
+- Updated dependencies [784e769]
+- Updated dependencies [3dbe4fe]
+- Updated dependencies [a660413]
+- Updated dependencies [57bffa6]
+- Updated dependencies [cf323ff]
+- Updated dependencies [dcf643a]
+- Updated dependencies [59afb6c]
+- Updated dependencies [af29db1]
+- Updated dependencies [48f8bd4]
+- Updated dependencies [c39a23b]
+- Updated dependencies [3fd287b]
+- Updated dependencies [c0f7d0e]
+- Updated dependencies [b4077a5]
+- Updated dependencies [6642e7a]
+- Updated dependencies [58c5982]
+- Updated dependencies [92fef93]
+- Updated dependencies [809c0d5]
+- Updated dependencies [0ef4264]
+- Updated dependencies [727ac98]
+- Updated dependencies [5e48ee7]
+- Updated dependencies [01e2725]
 - Updated dependencies [b89f1b5]
 - Updated dependencies [da7c559]
 - Updated dependencies [e8740c5]
+- Updated dependencies [5baf187]
 - Updated dependencies [3aa008d]
+- Updated dependencies [57357ab]
+- Updated dependencies [04eba3d]
 - Updated dependencies [7d3b8d6]
 - Updated dependencies [15f8357]
 - Updated dependencies [378c955]
 - Updated dependencies [56fa31b]
+- Updated dependencies [0defe10]
+- Updated dependencies [5fbb899]
+- Updated dependencies [425b0ab]
 - Updated dependencies [5315599]
 - Updated dependencies [39e9a82]
 - Updated dependencies [9c5fb3e]
 - Updated dependencies [abb5449]
 - Updated dependencies [d280de9]
-  - @object-ui/plugin-detail@19.0.0-next.0
-  - @object-ui/i18n@19.0.0-next.0
-  - @object-ui/fields@19.0.0-next.0
-  - @object-ui/types@19.0.0-next.0
-  - @object-ui/core@19.0.0-next.0
-  - @object-ui/components@19.0.0-next.0
-  - @object-ui/react@19.0.0-next.0
-  - @object-ui/permissions@19.0.0-next.0
+  - @object-ui/i18n@19.0.0
+  - @object-ui/plugin-detail@19.0.0
+  - @object-ui/fields@19.0.0
+  - @object-ui/types@19.0.0
+  - @object-ui/core@19.0.0
+  - @object-ui/components@19.0.0
+  - @object-ui/react@19.0.0
+  - @object-ui/permissions@19.0.0
 
 ## 18.6.0
 

@@ -904,6 +904,93 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
         'exists to do is not done (it does not read null). ' + DATE_NUMBER_ORDERING_USE,
     },
   ],
+  // [#40542] The same ordering at a record-scoped site, under the outcome arm
+  // its date arithmetic takes there; a number FIELD is the number too.
+  'date-number-ordering': [
+    {
+      produce: () => onlyError('predicate', 'record.close_date > 3', { scope: 'record', fieldTypes: { close_date: 'date' } }),
+      params: { operands: 'google.protobuf.Timestamp > int', operator: '>', reference: 'record.close_date' },
+      message:
+        'date ordered against a number `google.protobuf.Timestamp > int` — `>` orders `record.close_date`, a date ' +
+        'field, against a number. ' + DATE_NUMBER_ORDERING_HELD +
+        'this faults at runtime, so the expression silently evaluates to null. ' + DATE_NUMBER_ORDERING_USE,
+    },
+    {
+      // [#40662 L2 N1] No date field written: the subject is `a date`.
+      produce: () =>
+        onlyError('predicate', 'today() > record.amount', { scope: 'record', fieldTypes: { amount: 'number' } }),
+      params: { operands: 'google.protobuf.Timestamp > double', operator: '>' },
+      message:
+        'date ordered against a number `google.protobuf.Timestamp > double` — `>` orders a date against a number. ' +
+        DATE_NUMBER_ORDERING_HELD +
+        'this faults at runtime, so the expression silently evaluates to null. ' + DATE_NUMBER_ORDERING_USE,
+    },
+    {
+      // [#40542 L1 F1] A sharing rule's condition compiles to a query filter:
+      // the number reads as epoch milliseconds, not a fault; the rewrite is a literal.
+      produce: () =>
+        onlyError('predicate', 'record.close_date > 3', {
+          scope: 'record', fieldTypes: { close_date: 'date' }, filterCompiled: true,
+        }),
+      params: { operands: 'google.protobuf.Timestamp > int', operator: '>', reference: 'record.close_date' },
+      message:
+        'date ordered against a number `google.protobuf.Timestamp > int` — `>` orders `record.close_date`, a date ' +
+        'field, against a number. ' + DATE_NUMBER_ORDERING_HELD +
+        'this condition compiles to a query filter, which reads a number compared with a date column as epoch ' +
+        'milliseconds: a small number such as `5` is read as 1 January 1970, so `>` matches every row dated after ' +
+          'it and `<` every row dated before it. A ' +
+        'number field there (`record.due_date < record.amount`) compiles to a comparison of two columns stored as ' +
+        'different classes, which the SQL driver refuses when the rule runs. ' +
+        'Compare the date with a date written as text, which the filter compares as the stored text is ordered ' +
+        '(`record.due_date > \'2026-01-01\'`: later than 1 January 2026); a query filter lowers no function call, ' +
+        'so `daysBetween` and `daysFromNow` do not compile here.',
+    },
+    {
+      // [#40705] A call a query filter cannot lower: no filter to describe.
+      produce: () =>
+        onlyError('predicate', 'timestamp(record.close_at) > record.amount', {
+          scope: 'record', fieldTypes: { close_at: 'datetime', amount: 'number' }, filterCompiled: true,
+        }),
+      params: { operands: 'google.protobuf.Timestamp > double', operator: '>' },
+      message:
+        'date ordered against a number `google.protobuf.Timestamp > double` — `>` orders a date against a number. ' +
+        DATE_NUMBER_ORDERING_HELD +
+        'this condition is compiled to a query filter, which cannot lower this one, so the rule cannot be enforced ' +
+        'as written. ' +
+        'Compare the date with a date written as text, which the filter compares as the stored text is ordered ' +
+        '(`record.due_date > \'2026-01-01\'`: later than 1 January 2026); a query filter lowers no function call, ' +
+        'so `daysBetween` and `daysFromNow` do not compile here.',
+    },
+  ],
+  'date-number-ordering-fail-closed': [
+    {
+      produce: () =>
+        onlyError('predicate', 'record.close_date > record.amount', {
+          scope: 'record', fieldTypes: { close_date: 'date', amount: 'number' }, faultOutcome: 'fail-closed',
+        }),
+      params: { operands: 'google.protobuf.Timestamp > double', operator: '>', reference: 'record.close_date' },
+      message:
+        'date ordered against a number `google.protobuf.Timestamp > double` — `>` orders `record.close_date`, a date ' +
+        'field, against a number. ' + DATE_NUMBER_ORDERING_HELD +
+        'this faults at runtime, and here an expression that cannot be evaluated fails closed: the write (or the ' +
+        'operation a hook guards) is refused, not skipped (it does not read null). ' + DATE_NUMBER_ORDERING_USE,
+    },
+  ],
+  'date-number-ordering-fail-open': [
+    {
+      produce: () =>
+        onlyError('predicate', 'record.close_date < 3', {
+          scope: 'record', fieldTypes: { close_date: 'datetime' }, faultOutcome: 'fail-open',
+        }),
+      params: { operands: 'google.protobuf.Timestamp < int', operator: '<', reference: 'record.close_date' },
+      message:
+        'date ordered against a number `google.protobuf.Timestamp < int` — `<` orders `record.close_date`, a date ' +
+        'field, against a number. ' + DATE_NUMBER_ORDERING_HELD +
+        'this faults at runtime, and here the rule is advisory, so a rule that cannot be evaluated is skipped, not ' +
+        'refused: the write proceeds, the rule is never applied (its advisory never fires), and the only trace is a log ' +
+        'line saying it could not be evaluated. ' + DATE_NUMBER_ORDERING_USE,
+    },
+  ],
   'field-near-miss': [
     {
       produce: () => onlyWarning('predicate', "stauts == 'x'", { fields: ['status'], objectName: 'deal' }),
@@ -1135,6 +1222,8 @@ const SWEEP_SOURCES: readonly string[] = [
   'close_date + 1 > 3',
   // [#39099] A date field ordered against a number in a flow condition.
   'close_date > 3',
+  // [#40542] The same at a record-scoped site.
+  'record.close_date > 3',
   'record.close_date - record.close_date',
   'today() - record.close_date',
   'close_date - close_date > duration("1h")',

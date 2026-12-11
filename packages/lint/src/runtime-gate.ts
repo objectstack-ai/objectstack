@@ -77,6 +77,7 @@ import { isSystemObject } from './validate-security-posture.js';
 import { membershipKeyOwnersOf } from './validate-membership-key-declarations.js';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { StoredObjectExtension } from './object-graph.js';
+import type { AiToolRecordDoorReach } from './validate-ai-tool-records.js';
 
 type AnyRec = Record<string, unknown>;
 
@@ -336,6 +337,16 @@ const TYPE_TO_STACK_KEY: Readonly<Record<string, string>> = {
   // (`runRuntimeAuthoringRules`' `servedApps`), carried on this write type only
   // and still not a context row: see that argument for why.
   translation: 'translations',
+  // [ADR-0109 M2 publish half, ruled A′ on objectstack#40552] `tool` — a tool
+  // record saved in an environment (MCP, REST `/meta`, every record of an
+  // app's pair) was published `valid` with a binding `os validate` refuses.
+  // ⛔ NOT a mapping ahead of its rule: `validateAiToolRecords` crosses with
+  // this row and opens on `stack.tools`. Not a context row either: the targets
+  // a record binds (the packages' actions, flows and objects) ride this write
+  // type only, as the host's side input (`runRuntimeAuthoringRules`'
+  // `toolRecordReach`), so `RuntimeStackContext` carries no `actions` and the
+  // ruling that keeps them out of it for `skill` writes stands.
+  tool: 'tools',
 };
 
 /**
@@ -1536,6 +1547,21 @@ export function runRuntimeAuthoringRules(args: {
    * write type.
    */
   servedApps?: readonly unknown[];
+  /**
+   * [ADR-0109 M2 publish half] On a `tool` write: the packages' targets as the
+   * host read them (registry and stored rows folded, the batch's own action
+   * and flow drafts on top), with the written record's package named. Handed
+   * to the rules as `AuthoringRuleContext.toolRecordReach`, the same value in
+   * every pass, so it moves no baseline; with it `validateAiToolRecords`
+   * judges the record as `os validate` judges it in its package's pass.
+   * Omitted (a host whose registry cannot list, or a write bound to no
+   * package), the record's binding is not judged at this door.
+   *
+   * ⛔ Not a {@link RuntimeStackContext} row, for the `servedApps` reason: a
+   * context row is carried for every write type, and only this rule resolves
+   * into actions and flows of a package. Ignored on every other write type.
+   */
+  toolRecordReach?: AiToolRecordDoorReach;
 }): RuntimeGateResult {
   const rules = runtimeAuthoringRulesFor(args.type);
   const empty: RuntimeGateResult = { errors: [], advisories: [], rulesRun: [] };
@@ -1622,6 +1648,11 @@ export function runRuntimeAuthoringRules(args: {
     // same value in every pass, so it moves no baseline.
     ...(args.deploymentFlowNames !== undefined && args.deploymentFlowNames.length > 0
       ? { deploymentFlowNames: new Set(args.deploymentFlowNames) }
+      : {}),
+    // [ADR-0109 M2 publish half] The host's read of the packages' targets, on
+    // a tool write only; the same value in every pass, so it moves no baseline.
+    ...(args.type === 'tool' && args.toolRecordReach !== undefined
+      ? { toolRecordReach: args.toolRecordReach }
       : {}),
   };
   const added = addedFindings(rules, snapshots, ctx, args.type, args.item);

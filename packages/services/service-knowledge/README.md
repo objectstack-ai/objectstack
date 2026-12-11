@@ -41,9 +41,11 @@ Each source keeps one sync-state row in `sys_knowledge_sync_state`, which the
 plugin registers with its manifest: the last build (who started it, how it
 ended, its times and counts, one sentence) and the record syncs that failed
 and are not yet repaired (how many, the first and last time, one sentence
-naming the record and the kind of error, never a field value). Every node
+naming the record and the kind of error, never a field value), and the
+record syncs published and not yet settled (its backlog, empty at zero;
+a completed reconcile that purges restarts it at zero). Every node
 reads and writes the same row, so `index_status`, `os knowledge status` and
-Setup → Knowledge Sync Status answer the same whichever node is asked, and a
+**Setup → Apps & AI → Knowledge Sync Status** answer the same whichever node is asked, and a
 restart forgets nothing. A build a stopped node left `running` is closed
 `interrupted` by the next boot or the next node that takes the source's build
 lease. A completed reconcile clears the failures recorded before its walk and

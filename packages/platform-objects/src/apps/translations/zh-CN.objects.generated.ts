@@ -113,7 +113,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       manager_id: {
         label: "经理",
-        help: "该用户的直属上级。构成 `own_and_reports` 层级范围所遍历的汇报链。"
+        help: "该用户的直属上级。审批路由和经理查看下属记录都沿这条汇报链进行。"
       },
       primary_business_unit_id: {
         label: "主属业务单元",
@@ -177,6 +177,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
               member: "成员",
               external: "外部成员"
             }
+          },
+          businessUnitId: {
+            label: "业务单元",
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+          },
+          positions: {
+            label: "职位",
+            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
           }
         }
       },
@@ -215,6 +223,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           permissionSet: {
             label: "权限集",
             helpText: "可选。将该权限集授予新用户，使其首次登录即可打开自己的应用。"
+          },
+          position: {
+            label: "岗位",
+            helpText: "可选。该用户从创建起就担任的岗位。指定岗位的审批步骤和共享规则只会找到该岗位的任职者。"
           }
         },
         resultDialog: {
@@ -223,7 +235,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           fields: {
             "user.email": "邮箱",
             "user.phoneNumber": "手机号",
-            permissionSet: "权限集",
+            permissionSetLabel: "权限集",
+            positionLabel: "岗位",
             temporaryPassword: "临时密码：请立即复制，它只显示一次，不会被保存"
           }
         }
@@ -318,25 +331,25 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      set_user_manager: {
+        label: "设置经理",
+        description: "设置该用户的经理。汇报链决定由谁审批该用户的申请，并让经理能查看下属的记录。",
+        successMessage: "已更新经理",
+        params: {
+          managerId: {
+            label: "经理",
+            helpText: "该用户的直接汇报对象。服务端会拒绝不在同一组织的经理、把用户指派给自己，以及会形成环路或超出汇报链深度上限的关系。"
+          }
+        }
+      },
       impersonate_user: {
         label: "模拟用户",
         confirmText: "要为该用户启动模拟会话吗？仅限合法支持场景使用——所有操作都会被记录。",
         successMessage: "已开始模拟该用户"
       },
-      set_user_manager: {
-        label: "设置经理",
-        description: "设置该用户的经理。汇报链决定审批路由与 own_and_reports 记录范围。",
-        successMessage: "已更新经理",
-        params: {
-          managerId: {
-            label: "经理",
-            helpText: "该用户的直接汇报对象。服务端会拒绝不在同一组织的经理、把用户指派给自己,以及会形成环路或超出汇报链深度上限的关系。"
-          }
-        }
-      },
       remove_user_manager: {
         label: "移除经理",
-        confirmText: "要移除该用户的经理吗?在重新设置经理之前,该用户不向任何人汇报;审批路由与 own_and_reports 记录范围会随之变化。",
+        confirmText: "要移除该用户的经理吗？在重新设置经理之前，该用户不向任何人汇报；审批路由和经理能查看的记录会随之变化。",
         successMessage: "已移除经理"
       },
       list_platform_admins: {
@@ -501,7 +514,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       revoke_reason: {
         label: "撤销原因",
-        help: "会话被撤销的原因（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、password_reset 等）。"
+        help: "会话被撤销的原因（idle_timeout、absolute_max、concurrent_cap、ip_not_allowed、user_revoked、admin、organization_membership_ended、admin_password_reset、dev_seed_retired、password_reset 等）。"
       },
       sso_provider_id: {
         label: "SSO 提供方",
@@ -682,7 +695,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       name: {
         label: "名称",
-        help: "组织自身的名称。可在此记录顶部用“重命名组织”修改。控制台显示的产品名称是另一项设置，在 系统设置 → 公司设置 → 品牌 中设置。"
+        help: "组织自身的名称。可在此记录顶部用“重命名组织”修改。控制台显示的产品名称是另一项设置，在 系统设置 → 公司设置 → 品牌外观 中设置。"
       },
       slug: {
         label: "标识符",
@@ -751,6 +764,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
               member: "成员",
               external: "外部成员"
             }
+          },
+          businessUnitId: {
+            label: "业务单元",
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+          },
+          positions: {
+            label: "职位",
+            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
           }
         }
       },
@@ -863,6 +884,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
               member: "成员",
               external: "外部成员"
             }
+          },
+          businessUnitId: {
+            label: "业务单元",
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+          },
+          positions: {
+            label: "职位",
+            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
           }
         }
       },
@@ -1035,6 +1064,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
               member: "成员",
               external: "外部成员"
             }
+          },
+          businessUnitId: {
+            label: "业务单元",
+            helpText: "可选。对方接受邀请后加入的业务单元。需和至少一个职位一起选。只列出你可以安置人员的单元。"
+          },
+          positions: {
+            label: "职位",
+            helpText: "可选。对方接受邀请后担任的职位。需和业务单元一起选。只列出你可以分配的职位。"
           }
         }
       },
@@ -1113,11 +1150,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "按组织"
-      },
       all_teams: {
         label: "全部"
+      },
+      by_org: {
+        label: "按组织"
       }
     },
     _actions: {
@@ -1249,7 +1286,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "组织架构"
+        label: "组织架构",
+        emptyState: {
+          title: "还没有业务单元",
+          message: "业务单元就是你的事业部、部门和办公地点。先添加最上层的单元，再添加它下面的单元；之后共享规则可以把记录共享给某个单元及其下级单元。"
+        }
       },
       active: {
         label: "启用"
@@ -1328,7 +1369,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "拥有该 API 密钥的用户"
       },
       active_organization_id: {
-        label: "当前组织",
+        label: "所属组织",
         help: "该密钥认证进入的组织——创建时继承自签发者，并被设为请求的当前组织"
       },
       scopes: {
@@ -1347,9 +1388,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       revoked_reason: {
         label: "撤销原因",
-        help: "密钥被撤销的原因，仅在它决定谁能恢复密钥时记录。管理员强制重置密码：只有平台管理员能恢复该密钥。组织成员资格已结束：所有者已离开组织，任何人都不能恢复该密钥，由组织成员创建新的密钥。已被管理员暂停：平台管理员撤销了不属于自己的密钥，只有平台管理员能恢复该密钥。已被目录停用：组织的目录（SCIM）停用或删除了所有者，任何人都不能恢复该密钥，即使所有者被重新启用后也不能，由所有者创建新的密钥。密钥恢复后清除。所有者从 API 密钥列表撤销的密钥此项为空。",
+        help: "密钥被撤销的原因，仅在它决定谁能恢复密钥时记录。管理员强制重置密码：只有平台管理员能恢复该密钥。开发种子已退役：服务器在非开发模式下启动时，因所有者仍在使用开发种子密码而退役了该密钥，只有平台管理员能恢复该密钥。组织成员资格已结束：所有者已离开组织，任何人都不能恢复该密钥，由组织成员创建新的密钥。已被管理员暂停：平台管理员撤销了不属于自己的密钥，只有平台管理员能恢复该密钥。已被目录停用：组织的目录（SCIM）停用或删除了所有者，任何人都不能恢复该密钥，即使所有者被重新启用后也不能，由所有者创建新的密钥。密钥恢复后清除。所有者从 API 密钥列表撤销的密钥此项为空。",
         options: {
           admin_password_reset: "管理员强制重置密码",
+          dev_seed_retired: "开发种子已退役",
           organization_membership_ended: "组织成员资格已结束",
           administrator_suspended: "已被管理员暂停",
           scim_deactivated: "已被目录停用"
@@ -4507,8 +4549,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         help: "数量旁显示的单位名称，使用组织自己的语言填写。"
       },
       dimension: {
-        label: "量纲",
-        help: "该单位度量的是什么。包装单位（箱、袋）没有固定换算比例。单位创建后量纲不可更改。",
+        label: "计量类别",
+        help: "该单位度量的是什么。包装单位（箱、袋）没有固定换算比例。单位创建后计量类别不可更改。",
         options: {
           mass: "质量",
           length: "长度",
@@ -4521,7 +4563,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       ratio: {
         label: "换算比例",
-        help: "1 个本单位 = 换算比例 × 其量纲的基本单位（质量 KGM、长度 MTR、面积 MTK、体积 MTQ、时间 SEC、计数 H87）。例：质量量纲中半千克的单位，换算比例为 0.5。包装单位没有换算比例。修改换算比例只影响之后保存的记录；已保存的记录保留保存时的数量和换算。规格变了应新建单位，而不是修改比例。"
+        help: "1 个本单位 = 换算比例 × 其计量类别的基本单位（质量 KGM、长度 MTR、面积 MTK、体积 MTQ、时间 SEC、计数 H87）。例：「质量」类别中半千克的单位，换算比例为 0.5。包装单位没有换算比例。修改换算比例只影响之后保存的记录；已保存的记录保留保存时的数量和换算。规格变了应新建单位，而不是修改比例。"
       },
       decimal_places: {
         label: "小数位数",
@@ -4535,7 +4577,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_units: {
         label: "全部",
-        description: "1 个本单位 = 换算比例 × 其量纲的基本单位（质量 KGM、长度 MTR、面积 MTK、体积 MTQ、时间 SEC、计数 H87）。例：质量量纲中半千克的单位，换算比例为 0.5。包装单位没有换算比例。",
+        description: "1 个本单位 = 换算比例 × 其计量类别的基本单位（质量 KGM、长度 MTR、面积 MTK、体积 MTQ、时间 SEC、计数 H87）。例：「质量」类别中半千克的单位，换算比例为 0.5。包装单位没有换算比例。",
         emptyState: {
           title: "尚无计量单位",
           message: "千克（KGM）、件（H87）等标准单位已可直接使用。仅当组织需要标准单位未涵盖的单位时，才在此添加。"
@@ -4550,10 +4592,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         message: "单位创建后代码不可更改。请用新代码新建一个单位。"
       },
       unit_dimension_immutable: {
-        message: "单位创建后量纲不可更改。请用新量纲新建一个单位。"
+        message: "单位创建后计量类别不可更改。请用新计量类别新建一个单位。"
       },
       unit_ratio_required: {
-        message: "请填写相对于该量纲基本单位的换算比例。"
+        message: "请填写相对于该计量类别基本单位的换算比例。"
       },
       unit_package_has_no_ratio: {
         message: "包装单位没有换算比例：一个包装装多少属于物品，而不属于单位。请清空换算比例。"
@@ -4604,9 +4646,6 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "工作日历",
     description: "工作日历：每周的工作时段、时段所在的时区，以及节假日维护到哪一天。按工作时间计算的到期日读取它们。",
     fields: {
-      id: {
-        label: "ID"
-      },
       code: {
         label: "代码",
         help: "公式、审批升级和软件包用来指称此日历的机器代码，如 cn_standard：仅限小写字母、数字和下划线。"
@@ -4657,6 +4696,9 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       sunday_periods: {
         label: "星期日",
         help: "当天的工作时段，按日历的时区计，格式为 HH:mm-HH:mm，多个时段用逗号分隔，如 09:00-12:00, 13:00-18:00。时段须在同一天内且结束晚于开始；最晚结束为 24:00。留空表示当天休息。"
+      },
+      id: {
+        label: "ID"
       }
     },
     _views: {
@@ -4822,6 +4864,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       last_error: {
         label: "最近错误",
         help: "平台对最近一次失败的说明:记录、尝试次数与错误类型。绝不包含记录的字段值,也绝不包含提供方自身的文本。"
+      },
+      sync_backlog: {
+        label: "等待中的同步",
+        help: "已发布但尚未完成的记录同步:它们排空期间该知识源的检索落后多少。没有等待时为空。该知识源的一次对账完成后,从零重新计数。"
+      },
+      sync_backlog_since: {
+        label: "等待计数起始时间",
+        help: "等待计数最近一次从零重新开始的时间,即该知识源一次对账结束时。早于此时发布的同步不计入。对账重新计数之前为空。"
       },
       created_at: {
         label: "创建时间"

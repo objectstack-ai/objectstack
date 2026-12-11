@@ -3390,7 +3390,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "바인딩",
-        description: "도구가 실행하는 이 패키지의 작업 또는 플로우(필수). 아직 바인딩을 해석하는 기능이 없으므로 도구 레코드는 실행되지 않습니다."
+        description: "도구가 실행하는 작업 또는 플로우(필수): 이 패키지가 선언한 것, 또는 앱 사용자 지정 패키지의 도구라면 그 앱이 선언한 것입니다."
       }
     },
     fields: {
@@ -3412,7 +3412,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       parameters: {
         label: "매개변수",
-        helpText: "입력 매개변수로, {name: {type: \"string\", description: \"...\"}} 같은 속성을 정의합니다"
+        helpText: "모델이 도구를 호출할 때 제공하는 값입니다. 매개변수마다 한 행에 유형, 설명, 필수 여부를 지정합니다"
       },
       outputSchema: {
         label: "출력 스키마",
@@ -3420,7 +3420,11 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       binding: {
         label: "바인딩",
-        helpText: "작업: {type: \"action\", objectName: \"...\", name: \"...\"}(최상위 작업이면 objectName 생략). 플로우: {type: \"flow\", name: \"...\"}. 선택 항목인 input은 대상 입력을 상수, {param: \"...\"} 또는 {context: \"current_user\"}에 매핑합니다."
+        helpText: "이 패키지(또는 사용자 지정 패키지가 사용자 지정하는 앱)의 작업(개체 소속 또는 최상위)이나 플로우를 선택한 다음, 각 입력을 상수, 위의 매개변수 또는 현재 사용자에 매핑합니다."
+      },
+      effect: {
+        label: "영향",
+        helpText: "흐름 바인딩에서는 필수이며 액션 바인딩에서는 사용할 수 없습니다. read: 호출이 아무것도 변경하지 않으므로 이 패키지의 흐름은 묻지 않고 실행됩니다. write: 호출할 때마다 사용자의 확인을 기다립니다."
       }
     }
   },
@@ -3472,11 +3476,21 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       tools: {
         label: "도구",
-        helpText: "도구 이름(와일드카드 지원: action_*)"
+        helpText: "도구 이름, 항목당 하나(객체의 작업은 action_<object>__<action>)"
       },
       context: {
         label: "컨텍스트 팩",
         helpText: "이 스킬이 사용하는 컨텍스트 팩(이름). 도구에 get_record_context가 필요합니다. MCP에서는 프롬프트가 선택적 레코드 ID를 받습니다"
+      },
+      answersFrom: {
+        label: "답변 근거",
+        helpText: "답변의 근거가 되는 본문을 담은 오브젝트와 필드입니다. 설정하면 제품 내 어시스턴트는 본문을 검색하거나 읽기 전에는 답변하지 않습니다. 도구에 search_knowledge가 필요합니다"
+      },
+      "answersFrom.object": {
+        label: "오브젝트"
+      },
+      "answersFrom.fields": {
+        label: "본문 필드"
       },
       triggerConditions: {
         label: "트리거 조건",
@@ -3616,6 +3630,14 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
           keyword: "키워드만(단어 기준)",
           hybrid: "하이브리드(둘 다)"
         }
+      },
+      "source.expand": {
+        label: "Bring with a hit",
+        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+      },
+      "source.expand.window": {
+        label: "Neighbouring passages",
+        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
       },
       "source.where": {
         label: "Records to index",

@@ -221,18 +221,24 @@ export async function collectBatchPendingDeclarations(
     // a collection: without them a sibling's formula or hop into a field the
     // batch's own extension adds read as unknown and rolled the batch back.
     const pending: { [K in keyof RuntimePendingDeclarations]-?: unknown[] } = {
-        objects: [], permissions: [], books: [], datasets: [], flows: [], objectExtensions: [], apps: [],
+        objects: [], permissions: [], books: [], datasets: [], flows: [], objectExtensions: [], apps: [], actions: [],
     };
     let any = false;
-    // [#32666] A flow draft is read only to subtract it from the live flows an
-    // OBJECT write of this batch carries (`objectWriteFlowSubjects`); nothing
-    // else reads `pending.flows`. A batch with no object draft has no such
-    // write, so it pays no flow-draft read and is folded exactly as before.
+    // [#32666] A flow draft is read to subtract it from the live flows an
+    // OBJECT write of this batch carries (`objectWriteFlowSubjects`), and for
+    // a TOOL write of the batch (below). A batch with neither an object nor a
+    // tool draft pays no flow-draft read and is folded exactly as before.
     const batchHasObjectDraft = drafts.some((d) => canonicalMetaType(d.type) === 'object');
     // [#38649] An app draft is read only to join the served apps a TRANSLATION
     // write of this batch is judged against; nothing else reads `pending.apps`.
     // A batch with no translation draft pays no app-draft read.
     const batchHasTranslationDraft = drafts.some((d) => canonicalMetaType(d.type) === 'translation');
+    // [ADR-0109 M2 publish half] Action and flow drafts are read for a TOOL
+    // write of this batch too: a record binding an action or flow the same
+    // batch publishes is judged against it (`toolRecordReach`). A batch with no
+    // tool draft pays no action-draft read, and reads flow drafts only for an
+    // object draft.
+    const batchHasToolDraft = drafts.some((d) => canonicalMetaType(d.type) === 'tool');
     for (const d of drafts) {
         // The canonical fold, same boundary the promote applies: a stored
         // manifest-plural spelling must route to the same collection its
@@ -241,7 +247,8 @@ export async function collectBatchPendingDeclarations(
         const singular = canonicalMetaType(d.type);
         const key = (CLOSURE_CONTEXT_KEY_BY_TYPE as Record<string, keyof RuntimePendingDeclarations>)[singular];
         if (!key) continue;
-        if (key === 'flows' && !batchHasObjectDraft) continue;
+        if (key === 'flows' && !batchHasObjectDraft && !batchHasToolDraft) continue;
+        if (key === 'actions' && !batchHasToolDraft) continue;
         if (key === 'apps' && !batchHasTranslationDraft) continue;
         const repo = this.getOverlayRepo();
         // ── The repository-shape guard, and why it degrades ALL-OR-NOTHING

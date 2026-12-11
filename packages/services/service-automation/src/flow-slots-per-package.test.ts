@@ -174,7 +174,7 @@ beforeEach(() => {
         },
     };
     engine = newEngine();
-    engineLogger = (engine as unknown as { logger: ReturnType<typeof silentLogger> }).logger;
+    engineLogger = (engine as unknown as { collaborators: { logger: ReturnType<typeof silentLogger> } }).collaborators.logger;
     install(P1);
     install(P2);
 });
@@ -358,7 +358,7 @@ describe('#31696 two packages\' flows of one name — both armed, each its own',
         expect(engine.getActiveTriggerBindings()).toEqual([]);
         expect(engine.getFlowRegistration('f')).toMatchObject({ state: 'refused' });
         // [S2] The guards never read P1's call as P2's flow; a stored run naming no package is not P2's.
-        expect((engine as unknown as { flowCallKey(c: string, n: string): string }).flowCallKey('c', 'f')).not.toBe('f');
+        expect((engine as unknown as { enablement: { flowCallKey(c: string, n: string): string } }).enablement.flowCallKey('c', 'f')).not.toBe('f');
         const legacy = new InMemorySuspendedRunStore();
         await legacy.save({ runId: 'legacy', flowName: 'f', nodeId: 'hold', steps: [] } as unknown as SuspendedRun);
         engine.setSuspendedRunStore(legacy);
@@ -1225,7 +1225,7 @@ describe('[#33748] a trigger binding does not dispatch a slot whose package is d
 
     it('[#38905 item 3b] the skipped dispatch is said once per ENGINE: a second engine over the same registry says it for its own binding', async () => {
         const other = newEngine();
-        const otherLogger = (other as unknown as { logger: ReturnType<typeof silentLogger> }).logger;
+        const otherLogger = (other as unknown as { collaborators: { logger: ReturnType<typeof silentLogger> } }).collaborators.logger;
         const otherArmed = new Map<string, (c: unknown) => Promise<void>>();
         other.registerTrigger({
             type: 'record_change',

@@ -2,7 +2,7 @@
 //
 // The Starter is the Blank's shell with the platform's Starter app laid over
 // it from its one source, the example package (`examples/app-starter`), plus
-// a small project overlay (starter-compose.ts). There is no second copy of the
+// the project's own test (starter-compose.ts). There is no second copy of the
 // Starter app to keep in step, so these tests read what a scaffold writes: the
 // example's files land as they are, under the project's names, with nothing of
 // the Blank's own app left behind.
@@ -174,5 +174,22 @@ describe('a Starter into a directory that has its files', () => {
     expect(fs.readFileSync(path.join(tmp, 'src', 'objects', 'mine.object.ts'), 'utf8')).toBe('mine');
     expect(fs.readFileSync(path.join(tmp, 'src', 'translations', 'notes.txt'), 'utf8')).toBe('mine');
     expect(fs.existsSync(path.join(tmp, 'src', 'objects', 'company.object.ts'))).toBe(true);
+  });
+
+  it("leaves the person's own source byte-identical: the identity move reads only the scaffold's files", () => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'create-objectstack-starter-'));
+    fs.mkdirSync(path.join(tmp, 'src', 'objects'), { recursive: true });
+    fs.mkdirSync(path.join(tmp, 'src', 'translations'), { recursive: true });
+    const object = "export const mine = { name: 'biz_mine', biz_key: 1, packages: { 'com.example.starter': { name: 'Starter' } } };\n";
+    const translation = "export const mine = {\n  packages: {\n    'com.example.starter': { name: 'Mine' },\n  },\n};\n";
+    fs.writeFileSync(path.join(tmp, 'src', 'objects', 'mine.object.ts'), object);
+    fs.writeFileSync(path.join(tmp, 'src', 'translations', 'mine.translation.ts'), translation);
+    const written: string[] = [];
+    copyDir(path.join(TEMPLATES, 'blank'), tmp, written);
+    composeStarter(TEMPLATES, tmp, written);
+    expect(fs.readFileSync(path.join(tmp, 'src', 'objects', 'mine.object.ts'), 'utf8')).toBe(object);
+    expect(fs.readFileSync(path.join(tmp, 'src', 'translations', 'mine.translation.ts'), 'utf8')).toBe(translation);
+    // The scaffold's own files did move onto the Blank's identity.
+    expect(fs.readFileSync(path.join(tmp, 'src', 'objects', 'company.object.ts'), 'utf8')).toContain("name: 'blank_company'");
   });
 });

@@ -3390,7 +3390,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       binding: {
         label: "綁定",
-        description: "工具執行的本套件操作或流程（必填）。目前還沒有任何機制解析綁定，因此工具記錄不會執行。"
+        description: "工具執行的操作或流程（必填）：本軟體套件宣告的，或者對於應用程式自訂套件中的工具，該應用程式宣告的。"
       }
     },
     fields: {
@@ -3412,7 +3412,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       parameters: {
         label: "參數",
-        helpText: "輸入參數——定義形如：{name: {type: \"string\", description: \"...\"}}"
+        helpText: "模型呼叫工具時提供的內容：每個參數一行，包括類型、說明以及是否必填"
       },
       outputSchema: {
         label: "輸出 Schema",
@@ -3420,7 +3420,11 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       binding: {
         label: "綁定",
-        helpText: "操作：{type: \"action\", objectName: \"...\", name: \"...\"}（頂層操作省略 objectName）。流程：{type: \"flow\", name: \"...\"}。選填的 input 將目標輸入對應為常數、{param: \"...\"} 或 {context: \"current_user\"}。"
+        helpText: "選擇本軟體套件（或自訂套件所自訂的應用程式）的一個操作（屬於物件或頂層）或流程，再把它的每個輸入對應為常數、上方的某個參數或目前使用者。"
+      },
+      effect: {
+        label: "影響",
+        helpText: "綁定流程時必填，綁定動作時不允許填寫。read：呼叫不會變更任何資料，本套件的流程無需詢問即可執行。write：每次呼叫都要等待當事人確認。"
       }
     }
   },
@@ -3472,11 +3476,21 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       tools: {
         label: "工具",
-        helpText: "工具名（支援萬用字元：action_*）"
+        helpText: "工具名，每項一個（物件上的操作寫作 action_<object>__<action>）"
       },
       context: {
         label: "上下文包",
         helpText: "此技能使用的上下文包（填名稱）。工具中須包含 get_record_context。透過 MCP 呼叫時，提示詞可額外接收一個可選的記錄 ID"
+      },
+      answersFrom: {
+        label: "作答依據",
+        helpText: "存放作答依據原文的物件和欄位。設定後，產品內助理在檢索或讀過這些原文之前不會給出答覆。工具中須包含 search_knowledge"
+      },
+      "answersFrom.object": {
+        label: "物件"
+      },
+      "answersFrom.fields": {
+        label: "原文欄位"
       },
       triggerConditions: {
         label: "觸發條件",
@@ -3616,6 +3630,14 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
           keyword: "僅關鍵字（依詞語）",
           hybrid: "混合（兩者）"
         }
+      },
+      "source.expand": {
+        label: "Bring with a hit",
+        helpText: "What a hit brings with it, so an answer is not cut off mid-passage. Leave it blank to bring nothing. Setting it rebuilds nothing."
+      },
+      "source.expand.window": {
+        label: "Neighbouring passages",
+        helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
       },
       "source.where": {
         label: "Records to index",
