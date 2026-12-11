@@ -27,8 +27,6 @@ stated once here and the script's own header is the authority on detail.
 - [Prime Directives](#prime-directives)
 - [Multi-agent working discipline](#multi-agent-working-discipline) — explanations:
   [`docs/agents/multi-agent-discipline.md`](docs/agents/multi-agent-discipline.md)
-- [Monorepo Layout](#monorepo-layout)
-- [Protocol Domains (`packages/spec/src/`)](#protocol-domains-packagesspecsrc)
 - [Kernel](#kernel)
 - [Documentation Guardrails](#documentation-guardrails)
 - [Context Routing](#context-routing--apply-the-right-role-per-path)
@@ -199,7 +197,7 @@ See `ui/AGENTS.md` for the app-id / localStorage / auth gotchas.
    - Metadata type names → **singular** (`'agent'`, `'view'`, `'flow'`) — matches `MetadataTypeSchema` in
      `packages/spec/src/kernel/metadata-plugin.zod.ts`
    - REST endpoints → plural (`/api/v1/ai/agents`)
-4. **Imports:** Use `@objectstack/spec` namespaces or subpaths. Never relative `../../packages/spec`.
+4. **Imports:** Use `@objectstack/spec` or its subpaths. Never relative `../../packages/spec`.
 5. **No workarounds.** Adopt sustainable, well-architected solutions — not temporary patches. **SQL first:** build
    a query capability at its fastest SQL shape (JOIN or semi-join, aggregates in the database); memory and mongo refuse
    what they cannot run with a stable code; ⛔ never a slower path built only for parity (ruling record 6888468549).
@@ -581,58 +579,6 @@ Even inside your own worktree, operate defensively:
      says why, per path).
 
 ---
-## Monorepo Layout
-
-```
-packages/
-  spec/           # 🏛️ Protocol schemas, types, constants (Zod source of truth)
-  core/           # ⚙️ ObjectKernel, DI, EventBus
-  types/          # 📦 Shared TS utilities
-  metadata/       # 📋 Metadata loading & persistence
-  objectql/       # 🔍 Query engine
-  runtime/        # 🏃 Bootstrap (Driver/App plugins)
-  rest/           # 🌐 Auto-generated REST layer
-  client/         # 📡 Framework-agnostic SDK
-  client-react/   # ⚛️ React hooks
-  cli/            # 🖥️ CLI
-  create-objectstack/  # 🚀 Scaffolding
-  adapters/       # 🔌 express/fastify/hono/nestjs/nextjs/nuxt/sveltekit
-  plugins/        # 🧱 Official plugins & drivers
-  services/       # 🔧 Kernel-managed services
-apps/docs/        # 📖 Fumadocs site
-ui/               # 🎨 Studio/Console UI (`@object-ui/*`, `ui/apps/console`) — its own rules in `ui/AGENTS.md`
-examples/         # 📚 Reference implementations
-skills/           # 🤖 Domain skill definitions
-content/docs/     # 📝 Docs content
-```
-
----
-
-## Protocol Domains (`packages/spec/src/`)
-
-| Namespace | Path | Responsibility |
-|:---|:---|:---|
-| `Data` | `data/` | Object, Field, FieldType, Query, Filter, Sort |
-| `UI` | `ui/` | App, View (grid/kanban/calendar/gantt), Dashboard, Report, Action |
-| `System` | `system/` | Manifest, Datasource, API endpoints, Translation (i18n) |
-| `Automation` | `automation/` | Flow, Workflow, Trigger registry |
-| `AI` | `ai/` | Agent, Tool, Skill, RAG, Model registry |
-| `API` | `api/` | REST/GraphQL contract, Endpoint, Realtime |
-| `Identity` | `identity/` | User, Organization, Profile |
-| `Security` | `security/` | Permission, Role, Policy |
-| `Kernel` | `kernel/` | Plugin lifecycle (PluginContext) |
-| `Marketplace` | `marketplace/` | Package, Version, Listing, Install, Template |
-| `QA` | `qa/` | Test, validation |
-| `Contracts` | `contracts/` | Cross-package interfaces |
-| `Integration` | `integration/` | External integrations |
-| `Studio` | `studio/` | Studio UI metadata |
-| `Shared` | `shared/` | Error maps, normalization utilities |
-
-Root also exports: `defineStack`, `composeStacks`, `defineView`, `defineApp`, `defineFlow`, `defineAgent`, `defineTool`,
-`defineSkill`.
-
----
-
 ## Kernel
 
 | Kernel | Use For |
@@ -1048,8 +994,7 @@ Both non-handshake shapes, and how to classify and probe your own:
    ruling authorizes the `ui/` fix in the same PR. Before pushing, `git grep` what you remove or rename under `ui/`.
 5. **Touched `packages/spec`? Regenerate and commit its artifacts before pushing** — § *Touched `packages/spec`*
    above is the authority; note `OS_SKIP_DTS=1` greens `check:api-surface` locally and reds it in CI.
-6. Update `ROADMAP.md` if user-facing or architectural.
-7. **Delete temporary artifacts** — screenshots, traces, scratch logs, `.playwright-mcp/`, throwaway `tmp*.ts`, ad-hoc
+6. **Delete temporary artifacts** — screenshots, traces, scratch logs, `.playwright-mcp/`, throwaway `tmp*.ts`, ad-hoc
    scripts. Repo must look identical to before, minus intended changes.
 
 ---
