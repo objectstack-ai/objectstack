@@ -480,7 +480,7 @@ describe('runtime text names the Setup path Setup shows', () => {
     expect(formerNamePaths('Setup → Unternehmenseinstellungen → Sprache und Region', formerNames('de'), [...de.values()])).toEqual([]);
     const zh = liveLabels('zh-CN');
     expect(formerNamePaths('在 设置 → 品牌 中设置', formerNames('zh-CN'), [...zh.values()])).toHaveLength(1);
-    expect(formerNamePaths('在 系统设置 → 公司设置 → 品牌 中设置', formerNames('zh-CN'), [...zh.values()])).toEqual([]);
+    expect(formerNamePaths('在 系统设置 → 公司设置 → 品牌外观 中设置', formerNames('zh-CN'), [...zh.values()])).toEqual([]);
   });
 
   it('holds every occurrence of an entry to the whole path, not only one (rule 4)', () => {

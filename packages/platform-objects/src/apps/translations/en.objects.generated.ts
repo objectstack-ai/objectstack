@@ -1145,11 +1145,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
-      by_org: {
-        label: "By Organization"
-      },
       all_teams: {
         label: "All"
+      },
+      by_org: {
+        label: "By Organization"
       }
     },
     _actions: {
@@ -1281,7 +1281,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       org_chart: {
-        label: "Org Chart"
+        label: "Org Chart",
+        emptyState: {
+          title: "No business units yet",
+          message: "Business units are your divisions, departments and offices. Add the top unit first, then the units under it; sharing rules can then share records with a unit and the units below it."
+        }
       },
       active: {
         label: "Active"
@@ -1360,7 +1364,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         help: "User who owns this API key"
       },
       active_organization_id: {
-        label: "Active Organization",
+        label: "Organization",
         help: "Organization this key authenticates into — inherited from the minter at creation and established as the request’s active organization"
       },
       scopes: {
