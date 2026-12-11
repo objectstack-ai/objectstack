@@ -770,7 +770,7 @@ function logReport(report: CatalogReferenceReport, logger?: CatalogReferenceRepo
       logger,
       `[security] ${doubles.length} permission-set name(s) read with no package are held by two or more ` +
         'packages (ADR-0150 D3): a permission set every member receives by default, and a name grants carry with ' +
-        'no package, keep one holder, and while two hold it the name answers for neither. Nothing was changed. ' +
+        'no package, keep one holder. Nothing was changed. ' +
         "Fix: rename the set in all but one holder's package (then bind or grant again what named the old name), " +
         'or uninstall all but one holder. ' +
         doubles.slice(0, LOGGED_LIMIT).map((d) => `"${d.name}" is held by ${d.packageIds.map((p) => `package "${p}"`).join(' and ')}: `
