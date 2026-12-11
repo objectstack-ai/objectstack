@@ -658,13 +658,14 @@ const DATE_FAIL_CLOSED_CLAUSE =
  * and a display condition — a field or field group `visibleWhen`,
  * `uiReadonlyWhen`, `settledWhen`, a `conditionalFormatting` condition, an
  * action's `visible` / `disabled` / `pressed` — takes its caller's fallback
- * with one console warning (`evalFieldPredicate`, field-predicate.ts). The validator is not told
- * which of the two a site is, so the sentence names both.
+ * (`evalFieldPredicate`, field-predicate.ts; whether a console warning is
+ * logged is the caller's choice). The validator is not told which of the two
+ * a site is, so the sentence names both.
  */
 const RECORD_NO_OUTCOME_FAULT =
   'this faults at runtime on every row, and nothing refuses a write over it: a formula field silently evaluates ' +
   'to null, and a display condition (a visibility, read-only or formatting condition, an action\'s visible, ' +
-  'disabled or pressed) falls back to its default with one console warning, so it never takes effect.';
+  'disabled or pressed) falls back to its default, so it never takes effect.';
 
 /**
  * [#40705, #40734 N3] A sharing rule's condition the query filter cannot lower

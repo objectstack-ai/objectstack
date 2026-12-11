@@ -78,14 +78,14 @@ describe('#40734: a record-site date verdict says what its site does with the fa
     const v = validateExpression('predicate', 'record.due_date + record.copies > 5', recordNoOutcome);
     expect(v.errors.map((e) => e.code)).toEqual(['date-arithmetic']);
     expect(v.errors[0]!.message).toContain('nothing refuses a write over it: a formula field silently evaluates to null');
-    expect(v.errors[0]!.message).toContain('falls back to its default with one console warning');
+    expect(v.errors[0]!.message).toContain('falls back to its default, so it never takes effect');
   });
 
   it('tells a filter-compiled condition that the filter cannot lower date arithmetic (N3)', () => {
     const v = validateExpression('predicate', 'record.due_date + record.copies > 5', recordFilter);
     expect(v.errors.map((e) => e.code)).toEqual(['date-arithmetic']);
     expect(v.errors[0]!.message).toContain('compiled to a query filter, which cannot lower this one');
-    expect(v.errors[0]!.message).not.toMatch(/evaluates to null|console warning/);
+    expect(v.errors[0]!.message).not.toMatch(/evaluates to null|falls back to its default/);
   });
 });
 

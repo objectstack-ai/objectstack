@@ -102,7 +102,7 @@ const METHOD_CALL_TAIL =
 const RECORD_NO_OUTCOME_FAULT =
   'this faults at runtime on every row, and nothing refuses a write over it: a formula field silently evaluates ' +
   'to null, and a display condition (a visibility, read-only or formatting condition, an action\'s visible, ' +
-  'disabled or pressed) falls back to its default with one console warning, so it never takes effect. ';
+  'disabled or pressed) falls back to its default, so it never takes effect. ';
 const DATE_NUMBER_ORDERING_HELD =
   'The runtime holds a date field as its text (`YYYY-MM-DD`; a datetime as its ISO-8601 instant), and no overload ' +
   'orders that text, a date or a duration against a number: ';

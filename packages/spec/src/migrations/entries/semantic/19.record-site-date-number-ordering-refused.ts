@@ -36,7 +36,7 @@ export const entry: SemanticMigration = {
     + 'Duration against a number or adds a number to it, so record.due_date > 5 and record.due_date + '
     + 'record.amount fault on every row (no such overload). A formula field reads null, a display condition (a '
     + 'visibleWhen, uiReadonlyWhen or conditionalFormatting condition, an action visible / disabled / pressed) falls '
-    + 'back to its default with one console warning and never takes effect, a fail-closed rule '
+    + 'back to its default and never takes effect, a fail-closed rule '
     + '(an error validation, requiredWhen / readonlyWhen, an option visibleWhen, a hook condition) refuses '
     + 'every write, and an advisory rule is skipped on every write. A sharing rule condition never runs as CEL: '
     + 'it compiles to a query filter, and the driver reads a number compared with a date column as epoch '
