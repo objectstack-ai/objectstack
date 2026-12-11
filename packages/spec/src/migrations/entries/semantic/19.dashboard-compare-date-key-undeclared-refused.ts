@@ -18,10 +18,11 @@ export const entry: SemanticMigration = {
     + 'date dimension over that field under any snake_case name. Pointing `compareTo.dimension` at another '
     + 'declared dimension does not fix it.',
   reason:
-    'A compare widget moves every closed date window of its filter into the dataset query\'s `timeDimensions`, '
+    'Once a compare widget runs its comparison (with a named `compareTo.dimension`, only when the filter can date '
+    + 'that key), it moves every closed date window of its filter into the dataset query\'s `timeDimensions`, '
     + 'each under the filtered field\'s name, and the dataset query door refuses a dimension the dataset does not '
     + 'declare. The dashboard date range names a field of the object, not a dimension of the dataset, so '
-    + 'a dashboard passed every save and publish check and was refused only when it rendered. The lint rule '
+    + 'a dashboard passed every save and publish check and its comparison was refused when it rendered. The lint rule '
     + '`dashboard-compare-date-key-undeclared` now refuses it at `os validate`, `os build` and the metadata save '
     + 'and publish door (`422 INVALID_METADATA`). There is no mechanical rewrite: the fix is a dataset '
     + 'declaration the author chooses. A stored dashboard still loads; its next save or publish is refused until '

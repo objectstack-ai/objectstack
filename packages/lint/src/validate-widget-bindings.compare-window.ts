@@ -12,7 +12,11 @@
  * A widget with `compareTo` moves every closed date window its resolved
  * filter states into `timeDimensions`, each under the filtered field's name
  * (`extractDateWindows` in `@object-ui/plugin-dashboard`'s `DatasetWidget`),
- * whatever `compareTo.dimension` says. Two sources put a window there:
+ * whatever `compareTo.dimension` says once the comparison runs. A named
+ * `compareTo.dimension` runs it only when the filter can date that key: the
+ * bound date range is on it, or the widget's own filter carries a date under
+ * it (`filterDatesField`); otherwise no window is lowered and nothing is
+ * judged. Two sources put a window there:
  *
  *  - the dashboard date range (`dateRange.field`, default `created_at`, or the
  *    widget's `filterBindings.dateRange` re-target), merged into every widget
@@ -176,7 +180,7 @@ function declaredDimensions(dataset: AnyRec): DeclaredDimension[] {
  * with exactly one declared date dimension over it, whose name no other key
  * uses and no other key maps to.
  */
-function mappedKeys(keys: readonly string[], declared: readonly DeclaredDimension[]): Set<string> {
+function mappedKeys(keys: readonly string[], declared: readonly DeclaredDimension[]): Map<string, string> {
   const candidate = new Map<string, string>();
   for (const key of keys) {
     if (canBeDimensionName(key) || candidate.has(key)) continue;
@@ -184,10 +188,10 @@ function mappedKeys(keys: readonly string[], declared: readonly DeclaredDimensio
     if (over.length === 1) candidate.set(key, over[0].name);
   }
   const targets = [...candidate.values()];
-  const mapped = new Set<string>();
+  const mapped = new Map<string, string>();
   for (const [key, name] of candidate) {
     if (keys.includes(name) || targets.filter((t) => t === name).length > 1) continue;
-    mapped.add(key);
+    mapped.set(key, name);
   }
   return mapped;
 }
@@ -211,6 +215,26 @@ function unnameableHint(key: string, datasetName: string, over: number): string 
 }
 
 /**
+ * Whether `filter` states any date condition under `key`: an ISO date or a
+ * date macro anywhere under it, in any position (`$or` / `$not` included).
+ * The renderer's `filterDatesField`, read before the macros resolve.
+ */
+function filterDatesKey(filter: unknown, key: string): boolean {
+  const datesValue = (v: unknown): boolean => {
+    if (typeof v === 'string') return isDateBound(v);
+    if (Array.isArray(v)) return v.some(datesValue);
+    if (isRec(v)) return Object.values(v).some(datesValue);
+    return false;
+  };
+  const walk = (node: unknown): boolean => {
+    if (Array.isArray(node)) return node.some(walk);
+    if (!isRec(node)) return false;
+    return Object.entries(node).some(([k, v]) => (k.startsWith('$') ? walk(v) : k === key && datesValue(v)));
+  };
+  return walk(filter);
+}
+
+/**
  * Judge one compare widget's window keys against its dataset. One verdict
  * per undeclared key, empty when the renderer would run no comparison or
  * every key is answered.
@@ -228,6 +252,17 @@ export function judgeCompareWindowKeys(
   const declared = declaredDimensions(dataset);
   const names = new Set(declared.map((d) => d.name));
   const mapped = mappedKeys(windows.map((w) => w.key), declared);
+  // A named `compareTo.dimension` runs a comparison only when the filter can
+  // date that key (`filterDatesField` in `DatasetWidget`): the bound date
+  // range is on it, or the widget's own filter dates it. Otherwise the
+  // renderer sends no `compareTo` and lowers no window, so nothing is refused.
+  const dimension = isRec(widget.compareTo) && typeof widget.compareTo.dimension === 'string'
+    ? widget.compareTo.dimension
+    : undefined;
+  if (dimension !== undefined) {
+    const comparedKey = [...mapped].find(([, name]) => name === dimension)?.[0] ?? dimension;
+    if (dateRange?.field !== comparedKey && !filterDatesKey(widget.filter, comparedKey)) return [];
+  }
   const verdicts: CompareWindowVerdict[] = [];
   for (const w of windows) {
     if (canBeDimensionName(w.key) ? names.has(w.key) : mapped.has(w.key)) continue;

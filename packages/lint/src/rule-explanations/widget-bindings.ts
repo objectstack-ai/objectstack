@@ -53,7 +53,10 @@ export const DASHBOARD_COMPARE_DATE_KEY_UNDECLARED_EXPLANATION: RuleExplanation 
   covers: 'which date key a compare widget sends to its dataset',
   paragraphs: [
     'A widget with `compareTo` moves every closed date window of its filter into the query\'s ' +
-      '`timeDimensions`, each under the filtered field\'s name, whatever `compareTo.dimension` says. ' +
+      '`timeDimensions`, each under the filtered field\'s name, whatever `compareTo.dimension` says once ' +
+      'the comparison runs. A named `compareTo.dimension` runs it only when the filter can date that key ' +
+      '(the date range is bound to it, or the widget\'s own filter carries a date under it); otherwise no ' +
+      'window is sent and nothing is judged. ' +
       'Two windows get there: the dashboard date range (`dateRange.field`, `created_at` by default, or ' +
       'the widget\'s `filterBindings.dateRange` re-target), judged whatever `defaultRange` says because ' +
       'the reader can pick a window at any time, and each `{ $gte, $lte }` date window in the widget\'s ' +

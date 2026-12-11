@@ -73,9 +73,43 @@ describe('dashboard-compare-date-key-undeclared (#34308)', () => {
     expect(only(stack({ dimensions }))).toHaveLength(0);
   });
 
-  it('judges the date-range field even when compareTo.dimension names a declared dimension', () => {
-    const findings = only(stack({ widget: { compareTo: { kind: 'previousPeriod', dimension: 'close_date' } } }));
+  it('judges every window once a named compareTo.dimension is dated by the widget filter', () => {
+    const findings = only(stack({ widget: {
+      compareTo: { kind: 'previousPeriod', dimension: 'close_date' },
+      filter: { close_date: { $gte: '{current_quarter_start}', $lte: '{current_quarter_end}' } },
+    } }));
+    // close_date is declared; the date range on signed_on is still lowered beside it.
     expect(findings.map((f) => f.path)).toEqual(['dashboards[0].dateRange.field']);
+  });
+
+  it('serves a widget whose filter cannot date its named compareTo.dimension (no comparison runs)', () => {
+    expect(only(stack({ widget: { compareTo: { kind: 'previousPeriod', dimension: 'close_date' } } }))).toHaveLength(0);
+    // A date under the key in any position counts, as the renderer's filterDatesField reads it.
+    const dated = only(stack({ widget: {
+      compareTo: { kind: 'previousPeriod', dimension: 'close_date' },
+      filter: { $or: [{ close_date: { $gte: '2026-01-01' } }] },
+    } }));
+    expect(dated.map((f) => f.path)).toEqual(['dashboards[0].dateRange.field']);
+  });
+
+  it('runs the comparison when compareTo.dimension is the bound date-range field', () => {
+    const findings = only(stack({ widget: { compareTo: { kind: 'previousPeriod', dimension: 'signed_on' } } }));
+    expect(findings.map((f) => f.path)).toEqual(['dashboards[0].dateRange.field']);
+  });
+
+  it('reads a declared name in compareTo.dimension as the dotted key it maps', () => {
+    const dash = { dateRange: { field: 'account.founded_at' } };
+    const include = ['account'];
+    const dims = [
+      { name: 'account_founded', field: 'account.founded_at', type: 'date' },
+    ];
+    // Dated through the date range on the dotted key, so the comparison runs and its other window
+    // (signed_on, undeclared) is judged; the mapped date-range key itself is served.
+    const findings = only(stack({ dash, include, dimensions: dims, widget: {
+      compareTo: { kind: 'previousYear', dimension: 'account_founded' },
+      filter: { signed_on: { $gte: '2026-01-01', $lte: '2026-03-31' } },
+    } }));
+    expect(findings.map((f) => f.path)).toEqual(['dashboards[0].widgets[0].filter.signed_on']);
   });
 
   it('defaults the date-range field to created_at', () => {
