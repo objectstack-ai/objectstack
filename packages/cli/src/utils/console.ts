@@ -1325,12 +1325,18 @@ export function createConsoleStaticPlugin(
       // slug alone; the query, as the URL parser holds it (it cannot carry a
       // `#`, a control character or a path), is appended after it, so it can
       // change nothing but the query of the page the visitor lands on.
+      //
+      // A door that answers `429` (its per-form, per-address limit) is passed
+      // through as it answered, `Retry-After` included: a visitor over the
+      // limit is told so, not sent to the not-found answer.
       app.get('/forms/:slug', async (c: any, next: () => Promise<void>) => {
         const slug = String(c.req.param('slug') ?? '');
-        if (slug && (await anonymousFormDoorServes(app, c, slug))) {
+        const answer = slug ? await askAnonymousFormDoor(app, c, slug) : 'not-served';
+        if (answer === 'served') {
           const query = new URL(c.req.url).search;
           return c.redirect(`${CONSOLE_PATH}${PUBLIC_FORM_PAGE}/${encodeURIComponent(slug)}${query}`, 302);
         }
+        if (answer instanceof Response) return answer;
         await next();
       });
 
@@ -1716,24 +1722,30 @@ export function createRuntimeAssetsPlugin(distPath: string, dirSource: 'OS_RUNTI
  * not-found. So the visitor's own request is re-addressed to the door and
  * dispatched in-process through the same app: same headers (the host and
  * cookies that pick the environment), same connection (`c.env`), same
- * middleware. Only a `200` counts as served; any other answer, a thrown
- * dispatch included, is not.
+ * middleware. A `200` is `'served'`. A `429` — the door's per-form,
+ * per-address limit — is handed back as the door's own response, to be
+ * answered as it is. Any other answer, a thrown dispatch included, is
+ * `'not-served'`.
+ *
+ * The ask is a request to the door, so it is counted against the visitor's
+ * budget at that door like the page's own request that follows the redirect.
  */
-async function anonymousFormDoorServes(app: any, c: any, slug: string): Promise<boolean> {
+async function askAnonymousFormDoor(app: any, c: any, slug: string): Promise<'served' | 'not-served' | Response> {
   let res: Response;
   try {
     const url = new URL(`${PUBLIC_FORM_DOOR}/${encodeURIComponent(slug)}`, c.req.url);
     const probe = new Request(url, { method: 'GET', headers: new Headers(c.req.raw.headers) });
     res = await app.fetch(probe, c.env);
   } catch {
-    return false;
+    return 'not-served';
   }
+  if (res.status === 429) return res;
   try {
     await res.body?.cancel();
   } catch {
     // The body is never read; a stream that cannot be cancelled changes nothing.
   }
-  return res.status === 200;
+  return res.status === 200 ? 'served' : 'not-served';
 }
 
 /** An `http(s)` origin and nothing else: scheme, host, optional port; no wildcard, no path. */
@@ -1822,7 +1834,7 @@ const BRANDING_PROBE_DROPPED_HEADERS = ['accept-encoding', 'if-none-match', 'if-
  * host the browser's error reports are sent to; the console document's
  * `connect-src` names it.
  *
- * The door is asked, not copied, for the reason {@link anonymousFormDoorServes}
+ * The door is asked, not copied, for the reason {@link askAnonymousFormDoor}
  * gives: which product name a request is served is decided inside
  * `RuntimeConfigPlugin` (a saved Branding setting, then the host's option, then
  * `OS_PRODUCT_NAME`, per hostname on a hosted runtime, and whatever a

@@ -34,7 +34,7 @@ const ORIGIN = 'http://forms.example.test';
 const OPEN = 'contact-us';
 
 /** One stub door answer per slug; anything unlisted is the door's not-found. */
-type DoorAnswer = 'serve' | 'not-found' | 'fail' | 'throw';
+type DoorAnswer = 'serve' | 'not-found' | 'fail' | 'throw' | 'over-limit';
 
 interface DoorCall {
   method: string;
@@ -80,6 +80,11 @@ async function mount(opts: {
     if (answer === 'throw') throw new Error('door exploded');
     if (answer === 'fail') {
       res.status(500).json({ code: 'FORM_RESOLVE_FAILED', error: 'resolve failed' });
+      return;
+    }
+    if (answer === 'over-limit') {
+      res.header('Retry-After', '17');
+      res.status(429).json({ code: 'RATE_LIMIT_EXCEEDED', error: 'Too many requests for this form from this address.' });
       return;
     }
     if (answer === 'not-found') {
@@ -299,6 +304,18 @@ describe('GET /forms/:slug — every other request keeps the answer it got befor
       expect(doorCalls).toEqual([]);
     });
   }
+});
+
+describe('GET /forms/:slug — a door over its per-address limit', () => {
+  it('answers the door\'s 429 with its Retry-After, not a redirect and not the not-found answer', async () => {
+    const app = await mount({ console: true, door: () => 'over-limit' });
+    const res = await app.request(`/forms/${OPEN}`);
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('17');
+    expect(res.headers.get('location')).toBeNull();
+    expect((await res.json()).code).toBe('RATE_LIMIT_EXCEEDED');
+    expect(app.doorCalls.map((d) => d.slug)).toEqual([OPEN]);
+  });
 });
 
 describe('GET /forms/:slug — mounted only with the console', () => {
