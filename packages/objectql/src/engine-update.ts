@@ -90,7 +90,7 @@ import { REFERENTIAL_CLEAR_OPTION } from './engine-top-level.js';
 import { judgeClosedStateByIdWrite, judgeClosedStatePredicateWrite } from './closed-state-lock.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { ObjectQL as ObjectQLClass } from './engine.js';
-import { attachRuleMessageRendering } from './engine-rule-message-rendering.js';
+import { attachRuleMessageRendering, rendersRuleMessageHoles } from './engine-rule-message-rendering.js';
 
 /**
  * [#34746] The columns the platform stamps on every update, and nothing a
@@ -1914,6 +1914,14 @@ export class UpdateFacet {
                // `hasReadonlyWhenInPayload` (readonlyWhen fields count toward
                // it), so a rule-free schema still pays nothing here.
                const rulesNeedRows = needsPriorRecord(updateSchema as any);
+               // [#38788] A rule message whose `{{ }}` holes the refusal renders
+               // reads the matched rows too, even when no rule does: `record`
+               // over a field the payload leaves alone, and every `previous`
+               // hole, are filled from the stored row, as on the by-id branch.
+               // The verdict never depends on it (the rules that reach the
+               // payload-only branch below, `format` / `json_schema`, judge the
+               // payload alone); only the sentence does.
+               const holesNeedRows = !rulesNeedRows && rendersRuleMessageHoles(updateSchema, updateMsgCtx);
                const payloadHasReadonlyWhen = hasReadonlyWhenInPayload(updateSchema as any, hookContext.input.data as Record<string, unknown>);
                // [#5038/#5574] The hook phases are the third and fourth demands
                // on that same read, and they were already resolved in the
@@ -1925,7 +1933,7 @@ export class UpdateFacet {
                // serves validation, the `readonlyWhen` strip and BOTH hook
                // phases — D7's one-read rule, and the issue's performance
                // guardrail ("行集读取一次完成,求值批内复用"), stated as code.
-               if (rulesNeedRows || payloadHasReadonlyWhen) {
+               if (rulesNeedRows || holesNeedRows || payloadHasReadonlyWhen) {
                    priorRows = await readPriorRows();
                }
                // [#3042] Enforce conditional `readonlyWhen` on the bulk path too.
@@ -2311,7 +2319,25 @@ export class UpdateFacet {
                    // every such object down the per-row branch above, where the
                    // binding is supplied. This branch only ever runs for the
                    // rule families that never read a header.
-                   emitValidationAdvisories(options?.onValidationAdvisory, evaluateValidationRules(updateSchema as any, hookContext.input.data as Record<string, unknown>, 'update', { previous: null, logger: this.logger, currentUser: bulkEvalUser, skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: updateMsgCtx, permissions: bulkPermissions, formulaValues: bulkFormulaValues }), this.logger, object);
+                   //
+                   // [#38788] When a message renders holes, once per matched
+                   // row with that row as `previous`, so the refusal reads the
+                   // row it names. Zero matched rows keep the one payload-only
+                   // evaluation: a refused payload stays refused whatever its
+                   // message says.
+                   const holeRows = holesNeedRows ? (priorRows ?? []) : [];
+                   const evaluateBulk = (previous: Record<string, unknown> | null) => emitValidationAdvisories(options?.onValidationAdvisory, evaluateValidationRules(updateSchema as any, hookContext.input.data as Record<string, unknown>, 'update', { previous, logger: this.logger, currentUser: bulkEvalUser, skipStateMachine: shouldSkipStateMachine(opCtx.context), messages: updateMsgCtx, permissions: bulkPermissions, formulaValues: bulkFormulaValues }), this.logger, object);
+                   if (holeRows.length === 0) evaluateBulk(null);
+                   for (const row of holeRows) {
+                       try {
+                           evaluateBulk(row);
+                       } catch (err) {
+                           if (err instanceof ValidationError && row?.id != null) {
+                               throw new ValidationError(err.fields.map((f) => ({ ...f, message: `${f.message} (record ${String(row.id)})` })));
+                           }
+                           throw err;
+                       }
+                   }
                }
                if (!referencesFirst) await checkReferences();
                // `updateMany` presence is part of the ladder verdict resolved above.
