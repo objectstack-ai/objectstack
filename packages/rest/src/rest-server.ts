@@ -6577,10 +6577,11 @@ export class RestServer {
             if (!authService && this.authServiceProvider) {
                 authService = await seamOrUndefined(() => this.authServiceProvider!(envId));
             }
-            return credentialUseClientFor(authService, {
+            const client = credentialUseClientFor(authService, {
                 headers: req?.headers,
                 remoteAddress: typeof req?.remoteAddress === 'string' && req.remoteAddress ? req.remoteAddress : undefined,
-            }).address;
+            });
+            return client.transport === 'http' ? client.address : undefined;
         } catch {
             return undefined;
         }
