@@ -424,7 +424,7 @@ older `required` field; for those fields this amendment changes nothing on creat
 > [#39852](https://github.com/objectstack-ai/objectstack/issues/39852) (2026-12-06, recorded in
 > issue comment 7450818763): the check is neither re-homed in the Studio form designer nor
 > retired; it is a gating rule in `@objectstack/lint`, run at the CLI and at the `form` publish
-> door. The ruling record adds, from its analysis, that where letter c of ruling 5749269225
+> door. The ruling record adds, from its analysis, that if letter c of ruling 5749269225
 > (objectui#6900) kept the refusal in Studio alone, ruling C amends it (the objectui rulings the
 > 2026-12-05 note cites were read only through their in-tree citations). PR #40788 (`c8142d6c`)
 > landed the rule as `form-required-in-gated-section` (`validateRequiredInGatedSections`,
@@ -432,11 +432,14 @@ older `required` field; for those fields this amendment changes nothing on creat
 >
 > *What it refuses.* A `forms[]` item that places a field its object requires, with no default,
 > in a section whose `visibleWhen` reads the acting user. The record save reads no form
-> (#13252), so a signed-in user the predicate hides the section from can never submit the form:
-> the save goes out without the field and is refused naming a field that is not on their screen.
-> The rule does not decide whether the section hides for anyone, which cannot be known while
-> the form is written; it refuses the combination. A field counts when the save would refuse a
-> write without it: `required: true`, no non-empty `defaultValue`, no option marked
+> (#13252), so a signed-in user the predicate hides the section from can never create a record
+> through the form: the insert goes out without the field and is refused naming a field that is
+> not on their screen. An edit through the same form (`/forms/:name?recordId=`, saved as a
+> `PATCH`) of a record that already holds the value is not refused: under D1 an insert must
+> provide the field and an update may not null it out, so a write that leaves the field alone
+> passes. The rule does not decide whether the section hides for anyone, which cannot be known
+> while the form is written; it refuses the combination. A field counts when the save would
+> refuse a write without it: `required: true`, no non-empty `defaultValue`, no option marked
 > `default: true`, and not `readonly`, `system` or computed (`formula`, `summary`,
 > `autonumber`). A field the form fills through its `defaults`, or also places in a section not
 > gated on the user, is not refused. A `{ group }` section takes its predicate from the object
@@ -450,9 +453,9 @@ older `required` field; for those fields this amendment changes nothing on creat
 > refused at parse on every form predicate. `app` and `page` are not in that scope, so a section
 > predicate reading them faults and the section is shown: fencing them would refuse forms every
 > user can submit. A predicate over the record (`record`, `previous`, `parent`) is not refused
-> either. A plain `required` field under one fails the same way for a record the predicate
-> hides, and the remedy there is the field's own `requiredWhen` over the same condition, which
-> the server enforces.
+> either. A plain `required` field under one fails the same way when the predicate hides the
+> section on a create, and the remedy there is the field's own `requiredWhen` over the same
+> condition, which the server enforces.
 >
 > *Two doors, one registry entry* (`packages/lint/src/authoring-rules.ts`: `tier: 'gating'`,
 > `surfaces: CLI_AND_RUNTIME`, `runtimeTypes: ['form']`). `os validate`, `os build` and `os lint`
@@ -461,12 +464,13 @@ older `required` field; for those fields this amendment changes nothing on creat
 > judged against the forms already published: a field made required under one is caught by the
 > CLI commands and by that form's next publish.
 >
-> *Remedies the refusal names*, any one of them: move the field to a section with no predicate
-> on the user; drop the section's `visibleWhen` (to withhold data from some users, declare
-> field-level security on a permission set, which the server enforces); give the field a value
-> every submission carries (a `defaultValue` on the field, or an entry in the form's
-> `defaults`); or remove `required` from the field. `requiredWhen` is not offered: it cannot
-> read the acting user. `os explain form-required-in-gated-section` prints the reasoning.
+> *Remedies*, any one of them, as the refusal's hint lists them: move the field to a section
+> with no predicate on the user; drop the section's `visibleWhen` (to withhold data from some
+> users, declare field-level security on a permission set); give the field a value every
+> submission carries (a `defaultValue` on the field, or an entry in the form's `defaults`); or
+> remove `required` from the field. `os explain form-required-in-gated-section` prints the
+> reasoning: the server enforces field-level security, and `requiredWhen` is not offered
+> because it cannot read the acting user.
 >
 > The "Not in scope" paragraph and the 2026-12-05 note are left as written. Read "Studio's
 > gated-section fence" there as this rule, and the 2026-12-05 note's "no such check today" as
