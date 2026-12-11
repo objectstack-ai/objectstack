@@ -361,7 +361,8 @@ describe('a create publishes after its save (objectstack#36902 item 2)', () => {
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/metadata/doc/new_guide'), { timeout: 8000 });
     expect(server.writes.map((w) => [w.method, w.key, w.ifNoneMatch, w.status])).toEqual([
       ['PUT', 'doc/new_guide', '*', 200],
-      ['POST', 'doc/new_guide', null, 200],
+      // objectstack#36963 — the create's publish asserts no live row is there (`If-None-Match: *`).
+      ['POST', 'doc/new_guide', '*', 200],
     ]);
     expect(server.active.get('doc/new_guide')?.body).toMatchObject({ name: 'new_guide', content: '# New' });
     expect(server.drafts.has('doc/new_guide')).toBe(false);
