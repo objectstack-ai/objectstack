@@ -44,6 +44,7 @@
  * | `record_locked` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change a record an approval in progress holds | wait until that approval is complete |
  * | `record_closed` (and its `_untitled`, `_unlabeled` and `_opaque` forms) | they tried to change or delete a record, or a line of a record, that is in one of its object's closed states | nothing: the document is final; a closed state is where it ends up |
  * | `record_closed_delete_blocked` (and its `_untitled` and `_opaque` forms) | they tried to delete a record whose deletion would also remove a closed record, or a line of one | nothing: deleting it would change a final document |
+ * | `record_closed_unjudged` | they made a write the closed-state lock could not judge (a line naming its master by something other than one id, a failed read of the state, or a many-row write past the per-row ceiling), so it was refused rather than taken for open | try again, or ask an administrator if it keeps happening |
  *
  * `record_write_denied` (commit aa5994e17) is NOT `record_access_denied` restated: the
  * sharing middleware's by-id write gate fires on a row the READ path already
@@ -339,6 +340,15 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * None of the seven carries a record id, an API name or the state's value: a
  * reader who may see the state reads it off the record.
  *
+ * `record_closed_unjudged` is the same lock's sentence for a write it could
+ * not judge (ADR-0162 D4: a line that names its master by something other
+ * than one id, a read of the state that fails, a many-row write past the
+ * engine's per-row ceiling on a store with no line probe). It is set as that
+ * refusal's `userMessage`, its `message` stays the developer sentence, and it
+ * takes no placeholder. It does not say the record is closed, because the
+ * lock does not know that, and like the seven it names no record id, API name
+ * or state value.
+ *
  * Three keys are the `userMessage` of refusals whose `message` stays the
  * developer sentence (code, status and `message` unchanged). None takes a
  * placeholder, re-derived per site:
@@ -533,6 +543,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'This {{object}} cannot be deleted: deleting it would also remove a closed {{blockingObject}} or one of its lines',
     record_closed_delete_blocked_opaque:
       'This record cannot be deleted: deleting it would also remove a closed record or one of its lines',
+    record_closed_unjudged:
+      'It could not be confirmed that this record can still be changed, so nothing was saved. Try again, or contact your administrator if it keeps happening.',
     record_not_found: 'This record does not exist, or you do not have access to it.',
     query_field_not_readable:
       'This request filters, sorts or groups by a field you do not have access to. Remove that condition and try again, or contact your administrator if you need access.',
@@ -673,6 +685,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_closed_delete_blocked: '无法删除{{object}}「{{title}}」：删除它会一并删除一条已关闭的{{blockingObject}}或其明细行',
     record_closed_delete_blocked_untitled: '无法删除该{{object}}：删除它会一并删除一条已关闭的{{blockingObject}}或其明细行',
     record_closed_delete_blocked_opaque: '无法删除该记录：删除它会一并删除一条已关闭的记录或其明细行',
+    record_closed_unjudged: '无法确认该记录是否仍可修改，本次操作未保存。请重试；如反复出现，请联系管理员。',
     record_not_found: '该记录不存在，或您无权访问它。',
     query_field_not_readable: '当前请求按您无权查看的字段筛选、排序或分组，请去掉该条件后重试，或联系管理员。',
     delegation_scope_violation: '此更改超出了您被委派管理的范围，如需更改请联系管理员。',
@@ -809,6 +822,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_closed_delete_blocked: '{{object}}「{{title}}」は削除できません。削除すると、クローズ済みの{{blockingObject}}またはその明細も削除されます',
     record_closed_delete_blocked_untitled: 'この{{object}}は削除できません。削除すると、クローズ済みの{{blockingObject}}またはその明細も削除されます',
     record_closed_delete_blocked_opaque: 'このレコードは削除できません。削除すると、クローズ済みのレコードまたはその明細も削除されます',
+    record_closed_unjudged:
+      'このレコードをまだ変更できるか確認できなかったため、保存されませんでした。もう一度お試しください。繰り返し発生する場合は管理者にお問い合わせください。',
     record_not_found: 'このレコードは存在しないか、アクセスする権限がありません。',
     query_field_not_readable:
       'この要求は、閲覧権限のない項目で絞り込み、並べ替え、またはグループ化しています。その条件を削除して再試行するか、アクセスが必要な場合は管理者にお問い合わせください。',
@@ -975,6 +990,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'No se puede eliminar este registro de {{object}}: al eliminarlo también se eliminaría un registro cerrado de {{blockingObject}} o una de sus líneas',
     record_closed_delete_blocked_opaque:
       'No se puede eliminar este registro: al eliminarlo también se eliminaría un registro cerrado o una de sus líneas',
+    record_closed_unjudged:
+      'No se pudo confirmar que este registro todavía se pueda modificar, así que no se guardó nada. Vuelva a intentarlo o contacte con su administrador si sigue ocurriendo.',
     record_not_found: 'Este registro no existe o no tiene acceso a él.',
     query_field_not_readable:
       'Esta solicitud filtra, ordena o agrupa por un campo al que no tiene acceso. Quite esa condición e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.',
