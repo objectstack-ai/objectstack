@@ -4154,7 +4154,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       created_at: now,
       // The row's writes act in the request's organization, so a file copy its
       // attachments field makes is stamped with it, as the row is.
-    }), { context: org ? { ...SYSTEM_CTX, tenantId: org } : SYSTEM_CTX });
+    }), { context: { ...SYSTEM_CTX, ...(org ? { tenantId: org } : {}) } });
 
     // Multi-approver aggregation on approve (#3266). A rejection always
     // finalizes the node (one veto), so only the approve path can hold it open.
@@ -5897,7 +5897,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       attachments: input.attachments?.length ? input.attachments : null,
       created_at: now,
       // Acts in the request's organization, as the decision row does.
-    }), { context: raw.organization_id ? { ...SYSTEM_CTX, tenantId: raw.organization_id } : SYSTEM_CTX });
+    }), { context: { ...SYSTEM_CTX, ...(raw.organization_id ? { tenantId: raw.organization_id } : {}) } });
 
     // Notify the other side of the thread.
     const audience = isSubmitter ? pending : [String(raw.submitter_id ?? '')].filter(Boolean);
