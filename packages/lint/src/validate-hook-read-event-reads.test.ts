@@ -129,6 +129,32 @@ describe('[#33529] one coherent finding per read on a read-event hook', () => {
     });
   }
 
+  for (const [name, condition] of [['options', 'options.limit == 5'], ['ast', "ast.object == 'crm_task'"]] as const) {
+    it(`a bare request member (\`${name}\`) on \`object: '*'\` earns one finding, which prescribes \`record.${name}\``, () => {
+      const found = allFindings(hookWith(['beforeFind'], condition, '*'));
+      expect(found).toHaveLength(1);
+      expect(found[0].message.startsWith(`bare reference \`${name}\``)).toBe(true);
+      expect(found[0].message).toContain(`write \`record.${name}\``);
+      expect(found[0].message).not.toContain('faults there too');
+    });
+  }
+
+  it('a nullable column read on read events alone earns the read-event finding only, no null guard', () => {
+    const amount = { ...task, fields: { ...task.fields, amount: { type: 'number', label: 'Amount' } } };
+    for (const object of ['crm_task', ['crm_task']]) {
+      const found = validateStackExpressions({ objects: [amount], hooks: [hookWith(['beforeFind', 'afterFind'], 'record.amount > 5', object)] });
+      expect(found).toHaveLength(1);
+      expect(found[0].message).toContain('the condition reads `record.amount`');
+    }
+  });
+
+  it('CONTROL: on a read AND a write event the null guard stays beside the read-event finding', () => {
+    const amount = { ...task, fields: { ...task.fields, amount: { type: 'number', label: 'Amount' } } };
+    const found = validateStackExpressions({ objects: [amount], hooks: [hookWith(['beforeFind', 'beforeUpdate'], 'record.amount > 5')] });
+    expect(found).toHaveLength(2);
+    expect(found.filter((i) => i.message.includes('declares as nullable'))).toHaveLength(1);
+  });
+
   it('CONTROL: on a write event the bare name keeps the `record.` prescription', () => {
     const found = allFindings(hookWith(['beforeUpdate'], "status == 'open'"));
     expect(found).toHaveLength(1);

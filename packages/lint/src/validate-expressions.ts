@@ -120,7 +120,7 @@ import { bulkConfirmTemplateRoots } from '@objectstack/spec/ui';
 // is a `template` slot too, judged in its own module by the same judge.
 import { actionCopyTemplateIssues } from './validate-action-copy-templates.js';
 import { actionRefusalTemplateIssues, hookRefusalTemplateIssues } from './validate-hook-refusal-templates.js';
-import { hookHasReadEvent, hookReadEventConditionIssues, readEventBareReferenceMessage } from './validate-hook-read-event-reads.js';
+import { hookHasReadEvent, hookReadEventConditionIssues, hookRunsOnReadEventsOnly, readEventBareReferenceMessage } from './validate-hook-read-event-reads.js';
 import {
   ruleMessages,
   ruleMessageTemplateIssues,
@@ -4909,12 +4909,15 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       nullable: flowHookNullableIndex,
       beforeStamp: hookRunsBeforeStamp(hook.events),
     };
-    // [#33529] On a read event the bare-reference finding is worded for it.
+    // [#33529] On a read event the bare-reference finding is worded for it,
+    // and on read events alone the read-event pass refuses every record read,
+    // so no null-guard finding keeps one.
     const readEventHookEvents = hookHasReadEvent(hook.events) ? (hook.events as string[]) : undefined;
+    const guardNulls = !hookRunsOnReadEventsOnly(hook.events);
     if (typeof hook.object === 'string') {
       check(`hook '${hookName}' (${hook.object}) condition`, hook.condition, hook.object, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }), undefined, undefined, readEventHookEvents);
       // #4763 — the third instance the issue found lived on exactly this path.
-      checkNullGuards(
+      if (guardNulls) checkNullGuards(
         `hook '${hookName}' (${hook.object}) condition`,
         `hook '${hookName}' condition`,
         hook.condition,
@@ -4949,7 +4952,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     for (const target of targets) {
       const mark = issues.length;
       check(`hook '${hookName}' (${target}) condition`, hook.condition, target, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }), undefined, undefined, readEventHookEvents);
-      checkNullGuards(
+      if (guardNulls) checkNullGuards(
         `hook '${hookName}' (${target}) condition`,
         `hook '${hookName}' condition`,
         hook.condition,

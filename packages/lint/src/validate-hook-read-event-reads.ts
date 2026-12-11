@@ -30,10 +30,12 @@
  * `os build` / `os validate` / `os lint` run the same registry entry.
  *
  * A bare name is refused by the record-scoped walk's bare-reference check,
- * whose prescription — the `record.` spelling — is wrong on a read event; on
- * such a hook the walk words that finding with
- * {@link readEventBareReferenceMessage} instead, so each read earns one
- * finding and no finding prescribes a read this pass refuses.
+ * whose prescription — the `record.` spelling — is wrong on a read event for
+ * any name but a request member; on such a hook the walk words that finding
+ * with {@link readEventBareReferenceMessage} instead. On a hook whose every
+ * event is a read event the walk's null-guard check does not run
+ * ({@link hookRunsOnReadEventsOnly}). So each read earns one finding, and no
+ * finding prescribes a read this pass refuses.
  *
  * A source that does not parse is left to the syntax check (one broken
  * expression, one finding).
@@ -66,6 +68,18 @@ export function hookHasReadEvent(rawEvents: unknown): boolean {
   return eventsOf(rawEvents).readEvents.length > 0;
 }
 
+/**
+ * Does this hook run on read events alone? There this pass refuses every
+ * record-field read, so the walk's null-guard check, whose fix keeps the read
+ * (`Guard it with '!= null'`), does not run: one finding per read, and none
+ * that prescribes a read this pass refuses. A hook that also lists a write
+ * event keeps it, since there both fixes can be followed.
+ */
+export function hookRunsOnReadEventsOnly(rawEvents: unknown): boolean {
+  const { readEvents, writeEvents } = eventsOf(rawEvents);
+  return readEvents.length > 0 && writeEvents.length === 0;
+}
+
 const ticked = (names: readonly string[], joiner: string): string => names.map((e) => `\`${e}\``).join(joiner);
 
 const WHAT_A_READ_EVENT_BINDS =
@@ -82,17 +96,28 @@ function remedyFor(readEvents: readonly string[], writeEvents: readonly string[]
 
 /**
  * The bare-reference finding's message on a hook whose events include a read
- * event: the `record.<name>` rewrite the generic message prescribes faults
- * there too, so this one names the read event and the fix that holds on it.
- * It opens as the generic one does, so a reader keyed on that clause still
- * finds it.
+ * event. For a field name the `record.<name>` rewrite the generic message
+ * prescribes faults there too, so this one names the read event and the fix
+ * that holds on it. For a member of the request ({@link REQUEST_MEMBERS}) the
+ * `record.<name>` rewrite is the working fix, and this one prescribes it. It
+ * opens as the generic one does, so a reader keyed on that clause still finds
+ * it.
  */
 export function readEventBareReferenceMessage(name: string, rawEvents: unknown): string {
   const { readEvents, writeEvents } = eventsOf(rawEvents);
+  const opening =
+    `bare reference \`${name}\` — the hook runs on ${ticked(readEvents, ' and ')}, a read event: a bare name is ` +
+    `an unknown variable, so the condition faults with \`Unknown variable: ${name}\``;
+  if (REQUEST_MEMBERS.has(name)) {
+    return (
+      `${opening}. There \`record\` is the read's request, so write \`record.${name}\`, which reads the ` +
+      `request's \`${name}\` on ${ticked(readEvents, ' and ')}` +
+      (writeEvents.length > 0 ? ` and the row's \`${name}\` field on ${ticked(writeEvents, ', ')}.` : '.')
+    );
+  }
   return (
-    `bare reference \`${name}\` — the hook runs on ${ticked(readEvents, ' and ')}, a read event, which carries ` +
-    `no row: a bare name is an unknown variable, so the condition faults with \`Unknown variable: ${name}\`, ` +
-    `and the \`record.${name}\` spelling faults there too, since ${WHAT_A_READ_EVENT_BINDS}. ` +
+    `${opening}, and the \`record.${name}\` spelling faults there too, since a read event carries no row: ` +
+    `${WHAT_A_READ_EVENT_BINDS}. ` +
     remedyFor(readEvents, writeEvents, `write \`record.${name}\``)
   );
 }
