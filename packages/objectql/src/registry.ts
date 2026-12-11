@@ -4546,6 +4546,12 @@ export class SchemaRegistry {
    * every orphaned overlay it left behind, and returns them so a caller that
    * wants to act on them can.
    *
+   * [#37500] What leaves with the package from a kept overlay is the envelope
+   * it lent it at hydration (`_packageId`, `_packageVersion`, its lock when
+   * that bound): the entry is handed back as the hydrator registers the same
+   * row over no package, tenant-authored, so it reads as an item of no package
+   * at once rather than after the next restart. The stored row is not touched.
+   *
    * ⚠️ Deliberately NOT the object-side D9.7 rule ("an overlay layer leaves
    * with the base it layers over"). That rule is safe precisely because an
    * object overlay LAYER is a runtime projection of a `sys_metadata` row the
