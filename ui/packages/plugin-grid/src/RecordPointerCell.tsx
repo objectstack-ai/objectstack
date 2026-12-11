@@ -33,6 +33,19 @@
  *   an existence oracle (the rule `RecordPreviewCard` states for the details
  *   grid's face).
  * - `loading` — a placeholder bar, until both reads answer.
+ * - `unreached` — the target object's icon and label, no link and no claim
+ *   about the record, with the raw id as the tooltip. Drawn, with no record
+ *   read sent, when the viewer has no read path to the target object at all:
+ *   the permissions policy denies object-level `read`, or the object's
+ *   effective operation set (`/me/permissions` `apiOperations`, through
+ *   `usePermissions().getObjectApiOperations`) leaves `list` out — an object
+ *   declaring `enable.apiEnabled: false` (`sys_jwks`) has no data route, and
+ *   a read of it only answers `404 OBJECT_API_DISABLED`. "Record unavailable"
+ *   would claim something about a record the cell never asked about; what it
+ *   knows is object-level, the same for every row naming that object, so the
+ *   face tells nothing about any one record either. Before the policy has
+ *   answered, every object keeps the default-allow path, as every other
+ *   affordance does (the console mounts its content only once it has).
  *
  * ## Cost: one read per target object per tick, not one per row
  *
@@ -274,6 +287,26 @@ function useStoreVersion(store: PointerStore): number {
   );
 }
 
+/** The subset of `usePermissions()` {@link hasReadPath} reads. */
+interface ReadPathPrincipal {
+  isLoaded?: boolean;
+  can?: (object: string, action: 'read') => boolean;
+  getObjectApiOperations?: (object: string) => readonly string[] | undefined;
+}
+
+/**
+ * Whether the viewer can read records of `objectName` through the data API at
+ * all — the `find` this cell batches. No when the policy denies object-level
+ * `read`, or when the object's effective operation set leaves `list` out (no
+ * set: unrestricted, so yes). An unanswered policy answers yes.
+ */
+function hasReadPath(perms: ReadPathPrincipal | null | undefined, objectName: string): boolean {
+  if (!perms?.isLoaded) return true;
+  if (typeof perms.can === 'function' && !perms.can(objectName, 'read')) return false;
+  const ops = perms.getObjectApiOperations?.(objectName);
+  return !Array.isArray(ops) || ops.includes('list');
+}
+
 const useRecordPointerTranslation = createSafeTranslation(
   { 'grid.recordUnavailable': '{{object}} · record unavailable' },
   'grid.recordUnavailable',
@@ -299,22 +332,30 @@ export function RecordPointerCell({ pointer, dataSource }: RecordPointerCellProp
     ? (object: string, field: string) => perms.checkField(object, field, 'read')
     : readsEveryField;
 
+  const reachable = hasReadPath(perms, objectName);
+
   useEffect(() => {
-    if (dataSource) requestRecord(dataSource, objectName, recordId, canReadField);
+    if (!dataSource) return;
+    // An object the viewer has no read path to is never asked for its
+    // records; its definition still names the cell.
+    if (reachable) requestRecord(dataSource, objectName, recordId, canReadField);
+    else readDef(dataSource, storeFor(dataSource), objectName);
     // `canReadField` is read when the batch flushes, never compared: re-keying
     // on it would re-run the request for an answer already cached.
-  }, [dataSource, objectName, recordId]);
+  }, [dataSource, objectName, recordId, reachable]);
 
   const { objectLabel } = useObjectLabel();
   const { t } = useRecordPointerTranslation();
   const recordLinks = useRelatedRecordActions();
 
   const defAnswer: DefAnswer = dataSource ? store.defs.get(objectName) ?? { state: 'pending' } : { state: 'unavailable' };
-  const recordAnswer: RecordAnswer = dataSource
-    ? store.records.get(recordKey(objectName, recordId)) ?? { state: 'pending' }
-    : { state: 'unreadable' };
+  const recordAnswer: RecordAnswer | null = !reachable
+    ? null
+    : dataSource
+      ? store.records.get(recordKey(objectName, recordId)) ?? { state: 'pending' }
+      : { state: 'unreadable' };
 
-  if (defAnswer.state === 'pending' || recordAnswer.state === 'pending') {
+  if (defAnswer.state === 'pending' || recordAnswer?.state === 'pending') {
     return (
       <span data-record-pointer="loading" role="status" aria-busy="true" title={recordId} className="block">
         <Skeleton className="h-4 w-24" />
@@ -330,6 +371,15 @@ export function RecordPointerCell({ pointer, dataSource }: RecordPointerCellProp
   // The target object's tile, in its colour, as the menu draws it
   // (objectstack#35985).
   const icon = Icon ? <ObjectIconTile glyph={Icon} color={def?.color} size="xs" /> : null;
+
+  if (!recordAnswer) {
+    return (
+      <span data-record-pointer="unreached" className="flex min-w-0 items-center gap-1.5" title={recordId}>
+        {icon}
+        <span className="truncate">{typeLabel}</span>
+      </span>
+    );
+  }
 
   if (def && recordAnswer.state === 'readable') {
     const row = withoutDeniedFields(recordAnswer.record, perms, objectName);
