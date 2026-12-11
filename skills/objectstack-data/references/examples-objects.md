@@ -273,8 +273,8 @@ is not object-level `ownership` (`'user' | 'business_unit' | 'org' | 'none'`).
 `place: [{ field: 'tax_id', group: 'basic', after: 'industry' }, { list: 'acme_contract', after: 'crm_opportunity' }]`
 puts the extension's own fields, groups (`{ group: { key, label }, after }`) and child lists
 after (or `before`) a named item, where the target declares `fieldGroups` / `relatedLists`.
-⛔ A child list on another package's object builds only with both packages in one artifact
-(`composeStacks(stacks, { manifest: 'preserve' })`); `dependencies` does not resolve its lookup.
+A child list on another package's object builds only in one artifact
+(`composeStacks`, `manifest: 'preserve'`), not through `dependencies`.
 
 **A `fieldPatches` patch** (`SKILL.md` trap 3) carries display keys only:
 `label`, `description`, `inlineHelpText`,
@@ -283,7 +283,7 @@ values and rules stay the owner's. A key the tenant edited keeps the tenant's
 text; between two extensions the higher `priority` wins. A patch naming a field
 or option value the target lacks is refused at install and by `os validate`, and
 a `picklist`-bound field's options are never patchable. Example:
-`fieldPatches: { industry: { label: 'Sector' }, type: { options: { customer: { label: 'Client' } } } }`.
+`defineObjectExtension({ extend: 'crm_account', fieldPatches: { industry: { label: 'Sector' }, type: { options: { customer: { label: 'Client' } } } } })`.
 Translate patched text in the patching package's `translations`, under the
 owner's keys (`objects.crm_account.fields.industry.label`, `.help`,
 `.options.<value>`): the owner's translation of the replaced text never applies, a

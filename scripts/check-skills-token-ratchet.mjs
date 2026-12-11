@@ -2931,15 +2931,13 @@ export const CEILINGS = new Map([
   // pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14490 / 4)
   // 3623 -> 3648: § Object Extension Model says a child list on another package's object
-  // builds only with both packages in one artifact (`composeStacks` under
-  // `manifest: 'preserve'`), and that `dependencies` does not resolve its lookup; the example
-  // above it showed that shape and named no route that builds. Raise path the standing ruling
-  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST, same
-  // section: "The suffix is reserved to the pair, so", which the refusal it introduced
-  // states, and the `defineObjectExtension({ extend })` wrapper round the `fieldPatches`
-  // example, which the section's first sentence states. 14490 -> 14590 bytes -> 3648 tokens,
+  // builds only in one artifact (`composeStacks` under `manifest: 'preserve'`), not through
+  // `dependencies`; the `place` example above it showed that shape and named no route that
+  // builds. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record
+  // 6513306068, letter B). PAID DOWN FIRST, same section: "The suffix is reserved to the
+  // pair, so", which the refusal it introduced states. 14490 -> 14591 bytes -> 3648 tokens,
   // pinned AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14590 / 4)
+  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14591 / 4)
   ['skills/objectstack-data/references/examples-objects.md', 3648],
   // 970 -> 934: one row for `relationship/inline-edit-needs-bulk`, and the closing "target a
   // lint-clean model" paragraph cut — it restated the table's rows one by one. 3829 -> 3735
