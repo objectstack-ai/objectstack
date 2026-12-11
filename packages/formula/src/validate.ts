@@ -144,7 +144,9 @@ export interface ExprSchemaHint {
    * lowers only with a field on its left, so the membership test prescribed
    * is `record.<field>.contains(…)` (`$contains`, membership on a list
    * column), not `… in record.<field>`, which the lowering refuses. Absent ⇒
-   * the CEL spelling, every other caller's behaviour.
+   * the CEL spelling, every other caller's behaviour. [#40542] The
+   * `date-number-ordering` sentence reads it too: such a site's ordering is a
+   * storage-order comparison, not a fault.
    */
   filterCompiled?: boolean;
   /**
@@ -683,6 +685,12 @@ function typeSoundnessIssue(
   flowVariables?: readonly string[],
   bareNamesUnproven?: boolean,
   timeRelativeSweep?: boolean,
+  /**
+   * [#40542] The source compiles to a query filter (`ExprSchemaHint.filterCompiled`,
+   * a sharing rule's `condition`): a date-number ordering there neither faults
+   * nor reads null, so its sentence says what the filter does instead.
+   */
+  filterCompiled?: boolean,
 ): { issue: ExprValidationError; severity: 'error' | 'warning' } | null {
   const celFieldTypes = toCelFieldTypes(fieldTypes);
   // [#29959] A bare name a flow variable holds is not the field (see
@@ -851,7 +859,27 @@ function typeSoundnessIssue(
       ? `a duration computed from ${ref ?? 'a date'}`
       : ref ? `${ref}, a date field,` : 'a date';
     const params = { operands: mismatch.operands, operator: mismatch.operator, ...(reference !== undefined ? { reference } : {}) };
-    const fault = arm ? dateArmFault(arm, ref, 'date') : 'this faults at runtime, so the expression silently evaluates to null.';
+    // [#40542 L1 F1] A sharing rule's condition is never evaluated as CEL: it
+    // compiles to a storage filter (`record.due_date > 5` → `{ due_date: {
+    // $gt: 5 } }`), which orders the stored text against the number in the
+    // store's own order. It is refused all the same: that order is no date
+    // comparison (on SQLite any text sorts above any number).
+    const fault = arm
+      ? dateArmFault(arm, ref, 'date')
+      : filterCompiled
+        ? 'this condition compiles to a query filter, which compares the stored text with the number in the ' +
+          'store\'s own order, not as dates (on SQLite any text sorts above any number, so `>` matches every row ' +
+          'and `<` none).'
+        : 'this faults at runtime, so the expression silently evaluates to null.';
+    // A query filter lowers a field against a literal only (no call), so the
+    // rewrite there is a date literal; everywhere else, the span or the shift.
+    const use = !arm && filterCompiled
+      ? 'Compare the date with a date written as text, which the filter compares as the stored text is ordered ' +
+        '(`record.due_date > \'2026-01-01\'`: later than 1 January 2026); a query filter lowers no function call, ' +
+        'so `daysBetween` and `daysFromNow` do not compile here.'
+      : 'Use `daysBetween(a, b)` for the whole days from one date to another ' +
+        '(`daysBetween(d, today()) > 5`: more than five days after `d`), and compare a date with a date — ' +
+        '`daysFromNow(n)` / `addDays(d, n)` shift one (`d < daysFromNow(5)`: earlier than five days from now).';
     return {
       severity: 'error',
       issue: refusal(
@@ -861,9 +889,7 @@ function typeSoundnessIssue(
         `date ordered against a number \`${mismatch.operands}\` — \`${mismatch.operator}\` orders ${subject} ` +
           `against a number. The runtime holds a date field as its text (\`YYYY-MM-DD\`; a datetime as its ISO-8601 ` +
           `instant), and no overload orders that text, a date or a duration against a number: ` +
-          `${fault} Use \`daysBetween(a, b)\` for the whole days from one date to another ` +
-          `(\`daysBetween(d, today()) > 5\`: more than five days after \`d\`), and compare a date with a date — ` +
-          `\`daysFromNow(n)\` / \`addDays(d, n)\` shift one (\`d < daysFromNow(5)\`: earlier than five days from now).`,
+          `${fault} ${use}`,
       ),
     };
   }
@@ -2384,7 +2410,10 @@ export function validateExpression(
         // closed, #29904), or date-field arithmetic (hard error —
         // always nulls). Only runs when there is no bare-ref error (the typed
         // check needs the canonical `record.<field>` form).
-        const r = typeSoundnessIssue(source, schema.fieldTypes, 'record', role, schema.faultOutcome);
+        const r = typeSoundnessIssue(
+          source, schema.fieldTypes, 'record', role, schema.faultOutcome, undefined, undefined, undefined,
+          schema.filterCompiled === true,
+        );
         if (r) (r.severity === 'error' ? errors : warnings).push(r.issue);
       }
     } else if (schema?.fields && schema.fields.length > 0) {

@@ -12,7 +12,10 @@ export const entry: SemanticMigration = {
   surface:
     'Record-scoped CEL expressions judged with the object\'s field types: data.Field.expression of a formula '
     + 'field, objects[].validations / objectExtensions[].validations conditions (error, warning and info '
-    + 'severity), a field\'s requiredWhen / readonlyWhen, an option visibleWhen, and a hook condition. The shape: '
+    + 'severity), a field\'s requiredWhen / readonlyWhen / visibleWhen / uiReadonlyWhen, an option visibleWhen, a '
+    + 'field conditionalFormatting[].condition, a field group visibleWhen, the object uiReadonlyWhen, an action '
+    + 'visible / disabled / pressed (on an object, standalone or on a page), a hook condition, '
+    + 'and a sharing rule condition (which compiles to a query filter). The shape: '
     + 'a date or datetime field ordered (<, <=, >, >=) against a number, a number literal '
     + '(record.due_date > 5) or a number field of the object (record.due_date > record.amount, '
     + 'record.amount < record.due_date, or an expression over one, record.due_date > record.amount * 2), read '
@@ -32,18 +35,24 @@ export const entry: SemanticMigration = {
     + 'Duration against a number or adds a number to it, so record.due_date > 5 and record.due_date + '
     + 'record.amount fault on every row (no such overload). A formula field reads null, a fail-closed rule '
     + '(an error validation, requiredWhen / readonlyWhen, an option visibleWhen, a hook condition) refuses '
-    + 'every write, and an advisory rule is skipped on every write. The authoring type check asked for the '
+    + 'every write, and an advisory rule is skipped on every write. A sharing rule condition never faults: it '
+    + 'compiles to a query filter that compares the stored text with the number in the store\'s own order, not as '
+    + 'dates (on SQLite any text sorts above any number, so > shares every row). The authoring type check asked for the '
     + 'ordering only at flow conditions and left a number field untyped, so these passed os validate and the '
     + 'publish door. They are now refused under date-number-ordering (a formula field), '
     + 'date-number-ordering-fail-closed and date-number-ordering-fail-open, and the arithmetic under the '
     + 'date-arithmetic codes of each site; a flow condition\'s record.due_date + record.amount > 0 now names '
     + 'the + it faults on. There is no mechanical rewrite: whether the author meant a span in days or a '
-    + 'shifted date is a judgement about the expression. ADR-0032 / ADR-0087.',
+    + 'shifted date is a judgement about the expression; at a sharing rule, which lowers no function call, the '
+    + 'rewrite is a date written as text (record.due_date > \'2026-01-01\'). ADR-0032 / ADR-0087.',
   acceptanceCriteria:
     'os validate and os build report no date-number-ordering, date-number-ordering-fail-closed or '
     + 'date-number-ordering-fail-open finding, and no date-arithmetic finding over a number field; POST '
     + '/api/v1/packages/PKG/publish-drafts publishes the object, hook or flow; each rewritten formula field '
     + 'reads a value on GET /api/v1/data/OBJECT/ID where it read null, and a write the rewritten rule should '
     + 'let through is no longer refused.',
-  relevantWhen: { kind: 'stack-declares', keys: ['objects', 'objectExtensions', 'hooks', 'flows'] },
+  relevantWhen: {
+    kind: 'stack-declares',
+    keys: ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
+  },
 };

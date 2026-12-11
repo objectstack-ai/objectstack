@@ -19,6 +19,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { celEngine } from './cel-engine';
+import { compileCelToFilter } from './cel-to-filter';
 import { validateExpression, type ExprSchemaHint, type ExprValidationError } from './validate';
 
 const fieldTypes = {
@@ -101,6 +102,28 @@ describe('a date ordered against a number at a record-scoped site (#40542)', () 
       expect(r.errors.map((e) => e.code)).toEqual([expect.stringMatching(/^date-number-ordering/)]);
       expect(r.errors[0].message).toContain('orders a date against a number');
     }
+  });
+});
+
+describe('[#40542 L1 F1] a sharing rule condition, which compiles to a query filter', () => {
+  const hint: ExprSchemaHint = { scope: 'record', fields, fieldTypes, filterCompiled: true };
+
+  it('is refused, and the message names the storage-order comparison, never a fault or a null', () => {
+    for (const source of ['record.due_date > 5', 'record.due_date < record.amount']) {
+      const compiled = compileCelToFilter(source);
+      expect(compiled.ok, source).toBe(true);
+      const r = validateExpression('predicate', source, hint);
+      expect(r.errors.map((e) => e.code), source).toEqual(['date-number-ordering']);
+      expect(r.errors[0].message, source).toContain('compiles to a query filter');
+      expect(r.errors[0].message, source).not.toMatch(/faults at runtime|evaluates to null/);
+    }
+  });
+
+  it('prescribes a rewrite that compiles there: a date written as text', () => {
+    const rewrite = "record.due_date > '2026-01-01'";
+    expect(compileCelToFilter(rewrite).ok).toBe(true);
+    expect(validateExpression('predicate', rewrite, hint).errors).toEqual([]);
+    expect(validateExpression('predicate', 'record.due_date > 5', hint).errors[0].message).toContain(rewrite);
   });
 });
 
