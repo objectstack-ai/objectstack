@@ -326,11 +326,6 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "模擬使用者",
-        confirmText: "要為該使用者啟動模擬工作階段嗎？僅限合法支援場景使用——所有操作都會被記錄。",
-        successMessage: "已開始模擬該使用者"
-      },
       set_user_manager: {
         label: "設定經理",
         description: "設定該使用者的經理。彙報鏈決定由誰核准該使用者的申請，並讓經理能查看下屬的記錄。",
@@ -341,6 +336,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
             helpText: "該使用者的直接彙報物件。伺服器端會拒絕不在同一組織的經理、把使用者指派給自己，以及會形成環路或超出彙報鏈深度上限的關係。"
           }
         }
+      },
+      impersonate_user: {
+        label: "模擬使用者",
+        confirmText: "要為該使用者啟動模擬工作階段嗎？僅限合法支援場景使用——所有操作都會被記錄。",
+        successMessage: "已開始模擬該使用者"
       },
       remove_user_manager: {
         label: "移除經理",

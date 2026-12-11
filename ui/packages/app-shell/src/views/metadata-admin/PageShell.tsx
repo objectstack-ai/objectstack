@@ -136,18 +136,22 @@ export function typeStateWord(
  * The type's state badge, drawn the same in the compact (detail) and hero
  * (list) headers and on the All metadata tiles. `readOnly` is the host gate:
  * the surrounding package is read-only, so no write starts from this screen
- * and an overlay type can only be customized.
+ * and an overlay type can only be customized. `readOnlyHint` is the item's own
+ * read-only reason where the item page knows a truer one than the package's
+ * (a shared picklist that offers Add option, objectstack#40208).
  */
 export function WritabilityBadge({
   entry,
   readOnly,
   locale,
   compact,
+  readOnlyHint,
 }: {
   entry: RichMetadataTypeEntry | undefined;
   readOnly: boolean;
   locale: string;
   compact?: boolean;
+  readOnlyHint?: string;
 }): React.ReactElement {
   const size = compact ? 'text-[10px] h-5 px-1.5' : 'text-[10px]';
   const word = typeStateWord(entry, readOnly);
@@ -202,7 +206,7 @@ export function WritabilityBadge({
     <Badge
       variant="outline"
       className={`${size} text-muted-foreground`}
-      title={readOnly ? t('engine.studio.pkg.readonlyHint', locale) : undefined}
+      title={readOnly ? readOnlyHint ?? t('engine.studio.pkg.readonlyHint', locale) : undefined}
       data-state-word={word}
     >
       {label}

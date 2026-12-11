@@ -326,11 +326,6 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "代理ログイン",
-        confirmText: "このユーザーとして代理ログインを開始しますか？正当なサポート対応時のみ使用してください。操作は監査ログに記録されます。",
-        successMessage: "代理ログイン中"
-      },
       set_user_manager: {
         label: "マネージャーを設定",
         description: "このユーザーのマネージャーを設定します。レポートラインによって、このユーザーの申請を誰が承認するかが決まり、マネージャーは部下のレコードを閲覧できるようになります。",
@@ -341,6 +336,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
             helpText: "このユーザーの直属の上長。組織が異なるマネージャー、自分自身の指定、レポートラインが循環する、または深さの上限を超える指定はサーバー側で拒否されます。"
           }
         }
+      },
+      impersonate_user: {
+        label: "代理ログイン",
+        confirmText: "このユーザーとして代理ログインを開始しますか？正当なサポート対応時のみ使用してください。操作は監査ログに記録されます。",
+        successMessage: "代理ログイン中"
       },
       remove_user_manager: {
         label: "マネージャーを解除",

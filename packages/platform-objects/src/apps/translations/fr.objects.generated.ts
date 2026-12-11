@@ -326,11 +326,6 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "Se connecter en tant que l’utilisateur",
-        confirmText: "Démarrer une session d’usurpation pour cet utilisateur ? À utiliser uniquement pour des cas d’assistance légitimes — les actions seront journalisées.",
-        successMessage: "Vous incarnez désormais l’utilisateur"
-      },
       set_user_manager: {
         label: "Définir le responsable",
         description: "Définit le responsable de cet utilisateur. La chaîne hiérarchique détermine qui approuve les demandes de cet utilisateur et permet aux responsables de voir les enregistrements de leurs collaborateurs.",
@@ -341,6 +336,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
             helpText: "L’utilisateur dont cette personne relève. Le serveur refuse un responsable extérieur à son organisation, une auto-attribution et un lien qui fermerait la chaîne hiérarchique ou la rendrait trop profonde."
           }
         }
+      },
+      impersonate_user: {
+        label: "Se connecter en tant que l’utilisateur",
+        confirmText: "Démarrer une session d’usurpation pour cet utilisateur ? À utiliser uniquement pour des cas d’assistance légitimes — les actions seront journalisées.",
+        successMessage: "Vous incarnez désormais l’utilisateur"
       },
       remove_user_manager: {
         label: "Retirer le responsable",

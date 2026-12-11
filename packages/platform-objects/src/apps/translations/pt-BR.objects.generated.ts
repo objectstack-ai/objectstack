@@ -326,11 +326,6 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
-      impersonate_user: {
-        label: "Personificar usuário",
-        confirmText: "Iniciar uma sessão de personificação para este usuário? Use apenas em casos legítimos de suporte — as ações serão registradas.",
-        successMessage: "Personificando o usuário agora"
-      },
       set_user_manager: {
         label: "Definir gestor",
         description: "Defina o gestor deste usuário. A cadeia hierárquica decide quem aprova as solicitações deste usuário e permite que os gestores vejam os registros de quem se reporta a eles.",
@@ -341,6 +336,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
             helpText: "O usuário a quem esta pessoa se reporta. O servidor recusa um gestor de fora da organização dela, uma autoatribuição e um vínculo que fecharia ou aprofundaria demais a cadeia hierárquica."
           }
         }
+      },
+      impersonate_user: {
+        label: "Personificar usuário",
+        confirmText: "Iniciar uma sessão de personificação para este usuário? Use apenas em casos legítimos de suporte — as ações serão registradas.",
+        successMessage: "Personificando o usuário agora"
       },
       remove_user_manager: {
         label: "Remover gestor",

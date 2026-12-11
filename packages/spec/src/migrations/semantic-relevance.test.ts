@@ -84,6 +84,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:cel-list-equality-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:compose-stacks-job-name-across-packages-refused': ['jobs'],
+  '19:dashboard-global-filter-default-placeholder-refused': ['dashboards'],
   '19:display-rule-option-label-refused': ['objects', 'objectExtensions'],
   '19:field-group-shadowed-six-highlights': ['objects', 'objectExtensions'],
   '19:field-inline-edit-boolean-retired': ['objects', 'objectExtensions'],
