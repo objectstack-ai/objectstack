@@ -7,7 +7,7 @@ fix(lint)!: refuse a record read in a `beforeFind` / `afterFind` hook condition
 
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
-Skills-docs: follow-up owed — skills/objectstack-data/references/data-hooks.md, content/docs/automation/hooks.mdx (their examples do not hit the refusal, but their prose teaches `condition` over `record` and `previous` with no event limit, and no doc says a read-event condition reads only the request, `record.ast` / `record.options`)
+Skills-docs: follow-up #41006 — skills/objectstack-data/references/data-hooks.md, content/docs/automation/hooks.mdx (their examples do not hit the refusal, but their prose teaches `condition` over `record` and `previous` with no event limit, and no doc says a read-event condition reads only the request, `record.ast` / `record.options`)
 
 **BREAKING** accept-set narrowing of `os validate`, `os build`, `os lint` and the publish door. A hook whose `events` include `beforeFind` or `afterFind` and whose `condition` reads `record.<field>` or `previous` is now an error finding (`expression-invalid`, at `hooks[N].condition`), on any target, `object: '*'` included; the publish door refuses the `hook` write with 422 `INVALID_METADATA`. The finding names the hook, the read event and each read. No switch restores the old behaviour.
 
