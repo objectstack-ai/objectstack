@@ -92,4 +92,10 @@ describe('the action and dataset lists name an object by its label', () => {
     expect(config.CreatePage).toBeUndefined();
     expect(config.anchors).toBeUndefined();
   });
+
+  it('objectstack#40579 — the sharing-rule type registers the cell on the spec’s `object` column beside its own sharedWith cell', () => {
+    const config = resolveResourceConfig('sharing_rule');
+    expect(config.listCells?.object?.render).toBe(resolveResourceConfig('dataset').listCells?.object?.render);
+    expect(config.listCells?.sharedWith?.render).toBeTypeOf('function');
+  });
 });
