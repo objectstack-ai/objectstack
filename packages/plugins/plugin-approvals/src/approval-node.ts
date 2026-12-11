@@ -165,7 +165,8 @@ export function registerApprovalNode(
   service: ApprovalService,
   logger?: MinimalLogger,
 ): void {
-  registerApprovalReviseNode(automation, logger);
+  // [#40803] The service closes a request whose run ends in the revise window.
+  registerApprovalReviseNode(automation, logger, service);
   automation.registerNodeExecutor({
     type: APPROVAL_NODE_TYPE,
     descriptor: defineActionDescriptor({
