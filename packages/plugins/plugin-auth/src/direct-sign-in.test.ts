@@ -31,6 +31,8 @@ import { createMemoryEngine } from './impersonation-bearer-rotation.test';
 import {
   DIRECT_SIGN_IN_ENV,
   DIRECT_SIGN_IN_NETWORK_REFUSED,
+  DIRECT_SIGN_IN_PROMPT_SAML_REFUSAL,
+  DIRECT_SIGN_IN_PROMPT_VALUE_REFUSAL,
   DIRECT_SIGN_IN_QUERY_PARAMS,
   DIRECT_SIGN_IN_RATE_LIMITED,
   DIRECT_SIGN_IN_UNAVAILABLE,
@@ -38,6 +40,7 @@ import {
   keptReturnPath,
   resolveDirectSignIn,
   runDirectSignIn,
+  VENDOR_SAML_ADDITIONAL_PARAMS_REFUSAL,
   type DirectSignInHost,
 } from './direct-sign-in';
 import type { DirectSignInOptions } from './direct-sign-in';
@@ -48,6 +51,10 @@ import 'better-auth';
 import 'better-auth/api';
 import 'better-auth/plugins';
 import 'better-auth/plugins/generic-oauth';
+import 'better-auth/plugins/organization';
+import '@better-auth/sso';
+// The egress guard the SSO discovery reaches is loaded at module top, never inside a clocked case.
+import '@objectstack/core/egress';
 
 const ORIGIN = 'http://localhost:3000';
 const SECRET = 'test-secret-at-least-32-chars-long!!';
@@ -700,5 +707,246 @@ describe('the post-logout return: the state an identity provider echoes on the d
     expect(res.status).toBe(400);
     expect((await res.json()).error.code).toBe('VALIDATION_ERROR');
     expect(dispatched).toHaveLength(0);
+  });
+});
+
+// ── prompt=login: the identity provider asks for the sign-in again ──────────
+
+describe('prompt=login: forwarded to the identity provider, and nothing else in the start changes', () => {
+  const headersOf = (headers: Headers) => Object.fromEntries([...headers.entries()].sort());
+
+  /** The same door request with and without `prompt=login`, over two fresh fake hosts. */
+  async function startBoth(chooseProvider: DirectSignInHost['chooseProvider']) {
+    const plain = fakeHost({ chooseProvider });
+    const prompted = fakeHost({ chooseProvider });
+    const init = { headers: { 'x-forwarded-for': '203.0.113.7' } };
+    const without = await runDirectSignIn(door('?callbackURL=%2F_console%2Fapps%2Fcrm', init), plain.host);
+    const withPrompt = await runDirectSignIn(door('?callbackURL=%2F_console%2Fapps%2Fcrm&prompt=login', init), prompted.host);
+    return { plain, prompted, without, withPrompt };
+  }
+
+  it('an oidcProviders entry: the OAuth start carries additionalParams.prompt=login, and every other part of it is the same', async () => {
+    const { plain, prompted, without, withPrompt } = await startBoth(async () => ({ kind: 'oauth', providerId: PLATFORM_IDP }));
+    expect(withPrompt.status).toBe(302);
+    expect(withPrompt.headers.get('location')).toBe(without.headers.get('location'));
+    expect(withPrompt.headers.getSetCookie()).toEqual(without.headers.getSetCookie());
+    expect(prompted.dispatched).toHaveLength(1);
+    const [sent] = prompted.dispatched;
+    const [base] = plain.dispatched;
+    expect(sent.url).toBe(`${ORIGIN}/api/v1/auth/sign-in/social`);
+    expect(sent.url).toBe(base.url);
+    expect(sent.body).toEqual({ ...base.body, additionalParams: { prompt: 'login' } });
+    expect(base.body).not.toHaveProperty('additionalParams');
+    expect(headersOf(sent.headers)).toEqual(headersOf(base.headers));
+  });
+
+  it('an SSO row: the SSO start carries additionalParams.prompt=login, and every other part of it is the same', async () => {
+    const { plain, prompted, withPrompt } = await startBoth(async () => ({ kind: 'sso', providerId: 'acme' }));
+    expect(withPrompt.status).toBe(302);
+    const [sent] = prompted.dispatched;
+    const [base] = plain.dispatched;
+    expect(sent.url).toBe(`${ORIGIN}/api/v1/auth/sign-in/sso`);
+    expect(sent.body).toEqual({ ...base.body, additionalParams: { prompt: 'login' } });
+    expect(headersOf(sent.headers)).toEqual(headersOf(base.headers));
+  });
+
+  it('accepts prompt=login beside the echoed state, and still forwards none of the state', async () => {
+    const { host, dispatched } = fakeHost();
+    const res = await runDirectSignIn(door('?callbackURL=%2Fx&state=rp-opaque-abc&prompt=login'), host);
+    expect(res.status).toBe(302);
+    expect(dispatched[0].body.additionalParams).toEqual({ prompt: 'login' });
+    expect(JSON.stringify(dispatched[0].body)).not.toContain('rp-opaque-abc');
+  });
+
+  it.each(['none', 'select_account', 'consent', 'login consent', 'LOGIN', 'Login', ' login', 'login ', ''])(
+    'refuses prompt=%j with 400 VALIDATION_ERROR, choosing and starting nothing',
+    async (value) => {
+      const chooseProvider = vi.fn(async () => ({ kind: 'oauth' as const, providerId: PLATFORM_IDP }));
+      const { host, dispatched } = fakeHost({ chooseProvider });
+      const res = await runDirectSignIn(door(`?callbackURL=%2Fx&prompt=${encodeURIComponent(value)}`), host);
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toEqual({ code: 'VALIDATION_ERROR', message: DIRECT_SIGN_IN_PROMPT_VALUE_REFUSAL });
+      expect(chooseProvider).not.toHaveBeenCalled();
+      expect(dispatched).toHaveLength(0);
+    },
+  );
+
+  it('refuses a repeated prompt, even prompt=login twice, with the shared sentence, starting nothing', async () => {
+    const { host, dispatched } = fakeHost();
+    const res = await runDirectSignIn(door('?prompt=login&prompt=login'), host);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toEqual({ code: 'VALIDATION_ERROR', message: repeatedQueryParamMessage('prompt', 2) });
+    expect(dispatched).toHaveLength(0);
+  });
+
+  it('still refuses an unknown name beside prompt=login, and the refusal lists prompt among the supported names', async () => {
+    const { host, dispatched } = fakeHost();
+    const res = await runDirectSignIn(door('?prompt=login&max_age=0'), host);
+    expect(res.status).toBe(400);
+    const { error } = await res.json();
+    expect(error).toEqual({
+      code: 'VALIDATION_ERROR',
+      message: unknownQueryParamRefusalMessage({ prompt: ['login'], max_age: ['0'] }, DIRECT_SIGN_IN_QUERY_PARAMS),
+    });
+    expect(error.message).toContain('Supported parameters: callbackURL, prompt, state.');
+    expect(dispatched).toHaveLength(0);
+  });
+
+  it('a SAML provider: the vendor refuses the forwarded prompt, and the door answers 400 saying why, not a landing', async () => {
+    const { host, dispatched } = fakeHost({
+      chooseProvider: async () => ({ kind: 'sso', providerId: 'acme-saml' }),
+      dispatch: async (request) => {
+        dispatched.push({ url: request.url, body: await request.json(), headers: request.headers });
+        return Response.json({ message: `${VENDOR_SAML_ADDITIONAL_PARAMS_REFUSAL}; the SAML AuthnRequest is signed.` }, { status: 400 });
+      },
+    });
+    const res = await runDirectSignIn(door('?callbackURL=%2Fx&prompt=login'), host);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toEqual({ code: 'VALIDATION_ERROR', message: DIRECT_SIGN_IN_PROMPT_SAML_REFUSAL });
+    expect(res.headers.get('location')).toBeNull();
+    expect(res.headers.getSetCookie()).toEqual([]);
+    expect(host.logger!.warn).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: any other refused start lands on the sign-in page as before, prompt or not', async () => {
+    const refusedWith = (message: string) => async () => Response.json({ message }, { status: 400 });
+    const cases: Array<[DirectSignInHost['chooseProvider'], string, string]> = [
+      // Another vendor 400 on an SSO start with the prompt.
+      [async () => ({ kind: 'sso', providerId: 'acme' }), 'Invalid OIDC configuration. Authorization URL not found.', '&prompt=login'],
+      // The SAML sentence on an SSO start WITHOUT the prompt: the door sent nothing to refuse.
+      [async () => ({ kind: 'sso', providerId: 'acme' }), VENDOR_SAML_ADDITIONAL_PARAMS_REFUSAL, ''],
+      // The SAML sentence on the OAuth start: only the SSO start reads the protocol.
+      [async () => ({ kind: 'oauth', providerId: PLATFORM_IDP }), VENDOR_SAML_ADDITIONAL_PARAMS_REFUSAL, '&prompt=login'],
+    ];
+    for (const [chooseProvider, message, prompt] of cases) {
+      const { host } = fakeHost({ chooseProvider, dispatch: refusedWith(message) });
+      const res = await runDirectSignIn(door(`?callbackURL=%2Fx${prompt}`), host);
+      expect(res.status, message).toBe(302);
+      expect(res.headers.get('location')).toBe(`${ORIGIN}/_console/login?error=${DIRECT_SIGN_IN_UNAVAILABLE}`);
+    }
+  });
+});
+
+describe('prompt=login through the real vendor starts', () => {
+  const SSO_SECRET = 'test-secret-at-least-32-chars-long-direct-prompt';
+  const SSO_IDP = 'https://idp.acme.example';
+  const SSO_AUTH = `${ORIGIN}/api/v1/auth`;
+  const realFetch = globalThis.fetch;
+  beforeEach(() => {
+    // No case reaches an identity provider over the network: the start only builds its URL.
+    globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
+      if (url.startsWith(SSO_IDP)) throw new Error(`unexpected IdP fetch: ${url}`);
+      return realFetch(input as any, init);
+    }) as typeof globalThis.fetch;
+  });
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  /** A real `AuthManager` with the real `sso()` plugin and one provider row, the door's named provider. */
+  async function ssoManager(protocol: 'oidc' | 'saml') {
+    const engine = createMemoryEngine();
+    (engine as any).resolveSecretField = async () => 'acme-client-secret';
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const manager = new AuthManager({
+      secret: SSO_SECRET,
+      baseUrl: ORIGIN,
+      dataEngine: engine,
+      trustedOrigins: [ORIGIN, SSO_IDP],
+      plugins: { sso: true },
+      directSignIn: { provider: 'acme' },
+      logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
+    } as unknown as ConstructorParameters<typeof AuthManager>[0]);
+    const auth: any = await manager.getAuthInstance();
+    warnSpy.mockRestore();
+    const ctx = await auth.$context;
+    await ctx.adapter.create({
+      model: 'ssoProvider',
+      data: {
+        providerId: 'acme',
+        issuer: SSO_IDP,
+        domain: 'acme.com',
+        ...(protocol === 'saml'
+          ? {
+              samlConfig: JSON.stringify({
+                issuer: SSO_IDP,
+                entryPoint: `${SSO_IDP}/sso`,
+                cert: 'MIIB',
+                callbackUrl: `${SSO_AUTH}/sso/saml2/sp/acs/acme`,
+                identifierFormat: 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
+                idpMetadata: { entityID: SSO_IDP },
+                spMetadata: { entityID: `${SSO_AUTH}/sso/saml2/sp/metadata?providerId=acme` },
+              }),
+            }
+          : {
+              oidcConfig: JSON.stringify({
+                issuer: SSO_IDP,
+                clientId: 'acme-client',
+                clientSecret: 'acme-client-secret',
+                authorizationEndpoint: `${SSO_IDP}/authorize`,
+                tokenEndpoint: `${SSO_IDP}/token`,
+                jwksEndpoint: `${SSO_IDP}/jwks`,
+                discoveryEndpoint: `${SSO_IDP}/.well-known/openid-configuration`,
+                pkce: true,
+                scopes: ['openid', 'email', 'profile'],
+              }),
+            }),
+      },
+    });
+    return manager;
+  }
+
+  const start = (manager: AuthManager, query: string) =>
+    manager.startDirectSignIn(new Request(`${SSO_AUTH}/sign-in/direct${query}`));
+
+  /** The authorization URL's query without the per-start values (state, PKCE challenge). */
+  const stableQuery = (location: string) => {
+    const params = new URL(location).searchParams;
+    for (const name of ['state', 'code_challenge']) params.delete(name);
+    return Object.fromEntries([...params.entries()].sort());
+  };
+
+  it('an oidcProviders entry (the platform identity provider\'s shape): the authorization URL asks prompt=login, and is otherwise the same', async () => {
+    const { app } = mount({ provider: PLATFORM_IDP });
+    const plain = await app.request(`${ORIGIN}/api/v1/auth/sign-in/direct?callbackURL=%2F_console%2F`);
+    const prompted = await app.request(`${ORIGIN}/api/v1/auth/sign-in/direct?callbackURL=%2F_console%2F&prompt=login`);
+    expect(prompted.status).toBe(302);
+    const location = prompted.headers.get('location')!;
+    expect(`${new URL(location).origin}${new URL(location).pathname}`).toBe(`${IDP}/${PLATFORM_IDP}/authorize`);
+    expect(new URL(location).searchParams.getAll('prompt')).toEqual(['login']);
+    expect(new URL(plain.headers.get('location')!).searchParams.has('prompt')).toBe(false);
+    expect(stableQuery(location)).toEqual({ ...stableQuery(plain.headers.get('location')!), prompt: 'login' });
+  });
+
+  it('an OpenID Connect SSO row: the authorization URL asks prompt=login, and is otherwise the same', async () => {
+    const manager = await ssoManager('oidc');
+    const plain = await start(manager, '?callbackURL=%2F_console%2F');
+    const prompted = await start(manager, '?callbackURL=%2F_console%2F&prompt=login');
+    expect(plain.status).toBe(302);
+    expect(prompted.status).toBe(302);
+    const location = prompted.headers.get('location')!;
+    expect(`${new URL(location).origin}${new URL(location).pathname}`).toBe(`${SSO_IDP}/authorize`);
+    expect(new URL(location).searchParams.getAll('prompt')).toEqual(['login']);
+    expect(new URL(plain.headers.get('location')!).searchParams.has('prompt')).toBe(false);
+    expect(stableQuery(location)).toEqual({ ...stableQuery(plain.headers.get('location')!), prompt: 'login' });
+  });
+
+  it('a SAML SSO row: prompt=login is refused 400 with the sentence that says why, and nothing is started', async () => {
+    const manager = await ssoManager('saml');
+    const prompted = await start(manager, '?callbackURL=%2F_console%2F&prompt=login');
+    expect(prompted.status).toBe(400);
+    expect((await prompted.json()).error).toEqual({ code: 'VALIDATION_ERROR', message: DIRECT_SIGN_IN_PROMPT_SAML_REFUSAL });
+    expect(prompted.headers.getSetCookie()).toEqual([]);
+  });
+
+  it('CONTROL: the same SAML row without prompt still starts the SAML sign-in', async () => {
+    const manager = await ssoManager('saml');
+    const plain = await start(manager, '?callbackURL=%2F_console%2F');
+    expect(plain.status).toBe(302);
+    const location = new URL(plain.headers.get('location')!);
+    expect(`${location.origin}${location.pathname}`).toBe(`${SSO_IDP}/sso`);
+    expect(location.searchParams.get('SAMLRequest')).toBeTruthy();
+    expect(location.searchParams.has('prompt')).toBe(false);
   });
 });

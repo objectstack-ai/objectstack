@@ -125,8 +125,53 @@ export const DIRECT_SIGN_IN_PATH = '/sign-in/direct';
  *   (OpenID Connect RP-Initiated Logout 1.0 §3). The door starts a fresh
  *   sign-in with the vendor's own state, so there is nothing to check it
  *   against, and it is never forwarded.
+ * - `prompt`: `login` only ({@link DIRECT_SIGN_IN_PROMPTS}), forwarded to the
+ *   identity provider so it asks for the sign-in again even while it holds a
+ *   session of its own (OpenID Connect Core 1.0 §3.1.2.1). Any other value is
+ *   refused, and so is `prompt` on a SAML provider
+ *   ({@link DIRECT_SIGN_IN_PROMPT_SAML_REFUSAL}). Without it the start is the
+ *   same as before.
  */
-export const DIRECT_SIGN_IN_QUERY_PARAMS: readonly string[] = ['callbackURL', 'state'];
+export const DIRECT_SIGN_IN_QUERY_PARAMS: readonly string[] = ['callbackURL', 'state', 'prompt'];
+
+/**
+ * The `prompt` values the door forwards: `login` alone. The rest of the
+ * OpenID Connect vocabulary is refused, not passed through: `none` would turn
+ * a sign-in navigation into a silent check, and `select_account` / `consent`
+ * need pages the identity provider may not have, so each is a decision of its
+ * own, never a side effect of an open set.
+ */
+export const DIRECT_SIGN_IN_PROMPTS = ['login'] as const;
+export type DirectSignInPrompt = (typeof DIRECT_SIGN_IN_PROMPTS)[number];
+
+/** The refusal of a `prompt` value outside {@link DIRECT_SIGN_IN_PROMPTS}. */
+export const DIRECT_SIGN_IN_PROMPT_VALUE_REFUSAL =
+  'The "prompt" query parameter accepts only the value login, which makes the identity provider ask for the sign-in '
+  + 'again even while it holds a session of its own. This endpoint will not silently drop a value it does not '
+  + 'understand. Send prompt=login, or no prompt.';
+
+/**
+ * The refusal of `prompt` when the provider the door starts is a SAML
+ * provider. A SAML sign-in request is signed by this deployment and carries
+ * no parameter from the caller, so there is nowhere to put the prompt, and
+ * starting without it would sign the same account straight back in, the very
+ * thing the caller asked to avoid. The door says so instead.
+ */
+export const DIRECT_SIGN_IN_PROMPT_SAML_REFUSAL =
+  'The "prompt" query parameter cannot be sent to this deployment\'s identity provider: it is a SAML provider, and a '
+  + 'SAML sign-in request carries no parameters from the caller. Start the sign-in without prompt.';
+
+/**
+ * The start of the sentence the vendor's SSO start (`POST /sign-in/sso`,
+ * `@better-auth/sso`) refuses `additionalParams` on a SAML provider with. The
+ * vendor alone reads the provider's protocol (it lives in the row's internal
+ * `saml_config` / `oidc_config`), so the door learns "SAML" from this refusal.
+ * The mounted pin in `direct-sign-in.test.ts` runs the real vendor, so a
+ * vendor that rewords it fails that test. Missed anyway, the start lands on
+ * the sign-in page as any refused start does, and the prompt still reaches
+ * no SAML provider: the vendor refused it.
+ */
+export const VENDOR_SAML_ADDITIONAL_PARAMS_REFUSAL = 'additionalParams is not supported for SAML providers';
 
 /**
  * The `error` code the door lands on the sign-in page with when it cannot
@@ -421,12 +466,44 @@ function queryOf(url: URL): Record<string, string[]> {
   return query;
 }
 
+function isDirectSignInPrompt(value: string): value is DirectSignInPrompt {
+  return (DIRECT_SIGN_IN_PROMPTS as readonly string[]).includes(value);
+}
+
+/** The door's `400 VALIDATION_ERROR` body, the envelope every refusal of a request it cannot start carries. */
+function validationRefusal(message: string): Response {
+  return new Response(JSON.stringify({ success: false, error: { code: 'VALIDATION_ERROR', message } }), {
+    status: 400,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+/**
+ * Whether the vendor's SSO start refused the forwarded `prompt` because the
+ * provider is a SAML provider ({@link VENDOR_SAML_ADDITIONAL_PARAMS_REFUSAL}).
+ * Read from a clone, so a start that is not this refusal is judged as before.
+ */
+async function isVendorSamlPromptRefusal(started: Response): Promise<boolean> {
+  if (started.status !== 400) return false;
+  try {
+    const body = (await started.clone().json()) as { message?: unknown } | null;
+    return typeof body?.message === 'string' && body.message.startsWith(VENDOR_SAML_ADDITIONAL_PARAMS_REFUSAL);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Answer one `GET {basePath}/sign-in/direct` request.
  *
- * - An unknown query parameter, or `callbackURL` or `state` sent more than
- *   once ⇒ `400 VALIDATION_ERROR` (the door's closed set,
+ * - An unknown query parameter, or `callbackURL`, `state` or `prompt` sent
+ *   more than once ⇒ `400 VALIDATION_ERROR` (the door's closed set,
  *   {@link DIRECT_SIGN_IN_QUERY_PARAMS}); a single `state` changes nothing.
+ * - `prompt` with a value other than `login` ⇒ `400 VALIDATION_ERROR`,
+ *   starting nothing. `prompt=login` is handed to the vendor's start as
+ *   `additionalParams.prompt`, and nothing else in the start changes; on a
+ *   SAML provider, which the vendor refuses it for, ⇒ `400 VALIDATION_ERROR`
+ *   ({@link DIRECT_SIGN_IN_PROMPT_SAML_REFUSAL}).
  * - Otherwise `302` to the identity provider with the vendor's state cookie,
  *   returning to the kept path ({@link keptReturnPath}) or the Console root;
  *   every failure of the sign-in lands on the Console's `/login` with `error`.
@@ -457,12 +534,12 @@ export async function runDirectSignIn(request: Request, host: DirectSignInHost):
     .find(([, count]) => count > 1);
   const message = unknownQueryParamRefusalMessage(query, DIRECT_SIGN_IN_QUERY_PARAMS)
     ?? (repeated !== undefined ? repeatedQueryParamMessage(...repeated) : undefined);
-  if (message !== undefined) {
-    return new Response(JSON.stringify({ success: false, error: { code: 'VALIDATION_ERROR', message } }), {
-      status: 400,
-      headers: { 'content-type': 'application/json' },
-    });
+  if (message !== undefined) return validationRefusal(message);
+  const promptValue = query.prompt?.[0];
+  if (promptValue !== undefined && !isDirectSignInPrompt(promptValue)) {
+    return validationRefusal(DIRECT_SIGN_IN_PROMPT_VALUE_REFUSAL);
   }
+  const prompt: DirectSignInPrompt | undefined = promptValue;
 
   const requested = url.searchParams.get('callbackURL');
   const kept = keptReturnPath(requested);
@@ -497,9 +574,11 @@ export async function runDirectSignIn(request: Request, host: DirectSignInHost):
   if (new URL(callbackURL).origin !== new URL(origin).origin) return unavailable('start_refused');
   const errorCallbackURL = signInPageUrl(host, redirectTo);
 
+  // `prompt` is the one thing a caller adds to the start; nothing else moves.
+  const forwarded = prompt !== undefined ? { additionalParams: { prompt } } : {};
   const body = chosen.kind === 'oauth'
-    ? { provider: chosen.providerId, callbackURL, errorCallbackURL, disableRedirect: true }
-    : { providerId: chosen.providerId, callbackURL, errorCallbackURL };
+    ? { provider: chosen.providerId, callbackURL, errorCallbackURL, disableRedirect: true, ...forwarded }
+    : { providerId: chosen.providerId, callbackURL, errorCallbackURL, ...forwarded };
   let started: Response;
   try {
     started = await host.dispatch(
@@ -515,6 +594,9 @@ export async function runDirectSignIn(request: Request, host: DirectSignInHost):
   // The vendor's sign-in limiter counts each start against the caller's
   // address; a refusal there is load, not configuration, and is said so.
   if (started.status === 429) return unavailable('rate_limited', chosen.providerId);
+  if (prompt !== undefined && chosen.kind === 'sso' && await isVendorSamlPromptRefusal(started)) {
+    return validationRefusal(DIRECT_SIGN_IN_PROMPT_SAML_REFUSAL);
+  }
   const location = started.status === 200 ? await authorizationUrlOf(started) : undefined;
   if (!location) return unavailable('start_refused', chosen.providerId);
   return redirect(location, started.headers.getSetCookie?.() ?? []);

@@ -63,6 +63,18 @@ export interface InstallPreview {
   /** Permission-set names the install will suggest granting to Everyone. */
   suggestedGrants: string[];
   /**
+   * Each suggested set's declared `label`, by name (objectstack#39802): what
+   * the confirm names instead of the machine name. A set without a label is
+   * absent, and the confirm falls back to its name.
+   */
+  suggestedGrantLabels: Record<string, string>;
+  /**
+   * The counted datasets, one entry each (objectstack#39802), so the confirm
+   * can count the samples for the language the install will pick once the
+   * runtime has said which one ({@link sampleRecordsForLocale}).
+   */
+  sampleDatasets: SampleDatasetCount[];
+  /**
    * The existing objects the package extends, platform (`sys_*`) targets
    * first; `[]` = none. A target the package itself defines is not listed.
    */
@@ -78,7 +90,51 @@ export interface InstallPreview {
   appDefaultLocale?: string;
 }
 
+/** One counted seed dataset, as {@link sampleRecordsForLocale} reads it. */
+export interface SampleDatasetCount {
+  object: string;
+  records: number;
+  /** The dataset's `locale` scope; absent = it loads whatever the locale. */
+  locale?: string[];
+  /** `Seed.fallback`: it loads for its object when no dataset of that object lists the locale. */
+  fallback: boolean;
+  /** Scoped to some environments, so it may not load here. */
+  envScoped: boolean;
+}
+
 const ALL_ENVS = ['prod', 'dev', 'test'];
+
+const tagOf = (tag: string): string => tag.trim().toLowerCase();
+
+/**
+ * How many sample records load when the install picks `locale`
+ * (objectstack#39802), by the seed loader's own rule
+ * (`@objectstack/metadata-protocol` seed-loader): a dataset with no `locale`
+ * always loads; a locale-scoped one loads when it lists the locale
+ * (compared case-insensitively, `zh` still not matching `zh-CN`); a dataset
+ * marked `fallback` loads for its object when no dataset of that object lists
+ * the locale. `locale: null` is the loader's unrestricted load: every dataset.
+ *
+ * `atMost` is true when a counted dataset is scoped to environments, so the
+ * count is an upper bound, as `sampleRecordsAtMost` says for the whole set.
+ */
+export function sampleRecordsForLocale(
+  datasets: readonly SampleDatasetCount[],
+  locale: string | null,
+): { count: number; atMost: boolean } {
+  const wanted = locale === null ? null : tagOf(locale);
+  const lists = (d: SampleDatasetCount) => !!wanted && !!d.locale && d.locale.some((tag) => tagOf(tag) === wanted);
+  const matched = new Set(datasets.filter(lists).map((d) => d.object));
+  let count = 0;
+  let atMost = false;
+  for (const d of datasets) {
+    const loads = wanted === null || !d.locale || lists(d) || (d.fallback && !matched.has(d.object));
+    if (!loads || d.records === 0) continue;
+    count += d.records;
+    if (d.envScoped) atMost = true;
+  }
+  return { count, atMost };
+}
 
 function isRecord(value: unknown): value is Record<string, any> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -212,13 +268,17 @@ export function installPreviewOf(served: unknown): InstallPreview | null {
   const definedObjects: string[] = [];
   let permissionSets = 0;
   const suggestedGrants: string[] = [];
+  const suggestedGrantLabels: Record<string, string> = {};
   for (const body of bodies) {
     objects += objectCount(body.objects);
     for (const name of objectNames(body.objects)) if (!definedObjects.includes(name)) definedObjects.push(name);
     const sets = permissionSetsOf(body.permissions);
     permissionSets += sets.length;
     for (const set of sets) {
-      if (set.isDefault === true && !suggestedGrants.includes(set.name)) suggestedGrants.push(set.name);
+      if (set.isDefault === true && !suggestedGrants.includes(set.name)) {
+        suggestedGrants.push(set.name);
+        if (typeof set.label === 'string' && set.label.trim() !== '') suggestedGrantLabels[set.name] = set.label.trim();
+      }
     }
   }
 
@@ -227,8 +287,17 @@ export function installPreviewOf(served: unknown): InstallPreview | null {
   const sampleRecordsByLanguage = datasets.some((d) => d.records.length > 0 && localeScoped(d));
   const sampleRecordsAtMost = !sampleRecordsByLanguage && datasets.some((d) => d.records.length > 0 && envScoped(d));
 
+  const sampleDatasets: SampleDatasetCount[] = datasets.map((d) => ({
+    object: String(d.object),
+    records: d.records.length,
+    ...(localeScoped(d) ? { locale: (d.locale as unknown[]).filter((tag): tag is string => typeof tag === 'string') } : {}),
+    fallback: d.fallback === true,
+    envScoped: envScoped(d),
+  }));
+
   return {
     objects, permissionSets, sampleRecords, sampleRecordsAtMost, sampleRecordsByLanguage, suggestedGrants,
+    suggestedGrantLabels, sampleDatasets,
     objectExtensions: objectExtensionsIn(bodies, definedObjects),
     definedObjects,
     appDefaultLocale: declaredDefaultLocale(served),

@@ -863,8 +863,16 @@ no session itself.
 **Return address.** Only a same-origin path is kept. An absolute URL,
 `//host`, a backslash, a control character (a tab or a newline included), or
 any of these behind percent-encoding is dropped, and the sign-in returns to
-the Console home page. The query takes `callbackURL` only, once. Anything else
-is refused **400 `VALIDATION_ERROR`**. When the sign-in lands back on the
+the Console home page. The query takes three names, each at most once:
+`callbackURL`; `state`, accepted and never read or forwarded (an identity
+provider echoes it when the door is its post-logout redirect); and `prompt`,
+with the single value `login`. `prompt=login` is handed to the provider's
+start, so the identity provider asks for the sign-in again even while it holds
+a session of its own. It works for an OpenID Connect provider only: on a SAML
+provider the request is refused **400 `VALIDATION_ERROR`** and nothing starts.
+Any other name, any of the three sent twice, or another `prompt` value
+(`none`, `select_account`, `consent`, empty) is refused
+**400 `VALIDATION_ERROR`**. When the sign-in lands back on the
 sign-in page instead (the provider's error, or a start the door could not
 make), the page's own `?redirect=` comes with it, under the same same-origin
 rule.

@@ -205,6 +205,24 @@ describe('ForgotPasswordForm — success screen on a deployment that sends no ma
     expect(screen.getByText('NO-MAIL BODY')).toBeTruthy();
   });
 
+  // #40303 comment 2-2 — before submit the page already says what the success
+  // face says; it never promises a link that cannot be sent.
+  it('before submit, says no link can be emailed instead of promising one when emailDelivery is false', async () => {
+    const getConfig = noMail();
+    renderWithConfig(getConfig);
+    expect(await screen.findByText(/doesn't send email/)).toBeTruthy();
+    expect(screen.queryByText(/we'll send you a link/i)).toBeNull();
+    expect(screen.getByLabelText('Email')).toBeTruthy();
+  });
+
+  it('CONTROL: before submit, keeps the "we\'ll send you a link" text when emailDelivery is true', async () => {
+    const getConfig = vi.fn().mockResolvedValue({ features: { emailDelivery: true } } as AuthPublicConfig);
+    renderWithConfig(getConfig);
+    await waitFor(() => expect(getConfig).toHaveBeenCalled());
+    expect(await screen.findByText(/we'll send you a link/i)).toBeTruthy();
+    expect(screen.queryByText(/doesn't send email/)).toBeNull();
+  });
+
   it.each([
     ['emailDelivery is true', () => vi.fn().mockResolvedValue({ features: { emailDelivery: true } } as AuthPublicConfig)],
     ['the server sends no emailDelivery key (older server)', () => vi.fn().mockResolvedValue({ features: {} } as AuthPublicConfig)],

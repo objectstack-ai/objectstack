@@ -88,6 +88,13 @@ export interface ApprovalAutomationSurface {
    * Absent, every step opens as it did before.
    */
   getRun?: ApprovalResumeSurface['getRun'];
+  /**
+   * [#39121] Whether a run still holds a pause (`AutomationEngine.hasSuspendedRun`),
+   * read for a run above this step's own whose log reads ended: a parked
+   * run is one a decision can still resume, so the step opens
+   * ({@link treeEndedAt}). Absent, such a run is judged by its log alone.
+   */
+  hasSuspendedRun?: ApprovalResumeSurface['hasSuspendedRun'];
 }
 
 interface MinimalLogger {
@@ -224,12 +231,20 @@ export function registerApprovalNode(
       // record's outcome is then the fan-out judge's (abandoned, never
       // approved). Answered as this node answers its other refusals, a failed
       // step; the run's own status and error stay as the run ended.
-      const endedAs = await runEndedAs(automation, String(runId));
-      if (endedAs) {
+      //
+      // [#39121] The same holds a level up: a step in a child run (a
+      // `subflow` body or a `map` item) whose parent or root run has already
+      // ended runs for a tree that can never resume.
+      const rootRunId = automation.rootRunOf?.(context)?.runId ?? null;
+      const ended = await treeEndedAt(automation, String(runId), [parentRunOf(context), rootRunId]);
+      if (ended) {
+        const endedAs = ended.status;
         logger?.info?.('[approvals] approval node opened no request: its run had already ended', {
-          node: node.id, run: String(runId), status: endedAs,
+          node: node.id, run: String(runId), status: endedAs, ...(ended.runId !== String(runId) ? { endedRun: ended.runId } : {}),
         });
-        const refusal = `Approval node '${node.id}': its run '${String(runId)}' had already ended ${endedAs}, so no approval request was opened.`;
+        const refusal = ended.runId === String(runId)
+          ? `Approval node '${node.id}': its run '${String(runId)}' had already ended ${endedAs}, so no approval request was opened.`
+          : `Approval node '${node.id}': the run '${ended.runId}' that its run '${String(runId)}' belongs to had already ended ${endedAs}, so no approval request was opened.`;
         // [#38985, seat ruling 7338562363] The record ends where the dead-run
         // sweep would put it, on every object: no request is left for that
         // sweep to find, and on an object the fan-out judge does not judge the
@@ -242,15 +257,16 @@ export function registerApprovalNode(
         // neither still leaves the step's error.
         try {
           await service.abandonAtRefusedStep({
-            runId: String(runId), nodeId: node.id, object, recordId: String(recordId), runStatus: endedAs,
+            // The run that ended: this step's own, or the parent or root above it.
+            runId: ended.runId, nodeId: node.id, object, recordId: String(recordId), runStatus: endedAs,
             // The approval is the run's whole tree: its root's request, a parent's or a sibling child's.
-            rootRunId: automation.rootRunOf?.(context)?.runId ?? null,
+            rootRunId,
           });
         } catch (err: any) {
           (logger?.warn ?? logger?.info)?.call(
             logger,
             `[approvals] the approval of ${object}/${String(recordId)} was not put back after step '${node.id}' refused `
-              + `to open on its ended run '${String(runId)}': the record keeps the status its last decision wrote and `
+              + `to open because run '${ended.runId}' had ended: the record keeps the status its last decision wrote and `
               + 'looks decided, and no sweep revisits it. Recall or resubmit the approval on the record.',
             { node: node.id, run: String(runId), error: err?.message ?? String(err) },
           );
@@ -405,6 +421,18 @@ export function registerApprovalNode(
  * step is the first node after the fan-out and the failure landed first).
  */
 async function runEndedAs(automation: ApprovalAutomationSurface, runId: string): Promise<string | null> {
+  const end = await runEnd(automation, runId);
+  return end?.wentOn ? end.status : null;
+}
+
+/**
+ * The terminal status `runId`'s log entry reads, and whether the run logged a
+ * step after that end ({@link runEndedAs}'s two facts); `null` where the
+ * status is not terminal or cannot be told, or the end cannot be read.
+ */
+async function runEnd(
+  automation: ApprovalAutomationSurface, runId: string,
+): Promise<{ status: string; wentOn: boolean } | null> {
   if (typeof automation.getRun !== 'function') return null;
   let run: Awaited<ReturnType<NonNullable<ApprovalAutomationSurface['getRun']>>>;
   try {
@@ -421,7 +449,58 @@ async function runEndedAs(automation: ApprovalAutomationSurface, runId: string):
   // `completedAt` is on every step the engine logs; the surface this reads
   // through declares the step fields its other readers use.
   const wentOn = (run?.steps ?? []).some((step) => instantOf((step as { completedAt?: unknown } | null)?.completedAt) > ended);
-  return wentOn ? status : null;
+  return { status, wentOn };
+}
+
+/**
+ * [#39121] The run of this step's tree that has already ended, and how, or
+ * `null`: the step's own run ({@link runEndedAs}), else a run above it,
+ * `above` (its parent and its root, in that order; empty or repeated ids are
+ * skipped).
+ *
+ * A run above this one is ended when its log reads a terminal status and
+ * either it logged a step after that end, or it holds no pause. A step of a
+ * child run is reached while its parent's `subflow` or `map` step is still
+ * in flight, so a parent that a failing sibling branch ended has logged
+ * nothing past its end yet; what tells it from a live parent is that nothing
+ * can resume it. A parent whose log reads an end it has been put back from
+ * (a restored strand that parked again on this child, read on another
+ * replica or after a restart, where its old terminal row answers) still holds
+ * that pause, and the step opens. So does it wherever the pause cannot be
+ * asked: an engine with no `hasSuspendedRun`, or a read that throws. A run the
+ * engine is advancing reads `running`, and one still on its first execution
+ * has no entry: both open, as before.
+ */
+async function treeEndedAt(
+  automation: ApprovalAutomationSurface, runId: string, above: ReadonlyArray<string | null>,
+): Promise<{ runId: string; status: string } | null> {
+  const own = await runEndedAs(automation, runId);
+  if (own) return { runId, status: own };
+  const seen = new Set<string>([runId]);
+  for (const id of above) {
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const end = await runEnd(automation, id);
+    if (!end) continue;
+    if (end.wentOn || await holdsNoPause(automation, id)) return { runId: id, status: end.status };
+  }
+  return null;
+}
+
+/** [#39121] Whether `runId` holds no pause; `false` where that cannot be asked or the read throws. */
+async function holdsNoPause(automation: ApprovalAutomationSurface, runId: string): Promise<boolean> {
+  if (typeof automation.hasSuspendedRun !== 'function') return false;
+  try {
+    return (await automation.hasSuspendedRun(runId)) === false;
+  } catch {
+    return false;
+  }
+}
+
+/** [#39121] The parent run `context` names (`$parentRunId`, as {@link hasParentRun} reads it), or `null`. */
+function parentRunOf(context: unknown): string | null {
+  const parent = (context as { $parentRunId?: unknown } | undefined)?.$parentRunId;
+  return typeof parent === 'string' && parent !== '' ? parent : null;
 }
 
 /** An ISO 8601 instant as epoch milliseconds; `NaN` where it is not one. */
