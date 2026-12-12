@@ -1129,8 +1129,11 @@ export class ObjectQL implements IObjectQLEngine {
    * runs for it (`executeAction`'s unqualified answer: a disabled package's
    * handler held there while an enabled owner remains is reported as that
    * owner's), so a reader gating such a call judges the handler it runs too.
+   * A key where a call that names no package is refused naming its owners
+   * (the rule `executeAction` applies) is listed with `refused: true`: that
+   * call runs nothing there. Dispatch and this listing read one answer.
    */
-  listRegisteredActions(options?: ExecuteActionOptions): Array<{ objectName: string; actionName: string; package?: string; coordinate?: string }> {
+  listRegisteredActions(options?: ExecuteActionOptions): Array<{ objectName: string; actionName: string; package?: string; coordinate?: string; refused?: true }> {
     // [#29986 codemod] The body moved to `engine-actions.ts` (see `ActionsHost`).
     return ActionsFacet.listRegisteredActions.call(actionsHost.of(this), options);
   }
