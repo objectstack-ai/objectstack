@@ -154,8 +154,11 @@ SKILL.md download (`GET /api/v1/mcp/skill`), and API-key minting.
     An account's own ban with an expiry does not outlast its owner's
     suspension: when the owner is disabled or leaves the account's
     organization, the expiry is removed, and a ban that has already expired
-    counts as none. An account stored with such a ban from an earlier release
-    is re-judged once, at the first boot of this one. A person
+    counts as none. An account stored with such a ban by an earlier release
+    is re-judged at the first boot of 19.1.0, the release that adds this
+    rule, and the deployment ledger (`sys_migration`) records the pass so it
+    runs once; on a kernel without that ledger it runs at every boot until it
+    can be recorded, which changes nothing it already judged. A person
     who is still accountable for an account is not deleted: the delete is
     refused until a new owner is named. The OAuth applications and SCIM
     credentials the owner registered are ended too (see
