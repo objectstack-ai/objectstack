@@ -177,6 +177,9 @@ const UNEXERCISED_BY_THIS_BOOT: Record<string, string> = {
   // `rawApp.post()` on the Hono app — never through the port.
   'POST /api/v1/webhooks/redeliver':
     'self-hosted, plugin-webhooks mounts the redeliver door with rawApp.post() directly on Hono, so it never passes through the IHttpServer port; the dispatcher domain this row ledgers serves only a kernel with no raw app. Both doors are driven, on the real plugin, by packages/qa/http-conformance/src/hono-webhooks-redeliver.conformance.test.ts',
+  // [#40711] The test-send door beside redeliver: same two doors, same plugin.
+  'POST /api/v1/webhooks/test':
+    'self-hosted, plugin-webhooks mounts the test-send door with rawApp.post() directly on Hono, so it never passes through the IHttpServer port; the dispatcher domain this row ledgers serves only a kernel with no raw app. Both doors are driven, on the real plugin, by packages/qa/http-conformance/src/hono-webhooks-test.conformance.test.ts',
   // [#36469] Two doors, one path, for the three comment doors and (#39134)
   // the comment threads read. These rows ledger the DISPATCHER's `/comments`
   // domain, the door for a kernel with NO `http.server`. Self-hosted,

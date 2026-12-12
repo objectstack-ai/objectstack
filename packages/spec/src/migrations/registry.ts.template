@@ -3601,15 +3601,19 @@ const STEP18_RATIONALE: readonly RationaleFragment[] = [
 ];
 
 /**
- * Protocol 18 step — accumulating, uncut.
+ * Protocol 18 step.
  *
- * v17.0.0 was cut before these narrowings landed, so their migration
- * prescriptions belong to the NEXT major: `composeMigrationChain` filters
- * `m <= toMajor` (default `PROTOCOL_MAJOR`), so this step is inert for every
- * default caller until the protocol major reaches 18. The enforcement itself
- * ships earlier on the 17.x line (launch-window convention: accept-set
- * narrowings ride minor releases); this step is where `migrate meta` users
- * are told, at the major boundary where they look.
+ * Its entries were filed by two rules, one per release line. On the 17.x line
+ * a retirement landing after v17.0.0 was cut was filed FORWARD, here, so it
+ * reached `migrate meta` users at the major boundary where they look (the
+ * enforcement itself shipped on 17.x, launch-window convention). From v18.0.0
+ * on, an entry is filed under the package's own major, the rule
+ * `scripts/build-schemas.ts` (`CURRENT_MAJOR`) prescribes: an entry landing on
+ * the 18.x line is in this step, and one landing on the 19 line is in step 19.
+ * A major-keyed step cannot say which minor an entry first shipped in, so
+ * neither rule alone tells an app on an early 18 what it still owes; that is
+ * {@link SEMANTIC_FIRST_SHIPPED}'s job, read when the chain is given a
+ * from-version that names a minor.
  *
  * Mechanical: the malformed field `scale`/`precision` delete (#8321) — a
  * non-integer or negative digit count declared nothing #7501's enforcement
@@ -3742,7 +3746,13 @@ const step19: MigrationStep = {
     + 'deleted. What the move cannot decide is left in place and listed per site. A translation bundle\'s '
     + 'form tails follow: `objects.OBJECT._views.KEY.title` and `.submitBehavior` move to '
     + '`forms[\'OBJECT.KEY\']`. Stored rows move through `os migrate protocol --to 19 --apply`, which '
-    + 'switches only when nothing is left.',
+    + 'switches only when nothing is left. '
+    + 'A form\'s `sharing.password` and `sharing.allowedDomains` leave the shape (ADR-0049 '
+    + 'enforce-or-remove): a public form is served to anonymous callers, so its access is its address, '
+    + '`enabled`, `allowAnonymous` and `expiresAt`, and a form closes at its `expiresAt`. The D2 conversion '
+    + '`form-sharing-password-domains-removed` deletes both keys and keeps the rest of the sharing block; '
+    + 'a record that should sit behind a password is shared through a share link. Its D3 record is the '
+    + 'semantic entry `ui-form-sharing-password-domains-retired`.',
   // Derived, not listed, as step 18's are: every major-19 conversion graduates
   // into this step in the order `CONVERSIONS_BY_MAJOR[19]` applies them. Add a
   // conversion there, never here.
@@ -3767,6 +3777,37 @@ export const MIGRATIONS_BY_MAJOR: Readonly<Record<number, MigrationStep>> = {
 export const MIGRATION_MAJORS: readonly number[] = Object.keys(MIGRATIONS_BY_MAJOR)
   .map(Number)
   .sort((a, b) => a - b);
+
+/**
+ * The stable `@objectstack/spec` release each semantic entry FIRST shipped in,
+ * by entry id — read off the published tarballs, never authored.
+ *
+ * `scripts/build-first-shipped-census.ts` reads every stable release from the
+ * support floor's `N.0.0` up (tarball integrity checked, each release's tag
+ * cross-checked where it carries per-entry files) into the committed census
+ * `./first-shipped.census.json`, and `gen:migration-registry` derives this map
+ * from it into the region below. The value is the release that STARTS the
+ * id's current run: the first of the unbroken stretch of releases, up to the
+ * newest censused one, whose `MIGRATIONS_BY_MAJOR` all carried the id. An id
+ * that left a release and came back maps to the release that re-added it,
+ * since an app on a release in the gap still owes it. An id the floor release
+ * already carried, and never left, maps to the floor release, which is at or
+ * before every from-version the chain accepts.
+ *
+ * Read by the minor-aware chain (`composeMigrationChain` given a
+ * `MigrationFromVersion`): of the from-major's step, only the entries first
+ * shipped after the from-version are replayed. An id absent from this map is
+ * one the newest censused release does not carry — unreleased, shipped after
+ * the census was last refreshed, or removed and not yet back — and is replayed
+ * for every minor, so a stale census shows more, never less. Refresh the
+ * census after every stable publish.
+ */
+export const SEMANTIC_FIRST_SHIPPED: Readonly<Record<string, string>> = {
+  // Generated from `./first-shipped.census.json` by `gen:migration-registry`
+  // — never edited between the markers.
+  // <os-generated first-shipped>
+  // </os-generated first-shipped>
+};
 
 /**
  * Every authorable key TOMBSTONED at each protocol major, named EXACTLY.

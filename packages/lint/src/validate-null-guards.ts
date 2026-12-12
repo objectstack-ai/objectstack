@@ -95,6 +95,18 @@
  * | sharing-rule `condition`       | n/a     | compiled to a SQL filter; `NULL > x` is three-valued, never faults | excluded |
  * | field `expression` (`Field.formula`) | n/a | product judgement, not a wiring gap — see below              | excluded |
  *
+ * Which columns a covered site judges is a second question, answered per site
+ * in `validate-expressions.ts`. Every covered row above judges the injected
+ * system columns a write can hold `null` in (`owner_id`, `created_by`,
+ * `updated_by`, `owning_business_unit_id`, `queue`, `organization_id`) besides
+ * the declared fields: the flow and hook rows since #33435, the validation-rule
+ * and `requiredWhen` rows since #34196, which measured `organization_id` null
+ * when the rules run on every create (the driver fills it afterwards) and
+ * `owner_id` / `created_by` null on a system write. The five `_sync_`
+ * provenance columns of a `managedBy: 'synced'` object are judged at the flow
+ * and hook rows only: the validation-rule and `requiredWhen` rows leave them
+ * out, unmeasured there (`RULE_SITE_UNMEASURED_COLUMNS`).
+ *
  * The three exclusions that are *not* self-evident, and the one covered row
  * whose wiring is not either, spelled out because a surface excluded without
  * a reason is indistinguishable from one nobody looked at — the failure mode

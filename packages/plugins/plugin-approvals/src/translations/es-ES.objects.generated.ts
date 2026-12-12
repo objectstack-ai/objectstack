@@ -367,7 +367,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_delegation: {
     label: "Approval Delegation",
     pluralLabel: "Approval Delegations",
-    description: "While someone is away, approvals assigned to them personally go to their delegate.",
+    description: "Mientras alguien está ausente, las aprobaciones asignadas personalmente a esa persona van a su delegado. Cada persona configura las suyas en Cuenta → Bandeja de entrada → Fuera de la oficina.",
     fields: {
       id: {
         label: "Delegation ID"
@@ -413,6 +413,13 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         emptyState: {
           title: "No delegations",
           message: "Declare an out-of-office delegation so approvals route to a backup while you are away."
+        }
+      },
+      mine: {
+        label: "Mis delegaciones",
+        emptyState: {
+          title: "No hay delegaciones",
+          message: "Declara una delegación por ausencia para que las aprobaciones vayan a un suplente mientras estás fuera."
         }
       }
     },

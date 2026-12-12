@@ -15,7 +15,9 @@
  *     `/forms/web-to-lead` (claim amendment 6), because the showcase's
  *     `showcase_inquiry.contact` holds `/forms/contact-us` and two form items
  *     may not share one public address. So the answer's `slug` and its
- *     `form.sharing.publicLink` name the new address.
+ *     `form.sharing.publicLink` name the new address;
+ *   - the served form body is allow-listed (`public-form-sharing.ts`), so the
+ *     answer carries no `form.sharing` at all.
  * Every other byte is equal.
  *
  * It reads the example's own sources, so it runs in the `repo` project
@@ -77,14 +79,15 @@ describe('[ADR-0159 D5] examples/app-crm: the public form answers byte-equal on 
     const resolve = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === '/api/v1/forms/:slug')!;
     const res = makeRes();
     await resolve.handler({ params: { slug: 'web-to-lead' }, query: {}, headers: {} } as any, res);
-    // Byte-equal but for `form.data` (ADR-0159 D2) and the address (card ④):
+    // Byte-equal but for `form.data` (ADR-0159 D2), the address (card ④) and
+    // the withheld `form.sharing` (the allow-listed body):
     // the answer as the wire serializes it, key order included.
     const expected = structuredClone(BEFORE['crm-resolve']);
     expect(expected.body.form.data).toEqual({ provider: 'object', object: 'crm_lead' });
     delete expected.body.form.data;
     expect([expected.body.slug, expected.body.form.sharing.publicLink]).toEqual(['contact-us', '/forms/contact-us']);
     expected.body.slug = 'web-to-lead';
-    expected.body.form.sharing.publicLink = '/forms/web-to-lead';
+    delete expected.body.form.sharing;
     expect(expected.body.object).toBe('crm_lead');
     expect(JSON.stringify({ status: res._status ?? 200, body: res._json })).toBe(JSON.stringify(expected));
     // Authored, not projected: the read-envelope mark of a projected item is absent.

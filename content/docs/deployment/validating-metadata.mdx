@@ -290,6 +290,32 @@ to measure from. The analytics service refuses the same column with
 `400 DATASET_INVALID` when a query is built. A name the object does not declare
 is reported as `dataset-field-unknown` instead.
 
+A total over a value whose **currency or unit is per record** must group by the
+field that holds it. A `sum`, `avg`, `min` or `max` over an amount declared
+`currencyConfig: { currencyMode: 'record', currencyField }`, or over a quantity
+declared `unitConfig: { unitMode: 'record', unitField }`, is refused
+(`measure-record-mode-ungrouped-refused`) at `datasets[N].measures[M].field`
+when the dataset declares no dimension over that code or unit field, because
+every query of it would add 100 USD to 100 EUR. Add the dimension and select it
+with the measure, or, for one total in the home currency, point the measure at
+the amount's home field (`currencyConfig.homeAmount.field`); an amount whose
+currency follows its parent takes the home field only. A measure along an `include`
+path is judged on the object the path reaches, so a sum of `order.amount` needs a
+dimension over `order.currency_code`. A `derived` `sum` or
+`difference` combining such a quantity with a measure in another unit is
+refused under `measure-derived-unit-mixed-refused`. The analytics service
+refuses the same dataset with `400 DATASET_INVALID`, the whole dataset at once.
+So an object save that turns a field some stored dataset totals ungrouped into a
+`record`-mode amount or quantity is refused as well, naming that dataset: add the
+dimension to the dataset first. A dataset that was already ungrouped before the
+save is not that save's to answer for. The object's own doors refuse it: an active
+save, the object's per-item publish, and the draft verdict of an object outside a
+package. A package's "Publish all" does not, nor does the draft verdict of an object
+draft bound to a package, because both judge the edit against the package's drafts
+with the edited object among them; through that door the dataset stops compiling
+once the edit is published. Publish such an object edit on its own, or run
+`os validate` first.
+
 ### 7. Navigation exposing objects nobody can read
 
 Navigation and permissions are separate metadata, each valid on its own — so an
@@ -498,10 +524,11 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | List-view navigation modes (ADR-0053) | ✓ | ✓ | ✓ | — |
 | Zod-valid but functionally inert declarations — a `summary` with no operations (ADR-0078), a managed object advertising an API method its affordances refuse (#7521) | ✓ | ✓ | ✓ | ✓ᵒ |
 | Retired object title template — an object that declares `titleFormat`, retired by ADR-0079 for `nameField` (`title-format-retired`, #29007) | ✓ | ✓ | ✓ | ✓ᵒ |
-| Roll-up aggregands — a `summaryOperations` `min` / `max` whose answer is not a number, or a `sum` / `avg` over a child field type the aggregate × field-type table refuses (`rollup/non-numeric-aggregand`) | ✓ | ✓ | ✓ | ✓ᵒ |
+| Roll-ups — a `summaryOperations` `min` / `max` whose answer is not a number, or a `sum` / `avg` over a child field type the aggregate × field-type table refuses (`rollup/non-numeric-aggregand`); a summary whose child object holds no `lookup` / `master_detail` field naming the parent, or whose `summaryOperations.relationshipField` names no field of the child (`rollup/child-without-parent-reference`) | ✓ | ✓ | ✓ | ✓ᵒ |
 | View container shape | ✓ | ✓ | ✓ | — |
 | Widget-binding integrity (ADR-0021) — and a dashboard with no widgets, which opens on its header over an empty canvas (`dashboard-without-widgets`, #35143): a warning at every door, since Studio, the create seed and `os generate dashboard` write it empty and fill it afterwards | ✓ | ✓ | ✓ | ✓ᵈ |
 | Dataset measure `aggregate` × the field's declared type — a pair the spec's compatibility table refuses, e.g. `avg` over a `datetime` field (#16354) | ✓ | ✓ | ✓ | ✓ᵈᵗ |
+| Dataset measure totals over a per-record currency or unit — a `sum` / `avg` / `min` / `max` with no dimension over the code or unit field, or a derived sum across units (`measure-record-mode-ungrouped-refused`, `measure-derived-unit-mixed-refused`); an object save that newly breaks a stored dataset this way, by making a totalled field `record`-mode, is refused at the object's own save and publish, not at a package's "Publish all" (see §6) | ✓ | ✓ | ✓ | ✓ᵈᵗᵒ |
 | Dashboard action/route references (ADR-0049) | ✓ | ✓ | ✓ | — |
 | Filter placeholder resolvability (#3574) | ✓ | ✓ | ✓ | — |
 | Ordering comparands naming a date-range preset — `last_30_days` in a `>=` position (#8793) | ✓ | ✓ | ✓ | ✓ᵈᵛᵒᵖᶠʳ |

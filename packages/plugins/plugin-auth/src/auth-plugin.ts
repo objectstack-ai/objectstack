@@ -97,6 +97,7 @@ import { registerUserPreferenceHooks } from './user-preference-hooks.js';
 import { registerServiceAccountRowGuard } from './service-account-identity.js';
 import { personalViewCallerResolver, registerPersonalViewRoutes, PERSONAL_VIEW_REMOVE_ROUTE, type PersonalViewEngine, type PersonalViewRoutesDeps } from './personal-view-routes.js';
 import { createPersonalViewDoorsService } from './personal-view-door-member.js';
+import { createTaskNoteDoorsService, mountTaskNoteDoors } from './task-note-door-member.js';
 import { registerMembershipEndedSessionTrigger } from './membership-ended-session.js';
 import {
   IDP_GROUP_MAPPING_MATCH_PACKAGE_ID,
@@ -281,10 +282,34 @@ interface SettingsReadSurface {
    * See auth-settings-declared-defaults.ts.
    */
   registerDeclaredDefault?(namespace: string, key: string, provider: () => unknown): void;
+  /**
+   * [#40808] Record one deployment-wide value once, across restarts and
+   * replicas, and answer the value recorded (`SettingsService.recordOnce`).
+   * Optional, like `subscribe`: without it the API-key policy start date is
+   * recorded on the setting's own global rung, as before.
+   */
+  recordOnce?(namespace: string, key: string, value: unknown): Promise<unknown>;
 }
 
 /** [#23367] The auth setting that records when the API-key lifecycle policy took effect. */
 const API_KEY_POLICY_STARTED_AT_KEY = 'api_key_policy_started_at';
+
+/**
+ * [#40808] Where the recorded API-key policy start date is kept: an internal
+ * record (`SettingsService.recordOnce`), not the setting's global rung. The
+ * setting serves it as its declared default, so a fresh install reads
+ * `source: 'default'` and Setup shows no "modified" badge; Reset returns the
+ * setting to it. No manifest can register this namespace, so Setup cannot
+ * write it.
+ */
+const API_KEY_POLICY_ANCHOR_NAMESPACE = 'internal:auth';
+
+/** [#40808] A value as the UTC ISO 8601 instant the policy anchor takes, or nothing when it is not one. */
+function asInstant(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.trim() === '') return undefined;
+  const ms = Date.parse(value.trim());
+  return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
+}
 
 /**
  * [#24222] What the in-process session read answers, as `AuthSessionApi` declares
@@ -1100,6 +1125,10 @@ export class AuthPlugin implements Plugin {
     // door answers wherever the plugin is composed; the self-hosted mount below
     // is unchanged and nothing is mounted twice.
     ctx.registerService('personal-views', createPersonalViewDoorsService(() => this.personalViewDoorDeps()));
+    // [#40893] The task and note delete doors, the same shape and the same
+    // deps (an own-row delete door's deps name no object): the dispatcher's
+    // `/work` domain forwards to this slot. See task-note-routes.ts.
+    ctx.registerService('task-notes', createTaskNoteDoorsService(() => this.personalViewDoorDeps()));
 
     // The stack's `demoStaff` — decided here, from configuration alone, so the
     // application's seed (which starts before `kernel:ready`) can wait for the
@@ -1412,8 +1441,8 @@ export class AuthPlugin implements Plugin {
       registerPhoneSmsNotificationTopics(messaging, ctx.logger);
     });
 
-    // [#23367, ruling A] Record when this deployment started enforcing the
-    // API-key lifecycle policy — ONCE, in the `auth` settings, so the anchor
+    // [#23367, ruling A; #40808] Record when this deployment started enforcing the
+    // API-key lifecycle policy — ONCE, in an internal settings record, so the anchor
     // survives restarts and every node reads the same instant (⛔ never the
     // process start). On `kernel:bootstrapped`, strictly after every
     // `kernel:ready` handler, because the settings engine binds from one of
@@ -1775,6 +1804,9 @@ export class AuthPlugin implements Plugin {
           // `delete` grant (seat ruling 6583289013 on #29443; the #26161 shape).
           // See personal-view-routes.ts.
           this.mountPersonalViewDoor(httpServer, ctx);
+          // [#40893] A member deletes the tasks and notes they own, with no
+          // object-level `delete` grant. See task-note-routes.ts.
+          mountTaskNoteDoors(httpServer, this.personalViewDoorDeps(), ctx.logger);
         } else {
           ctx.logger.warn(
             'No HTTP server available — auth routes not registered. ' +
@@ -2493,15 +2525,31 @@ export class AuthPlugin implements Plugin {
   }
 
   /**
-   * [#23367, ruling A] Record the API-key lifecycle policy's landing — the
-   * anchor of the inactivity clock for keys with no recorded use, and of the
-   * one-year grace for keys signed with no expiry — when no value is stored
-   * yet. One place: the `auth` setting `api_key_policy_started_at`, which
-   * `bindAuthSettings` binds into the manager (the write's change event
-   * re-runs that pass, so the anchor is live as soon as it lands).
+   * [#23367, ruling A; #40808, ruling b′] Record the API-key lifecycle
+   * policy's landing — the anchor of the inactivity clock for keys with no
+   * recorded use, and of the one-year grace for keys signed with no expiry —
+   * once, so the anchor survives restarts and every replica reads the same
+   * instant (⛔ never the process start).
    *
-   * ⛔ Never overwrites a stored value: the anchor is written once, by the
-   * first boot that runs the policy, and only an operator moves it.
+   * Where it is kept (#40808): an internal record
+   * (`SettingsService.recordOnce`, namespace {@link API_KEY_POLICY_ANCHOR_NAMESPACE}),
+   * NOT the `auth` setting's global rung. The recorded date becomes this
+   * deployment's declared value of `apiKeyPolicyStartedAt`, so:
+   *  - the setting serves it as its declared default (`source: 'default'`),
+   *    and a fresh install shows no "modified" badge;
+   *  - the manager runs on it while nothing is stored;
+   *  - an operator's saved date still wins, and Reset hands the manager back
+   *    the recorded date through the settings pass's restore arm, instead of
+   *    deleting the anchor so that the next boot recorded a new one and moved
+   *    every older key's dates.
+   *
+   * An install whose first boot already wrote the date onto the global rung
+   * keeps that row untouched (ruling b′): its date is copied into the record,
+   * so a later Reset returns to the same date. A date the deployment declares
+   * in its own configuration is the anchor as it stands; nothing is recorded.
+   *
+   * A settings service without `recordOnce` keeps the old place: the date is
+   * written once onto the global rung. ⛔ Never overwrites a stored value.
    *
    * A deployment with no settings service has nowhere to keep the anchor, so
    * the policy runs without one: keys signed with no expiry get no grace date
@@ -2526,12 +2574,36 @@ export class AuthPlugin implements Plugin {
       );
       return;
     }
+    // A date the deployment declares itself is the anchor; nothing to record.
+    if (asInstant(this.declaredAuthOptions.apiKeyPolicyStartedAt) !== undefined) return;
     try {
       await this.ensureAuthSettingsBound(ctx);
       const stored = await settings.get('auth', API_KEY_POLICY_STARTED_AT_KEY, {});
       const explicit = stored && (stored.source ?? 'default') !== 'default';
-      if (explicit && typeof stored?.value === 'string' && stored.value.trim()) return;
-      await settings.set('auth', API_KEY_POLICY_STARTED_AT_KEY, new Date().toISOString(), {});
+      const storedInstant = explicit ? asInstant(stored?.value) : undefined;
+      if (typeof settings.recordOnce !== 'function') {
+        if (storedInstant !== undefined) return;
+        await settings.set('auth', API_KEY_POLICY_STARTED_AT_KEY, new Date().toISOString(), {});
+        return;
+      }
+      // The global row an earlier first boot wrote (or an operator saved) seeds
+      // the record and is left as it is; otherwise the anchor is now.
+      const recorded = asInstant(
+        await settings.recordOnce(
+          API_KEY_POLICY_ANCHOR_NAMESPACE,
+          API_KEY_POLICY_STARTED_AT_KEY,
+          storedInstant ?? new Date().toISOString(),
+        ),
+      );
+      if (recorded === undefined) {
+        throw new Error('the recorded value is not a UTC instant');
+      }
+      this.declaredAuthOptions = { ...this.declaredAuthOptions, apiKeyPolicyStartedAt: recorded };
+      // While nothing is stored the manager runs on the recorded date. A stored
+      // date keeps ruling: the settings pass already applied it.
+      if (storedInstant === undefined) {
+        this.authManager.applyConfigPatch({ apiKeyPolicyStartedAt: recorded });
+      }
     } catch (err: any) {
       ctx.logger.error(
         '[auth] API-key lifecycle policy: the date the policy took effect was NOT recorded '
@@ -2837,10 +2909,12 @@ export class AuthPlugin implements Plugin {
           const n = Math.floor(Number(values.api_key_inactivity_days));
           if (Number.isFinite(n) && n >= 0) patch.apiKeyInactivityDays = Math.min(3650, n);
         }
-        // The landing anchor, once recorded (`recordApiKeyPolicyStart` writes it
-        // on the first boot that runs the policy). A value that does not parse
-        // as an instant is ignored: the anchor keeps its standing value rather
-        // than moving every legacy key's grace to a date nobody wrote.
+        // The landing anchor an operator saved. With nothing saved the manager
+        // runs on the recorded date (`recordApiKeyPolicyStart` makes it the
+        // declared value, #40808), and a clear restores it through the restore
+        // arm below. A value that does not parse as an instant is ignored: the
+        // anchor keeps its standing value rather than moving every legacy key's
+        // grace to a date nobody wrote.
         if (isExplicit(API_KEY_POLICY_STARTED_AT_KEY)) {
           const raw = asTrimmedString(values[API_KEY_POLICY_STARTED_AT_KEY]);
           const ms = raw ? Date.parse(raw) : Number.NaN;

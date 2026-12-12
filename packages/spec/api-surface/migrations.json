@@ -8,9 +8,11 @@
     "MigrationApplication (interface)",
     "MigrationChainResult (interface)",
     "MigrationFloorError (class)",
+    "MigrationFromVersion (interface)",
     "MigrationHopResult (interface)",
     "MigrationStep (interface)",
     "MigrationTodo (interface)",
+    "MinorReplayCount (interface)",
     "PreviousReleaseRegistries (interface)",
     "RETIRED_DEFS_BY_MAJOR (const)",
     "RETIRED_KEYS_BY_MAJOR (const)",
@@ -37,6 +39,7 @@
     "applyMetaMigrations (function)",
     "composeMigrationChain (function)",
     "composeReleaseChanges (function)",
-    "composeSpecChanges (function)"
+    "composeSpecChanges (function)",
+    "countMinorReplay (function)"
   ]
 }

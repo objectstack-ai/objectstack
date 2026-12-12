@@ -94,7 +94,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       recent: {
-        label: "Recientes",
+        label: "Acciones de personas",
         emptyState: {
           title: "Sin eventos de auditoría",
           message: "La actividad aparecerá aquí a medida que los usuarios interactúen con la plataforma."
@@ -117,7 +117,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Configuración"
       },
       all_events: {
-        label: "Todos"
+        label: "Todo, incluidos los eventos del sistema"
       }
     }
   },

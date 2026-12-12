@@ -150,6 +150,12 @@
               "verifiedAt": "2026-12-11",
               "evidenceScope": "in-repo",
               "evidence": "packages/services/service-knowledge/src/knowledge-expand.ts#neighboursAround — the passages within `window` on each side of the hit's passage, in document order, a passage already answered or brought left out; refused at parse on a `whole` split and outside 1 to 9 (`refuseWindowOnWholeSplit`, `KNOWLEDGE_EXPAND_MAX_WINDOW`, packages/spec/src/ai/knowledge-source.zod.ts)."
+            },
+            "follow": {
+              "status": "live",
+              "verifiedAt": "2026-12-11",
+              "evidenceScope": "in-repo",
+              "evidence": "packages/services/service-knowledge/src/knowledge-expand.ts#relatedOfAnswer — for each listed `lookup` / `master_detail` field, the id is read from the hit's record as the caller and the record it points at is read as the caller under the record tools' object gates (`relatedReadOf`), brought as `{ field, object, id, title? }`; a `multiple` lookup brings its first 10 ids (`followedIdsOf`, `KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS`); packages/services/service-knowledge/src/knowledge-tools.ts#hitOf — the `search_knowledge` hit carries them as `related`; refused at parse when a member is not in `metadataFields` (`refuseFollowOutsideMetadataFields`, packages/spec/src/ai/knowledge-source.zod.ts)."
             }
           }
         },

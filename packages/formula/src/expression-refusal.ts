@@ -388,6 +388,39 @@ export interface ExpressionRefusalParams {
     readonly reference?: string;
   };
   /**
+   * [#40826] ERROR: `daysFromNow` / `daysAgo` handed a number-valued field
+   * (`daysFromNow(record.amount)`): both are declared `(int)`, and the run
+   * hands the field over as a double, so the call faults on every row it is
+   * evaluated for. `call` is the call as written, `function` its name,
+   * `reference` the field read, `fieldType` its declared type, `rewrite` the
+   * call with the read wrapped in `int(…)`, and `alternative` the same date
+   * through `addDays(today(), …)` (the read negated for `daysAgo`). One code at
+   * every site: its sentence names no site's outcome.
+   */
+  'day-offset-number-field': {
+    readonly call: string;
+    readonly function: string;
+    readonly reference: string;
+    readonly fieldType: string;
+    readonly rewrite: string;
+    readonly alternative: string;
+  };
+  /**
+   * [#40826] ERROR: `daysFromNow` / `daysAgo` handed a declared field whose
+   * type is outside the number-valued class (`daysFromNow(record.title)`, a
+   * date, a boolean, a lookup — or a `formula`, whose return type the hint
+   * does not carry): the run hands no field over as an int, so the call
+   * faults on every row it is evaluated for. The params are
+   * `day-offset-number-field`'s less the two rewrites, which are offered only
+   * where the declared type proves a number.
+   */
+  'day-offset-field': {
+    readonly call: string;
+    readonly function: string;
+    readonly reference: string;
+    readonly fieldType: string;
+  };
+  /**
    * WARNING, never an error: a bare identifier in a flattened condition that
    * is one typo away from a field. Absent `objectName` reads "the trigger object".
    */
@@ -496,6 +529,8 @@ const CODE_TABLE = {
   'date-number-ordering': true,
   'date-number-ordering-fail-closed': true,
   'date-number-ordering-fail-open': true,
+  'day-offset-number-field': true,
+  'day-offset-field': true,
   'field-near-miss': true,
   'traversal-bare-and-traversed': true,
   'traversal-multi-hop': true,

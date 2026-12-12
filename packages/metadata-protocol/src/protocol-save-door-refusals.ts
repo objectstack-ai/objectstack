@@ -61,7 +61,8 @@ import {
 } from '@objectstack/spec/api';
 import { resolveItemLock, withItemLockFamily } from './item-lock.js';
 import type { ItemAddress } from './item-lock.js';
-import { isFederatedObject, PackageScopedNameRefusedError, permissionSetHoldersMeet } from '@objectstack/core';
+import { describeCallerlessPermissionSetUses, isFederatedObject, PackageScopedNameRefusedError, permissionSetHoldersMeet } from '@objectstack/core';
+import type { CallerlessPermissionSetUse } from '@objectstack/core';
 import { itemDiscriminator } from '@objectstack/metadata-core';
 import { externalBindingDatasourceRefusal, resolveInjectedSystemColumns, SeedSchema } from '@objectstack/spec/data';
 import { METADATA_ITEM_NAME_PATTERN } from '@objectstack/spec/shared';
@@ -408,6 +409,15 @@ function registryPackageHoldersOf(registry: unknown, name: string, catalogType: 
  * propagates — answering "no other owner" from a read that never happened
  * would accept the very second set this exists to refuse.
  *
+ * ## A name resolved with no caller keeps one holder
+ *
+ * [ADR-0150 D3, maintainer ruling 2026-12-11] A permission set every member
+ * receives by default, and a name grants carry with no package, are read with
+ * no caller, so such a name keeps one holder whatever the namespaces. Its uses
+ * are the registry's one reading (`SchemaRegistry#callerlessPermissionSetUses`,
+ * read by name), plus the written `body`'s own `isDefault`; the refusal names
+ * them, and the grant rows.
+ *
  * ## The envelope
  *
  * `NAMESPACE_CONFLICT` / 422, worded as the registry's own refusal of a second
@@ -425,6 +435,7 @@ export async function permissionSetNameCollisionRefusal(
     name: string,
     owner: string | null | undefined,
     verb: 'save' | 'publish' | 'restore',
+    body?: unknown,
 ): Promise<(Error & { code: 'NAMESPACE_CONFLICT'; status: 422 }) | undefined> {
     if (singularType !== 'permission' && singularType !== 'capability') return undefined;
     const capability = singularType === 'capability';
@@ -483,9 +494,20 @@ export async function permissionSetNameCollisionRefusal(
             ?.getPackage?.(packageId)?.manifest?.namespace;
         return typeof namespace === 'string' && namespace !== '' ? namespace : undefined;
     };
+    // [ADR-0150 D3, ruling 2026-12-11] …except a name resolved with no
+    // caller: the written body's `isDefault`, then the registry's reading.
+    let callerless: CallerlessPermissionSetUse[] | undefined;
+    const callerlessUses = (): CallerlessPermissionSetUse[] => {
+        if (callerless !== undefined) return callerless;
+        const read = (this.engine?.registry as { callerlessPermissionSetUses?: (name: string) => CallerlessPermissionSetUse[] } | undefined)
+            ?.callerlessPermissionSetUses?.(name) ?? [];
+        const own = !capability && !!body && typeof body === 'object' && (body as { isDefault?: unknown }).isDefault === true
+            && !read.some((u) => u.kind === 'default-set' && u.packageId === written);
+        return (callerless = capability ? [] : own ? [{ kind: 'default-set', packageId: written }, ...read] : read);
+    };
     const meets = (holder: string | null): boolean =>
         holder === null || written === null || capability
-        || permissionSetHoldersMeet(namespaceOf(written), namespaceOf(holder), name);
+        || permissionSetHoldersMeet(namespaceOf(written), namespaceOf(holder), name, callerlessUses().length > 0);
     const foreign = [...holders]
         .filter((holder) => holder !== written && meets(holder))
         // Packages by id, the environment last, so the sentence is the same on every driver.
@@ -526,9 +548,11 @@ export async function permissionSetNameCollisionRefusal(
     const err = new Error(
         `Security catalog name conflict: ${writer} cannot ${verb} the permission set "${name}" — it is already held by `
         + `${foreign.map(holderPhrase).join(' and ')}. Nothing was ${verb === 'publish' ? 'published' : 'written'}. ${remedy} `
+        + (written === null || callerlessUses().length === 0 ? '' : `${describeCallerlessPermissionSetUses(name, callerlessUses())} `)
         + 'A permission set holds one name per namespace: two packages of one namespace, a platform package '
         + '(`base`, `system`, `sys`), a package with no namespace, the environment, or a name the platform requests '
-        + 'by spelling share one set of it. See ADR-0150 D2.',
+        + 'by spelling share one set of it, and a set every member receives by default, or a name grants carry with '
+        + 'no package, keeps one holder. See ADR-0150 D2.',
     ) as Error & { code: 'NAMESPACE_CONFLICT'; status: 422 };
     err.code = 'NAMESPACE_CONFLICT';
     err.status = 422;

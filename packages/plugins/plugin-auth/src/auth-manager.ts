@@ -1371,9 +1371,14 @@ export interface AuthManagerOptions extends Partial<AuthConfig> {
    * [#23367] When this deployment started enforcing the API-key lifecycle
    * policy (ISO 8601) — the anchor of the inactivity clock for keys with no
    * recorded use, and of the one-year grace for keys signed with no expiry.
-   * Recorded ONCE, in the `auth` setting `api_key_policy_started_at`, by
-   * `bindAuthSettings` on the first boot that runs the policy, so it survives
-   * restarts and every node reads the same instant. ⛔ Never the process start.
+   * Recorded ONCE, by `AuthPlugin#recordApiKeyPolicyStart` on the first boot
+   * that runs the policy, as an internal record (`SettingsService.recordOnce`,
+   * namespace `internal:auth`), not on the `auth` setting's global rung, so
+   * it survives restarts and every node reads the same instant (#40808). The
+   * `auth` setting `api_key_policy_started_at` serves the recorded date as
+   * its declared default; an operator's saved date wins over it, and a date
+   * the deployment declares itself is the anchor, with nothing recorded.
+   * ⛔ Never the process start.
    */
   apiKeyPolicyStartedAt?: string;
 

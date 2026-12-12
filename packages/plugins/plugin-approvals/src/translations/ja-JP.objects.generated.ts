@@ -367,7 +367,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
   sys_approval_delegation: {
     label: "Approval Delegation",
     pluralLabel: "Approval Delegations",
-    description: "While someone is away, approvals assigned to them personally go to their delegate.",
+    description: "不在の間、本人に直接割り当てられた承認は代理人に回ります。各自の委任は「アカウント → 受信箱 → 不在時の委任」で設定します。",
     fields: {
       id: {
         label: "Delegation ID"
@@ -413,6 +413,13 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         emptyState: {
           title: "No delegations",
           message: "Declare an out-of-office delegation so approvals route to a backup while you are away."
+        }
+      },
+      mine: {
+        label: "自分の委任",
+        emptyState: {
+          title: "委任はありません",
+          message: "不在時の委任を登録すると、不在の間の承認が代理人に回ります。"
         }
       }
     },

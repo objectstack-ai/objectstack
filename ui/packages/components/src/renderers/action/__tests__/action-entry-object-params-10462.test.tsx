@@ -28,7 +28,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
-import { render, fireEvent, screen, waitFor } from '@testing-library/react';
+import { render, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionContext, ActionDef, ActionResult, ParamCollectionHandler } from '@object-ui/core';
@@ -90,9 +90,9 @@ function nodeFor(surface: Surface, entry: Record<string, unknown>): { type: stri
     case 'action:group':
       return { type: 'action:group', schema: { display: 'inline', actions: [entry] } };
     case 'action:menu':
-      // `autoTrigger` runs `handleExecute`, the function a menu-item click
-      // calls, without opening the Radix dropdown (see action-forward-parity).
-      return { type: 'action:menu', schema: { actions: [{ ...entry, autoTrigger: true }] } };
+      // Selected by a real item click in `mount`: `autoTrigger` opens, it
+      // never runs an action that asks nothing first (see `../auto-trigger`).
+      return { type: 'action:menu', schema: { actions: [entry] } };
     default:
       return {
         type: 'page:header',
@@ -102,7 +102,7 @@ function nodeFor(surface: Surface, entry: Record<string, unknown>): { type: stri
 }
 
 /** Mount one action entry on a surface and run it. */
-function mount(surface: Surface, entry: Record<string, unknown>) {
+async function mount(surface: Surface, entry: Record<string, unknown>) {
   const { type, schema } = nodeFor(surface, entry);
   const node = <Registered type={type} schema={schema} />;
   render(
@@ -123,7 +123,16 @@ function mount(surface: Surface, entry: Record<string, unknown>) {
   );
   if (surface !== 'action:menu') {
     fireEvent.click(screen.getByRole('button', { name: new RegExp(String(entry.label)) }));
+    return;
   }
+  // Radix opens a dropdown on `pointerdown` and mounts its content in a portal.
+  fireEvent.pointerDown(screen.getByRole('button', { name: /more actions/i }), {
+    button: 0,
+    ctrlKey: false,
+    pointerType: 'mouse',
+  });
+  const menu = await screen.findByRole('menu');
+  fireEvent.click(within(menu).getByRole('menuitem', { name: new RegExp(String(entry.label)) }));
 }
 
 async function dispatchedTo(handler: Handler): Promise<ActionDef> {
@@ -141,7 +150,7 @@ describe.each(SURFACES)('%s: an object `params` is values only on `type: "api"` 
   const where = surface.startsWith('page:header') ? 'page:header' : surface;
 
   it('does NOT forward an object `params` as values on a non-api action, and says so once', async () => {
-    mount(surface, { name: 'edit_it', label: 'Edit It', ...typed(surface, 'navigate_edit'), params: VALUES });
+    await mount(surface, { name: 'edit_it', label: 'Edit It', ...typed(surface, 'navigate_edit'), params: VALUES });
     const def = await dispatchedTo(navigateEdit);
     const params = def.params as Record<string, unknown> | undefined;
     expect(params?.objectName).toBeUndefined();
@@ -154,7 +163,7 @@ describe.each(SURFACES)('%s: an object `params` is values only on `type: "api"` 
   });
 
   it('keeps an `ActionParam[]` input list, as `actionParams`', async () => {
-    mount(surface, { name: 'ask_it', label: 'Ask It', ...typed(surface, 'navigate_edit'), params: INPUTS });
+    await mount(surface, { name: 'ask_it', label: 'Ask It', ...typed(surface, 'navigate_edit'), params: INPUTS });
     await waitFor(() => expect(onParamCollection).toHaveBeenCalledTimes(1));
     expect(onParamCollection.mock.calls[0][0]).toEqual(INPUTS);
     // Outside a record context `page:header` dispatches the entry as authored,
@@ -167,7 +176,7 @@ describe.each(SURFACES)('%s: an object `params` is values only on `type: "api"` 
   });
 
   it('control: a `type: "api"` object `params` still arrives as the payload (objectstack#5777 window)', async () => {
-    mount(surface, { name: 'post_it', label: 'Post It', ...typed(surface, 'api'), target: '/api/v1/ping', params: VALUES });
+    await mount(surface, { name: 'post_it', label: 'Post It', ...typed(surface, 'api'), target: '/api/v1/ping', params: VALUES });
     const def = await dispatchedTo(api);
     expect(def.params).toMatchObject(VALUES);
     expect(entryWarnings()).toEqual([]);
@@ -176,13 +185,13 @@ describe.each(SURFACES)('%s: an object `params` is values only on `type: "api"` 
 
 describe('page:header keeps its record stash (objectui#10462)', () => {
   it('stashes `_rowRecord` on a non-api action whose object `params` it drops', async () => {
-    mount('page:header', { name: 'edit_stash', label: 'Edit Stash', type: 'navigate_edit', params: VALUES });
+    await mount('page:header', { name: 'edit_stash', label: 'Edit Stash', type: 'navigate_edit', params: VALUES });
     const def = await dispatchedTo(navigateEdit);
     expect(def.params).toEqual({ _rowRecord: RECORD });
   });
 
   it('control: merges the stash into an api action`s object `params`, as before', async () => {
-    mount('page:header', { name: 'post_stash', label: 'Post Stash', type: 'api', target: '/api/v1/ping', params: VALUES });
+    await mount('page:header', { name: 'post_stash', label: 'Post Stash', type: 'api', target: '/api/v1/ping', params: VALUES });
     const def = await dispatchedTo(api);
     expect(def.params).toEqual({ ...VALUES, _rowRecord: RECORD });
   });
@@ -190,7 +199,7 @@ describe('page:header keeps its record stash (objectui#10462)', () => {
 
 describe('the warning is development-only and once per action (objectui#10462)', () => {
   it('warns once across repeated clicks', async () => {
-    mount('action:group', { name: 'edit_twice', label: 'Edit Twice', type: 'navigate_edit', params: VALUES });
+    await mount('action:group', { name: 'edit_twice', label: 'Edit Twice', type: 'navigate_edit', params: VALUES });
     await dispatchedTo(navigateEdit);
     fireEvent.click(screen.getByRole('button', { name: /Edit Twice/ }));
     await waitFor(() => expect(navigateEdit).toHaveBeenCalledTimes(2));
@@ -200,7 +209,7 @@ describe('the warning is development-only and once per action (objectui#10462)',
   it('is silent in production and still drops the values', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     try {
-      mount('element:button', { name: 'edit_prod', label: 'Edit Prod', actionType: 'navigate_edit', params: VALUES });
+      await mount('element:button', { name: 'edit_prod', label: 'Edit Prod', actionType: 'navigate_edit', params: VALUES });
       const def = await dispatchedTo(navigateEdit);
       expect(def.params).toBeUndefined();
       expect(entryWarnings()).toEqual([]);

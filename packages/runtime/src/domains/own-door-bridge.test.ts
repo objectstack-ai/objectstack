@@ -43,6 +43,7 @@ import type { HttpProtocolContext, KernelResolver } from '../http-dispatcher.js'
 import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
 import { PERSONAL_VIEWS_BRIDGE } from './personal-views.js';
 import { ATTACHMENTS_BRIDGE } from './attachments.js';
+import { TASK_NOTES_BRIDGE } from './task-notes.js';
 import { PRINT_BRIDGE } from './print.js';
 import type { OwnDoorBridge } from './own-door-bridge.js';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -131,6 +132,23 @@ const FAMILIES: Family[] = [
             ['DELETE', '/personal-views/pv_1/x'],
         ],
         lexicalSibling: '/personal-viewsx/pv_1',
+    },
+    {
+        name: 'task-notes',
+        slot: 'task-notes',
+        member: 'handleTaskNoteDoor',
+        producer: '@objectstack/plugin-auth',
+        prefix: '/work',
+        doors: [['DELETE', '/work/tasks/t_1'], ['DELETE', '/work/notes/n_1']],
+        misses: [
+            ['GET', '/work/tasks/t_1'],
+            ['PATCH', '/work/notes/n_1'],
+            ['DELETE', '/work/tasks'],
+            ['DELETE', '/work/tasks/'],
+            ['DELETE', '/work/notes/n_1/x'],
+            ['DELETE', '/work/other/x_1'],
+        ],
+        lexicalSibling: '/workx/tasks/t_1',
     },
     {
         name: 'attachments',
@@ -514,6 +532,7 @@ describe('[#37352] the personal-view and attachment doors\' 501s follow the requ
         expect(BUILTIN_OPERATION_MESSAGES.en[PERSONAL_VIEWS_BRIDGE.nounKey]).toBe(PERSONAL_VIEWS_BRIDGE.noun);
         expect(BUILTIN_OPERATION_MESSAGES.en[ATTACHMENTS_BRIDGE.nounKey]).toBe(ATTACHMENTS_BRIDGE.noun);
         expect(BUILTIN_OPERATION_MESSAGES.en[PRINT_BRIDGE.nounKey]).toBe(PRINT_BRIDGE.noun);
+        expect(BUILTIN_OPERATION_MESSAGES.en[TASK_NOTES_BRIDGE.nounKey]).toBe(TASK_NOTES_BRIDGE.noun);
     });
 });
 
@@ -548,7 +567,7 @@ describe('[#37662] every own-door bridge is tied to the catalog', () => {
             found.push(...bridges);
         }
         expect(found.map(([exported]) => exported).sort())
-            .toEqual(expect.arrayContaining(['ATTACHMENTS_BRIDGE', 'PERSONAL_VIEWS_BRIDGE', 'PRINT_BRIDGE']));
+            .toEqual(expect.arrayContaining(['ATTACHMENTS_BRIDGE', 'PERSONAL_VIEWS_BRIDGE', 'PRINT_BRIDGE', 'TASK_NOTES_BRIDGE']));
 
         const locales = Object.keys(BUILTIN_OPERATION_MESSAGES);
         for (const [exported, bridge] of found) {
@@ -610,6 +629,7 @@ describe('a dispatcher door is served only by the request\'s own kernel', () => 
         ownDoor(PERSONAL_VIEWS_BRIDGE),
         ownDoor(ATTACHMENTS_BRIDGE),
         ownDoor(PRINT_BRIDGE),
+        ownDoor(TASK_NOTES_BRIDGE),
     ];
 
     const served = () => vi.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200, headers: JSON_HEADERS }));

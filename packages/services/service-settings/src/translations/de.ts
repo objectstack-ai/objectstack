@@ -167,7 +167,7 @@ export const de: PlatformTranslationData = {
       keys: {
         timezone: {
           label: 'Standard-Zeitzone',
-          help: 'Bestimmt, was „heute“ in Formeln bedeutet, wie Berichte Datumswerte gruppieren und wie Datum und Uhrzeit angezeigt werden. Akzeptiert jeden IANA-Zeitzonennamen (z. B. Europe/Berlin). Dies ist die für die Organisation geltende Zeitzone: Das Feld „Zeitzone“ im Organisationsdatensatz ändert sie nicht.',
+          help: 'Bestimmt, was „heute“ in Formeln bedeutet, wie Berichte Datumswerte gruppieren und wie Datum und Uhrzeit angezeigt werden. Dies ist die für die Organisation geltende Zeitzone: Das Feld „Zeitzone“ im Organisationsdatensatz ändert sie nicht. Akzeptiert jeden IANA-Zeitzonennamen (z. B. Europe/Berlin).',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) Los Angeles',
@@ -190,7 +190,7 @@ export const de: PlatformTranslationData = {
         },
         locale: {
           label: 'Standardsprache',
-          help: 'BCP-47-Sprache für Meldungskataloge sowie Zahlen- und Datumsformate.',
+          help: 'Legt die Sprache der Meldungen sowie das Format von Zahlen und Datumswerten fest. Erwartet ein BCP-47-Sprachtag, z. B. de-DE.',
         },
         default_country: {
           label: 'Standardland',
@@ -199,7 +199,7 @@ export const de: PlatformTranslationData = {
         },
         currency: {
           label: 'Standardwährung',
-          help: 'ISO-4217-Code, der gilt, wenn ein Währungsfeld keinen eigenen angibt. Leer lassen, um Beträge ohne Code als reine Zahlen darzustellen.',
+          help: 'Währung für Beträge, deren Feld keine eigene angibt. Leer lassen, um Beträge ohne Code als reine Zahlen darzustellen. Erwartet einen ISO-4217-Code, z. B. EUR.',
           options: {
             USD: 'USD — US-Dollar',
             EUR: 'EUR — Euro',
@@ -378,7 +378,7 @@ export const de: PlatformTranslationData = {
         },
         allowed_ip_ranges: {
           label: 'Zugelassene IP-Bereiche',
-          help: 'CIDR-Bereiche oder exakte IPs (eine pro Zeile oder durch Kommas getrennt), z. B. 203.0.113.0/24. Wenn gesetzt, wird die Anmeldung von außerhalb dieser Bereiche abgelehnt, ebenso jede Anfrage, deren Client-Adresse der Server nicht ermitteln kann. Leer = keine Einschränkung. Geprüft wird die Adresse, von der die Verbindung kommt; hinter einem Reverse-Proxy muss der Server so konfiguriert sein, dass er diesem Proxy vertraut, damit stattdessen die ursprüngliche Client-Adresse geprüft wird.',
+          help: 'Erlaubt die Anmeldung nur von diesen Adressen. Wenn gesetzt, wird die Anmeldung von außerhalb dieser Bereiche abgelehnt, ebenso jede Anfrage, deren Client-Adresse der Server nicht ermitteln kann. Leer = keine Einschränkung. Geprüft wird die Adresse, von der die Verbindung kommt; hinter einem Reverse-Proxy muss der Server so konfiguriert sein, dass er diesem Proxy vertraut, damit stattdessen die ursprüngliche Client-Adresse geprüft wird. Format: CIDR-Bereiche oder exakte IPs (eine pro Zeile oder durch Kommas getrennt), z. B. 203.0.113.0/24.',
         },
         api_key_default_expiry_days: {
           label: 'Standard-Schlüssellaufzeit (Tage)',
@@ -421,7 +421,7 @@ export const de: PlatformTranslationData = {
       keys: {
         allowed_ip_ranges: {
           label: 'Erlaubte IP-Bereiche',
-          help: 'CIDR-Bereiche oder exakte IPs (eine pro Zeile oder durch Kommas getrennt), z. B. 203.0.113.0/24. Wenn gesetzt, wird die Sitzung eines Mitglieds für diese Organisation von außerhalb dieser Bereiche nicht geöffnet, und eine Sitzung, die später von außerhalb kommt, wird abgemeldet; ebenso jede Anfrage, deren Client-Adresse der Server nicht ermitteln kann. Jeder Bereich muss innerhalb der erlaubten IP-Bereiche der Bereitstellung liegen, sofern diese welche festlegt, und die Liste muss die Adresse enthalten, von der aus Sie speichern. Leer = nur die Bereiche der Bereitstellung gelten. Für Plattformadministratoren gelten nur die Bereiche der Bereitstellung.',
+          help: 'Mitglieder können diese Organisation nur von diesen Adressen aus nutzen. Wenn gesetzt, wird die Sitzung eines Mitglieds für diese Organisation von außerhalb dieser Bereiche nicht geöffnet, und eine Sitzung, die später von außerhalb kommt, wird abgemeldet; ebenso jede Anfrage, deren Client-Adresse der Server nicht ermitteln kann. Jeder Bereich muss innerhalb der erlaubten IP-Bereiche der Bereitstellung liegen, sofern diese welche festlegt, und die Liste muss die Adresse enthalten, von der aus Sie speichern. Leer = nur die Bereiche der Bereitstellung gelten. Für Plattformadministratoren gelten nur die Bereiche der Bereitstellung. Format: CIDR-Bereiche oder exakte IPs (eine pro Zeile oder durch Kommas getrennt), z. B. 203.0.113.0/24.',
         },
         session_idle_timeout_minutes: {
           label: 'Leerlauf-Zeitlimit (Minuten)',
