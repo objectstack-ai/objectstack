@@ -21,18 +21,21 @@ const SCHEMA = { name: OBJECT, fields: { amount: { type: 'currency' }, category:
 const held = (prior: Record<string, unknown>, opening: Record<string, unknown>) =>
   JSON.stringify({ prior_values: prior, opening_reading: opening });
 
-function makeHost(record: Record<string, any>, requests: any[], opts: { closed?: Record<string, string[]>; onUpdate?: (n: number) => number | undefined } = {}) {
+function makeHost(record: Record<string, any> = { id: 'x1' }, requests: any[] = [], opts: { closed?: Record<string, string[]>; onUpdate?: (n: number) => number | undefined } = {}) {
   const updates: Array<{ data: any; where: any }> = [];
   const actions: any[] = [];
   const engine = {
     getSchema: (o: string) => (o === OBJECT ? SCHEMA : undefined),
-    async find(object: string, q: any) {
-      if (object === OBJECT) return [{ ...record }];
-      if (object === 'sys_approval_action') return actions.filter((a) => a.request_id === q.where.request_id && a.action === q.where.action);
-      if (object === 'sys_approval_request') {
-        return [...requests].sort((a, b) => (a.created_at < b.created_at ? 1 : -1)).map((r) => ({ ...r }));
-      }
-      return [];
+    async find(object: string, q: any = {}) {
+      const table = object === OBJECT ? [record] : object === 'sys_approval_action' ? actions
+        : object === 'sys_approval_request' ? requests : [];
+      const where: Record<string, unknown> = q?.where ?? {};
+      let rows = table.filter((r: any) => Object.entries(where).every(([k, v]) => {
+        if (k.startsWith('$') || (v !== null && typeof v === 'object')) throw new Error(`stub engine: unsupported filter ${k}`);
+        return r[k] === v;
+      })).map((r: any) => ({ ...r }));
+      if (object === 'sys_approval_request') rows = rows.sort((a: any, b: any) => (a.created_at < b.created_at ? 1 : -1));
+      return typeof q?.limit === 'number' ? rows.slice(0, q.limit) : rows;
     },
     async update(_object: string, data: any, options?: EngineUpdateDispatchInput) {
       const dispatch = assertEngineUpdateDispatch(data, options);
@@ -41,7 +44,10 @@ function makeHost(record: Record<string, any>, requests: any[], opts: { closed?:
       updates.push({ data: { ...data }, where: { ...where } });
       const forced = opts.onUpdate?.(updates.length);
       if (forced !== undefined) return forced;
-      const matches = Object.entries(where).every(([k, v]) => record[k] === v);
+      const matches = Object.entries(where).every(([k, v]) => {
+        if (k.startsWith('$') || (v !== null && typeof v === 'object')) throw new Error(`stub engine: unsupported filter ${k}`);
+        return record[k] === v;
+      });
       if (!matches) return 0;
       Object.assign(record, data);
       return 1;

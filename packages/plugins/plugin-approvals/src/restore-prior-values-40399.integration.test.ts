@@ -25,7 +25,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, afterAll } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
-import { ObjectQLPlugin } from '@objectstack/objectql';
+import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
 import { RecordChangeTriggerPlugin } from '@objectstack/trigger-record-change';
@@ -213,12 +213,12 @@ const BEFORE = {
 };
 
 describe('#40399 the restore on a real engine and a real SQL driver', () => {
-  let data: any;
+  let data: ObjectQL;
   let svc: ApprovalService;
-  let engine: any;
+  let engine: ObjectQL | undefined;
 
   afterEach(async () => {
-    try { await engine?.destroy(); } catch { /* noop */ }
+    try { await (engine as any)?.destroy?.(); } catch { /* noop */ }
   });
 
   beforeEach(async () => {
@@ -228,9 +228,10 @@ describe('#40399 the restore on a real engine and a real SQL driver', () => {
     await kernel.use(new RecordChangeTriggerPlugin());
     await kernel.bootstrap();
 
-    const objectql = kernel.getService('objectql') as any;
+    const objectql = kernel.getService<ObjectQL>('objectql');
     engine = objectql;
-    data = kernel.getService('data') as any;
+    // The engine is the data door these reads and writes go through.
+    data = objectql;
     const automation = kernel.getService<AutomationEngine>('automation');
 
     const driver = makeSqliteDriver();
@@ -264,7 +265,7 @@ describe('#40399 the restore on a real engine and a real SQL driver', () => {
     } as any);
   });
 
-  const readBack = () => data.findOne('fin_claim', { where: { id: 'c1' }, context: { isSystem: true } });
+  const readBack = async (): Promise<any> => data.findOne('fin_claim', { where: { id: 'c1' }, context: { isSystem: true } } as any);
   const restoreRows = async (requestId: string) => (await data.find('sys_approval_action', {
     where: { request_id: requestId, action: 'restore' }, context: { isSystem: true },
   })) as any[];
