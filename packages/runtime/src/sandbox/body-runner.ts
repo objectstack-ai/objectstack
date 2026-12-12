@@ -1547,6 +1547,7 @@ function buildSandboxContext(
     performedByAgentId: provenanceRaw?.performedByAgentId,
     performedByConversationId: provenanceRaw?.performedByConversationId,
     performedByConfirmationId: provenanceRaw?.performedByConfirmationId,
+    performedByRunId: provenanceRaw?.performedByRunId,
     impersonatedBy: provenanceRaw?.impersonatedBy,
   });
 

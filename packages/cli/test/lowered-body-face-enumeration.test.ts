@@ -282,11 +282,11 @@ describe('the lowered body face, against the in-process HookContext (#22837)', (
     // [#25905] Carried member by member, so a member the spec adds to it later is seen as absent.
     expect(inProcess.get('provenance')).toEqual(new Set([
       'flowRunId', 'flowRootRunId', 'attributedUserId', 'performedByClientId', 'performedByAgentId',
-      'performedByConversationId', 'performedByConfirmationId', 'impersonatedBy',
+      'performedByConversationId', 'performedByConfirmationId', 'performedByRunId', 'impersonatedBy',
     ]));
     expect(body.get('provenance')).toEqual(new Set([
       'flowRunId', 'flowRootRunId', 'attributedUserId', 'performedByClientId', 'performedByAgentId',
-      'performedByConversationId', 'performedByConfirmationId', 'impersonatedBy',
+      'performedByConversationId', 'performedByConfirmationId', 'performedByRunId', 'impersonatedBy',
     ]));
     // A tombstone is no member: `session.roles` is `retiredKey(…)`.
     expect(inProcess.get('session')).not.toContain('roles');

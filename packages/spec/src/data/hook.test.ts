@@ -1500,8 +1500,14 @@ describe('HookContextSchema.provenance — the in-product AI performer', () => {
     expect(ctx.session?.userId).toBe('u1');
   });
 
+  it('[#40904] keeps an agent run\'s performedByRunId beside performedByAgentId through a parse', () => {
+    const provenance = { performedByAgentId: 'ticket_triage', performedByRunId: 'run_1' };
+    const ctx = HookContextSchema.parse({ ...base, session: { userId: 'u1' }, provenance });
+    expect(ctx.provenance).toEqual(provenance);
+  });
+
   it('REJECTS a non-string mark', () => {
-    for (const key of ['performedByAgentId', 'performedByConversationId', 'performedByConfirmationId']) {
+    for (const key of ['performedByAgentId', 'performedByConversationId', 'performedByConfirmationId', 'performedByRunId']) {
       const res = HookContextSchema.safeParse({ ...base, provenance: { [key]: 1 } });
       expect(res.success, key).toBe(false);
     }

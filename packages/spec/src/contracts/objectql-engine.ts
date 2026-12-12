@@ -559,6 +559,29 @@ export interface IObjectQLEngine extends IDataEngine, QueryEvaluationGate {
      * the member, which cannot say, and the consumer declines.
      */
     fixedReadLeafClassOf?(leaf: FixedReadLeaf): EngineFixedReadLeafClass | null;
+    /**
+     * [ADR-0139 D7.4] Whether the driver that stores `objectName` compiles a
+     * composed `ReadableIds` leaf: its `DriverCapabilities.readableIdsLeaf`
+     * declaration, `true` exactly. `false` for a driver that declares
+     * nothing and for an object that routes to no driver.
+     *
+     * Read-only: it reads the driver's declaration, calls no driver and logs
+     * nothing. The engine stays the one reader of the bit; this member is
+     * that reading made for one producer outside the engine.
+     *
+     * The consumer is a producer whose leaf WIDENS a read scope: the sharing
+     * layer's primary-record arm for `sys_task` and `sys_note`. Where this
+     * answers `false` it writes no arm, so the object is read as it was
+     * without the arm (by creator, assignee and share); it decides that up
+     * front, never by catching the driver's refusal. A producer whose leaf
+     * narrows a read does not ask: without the leaf it has no true answer,
+     * and the driver's refusal is the read's.
+     *
+     * OPTIONAL: an engine without the member cannot say, and the consumer
+     * then writes no arm, so the probe is
+     * `ql.compilesReadableIdsLeafFor?.(objectName) === true`.
+     */
+    compilesReadableIdsLeafFor?(objectName: string): boolean;
     /** Bind declarative Hook metadata — AppPlugin's app-bundle path. */
     bindHooks(
         hooks: unknown[] | undefined,

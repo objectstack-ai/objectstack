@@ -801,3 +801,33 @@ export {
   requiredPermissionsStartRefusal,
   type FlowStartPermissionRefusal,
 } from './flow-start-rules.js';
+
+// [ADR-0139 D4, D5] The registry-only half of the parent-record read gates:
+// the door rule, the parents a read names, the enumeration and D5's two
+// classes — asked by plugin-audit's gates and by the sharing layer's
+// primary-record arm.
+export {
+  PARENT_OBJECT_NAME_RE,
+  doorServedParentObjects,
+  namedParentObjects,
+  enumerateParentObjects,
+  parentProbeClassOf,
+  planParentReads,
+  type ParentReadPlanEngine,
+  type ParentReadPlanSubject,
+  type ParentProbeClass,
+  type ParentReadPlan,
+} from './parent-record-read-plan.js';
+
+// [ADR-0139 D7] Which objects a task or a note derives read access through:
+// the cycle, depth and D5-class judgement made where the arm is built.
+export {
+  PRIMARY_RECORD_READ_OBJECTS,
+  PRIMARY_RECORD_READ_MAX_CHAIN_DEPTH,
+  derivesReadFromPrimaryRecord,
+  judgePrimaryRecordParents,
+  withheldPrimaryRecordParents,
+  type PrimaryRecordParentWithheld,
+  type PrimaryRecordParentRefusal,
+  type PrimaryRecordParentJudgement,
+} from './primary-record-read-parents.js';
