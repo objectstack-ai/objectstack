@@ -311,7 +311,7 @@ describe('[#33694] an in-product AI call is marked on the action_invocation row 
       performedBy: { agentId: 'sales_assistant', conversationId: 'conv_1', confirmationId: 'pend_1' },
     },
   };
-  const PERFORMER_KEYS = ['performed_by', 'on_behalf_of', 'conversation_id', 'confirmation_id'];
+  const PERFORMER_KEYS = ['performed_by', 'on_behalf_of', 'conversation_id', 'confirmation_id', 'agent_run_id'];
   const metaOf = (row: Record<string, unknown>) => JSON.parse(String(row.metadata));
 
   it('an AI-performed call records the agent, the person, the conversation and the confirmation', async () => {

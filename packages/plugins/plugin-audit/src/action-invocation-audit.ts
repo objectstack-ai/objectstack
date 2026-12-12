@@ -215,7 +215,8 @@ export function buildActionInvocationAuditRow(
   // call, so the two shapes stay distinguishable by absence. [#33694] Read by
   // the CRUD mirror's own rule (`auditPerformerMetadata`): an OAuth client or
   // the in-product AI agent, and beside the agent only, the conversation it
-  // ran in and the confirmation the person gave.
+  // ran in, the confirmation the person gave and the agent run it wrote in
+  // (`agent_run_id`, #40904; never this row's own `run_id`).
   Object.assign(metadata, auditPerformerMetadata(ctx.performedBy, userId));
   // The impersonating administrator, under the key the CRUD mirror writes,
   // present only when an impersonation session made the call.
