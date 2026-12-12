@@ -8,6 +8,9 @@
  * with the markers in `details`, and nothing is written — whatever the source
  * holds, a registered package record or rows alone.
  */
+// The protocol reaches this through a lazy `import()`; its first load is paid
+// at collection, never inside a clocked `it`.
+import '@objectstack/lint';
 import { describe, expect, it, vi } from 'vitest';
 import { isPlatformReservedMarkerError } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';

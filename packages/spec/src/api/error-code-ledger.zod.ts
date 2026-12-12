@@ -867,6 +867,13 @@ export const ERROR_CODE_LEDGER = {
     // `dependency_missing` `AppCompatibilityCheck` issue and one fact row per
     // unmet entry in `error.details`.
     'DEPENDENCY_MISSING',
+    // [#40601] The platform-marker refusal's thrown carrier
+    // (`platformReservedMarkerError`, `platform-reserved-markers.ts`): 400,
+    // the markers in `details`, thrown by the install primitive and
+    // `duplicatePackage` (`@objectstack/metadata-protocol`) and answered with
+    // its `details` by `POST /api/v1/packages` (`domains/packages.ts`).
+    // Provenance, not identity.
+    'INVALID_REQUEST',
     // [ADR-0131 D6/D7, #23429] `readLegacyOrganizationRows`
     // (`legacy-organization-row.ts`, `LegacyOrganizationRowsUnreadable`) could
     // not tell a `sys_metadata`-family table's legacy organization rows from
