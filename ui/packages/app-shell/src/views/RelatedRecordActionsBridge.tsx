@@ -92,7 +92,8 @@ import {
   type RelatedRecordHandlers,
   type RelatedRowActionDef,
 } from '@object-ui/react';
-import { evalRowPredicate, isMultiValueRelationship, resolveAffordance, type ActionDef, type RowCrudPredicates } from '@object-ui/core';
+import { evalRowPredicate, isMultiValueRelationship, parentRelationshipFieldDef, resolveAffordance, type ActionDef, type RowCrudPredicates } from '@object-ui/core';
+import { resolveActionParam, resolveParamWidgetType } from '@object-ui/fields';
 import { actionRendersAt, type ActionLocation } from '@object-ui/types';
 import { usePermissions } from '@object-ui/permissions';
 import { relatedCreateSeedOf } from '@object-ui/plugin-detail/core';
@@ -306,6 +307,57 @@ function deriveActions(
     .map((a: any) => localizeActionTexts(childDef.name, a) as RelatedRowActionDef);
 }
 
+/**
+ * The parent record a related list's header (`list`) action runs under
+ * (objectstack#41060): its object and id, and the relationship field that links
+ * the child to it with the value that field holds.
+ */
+interface ParentInScope {
+  objectName: string;
+  recordId: string;
+  field?: string;
+  value?: string | number;
+}
+
+/**
+ * The parent keys a header run adds to its params bag: the relationship field
+ * with its value, `parentObjectName` and `parentRecordId`, which a flow reads
+ * as input variables.
+ *
+ * Only for a `flow` / `script` action that declares no `params` and is not a
+ * declarative update: the server runs such an action with the caller's bag as
+ * the run's input and passes undeclared keys through, but refuses any key a
+ * declaring action does not declare (ADR-0104 D2), so there the parent arrives
+ * through the prefilled lookup param ({@link prefillParentParams}). An `api`
+ * action's bag is the request body of its target, which is not the place to
+ * add keys its author never wrote.
+ */
+function parentRunParams(action: { type?: unknown; operation?: unknown }, rawParams: unknown, parent: ParentInScope): Record<string, unknown> {
+  const declaresParams = Array.isArray(rawParams) && rawParams.length > 0;
+  if ((action.type !== 'flow' && action.type !== 'script') || declaresParams || action.operation === 'update') return {};
+  return {
+    ...(parent.field ? { [parent.field]: parent.value } : {}),
+    parentObjectName: parent.objectName,
+    parentRecordId: parent.recordId,
+  };
+}
+
+/**
+ * Prefill each `lookup` / `master_detail` param whose target is the parent
+ * object with the parent's id (objectstack#41060), so the dialog does not ask
+ * for the record the user is standing on. The param is resolved by the one
+ * resolver the param dialog uses; a param that already has a default keeps it.
+ */
+function prefillParentParams(rawParams: unknown[], childObject: string, objects: any[], parent: ParentInScope): unknown[] {
+  return rawParams.map((raw) => {
+    const p = resolveActionParam(raw as never, { objectName: childObject, objects, fieldLabel: (_o, _f, fallback) => fallback });
+    const widget = resolveParamWidgetType(p.type);
+    if (p.referenceTo !== parent.objectName || (widget !== 'lookup' && widget !== 'master_detail')) return raw;
+    if (p.defaultValue != null && p.defaultValue !== '') return raw;
+    return { ...(raw as object), defaultValue: p.multiple ? [parent.recordId] : parent.recordId };
+  });
+}
+
 export function RelatedRecordActionsBridge({
   appName,
   objects,
@@ -513,9 +565,10 @@ export function RelatedRecordActionsBridge({
   //     on the definition, which the record-detail and console handlers
   //     (`api`, `flow`, `script`) and the update path read.
   //
-  // A toolbar dispatch (no row) keeps the page's context.
+  // A toolbar dispatch (no row) keeps the page's context, and carries the
+  // parent record in scope when there is one (objectstack#41060).
   const runRowAction = useCallback(
-    async (childObject: string, record: any, action: RelatedRowActionDef) => {
+    async (childObject: string, record: any, action: RelatedRowActionDef, parent?: ParentInScope) => {
       const id = record?.id ?? record?._id;
       // Same dispatch shape as ObjectGrid.onActionDef: a metadata action's
       // `params` is the ActionParam[] COLLECTION DEFINITION — surface it as
@@ -529,10 +582,10 @@ export function RelatedRecordActionsBridge({
         ...rest,
         objectName: childObject,
         ...(id != null ? { recordId: String(id) } : {}),
-        params: { _rowRecord: record },
+        params: { _rowRecord: record, ...(parent ? parentRunParams(rest, rawParams, parent) : {}) },
       };
       if (Array.isArray(rawParams) && rawParams.length > 0) {
-        def.actionParams = rawParams;
+        def.actionParams = parent ? prefillParentParams(rawParams, childObject, objects, parent) : rawParams;
       }
       const rowContext = record && typeof record === 'object'
         ? { record, objectName: childObject }
@@ -542,7 +595,7 @@ export function RelatedRecordActionsBridge({
       // mutating action (the row menu handler is otherwise fire-and-forget).
       if (res?.success) notifyRelatedChanged(childObject);
     },
-    [runner],
+    [runner, objects],
   );
 
   const value = useMemo<RelatedRecordActionsValue>(
@@ -747,12 +800,23 @@ export function RelatedRecordActionsBridge({
         // List-level actions (e.g. sys_invitation's `invite_user`) render as
         // header buttons — the related-list equivalent of the object list's
         // toolbar. Executed through the same dispatch as row actions, just
-        // without a row record.
+        // without a row record, and with the parent record this list sits in
+        // (objectstack#41060): the mount's own on a record page, the list's
+        // own on a custom page, whose object is the relationship's target.
         const toolbarActions = deriveActions(childDef, localizeActionTexts, TOOLBAR_LOCATIONS);
         if (toolbarActions.length > 0) {
+          const linked = relationshipField && parentId != null && parentId !== '';
+          const scopeObject = parentFromList
+            ? (parentRelationshipFieldDef(childDef.fields, relationshipField) as { reference?: unknown } | undefined)?.reference
+            : parentObjectName;
+          const scopeId = parentFromList ? parentId : parentRecordId;
+          const parent: ParentInScope | undefined =
+            inParentRecord && typeof scopeObject === 'string' && scopeObject && scopeId != null && scopeId !== ''
+              ? { objectName: scopeObject, recordId: String(scopeId), ...(linked ? { field: relationshipField, value: parentId } : {}) }
+              : undefined;
           handlers.toolbarActions = toolbarActions;
           handlers.onToolbarAction = (action) =>
-            runRowAction(objectName, undefined, action);
+            runRowAction(objectName, undefined, action, parent);
         }
 
         return handlers;
