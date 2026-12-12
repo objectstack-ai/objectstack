@@ -464,6 +464,17 @@ export class ObjectStoreMetadataActivationStore implements MetadataActivationSto
     }
 
     /**
+     * The rows of this type for ONE name — every holder's, when packages share
+     * it. The read a consult point makes per subject: the name is pushed down
+     * into the `find`, so one answer never reads the whole type (ADR-0164 point
+     * 4's reader, `agentSwitchedOff`). Parsed exactly as {@link list} parses.
+     */
+    async listNamed(name: string): Promise<MetadataActivationRow[]> {
+        const rows = await readActivationLedgerRows(this.engine, { metadata_type: this.metadataType, name });
+        return rows.map(({ metadataType: _type, ...row }) => row);
+    }
+
+    /**
      * Insert or update the row for one packaged artifact.
      *
      * Read-then-write rather than a blind upsert because the object's
