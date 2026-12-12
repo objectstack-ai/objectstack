@@ -115,5 +115,13 @@ export const SysNote = ObjectSchema.create({
 
   enable: {
     files: true,
+    // A member's agent reads notes with the MCP record tools (list, describe,
+    // query, get one, aggregate), the rows the member's own list shows: this
+    // object's private sharing, so its creator's. The primary record is
+    // served as the raw `object_name` + `record_id` pair; no read tool names
+    // that record past the member's own read of it. Read only: no MCP write
+    // tool opens a `sys_*` object, so a change an agent makes goes through an
+    // action that declares its own `ai.exposed`.
+    aiReadable: true,
   },
 });
