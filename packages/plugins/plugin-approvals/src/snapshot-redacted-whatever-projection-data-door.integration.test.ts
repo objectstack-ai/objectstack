@@ -170,7 +170,9 @@ describe('the data door serves the snapshot column under the reader\'s field-lev
   });
 
   it('the rig stored what the pins read: the snapshot holds the withheld field', async () => {
-    const [row] = await engine.find(REQUEST, { where: { id: requestId }, context: SYSTEM } as any) as any[];
+    const [row]: any[] = await engine.find(REQUEST, {
+      where: { id: requestId }, context: SYSTEM,
+    } satisfies EngineQueryOptions);
     expect(snapshotOf(row)).toHaveProperty(WITHHELD);
     expect(row.object_name).toBe(OBJECT);
   });
