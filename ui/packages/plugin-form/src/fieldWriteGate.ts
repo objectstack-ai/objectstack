@@ -84,8 +84,6 @@ import {
 import { narrowStateMachineOptions } from './stateMachineOptions';
 import { stampRecordFormFields } from './recordFormStamp';
 import { foldRecordPointerPairs } from './recordPointerPair';
-// The pointer control the fold draws registers itself; every form that folds imports this module.
-import './RecordPointerField';
 
 /**
  * The permission surface this module consumes — structurally the subset of

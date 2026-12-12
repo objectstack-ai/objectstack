@@ -17,7 +17,10 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, waitFor, fireEvent, act } from '@testing-library/react';
 import { registerAllFields, registerFieldRenderer, RECORD_POINTER_CARD_TYPE, type CellRendererProps } from '@object-ui/fields';
 import { ObjectForm } from './ObjectForm';
-import { foldRecordPointerPairs, openingRecordPointerOf, withClearedPointerObjects } from './recordPointerPair';
+// The package barrel registers the pointer control, as it does for every host.
+import './index';
+import { ComponentRegistry } from '@object-ui/core';
+import { RECORD_POINTER_WIDGET_TYPE, foldRecordPointerPairs, openingRecordPointerOf, withClearedPointerObjects } from './recordPointerPair';
 
 registerAllFields();
 
@@ -100,6 +103,11 @@ describe('record form: a referenceVia pointer pair (objectstack#40890)', () => {
 });
 
 describe('recordPointerPair rules', () => {
+  it('the barrel registers the control under the type the fold draws, labelled as a display', () => {
+    expect(ComponentRegistry.get(`field:${RECORD_POINTER_WIDGET_TYPE}`)).toBeDefined();
+    expect(ComponentRegistry.getMeta(RECORD_POINTER_WIDGET_TYPE, 'field')?.labelling).toBe('display');
+  });
+
   const ACTIVITY_FIELDS = {
     source_object: { type: 'text' },
     source_id: { type: 'text', referenceVia: 'source_object' },

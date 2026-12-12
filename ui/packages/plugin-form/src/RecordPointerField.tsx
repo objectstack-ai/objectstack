@@ -20,17 +20,17 @@
  *   did not open with draws as the stored text.
  * - An editor clears the pair with one control; the save writes both halves
  *   (`withClearedPointerObjects`). A locked or read-only field draws no clear.
- * - Registered as `field:record-pointer`, labelled by the host as a display:
- *   the control is not one labelable element.
+ * - Registered by the package barrel as `field:record-pointer`
+ *   (`RECORD_POINTER_WIDGET_TYPE`), labelled by the host as a display: the
+ *   control is not one labelable element.
  */
 
 import React from 'react';
 import { X } from 'lucide-react';
-import { ComponentRegistry } from '@object-ui/core';
 import { Button } from '@object-ui/components';
 import { getCellRenderer, RECORD_POINTER_CARD_TYPE, type FieldWidgetComponentProps } from '@object-ui/fields';
 import { createSafeTranslation } from '@object-ui/i18n';
-import { RECORD_POINTER_WIDGET_TYPE, isBlankPointerHalf, openingRecordPointerOf } from './recordPointerPair';
+import { isBlankPointerHalf, openingRecordPointerOf } from './recordPointerPair';
 
 // Rows byte-identical to the `en` pack (`pnpm check:i18n-keys`).
 const useRecordPointerTranslation = createSafeTranslation(
@@ -88,9 +88,3 @@ export function RecordPointerField({ value, onChange, field, disabled, readonly 
     </div>
   );
 }
-
-ComponentRegistry.register(RECORD_POINTER_WIDGET_TYPE, RecordPointerField, {
-  namespace: 'field',
-  skipFallback: true,
-  labelling: 'display',
-});
