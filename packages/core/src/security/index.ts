@@ -206,6 +206,21 @@ export {
 // plugin-auth's session-shaped refusals all ask it.
 export { isUserBanInForce, USER_BAN_FIELDS, type UserBanFields } from './user-ban.js';
 
+// [ADR-0165 D4, D5] The in-process entrance of a background agent run: an AI
+// service account's id in, that account's execution context out, or a branded
+// refusal (not an account, suspended, retired, or held in more than one
+// organization). The platform's own seam, for the host that runs background
+// agent runs: no HTTP route, MCP tool or hook api reaches it.
+export {
+  resolveAgentAccountRunContext,
+  AgentAccountRunRefusedError,
+  isAgentAccountRunRefusedError,
+  AGENT_ACCOUNT_RUN_REFUSAL_CODE,
+  AGENT_ACCOUNT_RUN_REFUSAL_STATUS,
+  type AgentAccountRunInput,
+  type AgentAccountRunRefusalReason,
+} from './agent-account-run-context.js';
+
 // [#16013] The ONE try/catch CLASSIFICATION every admission seam performs on
 // the `tenancy` read that feeds `effectiveTenancyPosture` above -- branded
 // "never registered" stays quiet, every other rejection is the ADR-0112 outage

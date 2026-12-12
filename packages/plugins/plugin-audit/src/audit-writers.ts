@@ -620,6 +620,13 @@ export interface AuditPerformerMetadata {
  * confirmation key ⇒ the operation needed none; an `agent_run_id` ⇒ the
  * agent wrote in an agent run, not in a chat.
  *
+ * [ADR-0165 D5] The agent run has a second subject: a background run the
+ * platform makes as an AI service account (`resolveAgentAccountRunContext`,
+ * `@objectstack/core`) stamps the same `agentId` and `runId`, with the account
+ * in `userId`. The rule reads it unchanged: `performed_by` is the agent,
+ * `on_behalf_of` is the account, `agent_run_id` is the run. No key names the
+ * account as a performer (ADR-0151 D5's refusal stands).
+ *
  * `onBehalfOf` is the row's own `user_id` value, so the two sides of rule 4
  * come from one source and never disagree. Answers `undefined` when no
  * performer is named: the principal acted for itself and the row carries none
