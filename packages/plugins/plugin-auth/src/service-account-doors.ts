@@ -161,7 +161,7 @@ function rowsOf(found: unknown): Record<string, unknown>[] {
  * a caller without standing: `503`, through the shared outage error.
  */
 export async function readRows(
-  engine: ServiceAccountDataEngine,
+  engine: Pick<ServiceAccountDataEngine, 'find'>,
   object: string,
   where: Record<string, unknown>,
   fields?: string[],
@@ -173,9 +173,13 @@ export async function readRows(
   }
 }
 
-/** The user's memberships that hold now, in `organizationId` or in every organization. */
+/**
+ * The user's memberships that hold now, in `organizationId` or in every
+ * organization. The resume door and the boot re-judgement of stored timed bans
+ * (`service-account-timed-ban-heal.ts`) both judge an owner with this one.
+ */
 export async function activeMemberships(
-  engine: ServiceAccountDataEngine,
+  engine: Pick<ServiceAccountDataEngine, 'find'>,
   userId: string,
   nowMs: number,
   organizationId?: string,

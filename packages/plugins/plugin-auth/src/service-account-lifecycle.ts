@@ -41,6 +41,9 @@
  * organization's directory deactivated or deleted, or a platform administrator
  * banned, is suspended the same way (the same module, a reason of its own for
  * each); a re-activation or an unban of the owner does not resume it.
+ * Resume is the only writer that lifts an account's stop, and no writer
+ * gives a stop an expiry or relabels one in force: the `sys_user` row guard
+ * refuses every write that tries (`service-account-stop-guard.ts`).
  *
  * ## The owner's account is active
  *
@@ -97,6 +100,7 @@ import {
   SERVICE_ACCOUNT_OWNER_LEFT_REASON,
 } from './service-account-owner-leaves.js';
 import { isAgentAccountRow } from './service-account-identity.js';
+import { runAsServiceAccountResume } from './service-account-stop-guard.js';
 import {
   API_KEY_OBJECT,
   MEMBER_OBJECT,
@@ -324,7 +328,10 @@ export async function runResumeServiceAccount(
     );
   }
 
-  await writeUser(found.engine, read.id, { banned: false, ban_reason: null, ban_expires: null });
+  // The one lift of an AI service account's stop the row guard admits
+  // (`service-account-stop-guard.ts`): every other writer is refused.
+  await runAsServiceAccountResume(read.id, () =>
+    writeUser(found.engine, read.id, { banned: false, ban_reason: null, ban_expires: null }));
   return ok({ userId: read.id, suspended: false });
 }
 
