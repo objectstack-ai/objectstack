@@ -85,7 +85,7 @@ import { isWritablePackage, READ_ONLY_PACKAGE_SCOPES, refuseNamespaceObjectNameC
 // at `POST /packages` too, ahead of both its install limbs; and, the same way,
 // its [ADR-0029 D7] refusal of a runtime-created package's navigation contributions.
 import { customizationPairManifestRefusal, runtimeNavigationContributionsRefusal } from '@objectstack/metadata-protocol';
-import { platformReservedMarkerRefusal } from '@objectstack/metadata-core';
+import { isPlatformReservedMarkerError, platformReservedMarkerRefusal } from '@objectstack/metadata-core';
 // [#28117] The one reader of a manifest's declared dependency ids (ADR-0141),
 // shared with the registry's co-owner gate.
 import { declaredDependencyIds, userTextLocalesOf } from '@objectstack/core';
@@ -2956,6 +2956,17 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     return {
                         handled: true,
                         response: deps.error(refusal.message, refusal.status, { code: refusal.code, ...refusal.details }),
+                    };
+                }
+                // [#40601] The primitive's platform-marker refusal (judged on
+                // the namespace the package ends up holding), recognised the
+                // same way and for the same reason: the shared resolver drops
+                // `details.marker` / `details.markers`, which this door's own
+                // check above answers with.
+                if (isPlatformReservedMarkerError(err)) {
+                    return {
+                        handled: true,
+                        response: deps.error(err.message, 400, { code: 'INVALID_REQUEST', ...err.details }),
                     };
                 }
                 throw err;

@@ -6,7 +6,12 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { platformReservedMarkerRefusal, platformReservedMarkersOf } from './platform-reserved-markers.js';
+import {
+  isPlatformReservedMarkerError,
+  platformReservedMarkerError,
+  platformReservedMarkerRefusal,
+  platformReservedMarkersOf,
+} from './platform-reserved-markers.js';
 
 describe('[#40601] platformReservedMarkersOf', () => {
   for (const ns of ['base', 'system', 'sys']) {
@@ -129,5 +134,25 @@ describe('[#40601] platformReservedMarkerRefusal', () => {
     const r = platformReservedMarkerRefusal({ id: 'com.acme.x', scope: 'system' })!;
     expect(r.message).toContain("Package 'com.acme.x'");
     expect(r.message).toContain('Nothing was installed.');
+  });
+});
+
+describe('[#40601] platformReservedMarkerError: the thrown carrier a door below HTTP throws', () => {
+  it('carries 400, INVALID_REQUEST, the message and the markers, and is recognised', () => {
+    const refusal = platformReservedMarkerRefusal({ id: 'com.acme.x', namespace: 'sys' })!;
+    const err = platformReservedMarkerError(refusal);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toBe(refusal.message);
+    expect(err.statusCode).toBe(400);
+    expect(err.code).toBe('INVALID_REQUEST');
+    expect(err.details).toEqual({ marker: 'namespace', markers: [{ marker: 'namespace', value: 'sys' }] });
+    expect(isPlatformReservedMarkerError(err)).toBe(true);
+  });
+
+  it('an error that only looks like it is not recognised', () => {
+    const lookalike = Object.assign(new Error('x'), { statusCode: 400, code: 'INVALID_REQUEST', details: { marker: 'namespace', markers: [] } });
+    expect(isPlatformReservedMarkerError(lookalike)).toBe(false);
+    expect(isPlatformReservedMarkerError(undefined)).toBe(false);
+    expect(isPlatformReservedMarkerError({ message: 'x' })).toBe(false);
   });
 });

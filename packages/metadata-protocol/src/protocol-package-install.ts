@@ -47,7 +47,7 @@
 
 import type { ObjectStackProtocolImplementation, PackagePersistService } from './protocol.js';
 import { packagePersistFailureError } from './protocol.js';
-import { assertDeclaredDependencies, assertProtocolCompat, platformReservedMarkerRefusal } from '@objectstack/metadata-core';
+import { assertDeclaredDependencies, assertProtocolCompat, platformReservedMarkerError, platformReservedMarkerRefusal } from '@objectstack/metadata-core';
 // [#24086] The install door's own manifest declaration — `ManifestSchema` with
 // `scope` narrowed to `project` — judged whole at the top of `installPackage`.
 import { PackageInstallManifestSchema } from '@objectstack/spec/api';
@@ -370,13 +370,7 @@ export async function installPackage(
         packageId: manifest.id,
         installed: (id) => this.engine.registry.getPackage?.(id),
     });
-    if (reservedRefusal !== undefined) {
-        throw Object.assign(new Error(reservedRefusal.message), {
-            statusCode: 400,
-            code: 'INVALID_REQUEST',
-            details: reservedRefusal.details,
-        });
-    }
+    if (reservedRefusal !== undefined) throw platformReservedMarkerError(reservedRefusal);
 
     // Studio-authored writable packages arrive WITHOUT a namespace. The
     // protocol mandates a package namespace whose prefix every object name

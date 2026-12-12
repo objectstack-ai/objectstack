@@ -12,8 +12,9 @@ import type { SemanticMigration } from '../../types.js';
 export const entry: SemanticMigration = {
   id: 'package-platform-reserved-markers-refused',
   surface:
-    'manifest.namespace set to a platform-reserved namespace (base, system or sys), manifest.scope set to '
-    + '\'system\', or manifest.id starting with \'com.objectstack.\' (com.objectstack.helpdesk), on a package that is '
+    'manifest.namespace a platform-reserved namespace (base, system or sys; judged on the namespace the package '
+    + 'ends up holding), manifest.scope set to \'system\', or manifest.id starting with \'com.objectstack.\' '
+    + '(com.objectstack.helpdesk), on a package that is '
     + 'installed through POST /api/v1/packages, copied through POST /api/v1/packages/:id/duplicate (its '
     + 'targetPackageId and targetNamespace) or the unmanaged import (its targetPackageId), installed through the '
     + 'local marketplace install (a bundled packages[].manifest included), or published through POST '

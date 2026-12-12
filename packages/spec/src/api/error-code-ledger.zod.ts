@@ -601,9 +601,10 @@ export const ERROR_CODE_LEDGER = {
     // registers: provenance, not identity.
     'FIELD_VISIBILITY_UNRESOLVED',
     // [#40601] 400 on `POST /api/v1/packages` (`domains/packages.ts`): the
-    // body's manifest declares a platform-reserved marker (a namespace
-    // `ManifestSchema.namespace` reserves, or an id under `com.objectstack.`),
-    // named in `details.marker` / `details.markers`, from
+    // package carries a platform-reserved marker (a namespace
+    // `ManifestSchema.namespace` reserves, judged on the namespace the package
+    // ends up holding, or an id under `com.objectstack.`), named in
+    // `details.marker` / `details.markers`, from
     // `platformReservedMarkerRefusal` (`@objectstack/metadata-core`). The
     // same code the local marketplace install (`@objectstack/cloud-connection`)
     // answers for the same refusal. Not a VALIDATION_ERROR: the manifest is

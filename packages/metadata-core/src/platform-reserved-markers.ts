@@ -178,11 +178,41 @@ export function platformReservedMarkerRefusal(
     const id = options.packageId ?? (typeof ownId === 'string' ? ownId : '(no id)');
     const action = options.action ?? 'installed';
     return {
-        message: `Package '${id}' declares ${markers.map(describePlatformReservedMarker).join(', and ')}, reserved `
+        message: `Package '${id}' carries ${markers.map(describePlatformReservedMarker).join(', and ')}, reserved `
             + 'for the platform\'s own packages, which load with the runtime and never arrive through this door. A '
             + `package carrying one would be read as the platform's, so it is not ${action}. Give the package a `
             + `namespace, scope and id of its own (\`scope: 'project'\`, an id under your own reverse domain), `
             + `rebuild it, and try again. Nothing was ${action}.`,
         details: { marker: markers[0]!.marker, markers },
     };
+}
+
+/** Brands the thrown carrier of a refusal, so a door recognises it across package copies. */
+const PLATFORM_RESERVED_MARKER_ERROR = Symbol.for('objectstack.platformReservedMarkerRefusal');
+
+/** What a door that throws the refusal throws: `400`, `INVALID_REQUEST`, the markers in `details`. */
+export type PlatformReservedMarkerError = Error & {
+    statusCode: 400;
+    code: 'INVALID_REQUEST';
+    details: PlatformReservedMarkerRefusal['details'];
+};
+
+/**
+ * The refusal as a throwable, for a door below HTTP (the install primitive).
+ * The shared thrown-error resolver keeps a closed list of `details` members,
+ * so an HTTP door above recognises this carrier
+ * ({@link isPlatformReservedMarkerError}) and answers its `details` itself.
+ */
+export function platformReservedMarkerError(refusal: PlatformReservedMarkerRefusal): PlatformReservedMarkerError {
+    return Object.assign(new Error(refusal.message), {
+        statusCode: 400 as const,
+        code: 'INVALID_REQUEST' as const,
+        details: refusal.details,
+        [PLATFORM_RESERVED_MARKER_ERROR]: true,
+    });
+}
+
+/** Whether `err` is {@link platformReservedMarkerError}'s carrier. */
+export function isPlatformReservedMarkerError(err: unknown): err is PlatformReservedMarkerError {
+    return err instanceof Error && (err as unknown as Record<symbol, unknown>)[PLATFORM_RESERVED_MARKER_ERROR] === true;
 }

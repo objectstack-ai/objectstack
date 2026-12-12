@@ -76,6 +76,7 @@ function expectReserved(result: any, marker: 'namespace' | 'id', value: string) 
     expect(String(error?.message)).toContain(value);
     expect(String(error?.message)).toContain('Nothing was installed.');
     expect(JSON.stringify(error)).toContain(`"marker":"${marker}"`);
+    expect(JSON.stringify(error)).toContain(`"markers":[`);
 }
 
 describe('[#40601] POST /api/v1/packages refuses an author package carrying a platform-reserved marker', () => {
@@ -165,11 +166,7 @@ describe('[#40601] POST /api/v1/packages judges the namespace the package ends u
         it(`id 'com.acme.${ns}' with no namespace declared → 400 INVALID_REQUEST naming namespace '${ns}', nothing installed or persisted`, async () => {
             const { registry, install, published } = protocolDoor();
             const { namespace: _none, ...m } = authored({ id: `com.acme.${ns}` });
-            const r: any = await install({ manifest: m });
-            expect(r.response?.status, JSON.stringify(r.response?.body)).toBe(400);
-            expect(r.response?.body?.error?.code).toBe('INVALID_REQUEST');
-            expect(String(r.response?.body?.error?.message)).toContain(`namespace: '${ns}'`);
-            expect(String(r.response?.body?.error?.message)).toContain('Nothing was installed.');
+            expectReserved(await install({ manifest: m }), 'namespace', `namespace: '${ns}'`);
             expect(registry.getPackage(m.id)).toBeUndefined();
             expect(published).toEqual([]);
         });

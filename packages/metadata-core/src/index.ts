@@ -192,7 +192,10 @@ export * from './customization-pair-lookup.js';
 export {
     PLATFORM_RESERVED_NAMESPACES,
     platformReservedMarkerRefusal,
+    platformReservedMarkerError,
+    isPlatformReservedMarkerError,
     type PlatformReservedMarkerRefusal,
+    type PlatformReservedMarkerError,
     type PlatformReservedMarkerOptions,
     type PlatformReservedInstalledPackage,
 } from './platform-reserved-markers.js';
