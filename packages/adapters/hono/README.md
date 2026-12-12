@@ -61,6 +61,7 @@ app.use('/api/*', objectStackMiddleware(kernel));
 | `objectStackMiddleware(kernel)` | function | Reusable middleware for existing Hono apps. |
 | `ObjectStackHonoOptions` | interface | Root options with `kernel`, `prefix`, `cors`. |
 | `ObjectStackHonoCorsOptions` | interface | CORS configuration. |
+| `TransportPeerAddressReader` | type | The host-supplied reader of the connecting peer's address. |
 
 ## Configuration
 
@@ -72,12 +73,57 @@ app.use('/api/*', objectStackMiddleware(kernel));
 | `cors.origin` | `string \| string[]` | env `OS_CORS_ORIGIN`, else no list | Supports wildcard patterns. With no list, no cross-origin caller is admitted. |
 | `cors.credentials` | `boolean` | env `OS_CORS_CREDENTIALS !== 'false'` (on) | Required for cookie sessions. |
 | `cors.exposeHeaders` | `string[]` | `['set-auth-token']` merged | Always includes `set-auth-token` for better-auth. |
+| `transportPeerAddress` | `(c) => string \| undefined` | the Node socket | How the runtime reports the connecting peer's address. See [Transport peer](#transport-peer). |
 
 ## Edge runtime notes
 
 - Hono adapter is the **preferred** adapter for Cloudflare Workers, Deno Deploy, Bun, and Vercel Edge.
 - Drivers differ by runtime: use [`@objectstack/driver-sql`](../../drivers/driver-sql) on Node. (Edge/multi-tenant turso driver ships in ObjectOS Cloud.)
 - Persist no long-lived state in module scope beyond the `kernel` instance.
+
+## Transport peer
+
+The auth service judges a request's client address from the transport peer: the address
+of whatever opened the connection, which the client cannot choose. `createHonoApp` reads
+it from the Node socket that `@hono/node-server` exposes. A host on a runtime without a
+Node socket supplies the transport peer itself, in code, with `transportPeerAddress`:
+
+```typescript
+import { getConnInfo } from 'hono/deno';
+
+const app = createHonoApp({
+  kernel,
+  transportPeerAddress: (c) => getConnInfo(c).remote.address,
+});
+```
+
+Pick the reader for the runtime the app is served on:
+
+| Runtime | Import `getConnInfo` from | What it reports |
+|:---|:---|:---|
+| Node (`@hono/node-server`) | nothing to pass; or `@hono/node-server/conninfo` | The socket's peer address. This is the default. |
+| Bun | `hono/bun` (or `@hono/bun`) | `server.requestIP()`. Serve with `export default { fetch: app.fetch }` or `Bun.serve({ fetch: app.fetch })` so the server reaches the context. |
+| Deno | `hono/deno` (or `@hono/deno`) | `remoteAddr` from `Deno.serve`'s handler info. |
+| Cloudflare Workers | `hono/cloudflare-workers` (or `@hono/cloudflare-workers`) | The `cf-connecting-ip` header, which Cloudflare sets on every request. |
+| Vercel (Edge and Node functions) | `hono/vercel` (or `@hono/vercel`) | The `x-real-ip` header, which Vercel sets on every request. |
+| Netlify | `hono/netlify` | The platform's `context.ip`. |
+| AWS Lambda@Edge | `hono/lambda-edge` | CloudFront's `clientIp`. |
+
+The rules that keep it right:
+
+- **Declare it in code, where the app is created.** It is a property of the runtime the
+  host runs on, so stack metadata never names it.
+- **Use the helper for the runtime you actually serve on.** A header-based reader
+  (Workers, Vercel) is right only on that platform, which sets the header itself; on any
+  other runtime the same header is whatever the client sent.
+- **Report nothing rather than something.** Return `undefined` when the runtime reports no
+  peer. An answer that is not a non-empty string, or a reader that throws, is read as
+  "no peer", never as an address. A value that is not a function makes `createHonoApp`
+  throw.
+- **Once supplied, it is the only source.** The Node socket is not read beside it.
+
+A host behind its own reverse proxy still declares that proxy with `server.trustProxy`;
+`transportPeerAddress` reports the hop that connected to the app, which is the proxy.
 
 ## Response compression
 
