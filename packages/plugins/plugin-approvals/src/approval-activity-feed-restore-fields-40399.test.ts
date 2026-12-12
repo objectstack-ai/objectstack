@@ -101,9 +101,14 @@ function bind(
     find: async (object: string, query: any) => {
       if (object !== 'sys_approval_action') return [];
       const where: Record<string, any> = query?.where ?? {};
-      const rows = trail.filter((row: any) => Object.entries(where).every(([key, want]) => (
-        want && typeof want === 'object' && Array.isArray(want.$in) ? want.$in.includes(row[key]) : row[key] === want
-      )));
+      const rows = trail.filter((row: any) => Object.entries(where).every(([key, want]) => {
+        if (key.startsWith('$')) throw new Error(`trail double: combinator ${key} is not implemented`);
+        if (want && typeof want === 'object') {
+          if (!Array.isArray(want.$in)) throw new Error(`trail double: only $in is implemented on ${key}`);
+          return want.$in.includes(row[key]);
+        }
+        return row[key] === want;
+      }));
       const page = typeof query?.limit === 'number' ? rows.slice(0, query.limit) : rows;
       // `restore_outcome` is internal: no `find` serves it.
       return page.map(({ restore_outcome: _internal, ...served }) => served);
