@@ -638,20 +638,30 @@ describe('agent_prompt — the platform\'s own enabled agents only (#41064)', ()
     }
   });
 
-  it('serves the platform agent, and serves no instructions for a customer-built, sealed, environment or disabled agent', async () => {
+  /** The answer a `prompts/get` gets for `name`, as the messages it carries. */
+  async function answerFor(client: Client, name: string) {
+    return (await client.getPrompt({ name: 'agent_prompt', arguments: { agentName: name } })).messages;
+  }
+
+  /** `messages` with every occurrence of `name` replaced, so two names' answers compare. */
+  function withNameMasked(messages: unknown, name: string): string {
+    return JSON.stringify(messages).split(name).join('NAME');
+  }
+
+  it('serves the platform agent; a customer-built, sealed, environment or disabled agent gets the unknown-name answer and no instructions', async () => {
     const session = await connectRead(readOver([PLATFORM, ...REFUSED]));
     try {
       const served = await session.client.getPrompt({ name: 'agent_prompt', arguments: { agentName: 'ask' } });
       expect(served.messages).toEqual([{ role: 'assistant', content: { type: 'text', text: PLATFORM.instructions } }]);
+      // The answer for a name no layer holds: the refusal must be this, so a
+      // caller cannot tell that a customer agent of the name exists (the skill
+      // door's rule: a withheld skill is answered as an unknown prompt name).
+      const unknownName = 'no_such_agent_anywhere';
+      const unknown = await answerFor(session.client, unknownName);
       for (const agent of REFUSED) {
-        const answer = await session.client.getPrompt({ name: 'agent_prompt', arguments: { agentName: agent.name } });
-        expect(answer.messages).toHaveLength(1);
-        expect(answer.messages[0].role).toBe('user');
-        const text = (answer.messages[0].content as { text: string }).text;
-        expect(text).not.toContain(agent.instructions);
-        // A refusal of a held agent, not the miss: the agent exists.
-        expect(text).not.toBe(`Error: Agent "${agent.name}" not found`);
-        expect(text.startsWith(`Error: Agent "${agent.name}" is not served`)).toBe(true);
+        const answer = await answerFor(session.client, agent.name);
+        expect(JSON.stringify(answer)).not.toContain(agent.instructions);
+        expect(withNameMasked(answer, agent.name), agent.name).toBe(withNameMasked(unknown, unknownName));
       }
     } finally {
       await session.close();
@@ -675,8 +685,13 @@ describe('agent_prompt — the platform\'s own enabled agents only (#41064)', ()
       const description = agentNameDescription((await session.client.listPrompts()).prompts) ?? '';
       expect(description).toContain('"ask"');
       for (const agent of REFUSED) expect(description).not.toContain(`"${agent.name}"`);
-      const answer = await session.client.getPrompt({ name: 'agent_prompt', arguments: { agentName: CUSTOMER_BUILT.name } });
-      expect((answer.messages[0].content as { text: string }).text).not.toContain(CUSTOMER_BUILT.instructions);
+      const unknownName = 'no_such_agent_anywhere';
+      const unknown = await answerFor(session.client, unknownName);
+      for (const agent of REFUSED) {
+        const answer = await answerFor(session.client, agent.name);
+        expect(JSON.stringify(answer)).not.toContain(agent.instructions);
+        expect(withNameMasked(answer, agent.name), agent.name).toBe(withNameMasked(unknown, unknownName));
+      }
     } finally {
       await session.close();
     }

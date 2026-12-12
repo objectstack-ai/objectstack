@@ -4,8 +4,12 @@
 
 fix(mcp): `agent_prompt` serves only the platform's own enabled agents
 
-Clause-②: no — narrows what the MCP agent prompt read serves, per ruling 7652964076; owes one contract-review-tier review before the queue
+Clause-②: no (narrowing)
 Metadata-protocol: none
+
+<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes, and no stored row is rewritten; what narrows is the set of agents the MCP agent_prompt read serves and advertises, a read with no rewritten form -->
+
+**BREAKING** accept-set narrowing of the MCP `agent_prompt` prompt: an agent a package or an environment holds, and a platform agent declared `active: false`, are no longer served or advertised. No switch restores the old behaviour.
 
 The MCP `agent_prompt` prompt returned the full instructions of any agent it could read by name to anyone connected to the MCP server, a disabled agent included. Customer agents can now be built in a customer's own package, and their instructions are not meant to leave through this door.
 
@@ -16,6 +20,6 @@ The MCP `agent_prompt` prompt returned the full instructions of any agent it cou
 - an environment's own agent record;
 - a platform agent declared `active: false`.
 
-A `prompts/get` naming one of these answers `Error: Agent "NAME" is not served here …` and no instructions. The prompt's `agentName` argument names only the agents it serves, and a server whose agents are all of the kinds above does not list `agent_prompt` at all.
+A `prompts/get` naming one of these gets exactly the answer an unknown agent name gets, `Error: Agent "NAME" not found`, and no instructions, so a caller cannot tell that such an agent exists. The prompt's `agentName` argument names only the agents it serves, and a server whose agents are all of the kinds above does not list `agent_prompt` at all.
 
 Nothing an author writes changes.

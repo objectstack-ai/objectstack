@@ -799,9 +799,11 @@ export interface McpMergedMetadataRead {
   /**
    * [#31514] The protocol's by-name read, the one `GET /api/v1/meta/TYPE/NAME`
    * serves. `agent_prompt` resolves an agent through it where the host has it
-   * ({@link buildAgentPromptResult}), so an agent a package ships, which lives
-   * in the registry this read consults and has no copy in the metadata
-   * service, is served by name the way the REST read serves it.
+   * ({@link buildAgentPromptResult}): the agents the platform registers live in
+   * the registry this read consults, so the prompt finds them the way the REST
+   * read does. [#41064] Finding is not serving: the prompt serves only the
+   * platform's own enabled agents ({@link isServedAgentRecord}), and an agent
+   * a package or an environment holds is answered as an unknown name.
    */
   getMetaItem?(request: { type: string; name: string; packageId?: string }): Promise<unknown>;
 }
@@ -1150,12 +1152,12 @@ export async function buildAgentPromptResult(
 
   // [#41064] The platform's own enabled agents only ({@link isServedAgentRecord}):
   // a customer agent, sealed or not, and a disabled one are refused here, at
-  // the by-name read, and no instructions are served.
+  // the by-name read, and no instructions are served. The refusal is the
+  // unknown-name answer above, word for word, so a caller cannot tell that a
+  // customer agent of that name exists: the sibling skill door's rule
+  // (`prompts/get` answers a withheld skill as it answers an unknown name).
   if (!isServedAgentRecord(read.data)) {
-    return promptError(
-      `Error: Agent "${agentName}" is not served here — agent_prompt serves only the platform's own `
-        + 'enabled agents, never one a package or an environment holds.',
-    );
+    return promptError(`Error: Agent "${agentName}" not found`);
   }
 
   const agent = read.data as Agent;
@@ -1183,10 +1185,11 @@ export async function buildAgentPromptResult(
 /**
  * [#28940] What the agent roster read at bridge time lets `agent_prompt` claim.
  *
- * - `agents` — the read named at least one agent: the prompt is advertised and
+ * - `agents` — the read named at least one agent the prompt serves
+ *   ([#41064] the platform's own enabled agents): the prompt is advertised and
  *   its `agentName` argument names those agents.
- * - `none` — the read answered completely and named no agent: nothing on this
- *   boot can answer the prompt, so it is not advertised.
+ * - `none` — the read answered completely and named no agent the prompt
+ *   serves: nothing on this boot can answer it, so it is not advertised.
  * - `unknown` — the read was degraded or threw: whether an agent exists is not
  *   known, so the prompt is advertised as before (an outage is not absence,
  *   the #6055 discipline) and its argument names no agent.
@@ -1198,8 +1201,11 @@ type AgentRoster =
 
 /**
  * [ADR-0150 D6] One agent as the `agent_prompt` argument names it: its face
- * (`deriveAiFaceName` over its address — `NS-NAME` for a package's agent, the
- * bare name for an environment-authored one), its name and its package.
+ * (`deriveAiFaceName` over its address), its name and its package. [#41064]
+ * The prompt serves only the platform's own agents, which name no package, so
+ * every face the roster carries is the bare name; the `NS-NAME` face a
+ * package's agent would derive is never named, and a `prompts/get` naming one
+ * is answered as an unknown name.
  */
 export interface AgentFace {
   face: string;
@@ -2722,7 +2728,8 @@ export class MCPServerRuntime {
 
     // [#28940] Declared IS served, the rule the skill projection below already
     // follows: `agent_prompt` is advertised only when this boot holds an agent
-    // that can answer it. Before this it was registered unconditionally, so a
+    // that can answer it, [#41064] one of the platform's own enabled agents,
+    // the only kind it serves. Before this it was registered unconditionally, so a
     // boot with no agent (the open framework registers none) listed a prompt
     // whose every get was a SUCCESSFUL result reading `Error: Agent "X" not
     // found`, text an MCP client hands its model as instructions. The roster is
