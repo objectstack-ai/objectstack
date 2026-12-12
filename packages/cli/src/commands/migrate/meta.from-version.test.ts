@@ -356,9 +356,11 @@ describe('os migrate meta --from N.m --write: the re-runs ask what the first run
     // The verification over the written sources still finds the left site: written, not restored.
     expect(payload.write.status).toBe('written');
     expect(payload.write.verification).toMatchObject({ ok: true });
-    expect(payload.write.written.map((w: { path: string }) => w.path)).toEqual([expect.stringContaining('fv_order')]);
-    expect(payload.write.manual.map((m: { path: string; conversionId: string }) => [m.conversionId, m.path]))
-      .toEqual([[RETIRED_AFTER_18_2, expect.stringContaining('fv_quote')]]);
+    // `objects[0]` is the literal `fv_order`, `objects[1]` the helper-built `fv_quote`.
+    expect(payload.write.written.map((w: { path: string }) => w.path))
+      .toEqual(['objects[0].fields.total.currencyConfig.defaultCurrency']);
+    expect(payload.write.manual.map((m: { path: string; conversionId: string; kind: string }) => [m.conversionId, m.path, m.kind]))
+      .toEqual([[RETIRED_AFTER_18_2, 'objects[1].fields.price.currencyConfig.defaultCurrency', 'helper']]);
     expect(exitCode).toBe(1);
     const text = configOf('writeLeft');
     expect(text).not.toContain("defaultCurrency: 'USD'");
