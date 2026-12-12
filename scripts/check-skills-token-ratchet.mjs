@@ -2937,7 +2937,12 @@ export const CEILINGS = new Map([
   // revise-window fields and `not_landed`, and who the approve branch writes as is completed. Same
   // raise path, ruling record 6513306068, letter B. 24610 -> 24961 bytes, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(24961 / 4)
-  ['skills/objectstack-automation/references/state-machines-and-approvals.md', 6241],
+  // 6241 -> 6275 (the same card, the delta review's S2 and N7): the recipe states its start condition as
+  // a change of the requested field, so the status mirror's own writes and the approve branch's clear
+  // start no run, and says the status field must declare `returned`. Same raise path, ruling record
+  // 6513306068, letter B. 24961 -> 25098 bytes, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(25098 / 4)
+  ['skills/objectstack-automation/references/state-machines-and-approvals.md', 6275],
   // 1779 -> 1769 (#26297): RE-LOCK at the landed count after a net cut — two
   // stale `{ type: 'lookup', reference: 'user' }` fields (an object that does
   // not exist) became `type: 'user'`; -10 tokens, the row follows the

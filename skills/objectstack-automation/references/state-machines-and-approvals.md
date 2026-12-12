@@ -374,8 +374,11 @@ Mostly wired on the **graph**, not in node config:
   `reject`. ⛔ To let the submitter revise, send back (§ Send-back), never route
   `reject` into the approval.
 - **A value reports must not count while pending** — the submitter edits
-  `requested_discount`; the start condition also requires the mirrored status
-  `!= 'returned'`, or a revise-window edit opens a second request. On
+  `requested_discount`. Start on a change,
+  `record.requested_discount != null && record.requested_discount !=
+  previous.requested_discount`, and a mirrored status `!= 'returned'` (the
+  field must declare it), or the mirror's writes and revise-window edits open
+  more requests. On
   `approve`, a `get_record` reads the live value (`record` is the run's start
   copy) and an `update_record` copies it to `discount` and clears it; a
   reject's restore clears it. Deny submitters edit on `discount`: the approve
