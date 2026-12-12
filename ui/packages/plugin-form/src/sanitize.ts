@@ -319,7 +319,7 @@ export function snapshotLoadedRecord(
 }
 
 /** The snapshot's record when it was read for THIS edit, else `null`. */
-function loadedRecordFor(
+export function loadedRecordFor(
   snapshot: LoadedRecordSnapshot | null | undefined,
   target: EditSaveTarget,
 ): Record<string, unknown> | null {
