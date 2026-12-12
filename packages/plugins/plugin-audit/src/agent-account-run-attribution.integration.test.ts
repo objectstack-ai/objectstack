@@ -46,7 +46,13 @@ const IDENTITY: Record<string, Array<Record<string, unknown>>> = {
 const identityStore = {
   async find(object: string, opts: { where?: Record<string, unknown>; limit?: number }) {
     const rows = (IDENTITY[object] ?? []).filter((row) =>
-      Object.entries(opts?.where ?? {}).every(([k, v]) => row[k] === v));
+      Object.entries(opts?.where ?? {}).every(([k, v]) => {
+        // Equality only: a combinator or an operator is refused, never read as a field name.
+        if (k.startsWith('$') || (v !== null && typeof v === 'object')) {
+          throw new Error(`identity double: unsupported where shape at '${k}'`);
+        }
+        return row[k] === v;
+      }));
     return typeof opts?.limit === 'number' ? rows.slice(0, opts.limit) : rows;
   },
 };
