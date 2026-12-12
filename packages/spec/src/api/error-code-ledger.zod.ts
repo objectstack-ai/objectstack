@@ -604,7 +604,7 @@ export const ERROR_CODE_LEDGER = {
     // body's manifest declares a platform-reserved marker (a namespace
     // `ManifestSchema.namespace` reserves, or an id under `com.objectstack.`),
     // named in `details.marker` / `details.markers`, from
-    // `platformReservedMarkerRefusal` (`@objectstack/metadata-protocol`). The
+    // `platformReservedMarkerRefusal` (`@objectstack/metadata-core`). The
     // same code the local marketplace install (`@objectstack/cloud-connection`)
     // answers for the same refusal. Not a VALIDATION_ERROR: the manifest is
     // well formed; the door refuses whose identity it claims. Provenance, not

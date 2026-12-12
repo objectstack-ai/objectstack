@@ -269,9 +269,13 @@ describe(`${ENSURE_PATH}: each refusal is worded and leaves nothing`, () => {
         const d = door();
         const kernel = { id: 'com.objectstack.plugin-auth', name: 'Auth', version: '18.3.0', type: 'plugin', namespace: 'sys', scope: 'system' };
         register(d, kernel, 'code');
-        // The pair today's door would have created for it, as it would have written it.
+        // The pair today's door would have created for it, as it would have
+        // written it — registered as that door's install primitive registers
+        // (`authored`). Not through `POST /packages`: an id under
+        // `com.objectstack.` whose base is a kernel package is refused there
+        // now (#40601, `packages-platform-reserved-markers.test.ts`).
         const legacy = { id: `${kernel.id}.custom`, name: 'Auth (custom)', version: '0.1.0', type: 'module', namespace: 'sys_custom', dependencies: { [kernel.id]: '^18' } };
-        expect((await install(d, legacy)).response.status).toBe(201);
+        d.registry.installPackage(legacy as any, 'authored');
         const before = structuredClone(d.registry.getPackage(legacy.id));
         const r = await leavesNothing(d, () => ensure(d, kernel.id));
         expectRefusal(r, 409, 'RESOURCE_CONFLICT', 'A pair an earlier version created stays installed');

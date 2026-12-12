@@ -184,6 +184,19 @@ export * from './package-upgrade-verdict.js';
 // `@objectstack/spec/kernel`.
 export * from './customization-pair-lookup.js';
 
+// [#40601] The platform's three manifest markers (a reserved namespace,
+// `scope: 'system'`, an id under `com.objectstack.`), refused at every install
+// and publish door and reported at rest. Here, below the doors, so REST, the
+// runtime, the CLI, the marketplace install and the install primitive read one
+// predicate; `@objectstack/metadata-protocol` re-exports the refusal.
+export {
+    PLATFORM_RESERVED_NAMESPACES,
+    platformReservedMarkerRefusal,
+    type PlatformReservedMarkerRefusal,
+    type PlatformReservedMarkerOptions,
+    type PlatformReservedInstalledPackage,
+} from './platform-reserved-markers.js';
+
 // [ADR-0141, ADR-0150 D3 · epic #31527 child R2] A package's declared
 // dependency closure — the one walk the save door, the runtime authoring gate,
 // Studio's object pickers and the package-scoped resolution rule all read

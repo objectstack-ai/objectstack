@@ -3,7 +3,7 @@
 import type { Plugin, PluginContext } from '@objectstack/core';
 import { declaredDependencyIds, orderHydrationBatch } from '@objectstack/core';
 import { createHash } from 'node:crypto';
-import { checkProtocolCompat } from '@objectstack/metadata-core';
+import { checkProtocolCompat, platformReservedMarkerRefusal } from '@objectstack/metadata-core';
 import type { ObjectStackManifest } from '@objectstack/spec/kernel';
 import { customizationBasePackageId, customizationNamespace } from '@objectstack/spec/kernel';
 import type { IDataEngine } from '@objectstack/spec/contracts';
@@ -924,6 +924,27 @@ export class PackageServicePlugin implements Plugin {
               );
               carryStoredLifecycleStamps(installed, rec);
               hydrated++;
+              // [#40601] The install doors refuse a package carrying a
+              // platform-reserved marker (namespace `base`/`system`/`sys`,
+              // `scope: 'system'`, an id under `com.objectstack.`). A row
+              // installed before they did is data at rest and hydrates as
+              // stored — refusing it here would drop an installed app — so it
+              // is reported, one warning per row, naming its markers. The
+              // registry is passed so a platform base's customization pair
+              // (ADR-0146 D3), which the doors admit, is not reported.
+              const reserved = platformReservedMarkerRefusal(rec.manifest, {
+                packageId: id,
+                installed: (pkg) => registry.getPackage(pkg),
+              });
+              if (reserved !== undefined) {
+                logger.warn(
+                  `Package '${id}' from sys_packages declares a platform-reserved marker (`
+                    + `${reserved.details.markers.map((f) => `${f.marker} '${f.value}'`).join(', ')}), which the `
+                    + `install doors refuse now; it was installed before that and hydrates as stored. Readers take a `
+                    + `package carrying one for a platform package: rebuild it with a namespace, scope and id of its `
+                    + `own, uninstall this copy, and install the rebuilt one.`,
+                );
+              }
             } catch (refusal) {
               logger.error(
                 `Package '${id}' from sys_packages was NOT hydrated into the registry — the registry refused its `

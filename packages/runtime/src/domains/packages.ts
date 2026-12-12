@@ -85,7 +85,7 @@ import { isWritablePackage, READ_ONLY_PACKAGE_SCOPES, refuseNamespaceObjectNameC
 // at `POST /packages` too, ahead of both its install limbs; and, the same way,
 // its [ADR-0029 D7] refusal of a runtime-created package's navigation contributions.
 import { customizationPairManifestRefusal, runtimeNavigationContributionsRefusal } from '@objectstack/metadata-protocol';
-import { platformReservedMarkerRefusal } from '@objectstack/metadata-protocol';
+import { platformReservedMarkerRefusal } from '@objectstack/metadata-core';
 // [#28117] The one reader of a manifest's declared dependency ids (ADR-0141),
 // shared with the registry's co-owner gate.
 import { declaredDependencyIds, userTextLocalesOf } from '@objectstack/core';
@@ -2873,7 +2873,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // the body contract.) Asked after the read-only gate, so an
             // overwrite of an installed platform package keeps its `422` and
             // the pair-route remedy.
-            const reservedRefusal = platformReservedMarkerRefusal(manifest, { packageId: pkgId });
+            const reservedRefusal = platformReservedMarkerRefusal(manifest, { packageId: pkgId, installed: (id) => registry.getPackage(id) });
             if (reservedRefusal !== undefined) {
                 return {
                     handled: true,

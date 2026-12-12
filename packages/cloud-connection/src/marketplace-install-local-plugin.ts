@@ -426,7 +426,7 @@ import { unmanagedInstallPostureRefusal, isWritablePackage, READ_ONLY_PACKAGE_SC
 // the predicate every package install asks of such an id — asked by the pair
 // install before the pair's ensure door.
 import { customizationPairManifestRefusal } from '@objectstack/metadata-protocol';
-import { platformReservedMarkerRefusal } from '@objectstack/metadata-protocol';
+import { platformReservedMarkerRefusal } from '@objectstack/metadata-core';
 // [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
 import { installArrangementRefusals, type ArrangementInstallRegistry, type DeliveredPackageBody } from './marketplace-install-local-arrangement.js';
 import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } from './marketplace-install-local-pair-validation-rules.js';
@@ -3201,10 +3201,15 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             const bundled: unknown[] = Array.isArray(manifest.packages)
                 ? manifest.packages.map((entry: unknown) => (isPlainObject(entry) && isPlainObject((entry as any).manifest) ? (entry as any).manifest : undefined))
                 : [];
+            // The registry is read for the pair exemption only: the id of an
+            // installed platform package's `.custom` pair is not a marker.
+            let registry: { getPackage?(id: string): any } | undefined;
+            try { registry = ctx.getService<IObjectQLEngine>('objectql')?.registry; } catch { /* no data engine — nothing installed */ }
             for (const candidate of [manifest, ...bundled]) {
                 if (candidate === undefined) continue;
                 const refusal = platformReservedMarkerRefusal(candidate, {
                     packageId: candidate === manifest ? manifestId : undefined,
+                    installed: (id) => registry?.getPackage?.(id),
                 });
                 if (refusal !== undefined) {
                     return c.json({

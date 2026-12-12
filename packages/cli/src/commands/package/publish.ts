@@ -41,7 +41,7 @@ import {
   type MarketplaceSolutionType,
 } from '@objectstack/spec/marketplace';
 import { ManifestSchema, resolveInstallModes } from '@objectstack/spec/kernel';
-import { platformReservedMarkerRefusal } from '@objectstack/metadata-protocol';
+import { platformReservedMarkerRefusal } from '@objectstack/metadata-core';
 import { printHeader, printKV, printSuccess, printError, printStep, printWarning, isExitSignal } from '../../utils/format.js';
 import { DEFAULT_CLOUD_URL, resolveCloudCredential } from '../../utils/cloud-config.js';
 import { describeEnvironment, installTargetLine, resolveInstallTarget, type InstallTargetResolution } from '../../utils/install-target.js';

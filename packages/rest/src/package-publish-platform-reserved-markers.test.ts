@@ -6,7 +6,7 @@
  * reserves ("base", "system", "sys"), `scope: 'system'`, or an id under
  * `com.objectstack.` — before the package service is asked. The predicate is
  * the install doors' and `os package publish`'s
- * (`platformReservedMarkerRefusal`, `@objectstack/metadata-protocol`).
+ * (`platformReservedMarkerRefusal`, `@objectstack/metadata-core`).
  */
 
 import { describe, it, expect, vi } from 'vitest';

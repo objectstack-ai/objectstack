@@ -21,7 +21,7 @@ import {
 import { classifiedRefusalAnswer, nestedRefusalEnvelope, sandboxFaultAnswer } from './error-response.js';
 import { mountDirectRoutes, type DirectMountedRoute } from './direct-mount.js';
 import { logError } from './log.js';
-import { platformReservedMarkerRefusal } from '@objectstack/metadata-protocol';
+import { platformReservedMarkerRefusal } from '@objectstack/metadata-core';
 import { unknownQueryParamRefusalMessage } from './query-allowlist.js';
 
 /**
@@ -542,7 +542,8 @@ export function registerPackageRoutes(
       // "system", "sys"), `scope: 'system'` or an id under `com.objectstack.`
       // is refused `400` / `INVALID_REQUEST` with the markers named, before
       // the package service is asked — the predicate the install doors and
-      // `os package publish` ask (`@objectstack/metadata-protocol`).
+      // `os package publish` ask (`@objectstack/metadata-core`). This door
+      // holds no registry, so no paired customization id is exempt.
       const reservedRefusal = platformReservedMarkerRefusal(manifest, { action: 'published' });
       if (reservedRefusal !== undefined) {
         sendError(res, 400, 'INVALID_REQUEST', reservedRefusal.message, { details: reservedRefusal.details });

@@ -12,7 +12,10 @@
  *      boot-time loader make too): a manifest the schema refuses (one built
  *      before a value was retired, such as `packaging: 'manifest-deps'`) is
  *      refused here with the schema's own words, before anything leaves the
- *      machine. Then preflight the artifact files against the manifest's
+ *      machine. A manifest carrying a platform-reserved marker (#40601:
+ *      namespace `base`/`system`/`sys`, `scope: 'system'`, an id under
+ *      `com.objectstack.`) is refused too, exit 1, nothing uploaded.
+ *      Then preflight the artifact files against the manifest's
  *      declared per-file `integrity` digests (ADR-0025 §3.2) — refuse on any
  *      mismatch / missing / extra file; an absent map skips the check
  *      (the field is optional).
@@ -44,6 +47,7 @@ import {
 } from '../../utils/osplugin.js';
 import { verifyIntegrity, formatIntegrityViolation } from '@objectstack/core';
 import { readCompiledPluginManifest } from '@objectstack/runtime';
+import { platformReservedMarkerRefusal } from '@objectstack/metadata-core';
 
 interface PostResult { ok: boolean; status: number; body: any; error?: string }
 
@@ -144,6 +148,19 @@ export default class PluginPublish extends Command {
     const version = manifest.version;
     const displayName = String(flags['display-name'] ?? manifest.name ?? id).trim();
     if (!id || !version) { printError('Artifact manifest is missing id or version.'); this.exit(1); return; }
+    // [#40601] A package carrying a platform-reserved marker (namespace
+    // `base`/`system`/`sys`, `scope: 'system'`, an id under
+    // `com.objectstack.` — the id this command uploads, `--manifest-id`
+    // included) would be read as the platform's wherever it is installed.
+    // Refused before any network call, with the predicate the install doors
+    // and `os package publish` ask; this door holds no registry, so no pair
+    // is exempt. The control plane's own publish door is the authority; this
+    // is the author's early, named answer.
+    const reservedRefusal = platformReservedMarkerRefusal(
+      { id, namespace: manifest.namespace, scope: manifest.scope },
+      { packageId: id, action: 'published' },
+    );
+    if (reservedRefusal !== undefined) { printError(reservedRefusal.message); this.exit(1); return; }
     printStep(`${id}@${version} (${(bytes.byteLength / 1024).toFixed(1)} KB, runtime: ${manifest.runtime ?? 'unset'})`);
 
     // 2b. Integrity preflight (ADR-0025 §3.2) — self-check the artifact

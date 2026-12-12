@@ -115,6 +115,22 @@ describe('[#40601] POST /api/v1/packages refuses an author package carrying a pl
         expect(registry.getPackage(pair.id)).toBeDefined();
     });
 
+    it("'com.objectstack.custom' → 400 naming the id: its base 'com.objectstack' is not a platform package, so the pair exemption does not reach it", async () => {
+        const { registry, install } = door();
+        registry.installPackage({ id: 'com.objectstack', name: 'Look-alike', version: '1.0.0', type: 'app', namespace: 'objectstack', scope: 'project' } as any, 'code');
+        const m = { id: 'com.objectstack.custom', name: 'Look-alike (custom)', version: '0.1.0', type: 'module', namespace: 'objectstack_custom', dependencies: { 'com.objectstack': '^1' } };
+        expectReserved(await install({ manifest: m }), 'id', 'com.objectstack.custom');
+        expect(registry.getPackage(m.id)).toBeUndefined();
+    });
+
+    it('the pair of an authored base under the prefix → 400 naming the id: an author cannot mint the base and then its pair', async () => {
+        const { registry, install } = door();
+        registry.installPackage({ id: 'com.objectstack.helpdesk', name: 'Helpdesk', version: '1.0.0', type: 'app', namespace: 'helpdesk', scope: 'project' } as any, 'authored');
+        const pair = { id: 'com.objectstack.helpdesk.custom', name: 'Helpdesk (custom)', version: '0.1.0', type: 'module', namespace: 'helpdesk_custom', dependencies: { 'com.objectstack.helpdesk': '^1' } };
+        expectReserved(await install({ manifest: pair }), 'id', 'com.objectstack.helpdesk.custom');
+        expect(registry.getPackage(pair.id)).toBeUndefined();
+    });
+
     it("CONTROL: an id that only resembles the prefix ('com.objectstacks.x', 'com.acme.objectstack') installs", async () => {
         const { install } = door();
         for (const id of ['com.objectstacks.helpdesk', 'com.acme.objectstack']) {
