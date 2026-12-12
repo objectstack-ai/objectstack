@@ -7,6 +7,10 @@
  * value: each locked row's control differs from it by the pointer alone.
  */
 import { describe, expect, it } from 'vitest';
+// AppContent's module graph reaches these two through dynamic imports: load
+// them during collection, never inside a case's clocked window.
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { lockedRecordPointerFields, lockedRecordPointerOf } from '../AppContent';
 
 const taskFields = {
