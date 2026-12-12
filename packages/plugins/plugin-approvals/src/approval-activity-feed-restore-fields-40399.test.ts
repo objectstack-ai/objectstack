@@ -37,6 +37,7 @@ import {
   bindApprovalActivityLocale,
   RESTORED_FIELDS_MEMBER,
 } from './approval-activity-feed.js';
+import type { EngineAggregateOptions, EngineCountOptions } from '@objectstack/spec/data';
 import type { FieldVisibilitySource } from './payload-redaction.js';
 import { ApprovalsTranslations } from './translations/index.js';
 
@@ -373,7 +374,7 @@ describe('#40399 R5: on the real stack, the plugin narrows a restore entry per r
 describe('#40399 R5: the stored entry carries no field names', () => {
   /** Open a request on `recordId` and write its restore row with `outcome`, as the restore writes it. */
   async function restoreOn(rig: Awaited<ReturnType<typeof bootStack>>, recordId: string, outcome: Record<string, string>) {
-    await rig.engine.insert(OBJECT, { id: recordId, amount: '10', note: 'n' }, { context: SYSTEM } as any);
+    await rig.engine.insert(OBJECT, { id: recordId, amount: '10', note: 'n' }, { context: SYSTEM });
     const request: any = await rig.svc.openNodeRequest({
       object: OBJECT, recordId, runId: `run_${recordId}`, nodeId: 'review', nodeLabel: 'Review', flowName: 'expense_review',
       config: { approvers: [{ type: 'user', value: APPROVER }], behavior: 'first_response' } as any,
@@ -383,7 +384,7 @@ describe('#40399 R5: the stored entry carries no field names', () => {
       id: `aact_restore_${recordId}`, request_id: String(request.id), object_name: OBJECT, record_id: recordId,
       step_name: 'review', step_index: 0, action: 'restore', actor_id: null, comment: null,
       restore_outcome: JSON.stringify(outcome), created_at: '2026-12-12T00:00:01.000Z',
-    }, { context: SYSTEM } as any);
+    }, { context: SYSTEM });
   }
 
   it('the stored row names no field, and a reader\'s queries over the metadata answer the same whether or not a field was put back', async () => {
@@ -415,12 +416,12 @@ describe('#40399 R5: the stored entry carries no field names', () => {
         try { return { value: await run() }; } catch (err: any) { return { code: err?.code, status: err?.status }; }
       };
       const found = await settle(async () => ((await rig.engine.find('sys_activity', { where, context: reader })) as any[]).length);
-      const counted = await settle(() => rig.engine.count('sys_activity', { where, context: reader } as any));
+      const counted = await settle(() => rig.engine.count('sys_activity', { where, context: reader } satisfies EngineCountOptions));
       const grouped = await settle(async () => {
         const groups: any[] = await rig.engine.aggregate('sys_activity', {
           where: { object_name: OBJECT, record_id: recordId },
-          groupBy: ['metadata'], aggregations: [{ function: 'count', alias: 'n' }],
-        } as any, { context: reader } as any);
+          groupBy: ['metadata'], aggregations: [{ function: 'count', alias: 'n' }], context: reader,
+        } satisfies EngineAggregateOptions);
         return groups.map((g) => `${g.metadata}#${g.n}`).sort();
       });
       return { found, counted, grouped };
