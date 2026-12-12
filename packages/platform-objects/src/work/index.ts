@@ -2,7 +2,7 @@
 
 /**
  * Tasks and notes — built-in platform objects every environment carries
- * (step 1: no links to other records; each object keeps its own sharing).
+ * (each may name one optional primary record; each keeps its own sharing).
  */
 export { SysTask, TASK_DONE_STATUS } from './sys-task.object.js';
 export { SysNote } from './sys-note.object.js';

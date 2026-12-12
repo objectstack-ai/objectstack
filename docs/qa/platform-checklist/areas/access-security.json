@@ -5733,6 +5733,225 @@
           "ref": "#39060"
         }
       ]
+    },
+    {
+      "id": "access-security.agent-background-run-account-ceiling",
+      "title": "A background agent run acts as its bound AI service account and as no one else, under the agent ceiling: it reads and writes only what that account’s own grants allow, a set raised to View All after assignment still shows it no other owner’s private record, and its writes name the account, the agent and the run",
+      "since": null,
+      "status": "planned",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "api",
+      "personas": [
+        "the administrator who binds an AI service account to an agent and grants it",
+        "a member who owns a private record the account was never granted"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a host that registers the agent-run dispatcher and runs background agent runs (objectstack-ai/cloud#5698). The open edition registers none, so no agent trigger is bound there and these clauses cannot run on an open-edition boot",
+          "the in-process entrance that answers an account’s envelope (objectstack#40916)",
+          "a customer agent with a write-back field (objectstack#40902) authored in a customer package (objectstack#40903), carrying a record trigger (objectstack#40914), on an owner-private object; the agent bound to an AI service account, with the background switch on, through the route objectstack#40917 declares; the account registered as identity-auth.ai-service-account-register-and-key does",
+          "the account holding qa_agent_reader as access-security.ai-service-account-agent-ceiling’s fixtures set it up, that set then edited to viewAllRecords on the object after assignment"
+        ],
+        "knownGaps": [
+          "the entrance is not an HTTP route: the clauses read its effect through runs, run rows and audit rows, and its refusal of a person’s id is read from its own test (objectstack#40916)"
+        ]
+      },
+      "acceptance": [
+        {
+          "clause": "a run triggered by a save of another owner’s private record does not read it, though the account’s set was raised to View All: the run is skipped with the record-not-readable reason and the write-back field stays empty",
+          "oracle": "api",
+          "verify": "the owner saves a matching private record; read the run list and the record’s write-back field",
+          "evidence": "the run row and the record read"
+        },
+        {
+          "clause": "a run on a record the account may read writes its field, and the audit row reads user_id = the account, performed_by = the agent, on_behalf_of = the account, with the run id where objectstack#40904 puts it",
+          "oracle": "api",
+          "verify": "read sys_audit_log for the write-back",
+          "evidence": "the audit row"
+        },
+        {
+          "clause": "a write-back the account’s grants refuse is a failed run carrying the permission error: the platform adds no grant for it",
+          "oracle": "api",
+          "verify": "remove the account’s edit right on the field, save a matching record, read the run row",
+          "evidence": "the run row"
+        },
+        {
+          "clause": "the run has no system or admin standing and waits for no person: an action gated on confirmation is refused to it",
+          "oracle": "api",
+          "verify": "read the run row of a run whose agent calls a confirmation-gated action",
+          "evidence": "the run row with the refusal"
+        }
+      ],
+      "negative": [
+        "no key on an agent names a person to run as, and the entrance refuses a row that is not an AI service account whatever calls it (oracle: the entrance’s own test, objectstack#40916)",
+        "no HTTP route, MCP tool or app-authored api reaches the entrance"
+      ],
+      "source": [
+        "the draft agent-trigger record of card #40913 (PR #40949, branch claude/issue-40913-wip; not on main at the base sha, and its ADR number is settled when it rebases, so it is not cited by number) D4 (a background run is the agent’s AI service account, and only that; the platform adds no grant) and D5 (performedBy names the agent and the run)",
+        "docs/adr/0151-ai-service-account-a-headless-agent-is-a-registered-principal-of-its-own.md D3 and D5",
+        "packages/core/src/security/resolve-authz-context.ts#resolveUserAuthzGrants",
+        "packages/plugins/plugin-security/src/agent-ceiling-clamp.ts#clampPermissionSetToAgentCeiling (the clamp at evaluation)",
+        "packages/runtime/src/action-execution.ts#isAiServiceAccountCaller (a confirmation-gated action refused to an account)",
+        "objectstack#40916 acceptance: an account holding View All still cannot read a private record",
+        "the key-admitted half of the same rule: access-security.ai-service-account-agent-ceiling",
+        "card #40919 scope item 2 (账号封顶)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-11",
+          "change": "initial — planned. The account-ceiling item of card #40919 (slice 2 of cloud#5023), written to the draft agent-trigger record (PR #40949) D4 and D5 at base d6060186. Planned: none of slice 2 is on main at the base sha (objectstack#40914–#40917 and objectstack-ai/cloud#5698 open). Steps arrive with the implementation, in the edit that promotes this item after a checklist-test run in which it passes (that run is card #40919’s second half, held for objectstack-ai/cloud#5698 and objectstack#40907)",
+          "ref": "#40919"
+        }
+      ]
+    },
+    {
+      "id": "access-security.agent-background-run-account-suspended",
+      "title": "A suspended or retired AI service account runs nothing in the background: a run about to start is skipped with the reason, a run in flight stops at its next data call, no other identity stands in, the save that triggered it succeeds, and saves made meanwhile are not replayed after reinstatement",
+      "since": null,
+      "status": "planned",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "api",
+      "personas": [
+        "the administrator who suspends, reinstates or retires the account",
+        "a member whose save triggers the agent"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a host that registers the agent-run dispatcher and runs background agent runs (objectstack-ai/cloud#5698). The open edition registers none, so no agent trigger is bound there and these clauses cannot run on an open-edition boot",
+          "the in-process entrance (objectstack#40916)",
+          "a customer agent with a write-back field (objectstack#40902) authored in a customer package (objectstack#40903), carrying a record trigger (objectstack#40914); the agent bound to an AI service account, with the background switch on, through the route objectstack#40917 declares; the account registered as identity-auth.ai-service-account-register-and-key does",
+          "suspension and retirement of the account as identity-auth.ai-service-account-lifecycle drives them",
+          "the agent’s run list with each skipped run’s reason (objectstack#40905, objectstack#40917)"
+        ],
+        "knownGaps": [
+          "stopping a run in flight needs a run long enough to suspend the account between two of its data calls; without a way to hold a run, that clause is blocked(fixture)"
+        ]
+      },
+      "acceptance": [
+        {
+          "clause": "with the account suspended, a matching save starts no run: a skipped run is recorded with the account-suspended reason, and no model call is made",
+          "oracle": "api",
+          "verify": "suspend the account, save a matching record, read the run list",
+          "evidence": "the run row"
+        },
+        {
+          "clause": "a retired account (no membership) gives the same refusal with the account-retired reason",
+          "oracle": "api",
+          "verify": "retire a second bound account, save a matching record, read the run list",
+          "evidence": "the run row"
+        },
+        {
+          "clause": "a run in flight when the account is suspended stops at its next call into the data engine and writes nothing further",
+          "oracle": "api",
+          "verify": "suspend the account while a run is between two data calls; read the run row and the record",
+          "evidence": "the run row and the record read"
+        },
+        {
+          "clause": "no other identity stands in: no write is made under a person, the system or another account, and the triggering save itself succeeds",
+          "oracle": "api",
+          "verify": "read sys_audit_log for the record over the suspension: no agent write; read the save response",
+          "evidence": "the audit rows and the save response"
+        },
+        {
+          "clause": "after reinstatement a new save runs again, and saves made while suspended are not replayed",
+          "oracle": "api",
+          "verify": "reinstate, make one save, read the run list",
+          "evidence": "the run list rows with their times"
+        }
+      ],
+      "negative": [
+        "turning the background switch off has the same effect as a suspension on new saves, with its own reason, and is not a suspension of the account"
+      ],
+      "source": [
+        "the draft agent-trigger record of card #40913 (PR #40949, branch claude/issue-40913-wip; not on main at the base sha, and its ADR number is settled when it rebases, so it is not cited by number) D3 (the host checks again at the start of a run; a \"no\" is a skipped run, never a run under another identity; no replay) and D4 (the entrance refuses a suspended or retired account and is asked on every data call)",
+        "packages/core/src/security/user-ban.ts#isUserBanInForce (the one suspension predicate)",
+        "packages/core/src/security/resolve-authz-context.ts#resolveUserAuthzGrants",
+        "objectstack#40916 scope 2 and acceptance: an account that is not a service account, suspended or retired is refused",
+        "the key half of the same lifecycle: identity-auth.ai-service-account-lifecycle",
+        "card #40919 scope item 3 (账号停用)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-11",
+          "change": "initial — planned. The suspended-account item of card #40919 (slice 2 of cloud#5023), written to the draft agent-trigger record (PR #40949) D3 and D4 at base d6060186. Planned: none of slice 2 is on main at the base sha (objectstack#40914–#40917 and objectstack-ai/cloud#5698 open). Steps arrive with the implementation, in the edit that promotes this item after a checklist-test run in which it passes (that run is card #40919’s second half, held for objectstack-ai/cloud#5698 and objectstack#40907)",
+          "ref": "#40919"
+        }
+      ]
+    },
+    {
+      "id": "access-security.agent-background-run-no-field-leak",
+      "title": "A background agent run shows its model and its write-back nothing from a field its account cannot read: the dispatch carries ids and no row, the run reads the record as the account, and a canary value in a hidden field appears in no model input, write-back, run row or log, even when the trigger condition reads that field",
+      "since": null,
+      "status": "planned",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "the administrator who grants the account read on some fields of an object and not others",
+        "a member who saves a record holding a value in a field the account cannot read"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a host that registers the agent-run dispatcher and runs background agent runs (objectstack-ai/cloud#5698). The open edition registers none, so no agent trigger is bound there and these clauses cannot run on an open-edition boot",
+          "a customer agent with a write-back field (objectstack#40902) authored in a customer package (objectstack#40903), carrying a record trigger (objectstack#40914); the agent bound to an AI service account, with the background switch on, through the route objectstack#40917 declares; the account registered as identity-auth.ai-service-account-register-and-key does",
+          "a field on the object the account’s grants hide (field-level read refused, as access-security.fls-mask-and-strip sets one up), holding a canary string generated per run",
+          "a second agent on the same object whose trigger condition reads the hidden field",
+          "a way to read what the run sent to the model (the run row’s recorded input, or the host’s run trace) and what the dispatcher received (the host’s log or a recording dispatcher)"
+        ],
+        "knownGaps": [
+          "where a run’s model input is readable is the host’s; without it, the model-input clause is blocked(fixture) and the write-back and run-row clauses still run"
+        ]
+      },
+      "acceptance": [
+        {
+          "clause": "the canary appears nowhere in the model input the run recorded",
+          "oracle": "api",
+          "verify": "search the run’s recorded input for the canary string",
+          "evidence": "the run’s input with the search result"
+        },
+        {
+          "clause": "the canary appears nowhere in the write-back field, the run row or the host’s log for the run",
+          "oracle": "log",
+          "verify": "search the record’s write-back value, the run row and the run’s log lines for the canary string",
+          "evidence": "the three reads with the search results"
+        },
+        {
+          "clause": "the dispatched message carries the agent, the object, the record id, the event, the organization and the chain, and no field values",
+          "oracle": "log",
+          "verify": "read the message the dispatcher received",
+          "evidence": "the message"
+        },
+        {
+          "clause": "a trigger condition over the hidden field starts the second agent when it holds, and that run still never sees the canary",
+          "oracle": "api",
+          "verify": "save a record whose hidden field satisfies the condition; read the run and search its input and write-back for the canary",
+          "evidence": "the run row and the search results"
+        }
+      ],
+      "negative": [
+        "a record the account cannot read at all is a skipped run with the record-not-readable reason, never a run on the hook’s copy of the row"
+      ],
+      "source": [
+        "the draft agent-trigger record of card #40913 (PR #40949, branch claude/issue-40913-wip; not on main at the base sha, and its ADR number is settled when it rebases, so it is not cited by number) D2 (the condition is evaluated on the hook’s row and tells the run only that it held) and D3 (the message carries ids and the chain, no row; the run reads the record itself, as the account)",
+        "the slice-1 sibling item for a run in the test panel: card objectstack#40907 scope item 4 (无权字段不外泄)",
+        "access-security.fls-mask-and-strip (the field-level read refusal the fixture reuses)",
+        "card #40919 scope item 5 (无权字段不外泄)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-11",
+          "change": "initial — planned. The no-leak item of card #40919 (slice 2 of cloud#5023), written to the draft agent-trigger record (PR #40949) D2 and D3 at base d6060186. Planned: none of slice 2 is on main at the base sha (objectstack#40914–#40917 and objectstack-ai/cloud#5698 open). Steps arrive with the implementation, in the edit that promotes this item after a checklist-test run in which it passes (that run is card #40919’s second half, held for objectstack-ai/cloud#5698 and objectstack#40907)",
+          "ref": "#40919"
+        }
+      ]
     }
   ]
 }

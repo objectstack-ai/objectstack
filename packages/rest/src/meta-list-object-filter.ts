@@ -219,7 +219,9 @@ export const META_LIST_OBJECT_STATEMENTS: Readonly<Record<string, (item: Record<
  *
  *  - `agent` — an agent names its skills (`skills`), each of which reaches
  *    objects through its context pack and its tools: a read of other items,
- *    two hops;
+ *    two hops; its write-back target (`writeBack.object`, #40902) states one
+ *    object on the item, but keeping only the agents that state it would drop
+ *    the ones that reach it through their skills, so it rules nothing alone;
  *  - `book` — a book's audience may name a permission set
  *    (`audience.permissionSet`), which grants on objects: a read of another
  *    item;

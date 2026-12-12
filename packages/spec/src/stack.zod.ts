@@ -6626,13 +6626,13 @@ function validateCrossReferences(
               `App '${appName}' navigation references report '${nav.reportName}' which is not defined in reports.`,
             );
           }
-          // Deep-link auto-run (#4848): a `runAction` that resolves to no
+          // Deep-link open (#4848): a `runAction` that resolves to no
           // defined action is exactly the dead affordance the declared slot
-          // exists to reject — the entry navigates and the auto-run silently
-          // never fires. Size-gated like the dashboard/page/report checks
-          // above: a stack declaring NO actions may be referencing one
-          // provided by another package (lint's `validate-action-name-refs`
-          // still reports it there).
+          // exists to reject — the entry navigates and the action silently
+          // never opens (an address opens an action's dialog, never runs it).
+          // Size-gated like the dashboard/page/report checks above: a stack
+          // declaring NO actions may be referencing one provided by another
+          // package (lint's `validate-action-name-refs` still reports it there).
           if (nav.type === 'object' && typeof nav.runAction === 'string' && actionNames.size > 0 && !actionNames.has(nav.runAction)) {
             errors.push(
               `App '${appName}' navigation deep-link references action '${nav.runAction}' (via runAction) which is not defined in actions (neither stack.actions nor any object's actions).`,

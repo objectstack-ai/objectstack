@@ -3302,6 +3302,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "能力配置",
         description: "代理可使用的技能与知识来源"
       },
+      write_back: {
+        label: "回写",
+        description: "运行结果写回到所运行记录的哪个位置。"
+      },
       access: {
         label: "访问与安全",
         description: "谁能使用此代理以及防护措施"
@@ -3318,7 +3322,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       role: {
         label: "人设角色",
-        helpText: "代理人设（如：\"客户支持专家\"）"
+        helpText: "代理人设，显示在代理选择器中（如：\"客户支持专家\"）。可不填，默认为 \"A helpful assistant.\""
+      },
+      description: {
+        label: "说明",
+        helpText: "此代理做什么，供挑选、审核或停用它的管理员查看"
       },
       avatar: {
         label: "头像",
@@ -3327,14 +3335,6 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       active: {
         label: "启用",
         helpText: "启用或禁用此代理"
-      },
-      surface: {
-        label: "绑定产品界面",
-        helpText: "该智能体绑定的产品界面（ADR-0063 §1）。只有自身界面与之相符、或声明为 'both' 的技能才会挂载，而该智能体的工具集就是这些技能工具的并集。默认 'ask'。",
-        options: {
-          ask: "Ask（对话界面）",
-          build: "Build（创作界面）"
-        }
       },
       instructions: {
         label: "指令",
@@ -3360,13 +3360,9 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "技能",
         helpText: "技能名称（Agent→Skill→Tool 架构）"
       },
-      access: {
-        label: "访问",
-        helpText: "可以与此代理对话的用户 ID 或角色名"
-      },
-      permissions: {
-        label: "权限",
-        helpText: "使用此代理所需的权限"
+      writeBack: {
+        label: "回写字段",
+        helpText: "运行结果写入的对象及其文本、多行文本或 Markdown 字段。对象或字段不存在、或字段为其他类型时，发布会被拒绝。"
       },
       guardrails: {
         label: "护栏",
@@ -3463,7 +3459,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       surface: {
         label: "绑定智能体界面",
-        helpText: "该技能绑定的智能体界面（ADR-0063 §3）。把它挂到界面不相符的智能体上会在解析时直接报错，而不是悄悄跳过。默认 'ask'。",
+        helpText: "哪个智能体可以使用此技能：Ask 在对话中回答问题，Build 搭建和修改应用，也可以选「两者」。默认为 Ask。",
         options: {
           ask: "Ask（对话界面）",
           build: "Build（创作界面）",

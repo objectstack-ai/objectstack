@@ -43,11 +43,10 @@ import { applyProtection } from '@objectstack/spec/shared';
 // (`id || name`). The install gate's co-ownership set must name packages by the
 // same string the artifact loader ordered them by, or a co-owner would be
 // admitted — or refused — under a key nothing else in the path uses.
-import { artifactPackageId, declaredDependencyIds, PackageScopedNameRefusedError, permissionSetHoldersMeet, resolvePackageScopedHolders, type SecurityCatalogType } from '@objectstack/core';
+import { artifactPackageId, declaredDependencyIds, PackageScopedNameRefusedError, permissionSetHoldersMeet, resolvePackageScopedHolders, type CallerlessPermissionSetUse, type SecurityCatalogType } from '@objectstack/core';
 // One name, one holder for positions, permission sets and capabilities — the
 // rule, the holders and the one place a declaration is read from (module doc).
 import {
-  BUILT_IN_SECURITY_CATALOG_NAMES,
   describeSecurityCatalogHolder,
   isSecurityCatalogType,
   securityCatalogTypeLabel,
@@ -137,7 +136,7 @@ import {
   bareNameColdBootWarning, bareNameConflictLine, bareNameReasonFor, bundleBaseKey, carriesTenantScopeColumn,
   coldBootConflictMessage, collectBundle, declaresTenantIndex, mergeValidationsByName, overlaySlotEntriesOf,
   overlaySlotKey, packageBodySlot, parseOverlaySlotKey, parsePackageAction, picklistReferrerOf, sameActionDeclaration,
-  sameHolder, storesObjectLessPackagelessRow, withArrivingMembers, withDiscriminator,
+  sameHolder, shadowedCodeArtifact, storedRowCollisionWarning, storesObjectLessPackagelessRow, withArrivingMembers, withDiscriminator,
 } from './registry-top-level.js';
 import type {
   ArtifactInstallScope, BareNameConflict, BoundActionCollision, BundleArrival, BundleEntry, CoOwnershipSource,
@@ -165,7 +164,7 @@ import { StorageFacet } from './registry-storage.js';
 // [#33949 codemod] Restore on refusal: the methods of the same names below hand the bodies what they read (`RestoreHost`).
 import { RestoreFacet } from './registry-restore.js';
 // [#33949 codemod] Namespaces, default record pages and security catalog names: the methods of the same names below hand the bodies what they read (`NamespacesAndClaimsHost`).
-import { NamespacesAndClaimsFacet } from './registry-namespaces-and-claims.js';
+import { callerlessConflictSentences, NamespacesAndClaimsFacet } from './registry-namespaces-and-claims.js';
 // [#33949 codemod] Bare names, one name one package holder: the methods of the same names below hand the bodies what they read (`BareNamesHost`).
 import { BareNamesFacet } from './registry-bare-names.js';
 // [#33949 codemod] Object registration (ownership model): the methods of the same names below hand the bodies what they read (`ObjectRegistrationHost`).
@@ -1242,7 +1241,7 @@ export class SecurityCatalogNameConflictError extends Error {
         ? coldBootConflictMessage(conflicts)
         : `Security catalog name conflict: package "${first.incomingPackageId}" cannot register ` +
           `${conflicts.length === 1 ? 'a name' : `${conflicts.length} names`} another holder ` +
-          `already holds — ${lines.join('; ')}. ${SECURITY_CATALOG_NAME_RULE} Under that rule ` +
+          `already holds — ${lines.join('; ')}. ${callerlessConflictSentences(conflicts)}${SECURITY_CATALOG_NAME_RULE} Under that rule ` +
           `"${first.incomingPackageId}" and each holder named here share one definition of the ` +
           `name, with nothing to tell two definitions of it apart, so with two holders which ` +
           `definition grants would depend on registration order. Rename the item in ` +
@@ -2496,7 +2495,7 @@ export class SchemaRegistry {
     type: SecurityCatalogType,
     name: string,
     exceptPackageId: string | undefined,
-    opts: { builtIns: boolean; environment: boolean; incomingNamespace: string | undefined },
+    opts: { builtIns: boolean; environment: boolean; incomingNamespace: string | undefined; incomingDefault?: boolean },
   ): SecurityCatalogHolder[] {
     // [#33949 codemod] The body moved to `registry-namespaces-and-claims.ts`, its docblock with it (see `NamespacesAndClaimsHost`).
     return NamespacesAndClaimsFacet.securityCatalogHoldersOtherThan.call(namespacesAndClaimsHost.of(this), type, name, exceptPackageId, opts);
@@ -2530,6 +2529,11 @@ export class SchemaRegistry {
   securityCatalogNamesHeldBy(packageId: string, type: SecurityCatalogType): string[] {
     // [#33949 codemod] The body moved to `registry-namespaces-and-claims.ts` (see `NamespacesAndClaimsHost`).
     return NamespacesAndClaimsFacet.securityCatalogNamesHeldBy.call(namespacesAndClaimsHost.of(this), packageId, type);
+  }
+
+  /** [ADR-0150 D3, ruling 2026-12-11] The uses that read the permission set `name` with no package (`callerless-permission-set-names.ts`). */
+  callerlessPermissionSetUses(name: string): CallerlessPermissionSetUse[] {
+    return NamespacesAndClaimsFacet.callerlessPermissionSetUses.call(namespacesAndClaimsHost.of(this), this, name);
   }
 
   private environmentHeldSecurityCatalogConflicts(): SecurityCatalogNameConflict[] {
@@ -4030,16 +4034,8 @@ export class SchemaRegistry {
     // definition keeps answering first from the bare slot (ADR-0005); the
     // declaration sits beside it.
     if (packageId && isSecurityCatalogType(type)) {
-      const holders = this.securityCatalogHoldersOtherThan(type, baseName, packageId, {
-        builtIns: false,
-        environment: !BUILT_IN_SECURITY_CATALOG_NAMES[type].has(baseName),
-        incomingNamespace: this.bareNameHolderNamespace(packageId),
-      });
-      if (holders.length > 0) {
-        throw new SecurityCatalogNameConflictError(
-          holders.map((existingHolder) => ({ catalogType: type, name: baseName, incomingPackageId: packageId, existingHolder })),
-        );
-      }
+      const conflicts = NamespacesAndClaimsFacet.itemSeamSecurityCatalogConflicts.call(namespacesAndClaimsHost.of(this), type, baseName, packageId, item);
+      if (conflicts.length > 0) throw new SecurityCatalogNameConflictError(conflicts);
     }
 
     // One name, one package holder for the bare-name registry types (a
@@ -4338,24 +4334,10 @@ export class SchemaRegistry {
     // [#33127] A package overlay slot marks the same transition for its own
     // key: the first row of its package to shadow the name.
     if (!packageId && !collection.has(storageKey) && (rowPackage === undefined || !collection.has(bareKey))) {
-      let shadowed: any;
-      for (const [key, existing] of collection) {
-        if (key !== bareKey && key.endsWith(`:${bareKey}`) && isCodeArtifactBody(existing)) {
-          shadowed = existing;
-          break;
-        }
-      }
-      if (shadowed) {
-        console.warn(
-          `[Registry] Collision: ${type}/${baseName} is shipped by package ` +
-          `'${shadowed._packageId}' and a runtime-authored row with the same name has ` +
-          `just been registered from sys_metadata. The runtime row now shadows the ` +
-          `package value (ADR-0005 overlay precedence): every read of ${type}/${baseName} ` +
-          `serves the stored row, not the packaged definition. That is the sanctioned ` +
-          `path when the row is a deliberate customization — if it is not one, delete ` +
-          `the sys_metadata row (or rename one of the two) so the package value serves.`,
-        );
-      }
+      // [#32692] A row in its package's slot shadows that package's own definition, never the first holder's.
+      const ownKey = rowPackage !== undefined ? withDisc(`${rowPackage}:${baseName}`) : undefined;
+      const shadowed = shadowedCodeArtifact(collection, bareKey, ownKey);
+      if (shadowed) console.warn(storedRowCollisionWarning(type, baseName, shadowed, ownKey !== undefined && shadowed === collection.get(ownKey) ? rowPackage : undefined));
     }
 
     // [ADR-0150 D4] A package-less action never erases a package-less action
@@ -6122,7 +6104,10 @@ export class SchemaRegistry {
     }));
     namespacesAndClaimsHost.install((registry) => ({
       bareNameHolderNamespace: (...a) => registry.bareNameHolderNamespace(...a),
+      get bareNameHoldersAreSealed() { return registry.bareNameHoldersAreSealed; },
+      callerlessPermissionSetUses: (...a) => registry.callerlessPermissionSetUses(...a),
       get defaultRecordPageClaims() { return registry.defaultRecordPageClaims; },
+      getPackage: (...a) => registry.getPackage(...a),
       defaultRecordPageSlots: (...a) => registry.defaultRecordPageSlots(...a),
       forgetDefaultRecordPageClaims: (...a) => registry.forgetDefaultRecordPageClaims(...a),
       log: (...a) => registry.log(...a),

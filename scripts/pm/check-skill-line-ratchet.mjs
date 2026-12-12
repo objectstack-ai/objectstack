@@ -145,7 +145,7 @@ export const CEILINGS = new Map([
   ['.claude/skills/checklist-author/SKILL.md', 3574],
   ['.claude/skills/dogfood-verification/SKILL.md', 9513],
   ['.claude/skills/spec-property-retirement/SKILL.md', 26922],
-  ['AGENTS.md', 79188], // raised 79050 → 79188 (+138 B, rule 7 (c)'s www.objectos.ai single-post multilingual exception, less the Tier H landing restated from PD14) by ruling record www.objectos.ai#267 comment 7428239032 (the maintainer's 2026-12-05 ruling, its scope stated there): 「只是多语言文章、所以超过 3000 行」的 PR 以后都由你直接合并 → 「规则是不是应该写入 AGENTS.md」 → 「起草吧」; raised 78712 → 79050 (+338 B, PD12's at-rest load-posture sentence) by ruling record 7413403390 「A: raise limit +338 (Rec.)」 under ruling record 6184799323, letter B; raised 78401 → 78712 (+311 B, the volatile-counts rule less the counts it deleted) by ruling records 7233980615 「没用的统计数字直接删，不同步」 and 7234354812 (option A 「上调上限并删无用计数」) under ruling record 6184799323, letter B; raised 78106 → 78401 (+295 B, the merge-queue speed-budget sentence; 1050 → 1053 lines) by ruling record 7044162186 「抬到 1053,整句写进去」 under ruling record 6184799323, letter B
+  ['AGENTS.md', 76761], // lowered 79188 → 76761 (−2,427 B, the bytes it freed; headroom 13 kept) by the slimming PR 1 under ruling record 7415367635 (「B: dupes+stale+moves (Rec.)」, 「Delete (Rec.)」): the stale Monorepo Layout and Protocol Domains sections with their Contents entries, post-task item 6 and PD4's namespace word deleted; before that: raised 79050 → 79188 (+138 B, rule 7 (c)'s www.objectos.ai single-post multilingual exception, less the Tier H landing restated from PD14) by ruling record www.objectos.ai#267 comment 7428239032 (the maintainer's 2026-12-05 ruling, its scope stated there): 「只是多语言文章、所以超过 3000 行」的 PR 以后都由你直接合并 → 「规则是不是应该写入 AGENTS.md」 → 「起草吧」; raised 78712 → 79050 (+338 B, PD12's at-rest load-posture sentence) by ruling record 7413403390 「A: raise limit +338 (Rec.)」 under ruling record 6184799323, letter B; raised 78401 → 78712 (+311 B, the volatile-counts rule less the counts it deleted) by ruling records 7233980615 「没用的统计数字直接删，不同步」 and 7234354812 (option A 「上调上限并删无用计数」) under ruling record 6184799323, letter B; raised 78106 → 78401 (+295 B, the merge-queue speed-budget sentence; 1050 → 1053 lines) by ruling record 7044162186 「抬到 1053,整句写进去」 under ruling record 6184799323, letter B
   ['CLAUDE.md', 273],
 ]);
 
@@ -324,8 +324,9 @@ export const MAX_TABLE_ROW_BYTES = new Map([
   ['.claude/skills/dogfood-verification/SKILL.md', 0],
   ['.claude/skills/spec-property-retirement/SKILL.md', 326],
   // Lowered 1081 → 768 by the rules-only rewrite: the translations row lost its
-  // in-cell narrative; the widest survivor is that same row. Landed width, headroom 0.
-  ['AGENTS.md', 768],
+  // in-cell narrative. Lowered 768 → 751 by the slimming PR 1 (ruling record 7415367635),
+  // the ratchet's own hint: the widest row is now the CHANGELOG guardrails row. Headroom 0.
+  ['AGENTS.md', 751],
   ['CLAUDE.md', 0],
 ]);
 
