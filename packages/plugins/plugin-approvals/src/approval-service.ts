@@ -7298,6 +7298,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const org = raw.organization_id ?? null;
     const nodeId: string | null = raw.flow_node_id ?? raw.current_step ?? null;
     const now = this.clock.now().toISOString();
+    // [ADR-0019 R8 ▲9, #40399] A request swept in its revise window grows the
+    // held set as a recall from the window does, and the restore reads it.
+    const windowHeld = raw.status === 'returned'
+      ? await heldReadingsAtWindowClose(this.engine, raw, parseJson<any>(raw.node_config_json, {})?.approvalStatusField ?? null, this.logger)
+      : undefined;
 
     await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: raw.id, organization_id: org,
@@ -7313,6 +7318,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     await this.engine.update('sys_approval_request', {
       id: raw.id, status: 'recalled', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
+      ...(windowHeld !== undefined ? { prior_values_json: windowHeld } : {}),
     }, { context: SYSTEM_CTX });
     await this.syncApproverIndex(raw.id, [], org, now);
 
@@ -7333,7 +7339,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // the record is put back, a request in its revise window as a recall from
     // the window puts it back. Nobody is at the door.
     await this.noticeRefusedRestore(raw, await this.restoreAt({
-      request: raw, movedTest: raw.status !== 'returned', actorId: null,
+      request: windowHeld !== undefined ? { ...raw, prior_values_json: windowHeld } : raw, movedTest: raw.status !== 'returned', actorId: null,
     }));
     // [ADR-0162 Execution item 8] The sweep abandons the approval at its open
     // request: the marks its earlier decisions left are cleared.

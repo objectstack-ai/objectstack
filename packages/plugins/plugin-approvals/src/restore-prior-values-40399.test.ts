@@ -304,6 +304,27 @@ describe('#40399 the restore at every transition that ends a request without its
     expect(answer.restore?.skipped).toEqual([{ field: 'amount', reason: 'not_landed' }]);
   });
 
+  it('#40399 S4: a save that changed only the status mirror field leaves an empty set: no row, nothing on the answer', async () => {
+    await start({ previous: { ...SAVED, approval_state: 'draft' } });
+    const answer = await service.decide((await pending()).id, { decision: 'reject', actorId: 'u1', comment: 'no' } as any, asUser('u1'));
+    expect(answer).not.toHaveProperty('restore');
+    expect(await restoreRows()).toHaveLength(0);
+  });
+
+  it('#40399 S5: the sweep in the revise window stores the grown set and reads back a joined field that did not land', async () => {
+    await start();
+    const req = await pending();
+    await service.sendBack(req.id, { actorId: 'u1' } as any, asUser('u1'));
+    editRecord({ note: 'revised' });
+    fake.dropped.add('note');
+    service.attachAutomation({ ...automation, getRun: async () => ({ status: 'failed' }) } as any);
+    await service.releaseDeadRunRequests();
+    const after = (await fake.find('sys_approval_request', { where: { id: req.id } }))[0];
+    expect(JSON.parse(after.prior_values_json).prior_values).toEqual({ amount: 500, note: 'n1' });
+    const [row] = await restoreRows(req.id);
+    expect(JSON.parse(row.restore_outcome)).toEqual({ amount: 'restored', note: 'not_landed' });
+  });
+
   it('a start that is not an update holds no prior values: no restore, no row, nothing on the answer', async () => {
     await start({ previous: undefined });
     const answer = await service.decide((await pending()).id, { decision: 'reject', actorId: 'u1', comment: 'no' } as any, asUser('u1'));

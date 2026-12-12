@@ -347,6 +347,8 @@ export async function restorePriorValues(
   };
 
   let fields: RestoreFieldOutcomes = {};
+  // The set the last decision was made on: the held set, grown in the window.
+  let set: Record<string, unknown> = prior;
   let wrote = false;
   let refusal: string | undefined;
   try {
@@ -361,13 +363,16 @@ export async function restorePriorValues(
         refusal = 'the record could not be read';
         break;
       }
-      let set: Record<string, unknown> = prior;
+      set = prior;
       // [R8 ▲9] A request that ends in its revise window grows the set by the
       // window's first changes, as a recall from the window grew it.
       if (request.status === 'returned' && held.send_back_reading) {
         const kind = heldFieldKindOf(host.engine, object, statusField) ?? Object.keys(live);
         set = (grownPriorValues(prior, held.send_back_reading, live, kind) as Record<string, unknown>) ?? prior;
       }
+      // [R5] An empty set (the save changed only the status mirror field or
+      // stamped fields) restores nothing: no row, no outcome.
+      if (Object.keys(set).length === 0) return undefined;
       const decided = decide(set, live, held.opening_reading, at.movedTest, types, closed);
       fields = decided.fields;
       if (Object.keys(decided.write).length === 0) break;
@@ -400,7 +405,7 @@ export async function restorePriorValues(
   } else if (wrote) {
     try {
       const after = await readRecord(host, object, recordId);
-      for (const [field, value] of Object.entries(prior)) {
+      for (const [field, value] of Object.entries(set)) {
         if (fields[field] !== 'restored') continue;
         if (!after || !sameFieldValue(types[field], after[field], value)) fields[field] = 'not_landed';
       }
