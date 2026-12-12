@@ -218,14 +218,14 @@ describe('a stored row of a two-holder name at boot, beyond the webhook (#32692)
         const body = (label: string, type: string) => ({ name: N, label, type, ...(type === 'url' ? { target: 'https://example.test/' } : {}) });
         const { registry, lines } = await boot('action', [A], (id) => body(`shipped:${id}`, 'url'), [{ packageId: A, body: body('row:retired', 'ask_ai') }]);
         expect((registry.getPackageScopedItem('action', N, A) as { label?: string } | undefined)?.label).toBe(`shipped:${A}`);
-        expect(lines().some((line) => line.includes('metadata_sealed_overlay_unserved') && line.includes(`action×1 (${N})`))).toBe(true);
+        expect(lines().some((line: string) => line.includes('metadata_sealed_overlay_unserved') && line.includes(`action×1 (${N})`))).toBe(true);
     });
 
     it('[#32692] CONTROL — an action row bound to its own holder that registers is served by its slot, so the census does not name it', async () => {
         const body = (label: string) => ({ name: N, label, type: 'url', target: 'https://example.test/' });
         const { registry, lines } = await boot('action', [A], (id) => body(`shipped:${id}`), [{ packageId: A, body: body('row:own') }]);
         expect((registry.getPackageScopedItem('action', N, A) as { label?: string } | undefined)?.label).toBe('row:own');
-        expect(lines().filter((line) => line.includes('metadata_sealed_overlay_unserved'))).toEqual([]);
+        expect(lines().filter((line: string) => line.includes('metadata_sealed_overlay_unserved'))).toEqual([]);
     });
 
     for (const order of [[A, B], [B, A]]) {
