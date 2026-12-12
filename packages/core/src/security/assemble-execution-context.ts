@@ -97,7 +97,10 @@ import type { ResolvedAuthzContext } from './resolve-authz-context.js';
  *   by the import runner, from the cells one import kept).
  * - `surface` — the door an ACTION INVOCATION came through (#27908), set by
  *   the action doors themselves on the invocation's envelope, never by
- *   identity resolution: the same credential reaches both doors.
+ *   identity resolution: the same credential reaches both doors. * - `approvalRestoreRequestId`, `approvalRestoreFlowName` — the approval's
+ *   own-write mark (ADR-0019 amendment R4), set by the approvals plugin on
+ *   its restore's update alone, never by identity resolution, so no request
+ *   envelope carries it.
  */
 type NonEntryExecutionContextField =
   | 'actor'
@@ -113,7 +116,9 @@ type NonEntryExecutionContextField =
   | 'skipStateMachine'
   | 'preserveAudit'
   | 'keptOptionValues'
-  | 'surface';
+  | 'surface'
+  | 'approvalRestoreRequestId'
+  | 'approvalRestoreFlowName';
 
 /**
  * The CLOSED field set every transport entry point must decide. Derived from

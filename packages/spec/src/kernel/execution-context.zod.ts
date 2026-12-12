@@ -658,6 +658,38 @@ export const ExecutionContextSchema = lazySchema(() => z.object({
   flowRootRunId: z.string().optional(),
 
   /**
+   * Id of the approval request whose RESTORE this write is: the approvals
+   * plugin's write that puts a record back to its values before the save that
+   * started an approval which ended without being approved (ADR-0019
+   * amendment R4, "It is marked as the approval's own write"). Set by the
+   * approvals plugin on that one update, in the system context it writes
+   * under — never client-supplied, exactly like {@link flowRunId}, and no
+   * transport entry point assembles it.
+   *
+   * Provenance, NOT authorization: it grants nothing, and no security
+   * middleware keys on it. The engine surfaces it to hooks only from a system
+   * context (`HookContext.provenance.approvalRestoreRequestId`), so an
+   * ordinary caller's context that names it surfaces nothing; and it is spent
+   * on the write that carries it: no api built over that context (a hook's
+   * `ctx.api`, its `sudo()`, the platform's own system api) writes with it.
+   */
+  approvalRestoreRequestId: z.string().optional(),
+
+  /**
+   * The name of the approval's OWN flow, beside
+   * {@link approvalRestoreRequestId} and only beside it: the flow the
+   * triggering save started, read off the approval's root run when the
+   * restore is written. The record-change trigger reads it for one thing: the
+   * restore does not start a run of that flow (ADR-0019 amendment R4 ▲5).
+   * Every other flow bound to the object, every hook, the audit log and every
+   * recompute see an ordinary update, which is why the restore does not set
+   * {@link skipTriggers}. Absent where the root run could not be read: then no
+   * flow is held back. Provenance, not authorization, exactly like
+   * {@link approvalRestoreRequestId}.
+   */
+  approvalRestoreFlowName: z.string().optional(),
+
+  /**
    * Suppress record-change AUTOMATION (autolaunched flow triggers:
    * record-after-insert / -update / -delete) for writes made under this
    * context. Lifecycle HOOKS still run (derived/default fields, validation).

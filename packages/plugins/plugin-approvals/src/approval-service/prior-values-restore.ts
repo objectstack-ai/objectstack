@@ -31,8 +31,11 @@
  * writes under (the person who rejected or recalled, as the system; the
  * system alone for the platform). The pending-approval lock and a closed
  * state do not bind that context; no rule and no hook of the app is set
- * aside, and `skipTriggers` is not set. **No edit lands unseen between the
- * moved-value read and the write**: the update is CONDITIONAL on what was
+ * aside, and `skipTriggers` is not set. The write is marked as the
+ * approval's own (R4 ▲5): it carries the request's id and the approval's own
+ * flow, read off its root run, so the record-change trigger does not start
+ * that flow off it; every other flow sees an ordinary update. **No edit
+ * lands unseen between the moved-value read and the write**: the update is CONDITIONAL on what was
  * read (compare-and-set): it names the row by id AND by its `updated_at`
  * stamp as read (or, on an object without the stamp, by the values read of
  * the fields it writes). An edit in between changes the stamp, the update
@@ -107,6 +110,11 @@ export interface PriorValuesRestoreHost {
   writeContext(object: string, recordId: string, actorId: string | null, requestOrg: string | null): Promise<ExecutionContext>;
   /** The values `object` declares closed on `field` (`closedStates[field]`). */
   closedValuesOf(object: string, field: string): string[];
+  /**
+   * The flow a run ran (`ExecutionLog.flowName`, through the automation
+   * engine's `getRun`); `undefined` where the run cannot be read.
+   */
+  flowNameOfRun?(runId: string): Promise<string | undefined>;
 }
 
 /** One transition's restore. */
@@ -229,6 +237,52 @@ export function restoreRefusedNoteText(message: string): string {
 }
 
 /**
+ * [R4 ▲5] The approval's own flow: the flow the triggering save started,
+ * which is the flow of the approval's root run, read through the automation
+ * engine as the restore is written (the request keeps the root run's id, not
+ * its flow). `undefined` where the request names no root run or the run
+ * cannot be read: then the restore holds back no flow, and says so.
+ */
+async function ownFlowOf(
+  host: PriorValuesRestoreHost,
+  request: Record<string, any>,
+  log: Record<string, unknown>,
+): Promise<string | undefined> {
+  const root = String(request.root_run_id ?? '');
+  if (!root || !host.flowNameOfRun) return undefined;
+  let flow: string | undefined;
+  try {
+    flow = await host.flowNameOfRun(root);
+  } catch (err: any) {
+    host.logger?.warn?.('[approvals] the approval\'s own flow could not be read off its root run: the restore holds back no flow, and may start a run of it', {
+      ...log, rootRun: root, error: err?.message ?? String(err),
+    });
+    return undefined;
+  }
+  if (!flow) {
+    host.logger?.warn?.('[approvals] the approval\'s root run names no flow: the restore holds back no flow, and may start a run of it', {
+      ...log, rootRun: root,
+    });
+  }
+  return flow || undefined;
+}
+
+/**
+ * [R4 ▲5] `context` marked as the approval's own write: the restore of
+ * `requestId`, and the approval's own flow beside it, which the record-change
+ * trigger does not start off this write. Provenance, not authorization: the
+ * mark grants nothing, and the engine surfaces it only from the system
+ * context the restore writes under, on this write alone.
+ */
+function markedAsOwnWrite(context: ExecutionContext, requestId: string, ownFlow: string | undefined): ExecutionContext {
+  return {
+    ...context,
+    approvalRestoreRequestId: requestId,
+    ...(ownFlow ? { approvalRestoreFlowName: ownFlow } : {}),
+  };
+}
+
+/**
  * Restore the record of `at.request` (see the header). Answers the outcome,
  * or `undefined` where the transition restores nothing: the node switches the
  * restore off, the request holds no prior values or an empty set, or a
@@ -279,7 +333,11 @@ export async function restorePriorValues(
   let wrote = false;
   let refusal: string | undefined;
   try {
-    const context = await host.writeContext(object, recordId, at.actorId, request.organization_id ?? null);
+    const context = markedAsOwnWrite(
+      await host.writeContext(object, recordId, at.actorId, request.organization_id ?? null),
+      requestId,
+      await ownFlowOf(host, request, log),
+    );
     for (let attempt = 1; ; attempt++) {
       const live = await readRecord(host, object, recordId);
       if (!live) {

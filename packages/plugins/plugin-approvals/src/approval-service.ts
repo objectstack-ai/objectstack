@@ -4403,6 +4403,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         actorId ? this.attributedMirrorContext(object, recordId, actorId, org) : SYSTEM_CTX
       ),
       closedValuesOf: (object, field) => this.closedValuesOf(object, field),
+      // [R4 ▲5] The approval's own flow is its root run's, read as the restore is written.
+      flowNameOfRun: async (runId) => {
+        if (typeof this.automation?.getRun !== 'function') return undefined;
+        const run = await this.automation.getRun(runId, { strict: true });
+        return typeof run?.flowName === 'string' && run.flowName ? run.flowName : undefined;
+      },
     }, at);
   }
 
