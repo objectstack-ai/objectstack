@@ -25,6 +25,8 @@ import { ModalForm } from '../ModalForm';
 registerAllFields();
 afterEach(() => cleanup());
 
+type ModalFormProps = React.ComponentProps<typeof ModalForm>;
+
 const OBJECT_FIELDS = {
   name: { type: 'text', label: 'Name' },
   phone: { type: 'phone', label: 'Phone' },
@@ -57,8 +59,8 @@ function openDialog(mode: 'create' | 'edit') {
         ...(mode === 'edit' ? { recordId: 'a1' } : {}),
         open: true,
         columns: 3,
-      } as any}
-      dataSource={ds as any}
+      } as unknown as ModalFormProps['schema']}
+      dataSource={ds as unknown as ModalFormProps['dataSource']}
     />,
   );
 }
