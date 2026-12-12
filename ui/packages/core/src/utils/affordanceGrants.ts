@@ -257,6 +257,24 @@ export const AFFORDANCE_GRANTS = {
    * comment back, as `feedReactionRemove` asks for a reaction.
    */
   feedCommentDeleteOwn: { crud: null, grant: 'create' },
+  /**
+   * The record page's Delete for a caller who holds no `delete` grant on an
+   * object with an owner's delete door ({@link OWN_ROW_DELETE_DOORS}): it
+   * removes the caller's own row through that door
+   * (`DELETE /api/v1/work/tasks/:id`, `DELETE /api/v1/work/notes/:id`), not
+   * the data door, so no CRUD bit is read. That door admits exactly the row
+   * whose owner is the caller and needs no `delete` grant, which no
+   * every-member set may carry (ADR-0090 D5), so it asks the grant the row was
+   * written under: whoever may create a task or note may take their own back,
+   * as `feedCommentDeleteOwn` asks for a comment. Whose row it is decides
+   * which rows offer it ({@link ownsOwnRowDoorRow}); the door's own rule
+   * decides the write.
+   */
+  recordDeleteOwn: { crud: null, grant: 'create' },
+  /** The same Delete on a grid row (its menu, its context menu, a one-row selection), asked as `recordDeleteOwn`. */
+  rowDeleteOwn: { crud: null, grant: 'create' },
+  /** The same Delete on a list's selection (one door call per row), asked as `recordDeleteOwn`. */
+  listBulkDeleteOwn: { crud: null, grant: 'create' },
   /** A calendar's quick-create: an empty-day click, or a time-range drag in the week / day grid. */
   calendarQuickCreate: { crud: 'create', grant: 'create' },
   /** A calendar's drag-to-reschedule: moving or resizing an event writes its date fields. */
@@ -351,6 +369,66 @@ export function resolveAffordanceGrant(
   { objectName, perms }: AffordanceSource = {},
 ): boolean {
   return !(objectName && perms && !perms.can(objectName, AFFORDANCE_GRANTS[affordance].grant));
+}
+
+/**
+ * The objects whose rows their owner removes through an owner's delete door,
+ * and the column that names the owner — the platform's tasks and notes
+ * (objectstack#40996; the doors are `@objectstack/plugin-auth`'s
+ * `task-note-routes.ts`). A caller with the object's `delete` grant deletes
+ * through the data door as before; a caller without it is offered Delete on
+ * the rows they own, through the door ({@link resolveOwnRowDelete}).
+ */
+export const OWN_ROW_DELETE_DOORS: Readonly<Record<string, { readonly ownerField: string }>> = Object.freeze({
+  sys_task: Object.freeze({ ownerField: 'owner_id' }),
+  sys_note: Object.freeze({ ownerField: 'owner_id' }),
+});
+
+/** The rows that offer a Delete through an owner's delete door. */
+export type OwnRowDeleteAffordance = 'recordDeleteOwn' | 'rowDeleteOwn' | 'listBulkDeleteOwn';
+
+/** The generic Delete each own-row Delete stands in for. */
+const GENERIC_DELETE: Record<OwnRowDeleteAffordance, ConsoleAffordance> = {
+  recordDeleteOwn: 'recordDelete',
+  rowDeleteOwn: 'rowDelete',
+  listBulkDeleteOwn: 'listBulkDelete',
+};
+
+/**
+ * Whether a surface offers its Delete through the owner's delete door instead
+ * of the data door: the object has a door, the caller holds no `delete` grant
+ * on it (with the grant, the generic Delete is offered as before and this
+ * answers `false`), the caller holds the row's own grant (`create`), and the
+ * caller is known (`userId`), since only their own rows offer it. With no
+ * permission provider every grant reads open, so this answers `false` and the
+ * generic Delete stands.
+ */
+export function resolveOwnRowDelete(
+  affordance: OwnRowDeleteAffordance,
+  { objectName, perms, userId }: AffordanceSource & { userId?: string | null },
+): boolean {
+  if (!objectName || !perms || !userId || !OWN_ROW_DELETE_DOORS[objectName]) return false;
+  if (resolveAffordanceGrant(GENERIC_DELETE[affordance], { objectName, perms })) return false;
+  return resolveAffordanceGrant(affordance, { objectName, perms });
+}
+
+/**
+ * Whether `row` of `objectName` is the caller's own, by its door's owner
+ * column: stored as the user id, or expanded to the user (`{ id }`). `false`
+ * for an object with no door, a row with no owner, or no caller.
+ */
+export function ownsOwnRowDoorRow(
+  objectName: string | null | undefined,
+  row: Record<string, unknown> | null | undefined,
+  userId: string | null | undefined,
+): boolean {
+  const door = objectName ? OWN_ROW_DELETE_DOORS[objectName] : undefined;
+  if (!door || !row || !userId) return false;
+  const value = row[door.ownerField];
+  const owner = value !== null && typeof value === 'object'
+    ? (value as { id?: unknown; _id?: unknown }).id ?? (value as { _id?: unknown })._id
+    : value;
+  return (typeof owner === 'string' || typeof owner === 'number') && String(owner) === userId;
 }
 
 /**
