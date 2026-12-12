@@ -161,7 +161,8 @@ export function buildSession(execCtx?: ExecutionContext): HookContext['session']
  *
  * `performedByRunId` rides beside `performedByAgentId` on the same reasoning
  * (ADR-0164 D6, #40904): an agent run writes AS the person who started it,
- * and the run id is what tells that write from a chat's in the audit row. *
+ * and the run id is what tells that write from a chat's in the audit row.
+ *
  * `approvalRestoreRequestId` and `approvalRestoreFlowName` ride it so the
  * record-change trigger can tell an approval's restore of its record, and
  * hold back that approval's own flow from it (ADR-0019 amendment R4 ▲5).

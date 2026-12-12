@@ -4362,34 +4362,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (!wanted.every((id) => uploadedByCaller.has(id))) refuse();
   }
 
-  /**
-   * Public contract entrypoint (ADR-0019). Records a decision on a node-driven
-   * request via {@link ApprovalService.decideNode} and, when it finalizes,
-   * resumes the owning flow run down the matching `approve` / `reject` edge.
-   *
-   * A finalising decision whose run cannot be resumed FAILS (#4420). The
-   * decision is already durable by then, so the failure cannot be rolled back
-   * — but it must not be reported as success either: this used to answer HTTP
-   * 200 with `resumed: true` while the flow stayed parked forever, which left
-   * the approver with no signal and the record mirroring a stage it never
-   * reached. `decideNode`'s pre-flight means the common case (the run died
-   * before the decision) never gets this far; what survives here is a genuine
-   * race, and it names the stranded run.
-   *
-   * [#24753] A decision that ends the approval process tells the submitter its
-   * outcome (`approval.approved` / `approval.rejected`,
-   * `ApprovalNotifier.notifyDecisionOutcome`).
-   *
-   * A reject carries its reason: a missing or blank `comment`, or one that is
-   * not a string, is refused before anything is read or written —
-   * `400 VALIDATION_ERROR` with the sentence the `approval_reject` action door
-   * answers, judged by the same rules (`validateActionParams` over the
-   * `textarea` param that action declares). Every human door reaches this
-   * member (the REST route, the SDK, the action door that forwards to the
-   * route, the action link with the reason its confirm page asks for). The SLA sweep's auto-reject
-   * calls `decideAndResume` and the revision-limit reject writes its own row,
-   * so neither passes through here. An approve keeps its comment optional.
-   */
   /** [ADR-0019 amendment R1, R4, #40399] The restore at a transition (`prior-values-restore.ts`). */
   private restoreAt(at: RestoreAt): Promise<ApprovalRestoreOutcome | undefined> {
     return restorePriorValues({
@@ -4472,6 +4444,34 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
   }
 
+  /**
+   * Public contract entrypoint (ADR-0019). Records a decision on a node-driven
+   * request via {@link ApprovalService.decideNode} and, when it finalizes,
+   * resumes the owning flow run down the matching `approve` / `reject` edge.
+   *
+   * A finalising decision whose run cannot be resumed FAILS (#4420). The
+   * decision is already durable by then, so the failure cannot be rolled back
+   * — but it must not be reported as success either: this used to answer HTTP
+   * 200 with `resumed: true` while the flow stayed parked forever, which left
+   * the approver with no signal and the record mirroring a stage it never
+   * reached. `decideNode`'s pre-flight means the common case (the run died
+   * before the decision) never gets this far; what survives here is a genuine
+   * race, and it names the stranded run.
+   *
+   * [#24753] A decision that ends the approval process tells the submitter its
+   * outcome (`approval.approved` / `approval.rejected`,
+   * `ApprovalNotifier.notifyDecisionOutcome`).
+   *
+   * A reject carries its reason: a missing or blank `comment`, or one that is
+   * not a string, is refused before anything is read or written —
+   * `400 VALIDATION_ERROR` with the sentence the `approval_reject` action door
+   * answers, judged by the same rules (`validateActionParams` over the
+   * `textarea` param that action declares). Every human door reaches this
+   * member (the REST route, the SDK, the action door that forwards to the
+   * route, the action link with the reason its confirm page asks for). The SLA sweep's auto-reject
+   * calls `decideAndResume` and the revision-limit reject writes its own row,
+   * so neither passes through here. An approve keeps its comment optional.
+   */
   async decide(
     requestId: string,
     input: ApprovalDecisionInput,

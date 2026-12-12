@@ -838,10 +838,10 @@ export interface ApprovalActionRow {
    * On a `restore` row (ADR-0019 amendment R5): what became of each field the
    * request held a prior value for, by field name. `restored` — the record
    * holds its value from before the triggering save; otherwise why it was
-   * skipped ({@link ApprovalRestoreSkipReason}). Narrowed to the fields the
-   * reader may read, as the request's snapshot is: a field the reader is
-   * withheld and a field the request never held are the same absent member.
-   * Absent on every other kind.
+   * skipped ({@link ApprovalRestoreSkipReason}). Served by the approvals door
+   * alone, narrowed to the fields the reader may read, as the snapshot is: a
+   * withheld field and a field never held are the same absent member. Absent
+   * on every other kind.
    */
   restore?: Record<string, 'restored' | ApprovalRestoreSkipReason>;
 }
@@ -891,10 +891,10 @@ export interface ApprovalRestoreOutcome {
   /**
    * - `restored`: the write landed, or every field already held its prior
    *   value; {@link skipped} may still name fields;
-   * - `refused`: a rule or a hook of the app refused the write, and no field
-   *   was put back; the transition stands. {@link refusal} carries the
-   *   refusing rule's message;
-   * - `unchanged`: every field was skipped, nothing was written;
+   * - `refused`: a rule or a hook of the app refused the write, the record
+   *   could not be read, or it kept changing through three attempts; no field
+   *   was put back and the transition stands. {@link refusal} says why;
+   * - `unchanged`: every field was skipped; nothing was put back;
    * - `not_recorded`: the request records no prior values, so nothing was put
    *   back; {@link notRecorded} says why.
    */
@@ -903,7 +903,7 @@ export interface ApprovalRestoreOutcome {
   restored: string[];
   /** The fields that were not put back, each with its reason. */
   skipped: Array<{ field: string; reason: ApprovalRestoreSkipReason }>;
-  /** On `refused`: the refusing rule's or hook's own message. */
+  /** On `refused`: the refusing rule's or hook's own message, or the platform's sentence for the other two causes. */
   refusal?: string;
   /** On `not_recorded`: why the prior values are not recorded. */
   notRecorded?: ApprovalRestoreNotRecordedReason;
