@@ -9,11 +9,14 @@
  *
  * A member cannot hand a row they own to another user, where the applicable
  * policies' write check is the helper's. The helper declares `check` equal to
- * its `using`, and the declared checks decide, OR-combined (`rls.zod.ts`
- * `check`, ADR-0058 D4): beside a sibling that declares its own `check`, that
- * check admits what it declares. Both helpers that do so today are pinned
- * here: the allow-all helper (its position keeps writing every row) and the
- * tenant helper (a move that keeps the organization is admitted).
+ * its `using`. Policies in one permission set combine with OR, for the row
+ * scope and the write check alike (`rls.zod.ts` `check`, ADR-0058 D4): a
+ * broader sibling policy in the same set widens what its members may read and
+ * write, including rows they do not own, so the helper's rule holds only where
+ * no broader sibling admits the write. Organization-wide visibility that should
+ * leave the owner rule standing for writes belongs in a select-only policy.
+ * Both check-declaring helpers are pinned here as broader siblings: the
+ * allow-all helper and the tenant helper.
  *
  * ## What stops being admitted beside the helper
  *
@@ -81,7 +84,7 @@ const MANAGER_SET = PermissionSetSchema.parse({
   rowLevelSecurity: [RLS.allowAllPolicy(OBJ, [MANAGER_POSITION])],
 });
 
-/** Per-user rows beside a check-declaring sibling: the tenant helper on `org_ref`. */
+/** Per-user rows beside a broader sibling policy in the same set (a check-declaring one, on `org_ref`). */
 const TEAM = 'orw_team_pref';
 const TEAM_SET = PermissionSetSchema.parse({
   name: 'orw_team_rows',
@@ -382,7 +385,7 @@ describe('a position the allow-all helper names keeps its write access beside th
   });
 });
 
-describe('beside the tenant helper, the declared checks OR-combine (the bound of the rule)', () => {
+describe('policies in one set OR-combine: a broader sibling widens writes (the bound of the rule)', () => {
   const seedTeamRow = async () => {
     const id = nextId('team');
     await engine.insert(TEAM, { id, user_id: ME, org_ref: ORG, note: 'mine', created_by: ME }, SYS);
@@ -390,7 +393,7 @@ describe('beside the tenant helper, the declared checks OR-combine (the bound of
   };
   const AS_TEAM_ME = memberOf(ME, [TEAM_SET.name]);
 
-  it('admits a move to another member that keeps the organization: the tenant check admits that row', async () => {
+  it('admits a write the broader sibling admits, including a row the member no longer owns', async () => {
     const id = await seedTeamRow();
     await updateAs(AS_TEAM_ME, id, { user_id: OTHER }, TEAM);
     expect(await stored(id, TEAM)).toMatchObject({ user_id: OTHER, org_ref: ORG });

@@ -9,7 +9,7 @@ Metadata-protocol: semantic
 
 `RLS.ownerPolicy(object, ownerField)` now declares a `check` equal to its `using` (`ownerField == current_user.id`): every row an insert or an update writes must still name the caller in the owner column. Where the applicable policies' write check is the helper's, a caller cannot hand a row they own to another user.
 
-The bound: declared checks decide, OR-combined (`check` in the RLS protocol). Beside a policy that declares its own `check`, that check still admits what it declares. `RLS.allowAllPolicy` admits every row for the positions it names (below). `RLS.tenantPolicy` admits every row that stays in the caller's organization, so a set carrying both the owner and the tenant helper still admits a move to another member of the same organization.
+The bound: policies in one permission set combine with OR, for the row scope (`using`) and for the write check (`check`) alike. A broader sibling policy in the same set therefore widens what its members may read and write, including rows they do not own: the owner helper's rule holds only where no broader sibling admits the write. `RLS.allowAllPolicy` admits every row for the positions it names (below), and `RLS.tenantPolicy` covers every operation. Where the owner rule should hold for writes, express organization-wide visibility as a select-only (read) policy: it widens what members read and adds nothing to the write check.
 
 `RLS.allowAllPolicy(object, positions)` now declares an always-true `check` beside its always-true `using`, so the positions it names keep writing every row beside the owner helper.
 

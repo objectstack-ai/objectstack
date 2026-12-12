@@ -1053,11 +1053,13 @@ export const RLS = {
    *
    * It declares `check` equal to `using`. Where the applicable policies' write
    * check is this one, a caller cannot hand a row they own to another user.
-   * The declared checks decide, OR-combined (see `check`): a sibling that
-   * declares its own `check` ({@link RLS.allowAllPolicy},
-   * {@link RLS.tenantPolicy}) still admits what it declares, and a write that
-   * only a sibling without a `check`, record access or Modify All admitted is
-   * held to this one.
+   * Policies in one permission set combine with OR, for the row scope and the
+   * write check alike (see `check`): a broader sibling policy in the same set
+   * widens what its members may read and write, including rows they do not
+   * own, so this rule holds only where no broader sibling admits the write. A
+   * write that only a sibling without a `check`, record access or Modify All
+   * admitted is held to this one. Where this rule should hold for writes,
+   * express organization-wide visibility as a select-only (read) policy.
    *
    * To use it as a read-only scope, drop `check` along with changing
    * `operation`: a `check` on a `select` or `delete` policy is refused.
@@ -1080,6 +1082,10 @@ export const RLS = {
    * `current_user.organization_id` placeholder is resolved by
    * `RLSCompiler` from `ExecutionContext.tenantId` at request time.
    * Pass a custom field name if your schema uses a different column.
+   *
+   * It covers every operation, and policies in one permission set combine
+   * with OR: for organization-wide read visibility beside
+   * {@link RLS.ownerPolicy}, use a select-only policy instead.
    */
   tenantPolicy: (object: string, tenantField: string = 'organization_id'): RowLevelSecurityPolicy => ({
     name: `${object}_tenant_isolation`,
