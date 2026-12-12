@@ -45,8 +45,9 @@ import {
   useObjectTranslation,
 } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
-import { dataChangeMatches, extractFieldErrors, subscribeDataChanges, usePredicateScope } from '@object-ui/react';
+import { dataChangeMatches, extractFieldErrors, subscribeDataChanges, usePredicateScope, useSafeFieldLabel } from '@object-ui/react';
 import { ObjectForm } from './ObjectForm';
+import { collectionHeading } from './collectionHeading';
 import { applyColumnPermissions } from './fieldWriteGate';
 import { useUploadGate, UploadGateProvider, UploadInFlightNotice } from './uploadGate';
 import { FormDirtyReportContext } from './formDirtyReport';
@@ -119,7 +120,9 @@ import type { ObjectMasterDetailFormProps } from '@objectstack/spec/ui';
  * - `amountField` is the CHILD column summed, and reaches the grid as its
  *   `totalField`; `totalField` is the PARENT field the sum is saved to, and is
  *   not forwarded to the grid.
- * - `title` heads the collection's section (`Line Items` when unset);
+ * - `title` heads the collection's section; unset, the label of the parent
+ *   field group that places it, else the child's plural label, else `Line
+ *   Items` (objectstack#41075, `collectionHeading.ts`);
  *   `minRows`, `maxRows` and `addLabel` reach the grid under the same names.
  */
 export type MasterDetailDetailConfig = Omit<
@@ -696,13 +699,19 @@ interface HeaderRecordFeed {
    * `undefined` until then or when the object declares none.
    */
   objectClosedStates: unknown;
+  /**
+   * The header object's `fieldGroups`, landed with its field names: a
+   * collection a group places is headed with that group's label
+   * (objectstack#41075, `collectionHeading.ts`). `undefined` until then.
+   */
+  objectFieldGroups: unknown;
   /** Bumped per header record read started, so only the newest answer lands. */
   seq: number;
   listeners: Set<(landed: 'record' | 'objectFields') => void>;
 }
 
 function createHeaderRecordFeed(opening: Record<string, unknown>): HeaderRecordFeed {
-  return { record: opening, objectFields: null, objectHandLock: undefined, objectClosedStates: undefined, seq: 0, listeners: new Set() };
+  return { record: opening, objectFields: null, objectHandLock: undefined, objectClosedStates: undefined, objectFieldGroups: undefined, seq: 0, listeners: new Set() };
 }
 
 /**
@@ -762,11 +771,13 @@ function observeHeaderReads(
                   fields?: Record<string, unknown>;
                   uiReadonlyWhen?: unknown;
                   closedStates?: unknown;
+                  fieldGroups?: unknown;
                 } | null;
                 const fields = served?.fields;
                 feed.objectFields = fields ? Object.keys(fields) : [];
                 feed.objectHandLock = served?.uiReadonlyWhen ?? undefined;
                 feed.objectClosedStates = served?.closedStates ?? undefined;
+                feed.objectFieldGroups = served?.fieldGroups ?? undefined;
                 feed.listeners.forEach((listener) => listener('objectFields'));
               });
             }
@@ -920,6 +931,14 @@ interface MasterDetailLinesProps {
    */
   newRowValuesByChild: Readonly<Record<string, Record<string, unknown>>>;
   /**
+   * Each child object's served label and plural label, by CHILD object name,
+   * from the same schema answers `newRowValuesByChild` is built from: a
+   * collection with no title and no labelled placing group is headed with its
+   * child's list name (objectstack#41075). A child whose schema has not
+   * answered has no entry.
+   */
+  childDefs: Readonly<Record<string, { label?: unknown; pluralLabel?: unknown }>>;
+  /**
    * A save of this form was tried since the lines were last saved: from then
    * on a new line's empty required cell reads red (objectstack#35940). Before
    * it, a line the user just added is not flagged for a cell they have not
@@ -1057,6 +1076,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   formMode,
   slotStore,
   newRowValuesByChild,
+  childDefs,
   newRowRequiredShown,
 }) => {
   // The subtotal / tax / grand-total stack formats in the display locale; it
@@ -1083,6 +1103,14 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
   const [loadedRecord, setLoadedRecord] = useState<Record<string, unknown>>(headerRecord.record);
   const [objectFields, setObjectFields] = useState<readonly string[] | null>(headerRecord.objectFields);
   const [parentHandLock, setParentHandLock] = useState<unknown>(headerRecord.objectHandLock);
+  // objectstack#41075 — the parent's field groups, for a placed collection's heading.
+  const [parentFieldGroups, setParentFieldGroups] = useState<unknown>(headerRecord.objectFieldGroups);
+  const fieldLabels = useSafeFieldLabel();
+  const { sectionLabel } = fieldLabels;
+  const { language } = useObjectTranslation();
+  const objectPluralLabel = 'objectPluralLabel' in fieldLabels
+    ? fieldLabels.objectPluralLabel
+    : (def: { label: string }) => def.label;
   // The user's edits, scraped from the host on its input/change events; null
   // until the first one. A landing record replaces the form's values, so it
   // drops them.
@@ -1094,6 +1122,7 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
       if (landed === 'objectFields') {
         setObjectFields(headerRecord.objectFields);
         setParentHandLock(headerRecord.objectHandLock);
+        setParentFieldGroups(headerRecord.objectFieldGroups);
         return;
       }
       editedKeyRef.current = '';
@@ -1228,7 +1257,20 @@ const MasterDetailLines: React.FC<MasterDetailLinesProps> = ({
         // and its rows with a different collection (objectui#6371).
         <FormSlotPlacement key={entry.id} store={slotStore} id={entry.id}>
         <section className="space-y-2" data-testid="md-collection" data-md-collection={d.childObject}>
-          <h3 className="text-sm font-medium text-foreground">{d.title || t('form.lineItems.title')}</h3>
+          <h3 className="text-sm font-medium text-foreground">
+            {collectionHeading({
+              title: d.title,
+              childObject: d.childObject,
+              relationshipField: d.relationshipField,
+              parentObjectName,
+              parentFieldGroups,
+              childDef: d.childObject ? childDefs[d.childObject] : undefined,
+              language,
+              sectionLabel,
+              objectPluralLabel,
+              fallback: t('form.lineItems.title'),
+            })}
+          </h3>
           {/* A detail whose child object never resolved gets its OWN branch,
               ahead of the columns/loading one (objectui#6360) — the render half
               of the decline at `MasterDetailForm`'s resolve effect, and the same
@@ -1762,6 +1804,15 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
     }
     return out;
   }, [childSchemas, perms.userId, homeCurrency, homeTimeZone]);
+  // objectstack#41075 — each child's list name, for a collection's heading.
+  const childDefs = useMemo(() => {
+    const out: Record<string, { label?: unknown; pluralLabel?: unknown }> = {};
+    for (const [childObject, childSchema] of Object.entries(childSchemas)) {
+      const served = childSchema as { label?: unknown; pluralLabel?: unknown };
+      out[childObject] = { label: served.label, pluralLabel: served.pluralLabel };
+    }
+    return out;
+  }, [childSchemas]);
   // objectstack#35940 — set when a save is tried, cleared when one lands: a
   // new line's empty required cell reads red from the try on.
   const [saveTried, setSaveTried] = useState(false);
@@ -2524,6 +2575,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
         formMode={isEdit ? 'edit' : 'create'}
         slotStore={slotStore}
         newRowValuesByChild={newRowValuesByChild}
+        childDefs={childDefs}
         newRowRequiredShown={saveTried}
       />
 
