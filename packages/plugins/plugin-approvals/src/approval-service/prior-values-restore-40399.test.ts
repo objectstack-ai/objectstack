@@ -226,7 +226,7 @@ describe('#40399 the restore module', () => {
 // ── PR 3 of #40399 ─────────────────────────────────────────────────────────────
 
 /** A stored request of `OBJECT` on record `x1`. */
-const requestOf = (over: Record<string, unknown>) => ({
+const requestOf = (over: Record<string, unknown>): Record<string, any> => ({
   id: 'r1', object_name: OBJECT, record_id: 'x1', created_at: '2026-12-11T00:00:01Z', status: 'rejected', ...over,
 });
 
@@ -436,7 +436,7 @@ describe('#40399 R5: the activity entry of a restore', () => {
     const row = approvalActivityRow(restoreRow({ comment: 'The values before submission were not put back: the write was refused.' }), none)!;
     const metadata = JSON.parse(String(row.metadata));
     delete metadata.variant;
-    const copy = { ...row, metadata: JSON.stringify(metadata) };
+    const copy: Record<string, unknown> = { ...row, metadata: JSON.stringify(metadata) };
     localizeApprovalActivityRow(copy, zhLabels);
     expect(copy.summary).toBe('未能恢复为提交前的值');
   });

@@ -240,7 +240,7 @@ export const FLOW_BRANCH_LABEL_UNMATCHED_EXPLANATION: RuleExplanation = {
 
 export const FLOW_APPROVAL_RESTORE_CANNOT_ACT_EXPLANATION: RuleExplanation = {
   rule: 'flow-approval-restore-cannot-act',
-  covers: 'why `restorePriorValues: true` acts only on an update-started approval',
+  covers: 'where `restorePriorValues: true` can act',
   paragraphs: [
     'An approval request holds the values its record had before the save that started the approval, and the ' +
       'restore puts those back when the request is rejected, recalled or abandoned. Only an update of the record ' +
@@ -259,7 +259,7 @@ export const FLOW_APPROVAL_RESTORE_CANNOT_ACT_EXPLANATION: RuleExplanation = {
 
 export const FLOW_APPROVAL_RESTORE_REJECT_REAPPROVES_EXPLANATION: RuleExplanation = {
   rule: 'flow-approval-restore-reject-reapproves',
-  covers: 'why a reject that leads to another approval conflicts with the restore',
+  covers: 'why a restoring reject should not lead to an approval',
   paragraphs: [
     'With the restore on, a reject puts the record back to its values before the save that started the ' +
       'approval, before the `reject` edge runs. An approval node further down that edge, or the same node ' +
