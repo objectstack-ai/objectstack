@@ -1,22 +1,23 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0019 amendment R5, #40399] The record's activity entry of a restore
- * names the fields it put back, by their labels in the reader's language, and
- * a reader is named only the fields they may read.
+ * [ADR-0019 amendment R5, #40399] The record's activity entry of a restore,
+ * as served, names the fields it put back, by their labels in the reader's
+ * language, and a reader is named only the fields they may read.
  *
- *  - the producer (`approvalActivityRow`) keeps the NAMES of the fields put
- *    back in the entry's metadata, never a value, and only for a restore that
- *    put one back: a refused entry and an `unchanged` one keep none;
- *  - the read (`bindApprovalActivityLocale`) narrows that list per reader by
- *    the approvals door's field-visibility answer, in the served metadata and
- *    in the line, and draws each kept field by its label as `GET /meta/object`
- *    serves it in the reader's locale.
+ *  - the producer (`approvalActivityRow`) stores no field name: the restored
+ *    field names are never stored where a predicate can reach them;
+ *  - the read (`bindApprovalActivityLocale`) resolves the fields put back from
+ *    the restore's own outcome, narrows them per reader by the approvals
+ *    door's field-visibility answer, in the served metadata and in the line,
+ *    and draws each kept field by its label as `GET /meta/object` serves it in
+ *    the reader's locale.
  *
  * The rig: the middleware bound on a stub engine (`registerMiddleware`
- * captured, `getSchema` serving the governed object), the real memory i18n
- * service with this plugin's bundles and an app pack translating two field
- * labels, and a field-visibility source answering per user.
+ * captured, `getSchema` serving the governed object, `find` and
+ * `resolveInternalField` serving the trail's restore rows), the real memory
+ * i18n service with this plugin's bundles and an app pack translating two
+ * field labels, and a field-visibility source answering per user.
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
@@ -78,11 +79,35 @@ function i18nService() {
 
 type Middleware = (opCtx: any, next: () => Promise<void>) => Promise<void>;
 
-function bind(source: (() => FieldVisibilitySource | undefined) | undefined = () => security) {
+/** A restore row on the trail, as the stub serves it: `restore_outcome` only by id. */
+interface TrailRow { id: string; request_id: string; action: string; restore_outcome?: string }
+
+/** The trail of request `r1`: one restore that put back `amount` and `note`, and moved `category`. */
+const PUT_BACK_TRAIL: TrailRow[] = [{
+  id: 'aact_r1', request_id: 'r1', action: 'restore',
+  restore_outcome: JSON.stringify({ amount: 'restored', category: 'moved', note: 'restored' }),
+}];
+
+function bind(
+  source: (() => FieldVisibilitySource | undefined) | undefined = () => security,
+  trail: TrailRow[] = PUT_BACK_TRAIL,
+  internal?: () => never,
+) {
   let middleware: Middleware | undefined;
   const engine = {
     registerMiddleware: (fn: Middleware) => { middleware = fn; },
     getSchema: (name: string) => (name === OBJECT ? SCHEMA : undefined),
+    find: async (object: string, query: any) => {
+      if (object !== 'sys_approval_action') return [];
+      const ids: string[] = query.where.request_id.$in;
+      return trail
+        .filter((row) => ids.includes(row.request_id) && row.action === query.where.action)
+        .map(({ id, request_id }) => ({ id, request_id }));
+    },
+    resolveInternalField: async (_object: string, ids: readonly string[], field: string) => {
+      if (internal) internal();
+      return new Map(trail.filter((row) => ids.includes(row.id)).map((row) => [row.id, (row as any)[field] ?? null]));
+    },
   };
   const i18n = i18nService();
   bindApprovalActivityLocale(engine, () => i18n, undefined, source);
@@ -110,16 +135,16 @@ const putBack = () => approvalActivityRow(restoreRow({
 }), none)!;
 const as = (userId: string, locale?: string) => ({ userId, positions: [], permissions: [], ...(locale ? { locale } : {}) });
 
-describe('#40399 R5: the producer keeps the names of the fields put back, never a value', () => {
-  it('names each restored field in the metadata, and no skipped one; the stored line names none', () => {
+describe('#40399 R5: the stored entry carries no field names', () => {
+  it('neither the stored metadata nor the stored line names a field the restore put back or skipped', () => {
     const row = putBack();
     const metadata = JSON.parse(String(row.metadata));
-    expect(metadata[RESTORED_FIELDS_MEMBER]).toEqual(['amount', 'note']);
+    expect(metadata).not.toHaveProperty(RESTORED_FIELDS_MEMBER);
     expect(row.summary).toBe('Restored to the values before submission');
-    expect(String(row.metadata)).not.toMatch(/category/);
+    expect(String(row.metadata)).not.toMatch(/amount|note|category/);
   });
 
-  it('a refused entry and an unchanged one keep no field list', () => {
+  it('a refused entry and an unchanged one store no field list', () => {
     const refused = approvalActivityRow(restoreRow({
       comment: 'The values before submission were not put back: the write was refused.',
       // A refusal keeps no `restored` member; one here shows the refusal, not the outcome, keeps the list out.
@@ -189,9 +214,30 @@ describe('#40399 R5: a reader is named only the fields they may read, by label i
 
   it('a system read is served the stored row whole', async () => {
     const serve = bind();
-    const served = await serve(putBack(), { isSystem: true, locale: 'zh-CN' });
+    const stored = putBack();
+    const served = await serve(stored, { isSystem: true, locale: 'zh-CN' });
     expect(served.summary).toBe('Restored to the values before submission');
-    expect(served.metadata[RESTORED_FIELDS_MEMBER]).toEqual(['amount', 'note']);
+    expect(served.row.metadata).toBe(stored.metadata);
+  });
+
+  it('names no field where the request has no restore row, more than one, or its outcome cannot be read', async () => {
+    const noRow = await bind(undefined, [])(putBack(), as(FULL, 'zh-CN'));
+    const twice = await bind(undefined, [...PUT_BACK_TRAIL, { ...PUT_BACK_TRAIL[0], id: 'aact_r1_again' }])(putBack(), as(FULL, 'zh-CN'));
+    const unreadable = await bind(undefined, PUT_BACK_TRAIL, () => { throw new Error('driver hiccup'); })(putBack(), as(FULL, 'zh-CN'));
+    for (const served of [noRow, twice, unreadable]) {
+      expect(served.summary).toBe('已恢复为提交前的值');
+      expect(served.metadata).not.toHaveProperty(RESTORED_FIELDS_MEMBER);
+    }
+  });
+
+  it('a field list a row arrives with is never served as it came: the restore\'s outcome, narrowed, replaces it', async () => {
+    const serve = bind();
+    const stored = putBack();
+    const arrived = { ...stored, metadata: JSON.stringify({ ...JSON.parse(String(stored.metadata)), [RESTORED_FIELDS_MEMBER]: ['amount', 'category'] }) };
+    const served = await serve(arrived, as(WITHHELD, 'zh-CN'));
+    expect(served.metadata[RESTORED_FIELDS_MEMBER]).toEqual(['note']);
+    const none = await serve(arrived, as(NONE, 'zh-CN'));
+    expect(none.metadata).not.toHaveProperty(RESTORED_FIELDS_MEMBER);
   });
 });
 
@@ -318,5 +364,69 @@ describe('#40399 R5: on the real stack, the plugin narrows a restore entry per r
     const approver = await read(APPROVER);
     expect(approver.summary).toBe('已恢复为提交前的值：金额、备注');
     expect(approver.metadata[RESTORED_FIELDS_MEMBER]).toEqual(['amount', 'note']);
+  });
+});
+
+describe('#40399 R5: the stored entry carries no field names', () => {
+  /** Open a request on `recordId` and write its restore row with `outcome`, as the restore writes it. */
+  async function restoreOn(rig: Awaited<ReturnType<typeof bootStack>>, recordId: string, outcome: Record<string, string>) {
+    await rig.engine.insert(OBJECT, { id: recordId, amount: '10', note: 'n' }, { context: SYSTEM } as any);
+    const request: any = await rig.svc.openNodeRequest({
+      object: OBJECT, recordId, runId: `run_${recordId}`, nodeId: 'review', nodeLabel: 'Review', flowName: 'expense_review',
+      config: { approvers: [{ type: 'user', value: APPROVER }], behavior: 'first_response' } as any,
+      submitterId: SUBMITTER, record: { id: recordId },
+    }, { userId: SUBMITTER, positions: [], permissions: [] } as any);
+    await rig.engine.insert('sys_approval_action', {
+      id: `aact_restore_${recordId}`, request_id: String(request.id), object_name: OBJECT, record_id: recordId,
+      step_name: 'review', step_index: 0, action: 'restore', actor_id: null, comment: null,
+      restore_outcome: JSON.stringify(outcome), created_at: '2026-12-12T00:00:01.000Z',
+    }, { context: SYSTEM } as any);
+  }
+
+  it('the stored row names no field, and a reader\'s queries over the metadata answer the same whether or not a field was put back', async () => {
+    const rig = await bootStack();
+    // `amount` is put back on x1 and not on x2; the submitter may not read it.
+    await restoreOn(rig, 'x1', { amount: 'restored', note: 'restored' });
+    await restoreOn(rig, 'x2', { amount: 'moved', note: 'restored' });
+
+    const stored = async (recordId: string) => {
+      const rows: any[] = await rig.engine.find('sys_activity', {
+        where: { object_name: OBJECT, record_id: recordId }, context: SYSTEM,
+      });
+      return rows.map((r) => String(r.metadata));
+    };
+    const x1 = await stored('x1');
+    const x2 = await stored('x2');
+    const restoreEntry = (rows: string[]) => rows.find((m) => JSON.parse(m).action === 'restore');
+    expect(restoreEntry(x1)).toBeDefined();
+    for (const metadata of [...x1, ...x2]) {
+      expect(JSON.parse(metadata)).not.toHaveProperty(RESTORED_FIELDS_MEMBER);
+      expect(metadata).not.toMatch(/amount|note/);
+    }
+    expect(restoreEntry(x1)).toBe(restoreEntry(x2));
+
+    const reader = { userId: SUBMITTER, positions: [], permissions: [] } as any;
+    const ask = async (recordId: string) => {
+      const where = { object_name: OBJECT, record_id: recordId, metadata: { $contains: 'amount' } };
+      const settle = async <T>(run: () => Promise<T>) => {
+        try { return { value: await run() }; } catch (err: any) { return { code: err?.code, status: err?.status }; }
+      };
+      const found = await settle(async () => ((await rig.engine.find('sys_activity', { where, context: reader })) as any[]).length);
+      const counted = await settle(() => rig.engine.count('sys_activity', { where, context: reader } as any));
+      const grouped = await settle(async () => {
+        const groups: any[] = await rig.engine.aggregate('sys_activity', {
+          where: { object_name: OBJECT, record_id: recordId },
+          groupBy: ['metadata'], aggregations: [{ function: 'count', alias: 'n' }],
+        } as any, { context: reader } as any);
+        return groups.map((g) => `${g.metadata}#${g.n}`).sort();
+      });
+      return { found, counted, grouped };
+    };
+    const restored = await ask('x1');
+    const notRestored = await ask('x2');
+    expect(restored).toEqual(notRestored);
+    expect(restored.found).toEqual({ value: 0 });
+    expect(restored.counted).toEqual({ value: 0 });
+    expect((restored.grouped as { value?: string[] }).value).toHaveLength(2);
   });
 });
