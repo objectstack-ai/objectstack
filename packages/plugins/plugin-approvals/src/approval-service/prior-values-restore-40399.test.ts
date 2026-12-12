@@ -5,7 +5,8 @@
  * leaf module (`prior-values-restore.ts`, `restore-refused-notice.ts`) with a
  * stub host: the earliest-held order across parallel steps each revised
  * twice, a closed prior value, the conditional update that meets an edit
- * between the moved-value read and the write, and the administrators' notice
+ * between the moved-value read and the write, the outcome that follows the
+ * read-back, the write no condition can name, and the administrators' notice
  * of a refused restore.
  */
 
@@ -16,12 +17,12 @@ import { assertEngineUpdateDispatch, type EngineUpdateDispatchInput } from '@obj
 
 const OBJECT = 'fin_expense';
 const SYS = { isSystem: true } as any;
-const SCHEMA = { name: OBJECT, fields: { amount: { type: 'currency' }, category: { type: 'select' }, note: { type: 'textarea' } } };
+const SCHEMA = { name: OBJECT, fields: { amount: { type: 'currency' }, category: { type: 'select' }, note: { type: 'textarea' }, tags: { type: 'json' } } };
 
 const held = (prior: Record<string, unknown>, opening: Record<string, unknown>) =>
   JSON.stringify({ prior_values: prior, opening_reading: opening });
 
-function makeHost(record: Record<string, any> = { id: 'x1' }, requests: any[] = [], opts: { closed?: Record<string, string[]>; onUpdate?: (n: number) => number | undefined } = {}) {
+function makeHost(record: Record<string, any> = { id: 'x1' }, requests: any[] = [], opts: { closed?: Record<string, string[]>; onUpdate?: (n: number) => unknown } = {}) {
   const updates: Array<{ data: any; where: any }> = [];
   const actions: any[] = [];
   const engine = {
@@ -39,11 +40,13 @@ function makeHost(record: Record<string, any> = { id: 'x1' }, requests: any[] = 
     },
     async update(_object: string, data: any, options?: EngineUpdateDispatchInput) {
       const dispatch = assertEngineUpdateDispatch(data, options);
-      if (dispatch.kind !== 'multi') throw new Error('the restore writes by a predicate update');
       const where = (options as any).where as Record<string, unknown>;
       updates.push({ data: { ...data }, where: { ...where } });
       const forced = opts.onUpdate?.(updates.length);
       if (forced !== undefined) return forced;
+      // A pure-id `where` is a by-id write on the real engine, `multi` or not:
+      // it lands whatever the row holds now.
+      if (dispatch.kind === 'by-id') { Object.assign(record, data); return 1; }
       const matches = Object.entries(where).every(([k, v]) => {
         if (k.startsWith('$') || (v !== null && typeof v === 'object')) throw new Error(`stub engine: unsupported filter ${k}`);
         return record[k] === v;
@@ -131,6 +134,54 @@ describe('#40399 the restore module', () => {
     expect(updates).toHaveLength(3);
     expect(outcome?.status).toBe('refused');
     expect(outcome?.restored).toEqual([]);
+  });
+
+  it('#40399 an update that answers no count and lands nothing reads back as not landed, and the outcome says unchanged', async () => {
+    const record: Record<string, any> = { id: 'x1', amount: 900, updated_at: 't1' };
+    const req = {
+      id: 'r1', object_name: OBJECT, record_id: 'x1', created_at: '2026-12-11T00:00:01Z', status: 'rejected',
+      prior_values_json: held({ amount: 500 }, { amount: 900 }),
+    };
+    // The engine answers something other than a count and writes nothing.
+    const { host, updates, actions } = makeHost(record, [req], { onUpdate: () => ({}) });
+    const outcome = await restorePriorValues(host, { request: req, movedTest: true, actorId: null });
+    expect(updates).toHaveLength(1);
+    expect(record.amount).toBe(900);
+    expect(outcome).toEqual({ status: 'unchanged', restored: [], skipped: [{ field: 'amount', reason: 'not_landed' }] });
+    expect(JSON.parse(actions[0].restore_outcome)).toEqual({ amount: 'not_landed' });
+  });
+
+  for (const [title, prior, opening, live] of [
+    ['a JSON value alone', { tags: ['a'] }, { tags: ['b'] }, { tags: ['b'] }],
+    ['a JSON value beside a guarded number', { amount: 500, tags: ['a'] }, { amount: 900, tags: ['b'] }, { amount: 900, tags: ['b'] }],
+  ] as const) {
+    it(`#40399 on a record with no updated_at, a write of ${title} is never issued unguarded: refused, nothing written`, async () => {
+      const record: Record<string, any> = { id: 'x1', ...structuredClone(live) };
+      const req = {
+        id: 'r1', object_name: OBJECT, record_id: 'x1', created_at: '2026-12-11T00:00:01Z', status: 'rejected',
+        prior_values_json: held(prior as Record<string, unknown>, opening as Record<string, unknown>),
+      };
+      const { host, updates, actions } = makeHost(record, [req]);
+      const outcome = await restorePriorValues(host, { request: req, movedTest: true, actorId: null });
+      expect(updates).toHaveLength(0);
+      expect(record).toEqual({ id: 'x1', ...live });
+      expect(outcome?.status).toBe('refused');
+      expect(outcome?.restored).toEqual([]);
+      expect(typeof outcome?.refusal).toBe('string');
+      expect(actions).toHaveLength(1);
+    });
+  }
+
+  it('#40399 on a record with no updated_at, a write of primitive values is conditional on each value as read', async () => {
+    const record: Record<string, any> = { id: 'x1', amount: 900, note: null };
+    const req = {
+      id: 'r1', object_name: OBJECT, record_id: 'x1', created_at: '2026-12-11T00:00:01Z', status: 'rejected',
+      prior_values_json: held({ amount: 500, note: 'n0' }, { amount: 900, note: null }),
+    };
+    const { host, updates } = makeHost(record, [req]);
+    const outcome = await restorePriorValues(host, { request: req, movedTest: true, actorId: null });
+    expect(updates[0].where).toEqual({ id: 'x1', amount: 900, note: null });
+    expect(outcome).toEqual({ status: 'restored', restored: ['amount', 'note'], skipped: [] });
   });
 
   it('a refused restore is told to the organization\'s administrators; a restore that landed is not', async () => {

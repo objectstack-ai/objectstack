@@ -40,6 +40,9 @@
  * stamp as read (or, on an object without the stamp, by the values read of
  * the fields it writes). An edit in between changes the stamp, the update
  * matches no row, and the restore reads the record again and decides again.
+ * Without the stamp, a field whose value as read is not a primitive (JSON,
+ * an array) cannot be named in the condition: the restore then writes
+ * nothing and ends refused, saying why, rather than write it unguarded.
  *
  * A refusal undoes nothing (R4 ▲6): the transition stands, no field is put
  * back, and the refusal's own message is recorded. After a write that landed,
@@ -210,25 +213,39 @@ function decide(
   return { write, fields };
 }
 
-/** The guard a conditional update names its row by, beside the id: the stamp as read, else the written fields as read. */
-function guardOf(live: Record<string, any>, write: Record<string, unknown>): Record<string, unknown> {
+/**
+ * The guard a conditional update names its row by, beside the id: the stamp
+ * as read, else the written fields as read; `undefined` where there is no
+ * stamp and a written field's value as read is not a primitive, which no
+ * condition can name.
+ */
+function guardOf(live: Record<string, any>, write: Record<string, unknown>): Record<string, unknown> | undefined {
   if (live.updated_at != null) return { updated_at: live.updated_at };
   const guard: Record<string, unknown> = {};
   for (const field of Object.keys(write)) {
     const v = live[field];
     if (v === null || v === undefined || ['string', 'number', 'boolean'].includes(typeof v)) guard[field] = v ?? null;
+    else return undefined;
   }
   return guard;
 }
 
-/** The outcome a written trail row and the answer carry, from the field record. */
-function outcomeOf(fields: RestoreFieldOutcomes, wrote: boolean, refusal?: string): ApprovalRestoreOutcome {
+/** The refusal of a write {@link guardOf} cannot condition. */
+const UNGUARDED_WRITE_REFUSAL =
+  'the record has no updated_at stamp and a field to put back holds a value no condition can name, so it was not written unguarded';
+
+/**
+ * The outcome a written trail row and the answer carry, from the field record
+ * as the read-back left it: `restored` only where a field holds its prior
+ * value, so a write the read-back finds landed nowhere answers `unchanged`.
+ */
+function outcomeOf(fields: RestoreFieldOutcomes, refusal?: string): ApprovalRestoreOutcome {
   const restored = Object.entries(fields).filter(([, o]) => o === 'restored').map(([f]) => f);
   const skipped = Object.entries(fields)
     .filter(([, o]) => o !== 'restored')
     .map(([field, reason]) => ({ field, reason: reason as ApprovalRestoreSkipReason }));
   if (refusal !== undefined) return { status: 'refused', restored: [], skipped, refusal };
-  return { status: wrote || restored.length > 0 ? 'restored' : 'unchanged', restored, skipped };
+  return { status: restored.length > 0 ? 'restored' : 'unchanged', restored, skipped };
 }
 
 /** The English line a `restore` row's `comment` carries: the refusal, or nothing. */
@@ -354,8 +371,13 @@ export async function restorePriorValues(
       const decided = decide(set, live, held.opening_reading, at.movedTest, types, closed);
       fields = decided.fields;
       if (Object.keys(decided.write).length === 0) break;
+      const guard = guardOf(live, decided.write);
+      if (!guard) {
+        refusal = UNGUARDED_WRITE_REFUSAL;
+        break;
+      }
       const changed = await host.engine.update(object, decided.write, {
-        where: { id: recordId, ...guardOf(live, decided.write) }, multi: true, context,
+        where: { id: recordId, ...guard }, multi: true, context,
       });
       if (typeof changed !== 'number' || changed > 0) {
         wrote = true;
@@ -389,7 +411,7 @@ export async function restorePriorValues(
     }
   }
 
-  const outcome = outcomeOf(fields, wrote, refusal);
+  const outcome = outcomeOf(fields, refusal);
   try {
     await host.engine.insert('sys_approval_action', await host.actionRow(request, {
       id: uid('aact'),
