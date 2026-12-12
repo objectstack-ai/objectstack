@@ -20,7 +20,7 @@ import { ObjectForm } from './ObjectForm';
 // The package barrel registers the pointer control, as it does for every host.
 import './index';
 import { ComponentRegistry } from '@object-ui/core';
-import { MetadataCtx, type MetadataContextValue } from '@object-ui/react';
+import { MetadataCtx, SchemaRendererContext, type MetadataContextValue } from '@object-ui/react';
 import { RECORD_POINTER_WIDGET_TYPE, foldRecordPointerPairs, openingRecordPointerOf, withClearedPointerObjects } from './recordPointerPair';
 
 registerAllFields();
@@ -74,9 +74,9 @@ describe('record form: a referenceVia pointer pair (objectstack#40890)', () => {
     expect(container.querySelector('[data-record-pointer-clear]')).not.toBeNull();
   });
 
-  it('unset: draws the empty value and no clear', async () => {
+  it('unset: an editor is offered the picker and no clear', async () => {
     const { container } = await openForm({ ...SET, object_name: null, record_id: null });
-    await waitFor(() => expect(container.querySelector('[data-record-pointer-field="empty"]')).not.toBeNull());
+    await waitFor(() => expect(container.querySelector('[data-record-pointer-picker]')).not.toBeNull());
     expect(container.querySelector('[data-record-pointer-clear]')).toBeNull();
     expect(container.querySelector('input[name="record_id"]')).toBeNull();
   });
@@ -87,7 +87,7 @@ describe('record form: a referenceVia pointer pair (objectstack#40890)', () => {
     await act(async () => {
       fireEvent.click(container.querySelector('[data-record-pointer-clear]') as HTMLElement);
     });
-    expect(container.querySelector('[data-record-pointer-field="empty"]')).not.toBeNull();
+    expect(container.querySelector('[data-record-pointer-picker]')).not.toBeNull();
     await act(async () => {
       fireEvent.submit(container.querySelector('form') as HTMLFormElement);
     });
@@ -178,12 +178,15 @@ describe('record form: picking the primary record across objects (objectstack#40
       searchAll: vi.fn(async () => ({ hits: HITS })),
     };
     const view = render(
-      <MetadataCtx.Provider value={metadataStore()}>
-        <ObjectForm
-          schema={{ type: 'object-form', objectName: 'sys_task', mode: opts.mode ?? 'edit', recordId: String(record.id) }}
-          dataSource={ds as never}
-        />
-      </MetadataCtx.Provider>,
+      // The host's data source, as the console provides it to every form.
+      <SchemaRendererContext.Provider value={{ dataSource: ds } as never}>
+        <MetadataCtx.Provider value={metadataStore()}>
+          <ObjectForm
+            schema={{ type: 'object-form', objectName: 'sys_task', mode: opts.mode ?? 'edit', recordId: String(record.id) }}
+            dataSource={ds as never}
+          />
+        </MetadataCtx.Provider>
+      </SchemaRendererContext.Provider>,
     );
     await waitFor(() => {
       if (!view.container.querySelector('[data-field="record_id"]')) throw new Error('form not ready');
