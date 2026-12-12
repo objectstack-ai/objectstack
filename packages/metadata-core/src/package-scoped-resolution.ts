@@ -6,7 +6,8 @@
  * The pure core of the package-scoped resolver: D3's three steps over a holder
  * set and a dependency closure the CALLER supplies, the refusal it answers and
  * the vocabulary that refusal is written in. It reads no registry and imports
- * nothing, so every reader can call it, wherever it sits.
+ * nothing but spec's namespace comparison (`namespacedHoldersMeet`), so every
+ * reader can call it, wherever it sits.
  *
  * ## Why this lives in `@objectstack/metadata-core`
  *
@@ -81,6 +82,8 @@
  *    package holder once no environment item answers (epic seat rulings on
  *    #31733, 6729484996 and 6730444942).
  */
+
+import { namespacedHoldersMeet } from '@objectstack/spec/kernel';
 
 // ---------------------------------------------------------------------------
 // The holder vocabulary (phase 1's, ADR-0048 §3.4 as narrowed; objectql's
@@ -350,6 +353,42 @@ export const PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE: Readonly<Partial<Record<Pack
 /** Is `(type, name)` one the platform requests by spelling? */
 export function isPlatformRequestedBareName(type: PackageScopedType, name: string): boolean {
   return PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE[type]?.includes(name) ?? false;
+}
+
+/**
+ * Do two PACKAGE holders of `(type, name)` meet under the rule — may one be
+ * refused because the other holds the name? Always, for a type that has not
+ * narrowed. For a narrowed type, unless both packages declare a namespace and
+ * the two differ: two namespaces give the two items two addresses
+ * (`NS/NAME`) and two AI faces (`NS-NAME`), and every by-name reader resolves
+ * a bare name by `(package, name)` or refuses it naming both. A package with
+ * no namespace has no address of its own, so it still meets every holder.
+ *
+ * A name the PLATFORM requests by its bare spelling, with no package
+ * ({@link PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE}; ADR-0150 D3
+ * Exceptions) keeps one holder per deployment whatever the namespaces: its
+ * requester can name no package, so two holders would leave it refused as
+ * ambiguous on every request (`email_template`'s `auth.*` mails, #31699).
+ * `name` omitted judges by the type alone.
+ *
+ * The namespace comparison is `namespacedHoldersMeet` (`@objectstack/spec`),
+ * the copy `composeStacks` reads for the same pair in one artifact.
+ *
+ * Here, not in objectql, so a reader objectql depends on asks the same copy:
+ * the metadata protocol's managed seal judges a package's save of its own
+ * item of a bare-name type by it (#34402). objectql re-exports it under the
+ * same name.
+ */
+export function bareNameHoldersMeet(
+  type: BareNameOneHolderType,
+  incomingNamespace: string | undefined,
+  holderNamespace: string | undefined,
+  name?: string,
+): boolean {
+  if (!isNamespaceScopedBareNameType(type)) return true;
+  if (name !== undefined && isPackageScopedType(type) && isPlatformRequestedBareName(type, name)) return true;
+  // The namespace half is spec's one copy, which `composeStacks` reads too.
+  return namespacedHoldersMeet(incomingNamespace, holderNamespace);
 }
 
 /** The value `_packageId` carries for a row rehydrated from `sys_metadata`: not a package. */

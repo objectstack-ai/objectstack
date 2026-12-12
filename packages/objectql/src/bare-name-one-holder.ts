@@ -264,12 +264,10 @@
  */
 
 import type { ObjectStackManifest } from '@objectstack/spec/kernel';
-import { namespacedHoldersMeet } from '@objectstack/spec/kernel';
 import {
   artifactPackageId,
   BARE_NAME_ONE_HOLDER_TYPES,
   isPackageScopedType,
-  isPlatformRequestedBareName,
   PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE,
   OVERRIDABLE_BASELINE_PACKAGES,
   isBareNameOneHolderType,
@@ -281,7 +279,7 @@ import {
   type BareNameOneHolderType,
   type BareNameRegistryType,
 } from '@objectstack/core';
-import { ITEM_KEY_DISCRIMINATORS, readDiscriminatorValue } from '@objectstack/metadata-core';
+import { ITEM_KEY_DISCRIMINATORS, bareNameHoldersMeet, readDiscriminatorValue } from '@objectstack/metadata-core';
 import { isObjectLessActionKey, standaloneActionOwnerKey } from './action-governance.js';
 
 // [epic #31527 child R2] The holder vocabulary — the covered types, the
@@ -301,6 +299,12 @@ export {
   NAMESPACE_SCOPED_BARE_NAME_TYPES,
   isNamespaceScopedBareNameType,
 };
+// [#34402] The one predicate the doors, the item seam and the cold boot ask
+// before two package holders count as a conflict lives in
+// `@objectstack/metadata-core` (`package-scoped-resolution.ts`), beside the
+// narrowed-type list it reads, so the metadata protocol's managed seal, which
+// objectql depends on, asks the same copy. Re-exported here under the same name.
+export { bareNameHoldersMeet };
 
 /** The covered registry types, in the order a refusal lists them. */
 export const BARE_NAME_REGISTRY_TYPES: readonly BareNameRegistryType[] = Object.freeze(
@@ -420,36 +424,6 @@ export function declaredBuiltInBoundActions(manifest: ObjectStackManifest | unkn
   return out;
 }
 
-/**
- * Do two PACKAGE holders of `(type, name)` meet under the rule — may one be
- * refused because the other holds the name? Always, for a type that has not
- * narrowed. For a narrowed type, unless both packages declare a namespace and
- * the two differ: two namespaces give the two items two addresses
- * (`NS/NAME`) and two AI faces (`NS-NAME`), and every by-name reader resolves
- * a bare name by `(package, name)` or refuses it naming both. A package with
- * no namespace has no address of its own, so it still meets every holder.
- *
- * A name the PLATFORM requests by its bare spelling, with no package
- * (`PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE`, `@objectstack/core`; ADR-0150 D3
- * Exceptions) keeps one holder per deployment whatever the namespaces: its
- * requester can name no package, so two holders would leave it refused as
- * ambiguous on every request (`email_template`'s `auth.*` mails, #31699).
- * `name` omitted judges by the type alone.
- *
- * The namespace comparison is `namespacedHoldersMeet` (`@objectstack/spec`),
- * the copy `composeStacks` reads for the same pair in one artifact.
- */
-export function bareNameHoldersMeet(
-  type: BareNameOneHolderType,
-  incomingNamespace: string | undefined,
-  holderNamespace: string | undefined,
-  name?: string,
-): boolean {
-  if (!isNamespaceScopedBareNameType(type)) return true;
-  if (name !== undefined && isPackageScopedType(type) && isPlatformRequestedBareName(type, name)) return true;
-  // The namespace half is spec's one copy, which `composeStacks` reads too.
-  return namespacedHoldersMeet(incomingNamespace, holderNamespace);
-}
 
 /**
  * The prefix the runtime binds a package's handlers under

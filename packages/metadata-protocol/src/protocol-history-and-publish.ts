@@ -32,7 +32,8 @@ import type { MetadataItem } from '@objectstack/metadata-core';
 import { savedItemNameRefusal } from '@objectstack/metadata/view-container-name';
 import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
 import { serveStoredHashTokens, servedContentHash } from './metadata-redaction.js';
-import { isOwnPermissionSetWrite, overrideWriteRefusalError } from './protocol-packaged-base-refusal.js';
+import { overrideWriteRefusalError } from './protocol-packaged-base-refusal.js';
+import { isOwnPackageItemWrite } from './protocol-own-package-item-write.js';
 import type { OverrideWriteVerdict } from './protocol-packaged-base-refusal.js';
 import { objectBodyExtensionFieldSuffixRefusal } from './protocol-extension-field-suffix.js';
 import { storedFlowVerdictBody } from './protocol-flow-save-replay.js';
@@ -155,13 +156,14 @@ async function undoLandedPromotions(host: Pick<ProtocolHost, 'engine' | 'isArtif
     for (const item of [...args.landed].reverse()) {
         const ref = { type: item.singularType, name: item.d.name, org: 'env' } as unknown as Parameters<SysMetadataRepository['get']>[0];
         // Per item, as the revert derives it: a runtime item is not refused by
-        // the artifact-override gate on its way back out. [ADR-0150 D2] Per
-        // write, as the promotion derived it: a package's own permission set
-        // beside another namespace's shipped one is a runtime item to the
-        // package each write addresses (`isOwnPermissionSetWrite`).
+        // the artifact-override gate on its way back out. [ADR-0150 D2,
+        // #34402] Per write, as the promotion derived it: a package's own item
+        // of a sealed package-scoped type beside another namespace's shipped
+        // one is a runtime item to the package each write addresses
+        // (`isOwnPackageItemWrite`).
         const intentFor = (packageId: string | null): 'override-artifact' | 'runtime-only' =>
             host.isArtifactBacked(item.singularType, item.d.name)
-                && !isOwnPermissionSetWrite(host.engine, item.singularType, item.d.name, packageId)
+                && !isOwnPackageItemWrite(host.engine, item.singularType, item.d.name, packageId)
                 ? 'override-artifact' : 'runtime-only';
         const intent = intentFor(item.packageId);
         try {
@@ -1489,7 +1491,7 @@ export class ProtocolHistoryAndPublishFacet {
                 ...(draftForGate ? { judged: { body: draftForGate.body, packageId: promoteInto } } : {}),
             };
         }
-        const artifactBacked = host.isArtifactBacked(singularType, request.name) && !isOwnPermissionSetWrite(host.engine, singularType, request.name, promoteInto);
+        const artifactBacked = host.isArtifactBacked(singularType, request.name) && !isOwnPackageItemWrite(host.engine, singularType, request.name, promoteInto);
         const intent: 'override-artifact' | 'runtime-only' = artifactBacked && !declaredOverride
             ? 'override-artifact' : 'runtime-only';
         const ref = {
