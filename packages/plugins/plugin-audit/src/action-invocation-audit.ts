@@ -50,7 +50,8 @@
  *    failure the HTTP `status` and the error's machine code; `run_id` for a
  *    `resume_run`; and `performed_by` / `on_behalf_of` when an agent performed
  *    the call (ADR-0090 D10 rule 4, the same pair the CRUD mirror writes),
- *    with `conversation_id` / `confirmation_id` beside an in-product AI agent,
+ *    with `conversation_id` / `confirmation_id` / `agent_run_id` beside an
+ *    in-product AI agent (`agent_run_id`, never this row's own `run_id`),
  *    by the CRUD mirror's rule (`auditPerformerMetadata`);
  *  - [#28281] the two rows of an `api` forward to another action route name
  *    each other: the outer row's `target` is the action's declared target
@@ -214,7 +215,8 @@ export function buildActionInvocationAuditRow(
   // call, so the two shapes stay distinguishable by absence. [#33694] Read by
   // the CRUD mirror's own rule (`auditPerformerMetadata`): an OAuth client or
   // the in-product AI agent, and beside the agent only, the conversation it
-  // ran in and the confirmation the person gave.
+  // ran in, the confirmation the person gave and the agent run it wrote in
+  // (`agent_run_id`, #40904; never this row's own `run_id`).
   Object.assign(metadata, auditPerformerMetadata(ctx.performedBy, userId));
   // The impersonating administrator, under the key the CRUD mirror writes,
   // present only when an impersonation session made the call.

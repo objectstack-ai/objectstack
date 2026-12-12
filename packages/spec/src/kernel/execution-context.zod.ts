@@ -317,7 +317,10 @@ export const ExecutionContextSchema = lazySchema(() => z.object({
    *   acting for the signed-in person, whose write runs AS that person
    *   (`principalKind` stays `'human'`, no {@link onBehalfOf}, the person's own
    *   grants) — sets {@link agentId}, with {@link conversationId} and, when a
-   *   person confirmed the call, {@link confirmationId}. Ruled by the account
+   *   person confirmed the call, {@link confirmationId}. The same path running
+   *   an agent outside a conversation (an agent run, ADR-0164 D5 and D6: a
+   *   person runs the agent on one record and the platform writes its reply as
+   *   that person) sets {@link agentId} with {@link runId}. Ruled by the account
    *   owner on objectstack-ai/cloud#3826 (「3826 照建议（征询版）」, decision
    *   request 6890278459; carried by #33694 and #33786): accept AI on behalf of
    *   a person, the conversation id and the confirmation id on the write
@@ -358,41 +361,48 @@ export const ExecutionContextSchema = lazySchema(() => z.object({
    * the agent it actually ran, {@link conversationId} a conversation that
    * person owns, {@link confirmationId} a pending item that person's approval
    * decided for this operation. An id the server did not resolve is not
-   * stamped. That keeps the envelope's refusal of caller-controlled ids
+   * stamped. {@link runId} never starts as a request's value: it is the id of
+   * the run record the server opened for this run. That keeps the envelope's refusal of caller-controlled ids
    * (ADR-0090 D10's 2026-09-20 note: `traceId`, `requestId`) whole.
    *
    * Surfaced to hooks as `HookContext.provenance.performedByClientId`,
-   * `performedByAgentId`, `performedByConversationId` and
-   * `performedByConfirmationId`. The record-write audit writer records the
+   * `performedByAgentId`, `performedByConversationId`,
+   * `performedByConfirmationId` and `performedByRunId`. The record-write audit writer records the
    * performer in `sys_audit_log.metadata` as `performed_by` beside
    * `on_behalf_of` — {@link clientId}, or {@link agentId} for the in-product AI
    * (owner ruling on objectstack-ai/cloud#3826: the existing pair, no new actor
    * vocabulary). So that one key holds two id kinds. Only when the
    * in-product agent is the recorded performer does the row also carry
-   * {@link conversationId} as `conversation_id` and {@link confirmationId} as
-   * `confirmation_id` (each when set); a row naming an OAuth client never
-   * carries either. What a reader can tell from a row: a value that matches
-   * the `client_id` of an existing `sys_oauth_application` row is an OAuth
-   * client; a row carrying `conversation_id` or `confirmation_id` names an
-   * in-product agent. A row meeting neither may name an in-product agent or
+   * {@link conversationId} as `conversation_id`, {@link confirmationId} as
+   * `confirmation_id` and {@link runId} as `agent_run_id` (each when set); a row
+   * naming an OAuth client never carries any of them. What a reader can tell
+   * from a row: a value that matches the `client_id` of an existing
+   * `sys_oauth_application` row is an OAuth client; a row carrying
+   * `conversation_id`, `confirmation_id` or `agent_run_id` names an
+   * in-product agent, and `agent_run_id` says the agent wrote in a run rather
+   * than in a chat. (An action-invocation row's own `run_id` is another id:
+   * the paused flow run a `resume_run` continued. The performer marks never
+   * replace it, and an agent run that resumes a flow carries both.) A row
+   * meeting none of these tells may name an in-product agent or
    * an OAuth client whose application has since been deleted (its rows keep
    * the `client_id`), and the row alone cannot tell which. Nor does the
    * contract keep an agent name and a `client_id` from being the same string:
    * where both tells apply the mark decides, and a matching value with no mark
    * is the OAuth client unless an agent shares that string.
    * If one envelope ever carried both performers, the row records
-   * {@link clientId} and drops the agent with its two marks. The
+   * {@link clientId} and drops the agent with its marks. The
    * action-invocation, data-export and dataset-query rows record the
-   * performer and the two marks by the same rule. ⛔ It
+   * performer and the marks by the same rule. ⛔ It
    * does NOT move `actor`: ADR-0118 D1/D5 keeps that column two-valued (a user
    * id, or `null` for the system) and answers "which non-user acted" with an
    * ADDED attribution field — this one — never with a second actor
    * vocabulary.
    *
    * An object of sibling keys rather than a bare string, so a producer names
-   * its own identifier without re-shaping a field that already shipped; the
-   * room ADR-0090 D10's 2026-09-20 status note reserves for an agent-run id
-   * stays reserved, and {@link conversationId} is not that id.
+   * its own identifier without re-shaping a field that already shipped.
+   * {@link runId} takes the room ADR-0090 D10's 2026-09-20 status note
+   * reserved for a run id, as ADR-0164 D6 decides; {@link conversationId} is
+   * not that id.
    */
   performedBy: z.object({
     /**
@@ -403,12 +413,14 @@ export const ExecutionContextSchema = lazySchema(() => z.object({
     clientId: z.string().optional().describe('The OAuth client (`azp`, the client_id of a registered sys_oauth_application) that performed the operation. Set by the /mcp OAuth door only; absent when the in-product AI performed it.'),
     /**
      * The in-product AI agent that performed the operation for the signed-in
-     * person — the agent the chat runs as, the same value as
-     * `ToolExecutionContext.agentId`. Set by the server-constructed in-product
-     * AI path only, and only once the server resolved it as the agent it
-     * actually ran; never a `sys_user` id and never an OAuth client id.
+     * person — the agent a chat runs as (the same value as
+     * `ToolExecutionContext.agentId`), or the agent an agent run ran
+     * (ADR-0164), which is no conversation. Set by the server-constructed
+     * in-product AI path only, and only once the server resolved it as the
+     * agent it actually ran; never a `sys_user` id and never an OAuth client
+     * id.
      */
-    agentId: z.string().optional().describe('The in-product AI agent that performed the operation for the signed-in person in userId: the agent the chat runs as (the same value as ToolExecutionContext.agentId). Set by the server-constructed in-product AI path only, and only after the server resolved it as the agent it actually ran; never a sys_user id or an OAuth client id.'),
+    agentId: z.string().optional().describe('The in-product AI agent that performed the operation for the signed-in person in userId: the agent a chat runs as (the same value as ToolExecutionContext.agentId), or the agent an agent run ran (ADR-0164), which is not a conversation. Set by the server-constructed in-product AI path only, and only after the server resolved it as the agent it actually ran; never a sys_user id or an OAuth client id.'),
     /**
      * The AI conversation the operation was performed in — the same id as
      * `ToolExecutionContext.conversationId`. Set beside {@link agentId}, and
@@ -425,9 +437,19 @@ export const ExecutionContextSchema = lazySchema(() => z.object({
      * operation needed no confirmation.
      */
     confirmationId: z.string().optional().describe('The confirmation the person gave before the operation ran: the id of the pending-confirmation service item their approval decided, whichever AI door handed it off. Stamped only after the server resolved it as a pending item the person in userId decided for this operation; absent when the operation needed no confirmation.'),
+    /**
+     * The agent run the operation was performed in (ADR-0164 D6) — the id of
+     * the run record the server opened when the person in {@link userId}
+     * started a run of {@link agentId} on a record. Set beside
+     * {@link agentId} by the in-product AI path, only for a run and never for
+     * a chat turn, and never from a value a request named. Absent on every
+     * conversation write, so a run's write and a chat's write are told apart
+     * by this key being there.
+     */
+    runId: z.string().optional().describe('The agent run the operation was performed in (ADR-0164 D6): the id of the run record the server opened when the person in userId started a run of agentId on a record. Set beside agentId by the in-product AI path, only for a run and never for a chat turn, and never from a value a request named. Absent on every conversation write, so a run write and a chat write are told apart by this key being there.'),
   }).refine(requiredOneOf(['clientId', 'agentId']), {
     message: 'performedBy names its performer: clientId (the /mcp OAuth door) or agentId (the in-product AI path)',
-  }).optional().describe('ADR-0090 D10 rule 4 dual attribution: what PERFORMED this operation, when the performer is not the principal the write is authorized as. Two server-side producers set it: the /mcp OAuth door names the agent client in clientId, on the same branch that decides principalKind: agent and onBehalfOf; the server-constructed in-product AI path, acting for the signed-in person and running as them, names its agent in agentId with conversationId and, when the person confirmed the call, confirmationId. Absent everywhere else, and the absence is the record that the principal acted for itself; when present it names its performer, at least one of clientId and agentId, each set only by its own producer. ATTRIBUTION ONLY — no security middleware reads it, it never becomes the authorization subject, and userId stays the human so owner-stamping and current_user.* RLS still resolve to them. Server-constructed only, never client-supplied: an id a request named (an agent name, a conversation, a pending item) is stamped only after the server resolved it in its own store for the person in userId, and an unresolved id is not stamped. Surfaced to hooks as HookContext.provenance.performedByClientId / performedByAgentId / performedByConversationId / performedByConfirmationId. The record-write audit writer records the performer (clientId, or agentId for the in-product AI) as sys_audit_log.metadata.performed_by beside on_behalf_of, so that key holds two id kinds. Only when the agent is the recorded performer does the row also carry conversationId as metadata.conversation_id and confirmationId as metadata.confirmation_id (each when set); a client row never carries them. A reader can tell: a value matching the client_id of an existing sys_oauth_application row is an OAuth client; a row carrying conversation_id or confirmation_id names an in-product agent. A row meeting neither may name an agent or the client of a since-deleted application, and the row alone cannot tell which; nor does the contract keep an agent name and a client_id from being the same string: where both tells apply the mark decides, and a matching value with no mark is the client unless an agent shares that string. An envelope carrying both performers is recorded as the client. The action-invocation, data-export and dataset-query rows record the performer and the two marks by the same rule. It does not move `actor`, which ADR-0118 D1/D5 keeps two-valued.'),
+  }).optional().describe('ADR-0090 D10 rule 4 dual attribution: what PERFORMED this operation, when the performer is not the principal the write is authorized as. Two server-side producers set it: the /mcp OAuth door names the agent client in clientId, on the same branch that decides principalKind: agent and onBehalfOf; the server-constructed in-product AI path, acting for the signed-in person and running as them, names its agent in agentId with conversationId and, when the person confirmed the call, confirmationId; the same path running an agent outside a conversation (an agent run, ADR-0164) names its agent in agentId with runId. Absent everywhere else, and the absence is the record that the principal acted for itself; when present it names its performer, at least one of clientId and agentId, each set only by its own producer. ATTRIBUTION ONLY — no security middleware reads it, it never becomes the authorization subject, and userId stays the human so owner-stamping and current_user.* RLS still resolve to them. Server-constructed only, never client-supplied: an id a request named (an agent name, a conversation, a pending item) is stamped only after the server resolved it in its own store for the person in userId, and an unresolved id is not stamped; runId is the id of the run record the server opened, never a request value. Surfaced to hooks as HookContext.provenance.performedByClientId / performedByAgentId / performedByConversationId / performedByConfirmationId / performedByRunId. The record-write audit writer records the performer (clientId, or agentId for the in-product AI) as sys_audit_log.metadata.performed_by beside on_behalf_of, so that key holds two id kinds. Only when the agent is the recorded performer does the row also carry conversationId as metadata.conversation_id, confirmationId as metadata.confirmation_id and runId as metadata.agent_run_id (each when set); a client row never carries them. A reader can tell: a value matching the client_id of an existing sys_oauth_application row is an OAuth client; a row carrying conversation_id, confirmation_id or agent_run_id names an in-product agent, and agent_run_id says it wrote in an agent run rather than a chat (the run_id an action-invocation row already carries is the paused flow run a resume_run continued, a different id the performer marks never replace). A row meeting none of these tells may name an agent or the client of a since-deleted application, and the row alone cannot tell which; nor does the contract keep an agent name and a client_id from being the same string: where both tells apply the mark decides, and a matching value with no mark is the client unless an agent shares that string. An envelope carrying both performers is recorded as the client. The action-invocation, data-export and dataset-query rows record the performer and the marks by the same rule. It does not move `actor`, which ADR-0118 D1/D5 keeps two-valued.'),
 
   /**
    * [#27908 — ruling 6513869839 on #27681, parameter 3] WHICH DOOR an action

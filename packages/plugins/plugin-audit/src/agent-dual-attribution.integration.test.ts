@@ -451,6 +451,10 @@ describe('[#33694] an in-product AI write names the agent, the conversation and 
   const PERSON_RECORD = 'c_ai_person_control';
   const CLIENT_MARKS_RECORD = 'c_ai_client_with_marks';
   const BOTH_PERFORMERS_RECORD = 'c_ai_both_performers';
+  // [#40904, ADR-0164 D6] An agent run: the same in-product path outside a
+  // conversation, naming its agent and its run and no conversation.
+  const RUN = 'run_5b0e';
+  const RUN_RECORD = 'c_ai_run';
 
   let kernel: ObjectKernel;
   let driver: SqliteWasmDriver;
@@ -496,6 +500,11 @@ describe('[#33694] an in-product AI write names the agent, the conversation and 
     );
     await engine.insert(
       AUDITED_OBJECT,
+      { id: RUN_RECORD, full_name: 'Written by an agent run' },
+      { context: aiCtx({ agentId: AGENT, runId: RUN }) as any },
+    );
+    await engine.insert(
+      AUDITED_OBJECT,
       { id: PERSON_RECORD, full_name: 'Typed by the person' },
       { context: personCtx as any },
     );
@@ -505,12 +514,12 @@ describe('[#33694] an in-product AI write names the agent, the conversation and 
     await engine.insert(
       AUDITED_OBJECT,
       { id: CLIENT_MARKS_RECORD, full_name: 'Client beside stray marks' },
-      { context: aiCtx({ clientId: CLIENT, conversationId: CONVERSATION, confirmationId: CONFIRMATION }) as any },
+      { context: aiCtx({ clientId: CLIENT, conversationId: CONVERSATION, confirmationId: CONFIRMATION, runId: RUN }) as any },
     );
     await engine.insert(
       AUDITED_OBJECT,
       { id: BOTH_PERFORMERS_RECORD, full_name: 'Both performers' },
-      { context: aiCtx({ clientId: CLIENT, agentId: AGENT, conversationId: CONVERSATION, confirmationId: CONFIRMATION }) as any },
+      { context: aiCtx({ clientId: CLIENT, agentId: AGENT, conversationId: CONVERSATION, confirmationId: CONFIRMATION, runId: RUN }) as any },
     );
     await engine.update(
       AUDITED_OBJECT,
@@ -538,7 +547,8 @@ describe('[#33694] an in-product AI write names the agent, the conversation and 
     expect(personCtx.principalKind).toBe('human');
     expect('performedBy' in personCtx).toBe(false);
     for (const [id, action] of [
-      [CONFIRMED_RECORD, 'create'], [UNCONFIRMED_RECORD, 'create'], [PERSON_RECORD, 'create'], [PERSON_RECORD, 'update'],
+      [CONFIRMED_RECORD, 'create'], [UNCONFIRMED_RECORD, 'create'], [RUN_RECORD, 'create'],
+      [PERSON_RECORD, 'create'], [PERSON_RECORD, 'update'],
     ] as const) {
       const row = await ledgerRow(id, action);
       expect(row.user_id, `${id} ${action}`).toBe(HUMAN);
@@ -566,7 +576,20 @@ describe('[#33694] an in-product AI write names the agent, the conversation and 
     });
   });
 
-  it('conversation_id / confirmation_id never ride beside an OAuth client id, so a client row carries only the pair', async () => {
+  it('[#40904] an agent run\'s write records the agent, the person and the run, and no conversation: the row tells a run from a chat', async () => {
+    const run = await ledgerRow(RUN_RECORD, 'create');
+    expect(JSON.parse(String(run.metadata))).toEqual({
+      performed_by: AGENT,
+      on_behalf_of: HUMAN,
+      agent_run_id: RUN,
+    });
+    // CONTROL — the same agent in a chat carries a conversation and no run.
+    const chat = JSON.parse(String((await ledgerRow(UNCONFIRMED_RECORD, 'create')).metadata));
+    expect(chat).toHaveProperty('conversation_id', CONVERSATION);
+    expect(chat).not.toHaveProperty('agent_run_id');
+  });
+
+  it('conversation_id / confirmation_id / agent_run_id never ride beside an OAuth client id, so a client row carries only the pair', async () => {
     const row = await ledgerRow(CLIENT_MARKS_RECORD, 'create');
     expect(JSON.parse(String(row.metadata))).toEqual({ performed_by: CLIENT, on_behalf_of: HUMAN });
   });
