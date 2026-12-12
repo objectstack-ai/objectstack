@@ -13,7 +13,7 @@
  * auto-rejects), the answer carries the outcome instead.
  *
  * Best-effort: a notice that cannot be sent is logged at `warn`; the restore
- * row on the request's trail already records the refusal and its message.
+ * row on the request's trail already records that the write was refused.
  *
  * A leaf module: it imports nothing from `../approval-service.ts`.
  */

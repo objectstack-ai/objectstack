@@ -45,7 +45,7 @@
  * nothing and ends refused, saying why, rather than write it unguarded.
  *
  * A refusal undoes nothing (R4 ▲6): the transition stands, no field is put
- * back, and the refusal's own message is recorded. After a write that landed,
+ * back, and the refusal is recorded. After a write that landed,
  * the record is read again and compared with the prior values: a field that
  * does not hold its prior value (a `readonlyWhen` that holds drops the value
  * without refusing) is recorded as not landed.
@@ -57,7 +57,7 @@
  *
  * What it tells (R5): one `restore` row on the request's trail with no actor,
  * the fields put back and skipped with their reasons in `restore_outcome`,
- * the refusal's message in `comment`; and the outcome, which the caller hands
+ * on a refusal a fixed sentence in `comment`; and the outcome, which the caller hands
  * to the person at the door, or, where nobody is, to the administrators
  * (`restore-refused-notice.ts`). A request that holds no prior values, or an
  * empty set, leaves no row and answers no outcome. No verb runs a restore
@@ -248,9 +248,10 @@ function outcomeOf(fields: RestoreFieldOutcomes, refusal?: string): ApprovalRest
   return { status: restored.length > 0 ? 'restored' : 'unchanged', restored, skipped };
 }
 
-/** The English line a `restore` row's `comment` carries: the refusal, or nothing. */
-export function restoreRefusedNoteText(message: string): string {
-  return `The values before submission were not put back: ${message}`;
+/** A refused `restore` row's English `comment`: a fixed sentence, never the refusal's message; the rule's name only where the refusal names one (`constraint.rule`). */
+export function restoreRefusedNoteText(err?: any): string {
+  const rule = [err?.constraint, ...(Array.isArray(err?.fields) ? err.fields : []).map((f: any) => f?.constraint)].find((c) => typeof c?.rule === 'string' && c.rule)?.rule;
+  return `The values before submission were not put back: the write was refused${rule ? ` by rule '${rule}'` : ''}.`;
 }
 
 /**
@@ -351,6 +352,7 @@ export async function restorePriorValues(
   let set: Record<string, unknown> = prior;
   let wrote = false;
   let refusal: string | undefined;
+  let refusedBy: unknown;
   try {
     const context = markedAsOwnWrite(
       await host.writeContext(object, recordId, at.actorId, request.organization_id ?? null),
@@ -395,6 +397,7 @@ export async function restorePriorValues(
     }
   } catch (err: any) {
     refusal = String(err?.message ?? err);
+    refusedBy = err;
   }
 
   if (refusal !== undefined) {
@@ -425,7 +428,7 @@ export async function restorePriorValues(
       action: RESTORE_ACTION_KIND,
       // The platform wrote it: the row above carries who rejected or recalled.
       actor_id: null,
-      comment: refusal !== undefined ? restoreRefusedNoteText(refusal) : null,
+      comment: refusal !== undefined ? restoreRefusedNoteText(refusedBy) : null,
       [RESTORE_OUTCOME_COLUMN]: JSON.stringify(fields),
       created_at: host.now(),
     }), { context: host.systemContext });

@@ -184,6 +184,18 @@ describe('#40399 the restore module', () => {
     expect(outcome).toEqual({ status: 'restored', restored: ['amount', 'note'], skipped: [] });
   });
 
+  it('#40399 a refusal that names its rule as constraint.rule: the trail holds the fixed sentence and the rule\'s name', async () => {
+    const record: Record<string, any> = { id: 'x1', amount: 900, updated_at: 't1' };
+    const req = { id: 'r1', object_name: OBJECT, record_id: 'x1', created_at: '2026-12-11T00:00:01Z', status: 'rejected', prior_values_json: held({ amount: 500 }, { amount: 900 }) };
+    const unevaluable = Object.assign(new Error("Validation rule 'amount_cap' could not be evaluated"), {
+      fields: [{ field: 'amount', code: 'rule_violation', constraint: { rule: 'amount_cap', reason: 'unevaluable' } }],
+    });
+    const { host, actions } = makeHost(record, [req], { onUpdate: () => { throw unevaluable; } });
+    const outcome = await restorePriorValues(host, { request: req, movedTest: true, actorId: null });
+    expect(outcome?.refusal).toBe(unevaluable.message);
+    expect(actions[0].comment).toBe("The values before submission were not put back: the write was refused by rule 'amount_cap'.");
+  });
+
   it('a refused restore is told to the organization\'s administrators; a restore that landed is not', async () => {
     const sent: any[] = [];
     const host = {

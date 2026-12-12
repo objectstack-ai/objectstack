@@ -293,7 +293,7 @@ describe('#40399 the restore at every transition that ends a request without its
     expect(record().amount).toBe(900);
     expect(answer.restore).toMatchObject({ status: 'refused', restored: [], refusal: 'Amount may not go down' });
     const [row] = await restoreRows(req.id);
-    expect(row.comment).toContain('Amount may not go down');
+    expect(row.comment).toBe('The values before submission were not put back: the write was refused.');
   });
 
   it('a value the write drops without refusing is recorded as not landed', async () => {

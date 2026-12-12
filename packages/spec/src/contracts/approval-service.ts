@@ -652,8 +652,8 @@ export interface ApprovalRequestRow {
  *                  request ended without its approval (a reject, a recall, an
  *                  abandonment). No actor (the row above it carries the person
  *                  who rejected or recalled); the fields put back and skipped
- *                  ride {@link ApprovalActionRow.restore}, a refusal's message
- *                  rides `comment`.
+ *                  ride {@link ApprovalActionRow.restore}; on a refusal,
+ *                  `comment` holds a fixed sentence.
  *
  * `reassign` / `remind` / `request_info` / `comment` / `ooo_substitute` are
  * thread interactions and never move the flow; `revise` / `resubmit` do.

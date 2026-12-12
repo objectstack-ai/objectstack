@@ -23,7 +23,7 @@
  * the expected read refusal and the authz objects hold here unchanged).
  */
 
-import { describe, it, expect, beforeEach, afterEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -175,7 +175,7 @@ const claim = {
     cascaded: { name: 'cascaded', label: 'Cascaded', type: 'text' },
   },
   validations: [
-    { name: 'amount_floor', type: 'script', condition: 'record.amount < 10', message: 'Amount may not go below 10', severity: 'error' },
+    { name: 'amount_floor', type: 'script', condition: 'record.amount < 10', message: 'Amount may not go below 10, not {{ record.amount }}', severity: 'error' },
   ],
 };
 
@@ -197,6 +197,9 @@ const onPutBackFlow = {
   ],
   edges: [{ id: 'e1', source: 'start', target: 'stamp' }, { id: 'e2', source: 'stamp', target: 'end' }],
 };
+
+/** [#40399] What a refused restore's trail row stores. */
+const REFUSED_NOTE = 'The values before submission were not put back: the write was refused.';
 
 const nodeConfig = {
   approvers: [{ type: 'user' as const, value: 'approver' }],
@@ -281,6 +284,11 @@ describe('#40399 the restore on a real engine and a real SQL driver', () => {
       record: saved, previous,
     } as any, SUBMITTER)) as { id: string };
   };
+  /** A security service in the engine's slot that lets every reader read every field. */
+  const readableToAll = () => {
+    const all = async () => ['id', ...Object.keys(claim.fields)];
+    (engine as any)[Symbol.for('objectstack.objectql.securityServiceSource')] = () => ({ getReadableFields: all, getQueryableFields: all });
+  };
   const reject = (id: string) => svc.decide(id, { decision: 'reject', actorId: 'approver', comment: 'no' }, APPROVER);
 
   it('N5: a date, a datetime, a decimal and a multi-select are put back and land as themselves; another flow starts off the write', async () => {
@@ -356,19 +364,32 @@ describe('#40399 the restore on a real engine and a real SQL driver', () => {
     expect(Number((await readBack()).amount)).toBe(80);
   });
 
-  it('a validation rule refuses the restore with its own message; nothing is put back and the reject stands', async () => {
+  it('#40399: a validation rule refuses an approver\'s reject: the answer carries its message, the trail a fixed sentence; nothing is put back and the reject stands', async () => {
+    readableToAll();
     const req = await openOn(SAVED, { ...BEFORE, amount: 5 });
     const answer = await reject(req.id);
     expect(answer.request.status).toBe('rejected');
     expect(answer.restore?.status).toBe('refused');
     expect(answer.restore?.restored).toEqual([]);
-    expect(answer.restore?.refusal).toContain('Amount may not go below 10');
+    expect(answer.restore?.refusal).toContain('Amount may not go below 10, not 5');
     const row = await readBack();
     expect(Number(row.amount)).toBe(75.5);
     expect(String(row.due).slice(0, 10)).toBe('2026-02-01');
     expect(row.approval_status).toBe('rejected');
     const [trail] = await restoreRows(req.id);
-    expect(trail.comment).toContain('Amount may not go below 10');
+    expect(trail.comment).toBe(REFUSED_NOTE);
+  });
+
+  it('#40399: a validation rule refuses the dead-run sweep\'s restore: the trail holds a fixed sentence, the administrators\' notice its message', async () => {
+    readableToAll();
+    const req = await openOn(SAVED, { ...BEFORE, amount: 5 });
+    vi.spyOn((svc as any).holders, 'organizationAdministrators').mockResolvedValue({ ids: ['admin'] });
+    const notify = vi.spyOn((svc as any).notifier, 'notify').mockResolvedValue(undefined as any);
+    svc.attachAutomation({ getRun: async () => ({ status: 'failed' }) } as any);
+    await svc.releaseDeadRunRequests();
+    expect(Number((await readBack()).amount)).toBe(75.5);
+    expect((await restoreRows(req.id)).map((r) => r.comment)).toEqual([REFUSED_NOTE]);
+    expect((notify.mock.calls[0][0] as any).text({}).body).toContain('Amount may not go below 10, not 5');
   });
 
   it('a readonlyWhen that holds drops the value without refusing: recorded as not landed', async () => {
