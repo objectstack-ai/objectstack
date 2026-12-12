@@ -4877,6 +4877,9 @@ export const UpdateAiConversationRequestSchema = lazySchema(() => z.object({
 // SDK could express them: `objectui` hand-built both URLs in five places
 // because there was nothing to call. Typed from what the routes RETURN, not
 // from what a client might like them to (#3718).
+//
+// A customer-built agent's run routes (`/ai/agents/:agentName/run` and
+// `/ai/agents/:agentName/runs`, ADR-0164 D4) live in `./ai-agent-run.zod.ts`.
 
 /** What an agent can do, derived server-side from its surface. */
 export const AiAgentCapabilitiesSchema = lazySchema(() => z.object({
