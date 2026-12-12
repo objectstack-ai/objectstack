@@ -2921,7 +2921,23 @@ export const CEILINGS = new Map([
   // marker went with the TypeScript block. 23652 -> 23744 bytes; the row moves +20,
   // the measured remainder (main carried 3 of headroom), pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(23744 / 4)
-  ['skills/objectstack-automation/references/state-machines-and-approvals.md', 5927], // -9 to the measurement (was 5936)
+  // 5927 -> 6153 (card #40400 item 2, ADR-0019 amendment Execution item 4 "the words"): the
+  // `Roll back on reject` bullet, which taught a `reject` back-edge for revision (that is send-back,
+  // ADR-0044), becomes what a reject leaves on the record — the restore (`restorePriorValues`,
+  // default on, #40399) and what stays the author's — plus the `requested_<field>` recipe the card
+  // asks for, and the key's Node Config row. Raise path: ruling record 6513306068, letter B,
+  // 「A:先削重复,余额按实测提高」. Paid down first: the send-back lint note no longer restates the
+  // two refusals steps 1 and 2 above it explain, and Best Practice 3 no longer restates the
+  // `approve` / `reject` downstream-node bullet. 23705 -> 24610 bytes; main carried 3 bytes of
+  // headroom, the row moves +226, the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(24610 / 4)
+  // 6153 -> 6241 (the same card, the contract review's S1 and nits on #41093): the requested-value
+  // recipe holds on a flow with a `revise` edge (the start condition also excludes the `returned`
+  // status; a `get_record` reads the live value before the copy), the restore bullet names the
+  // revise-window fields and `not_landed`, and who the approve branch writes as is completed. Same
+  // raise path, ruling record 6513306068, letter B. 24610 -> 24961 bytes, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(24961 / 4)
+  ['skills/objectstack-automation/references/state-machines-and-approvals.md', 6241],
   // 1779 -> 1769 (#26297): RE-LOCK at the landed count after a net cut — two
   // stale `{ type: 'lookup', reference: 'user' }` fields (an object that does
   // not exist) became `type: 'user'`; -10 tokens, the row follows the
