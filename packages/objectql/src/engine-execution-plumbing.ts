@@ -158,6 +158,10 @@ export function buildSession(execCtx?: ExecutionContext): HookContext['session']
  * writer here, never through `session` (ADR-0090 D10 rule 4, as the owner's
  * ruling on objectstack-ai/cloud#3826 reads it; #33786). Each is copied from
  * its `ExecutionContext.performedBy` sibling and nothing else.
+ *
+ * `performedByRunId` rides beside `performedByAgentId` on the same reasoning
+ * (ADR-0164 D6, #40904): an agent run writes AS the person who started it,
+ * and the run id is what tells that write from a chat's in the audit row.
  */
 export function buildProvenance(execCtx?: ExecutionContext): HookContext['provenance'] {
   const flowRunId = (execCtx as any)?.flowRunId;
@@ -170,10 +174,11 @@ export function buildProvenance(execCtx?: ExecutionContext): HookContext['proven
   const performedByAgentId = performedBy?.agentId;
   const performedByConversationId = performedBy?.conversationId;
   const performedByConfirmationId = performedBy?.confirmationId;
+  const performedByRunId = performedBy?.runId;
   const impersonatedBy = (execCtx as any)?.impersonatedBy;
   if (
     !flowRunId && !attributedUserId && !performedByClientId && !performedByAgentId
-    && !performedByConversationId && !performedByConfirmationId && !impersonatedBy
+    && !performedByConversationId && !performedByConfirmationId && !performedByRunId && !impersonatedBy
   ) return undefined;
   return {
     ...(flowRunId ? { flowRunId: String(flowRunId) } : {}),
@@ -183,6 +188,7 @@ export function buildProvenance(execCtx?: ExecutionContext): HookContext['proven
     ...(performedByAgentId ? { performedByAgentId: String(performedByAgentId) } : {}),
     ...(performedByConversationId ? { performedByConversationId: String(performedByConversationId) } : {}),
     ...(performedByConfirmationId ? { performedByConfirmationId: String(performedByConfirmationId) } : {}),
+    ...(performedByRunId ? { performedByRunId: String(performedByRunId) } : {}),
     ...(impersonatedBy ? { impersonatedBy: String(impersonatedBy) } : {}),
   };
 }
