@@ -803,7 +803,8 @@ export interface McpMergedMetadataRead {
    * the registry this read consults, so the prompt finds them the way the REST
    * read does. [#41064] Finding is not serving: the prompt serves only the
    * platform's own enabled agents ({@link isServedAgentRecord}), and an agent
-   * a package or an environment holds is answered as an unknown name.
+   * a package or an environment holds is answered as an unknown name (a bare
+   * name two or more packages hold still gets the read's conflict refusal).
    */
   getMetaItem?(request: { type: string; name: string; packageId?: string }): Promise<unknown>;
 }
@@ -1154,8 +1155,11 @@ export async function buildAgentPromptResult(
   // a customer agent, sealed or not, and a disabled one are refused here, at
   // the by-name read, and no instructions are served. The refusal is the
   // unknown-name answer above, word for word, so a caller cannot tell that a
-  // customer agent of that name exists: the sibling skill door's rule
-  // (`prompts/get` answers a withheld skill as it answers an unknown name).
+  // single-holder customer agent of that name exists: the sibling skill door's
+  // rule (`prompts/get` answers a withheld skill as it answers an unknown
+  // name). A bare name two or more packages hold never reaches here: the read
+  // above rethrows its 409 RESOURCE_CONFLICT naming the holders (existing
+  // behaviour, not changed by this narrowing).
   if (!isServedAgentRecord(read.data)) {
     return promptError(`Error: Agent "${agentName}" not found`);
   }
@@ -1205,7 +1209,8 @@ type AgentRoster =
  * The prompt serves only the platform's own agents, which name no package, so
  * every face the roster carries is the bare name; the `NS-NAME` face a
  * package's agent would derive is never named, and a `prompts/get` naming one
- * is answered as an unknown name.
+ * is answered as an unknown name (single holder; see the by-name read's
+ * conflict refusal for a bare name several packages hold).
  */
 export interface AgentFace {
   face: string;
@@ -2712,8 +2717,10 @@ export class MCPServerRuntime {
     mergedRead?: McpMergedMetadataRead,
     /**
      * [ADR-0150 D6] The manifest namespace of an installed package, by its id:
-     * what a package-held skill's prompt name and agent's name are derived
-     * from (`NS-NAME`). Omitted, every face is the item's bare name.
+     * what a package-held skill's prompt name is derived from (`NS-NAME`).
+     * Agent faces derived from it are unreachable on `agent_prompt`, which
+     * serves only the platform's own agents. Omitted, every face is the
+     * item's bare name.
      */
     packageNamespace?: (packageId: string) => string | undefined,
     /**
@@ -2775,8 +2782,9 @@ export class MCPServerRuntime {
             // [#28940] Examples come from the roster, never a fixed pair: see
             // {@link agentNameArgumentDescription}.
             // [ADR-0150 D6] The examples are faces: the names a get resolves
-            // to one agent. The bare name an agent had before keeps working
-            // while one holder has it.
+            // to one agent. [#41064] The prompt serves only the platform's own
+            // agents, so every face here is a bare name; the `NS-NAME` face of
+            // a package's agent is unreachable on this prompt.
             agentName: z.string().describe(
               agentNameArgumentDescription([...new Set(agents.map((agent) => agent.face))]),
             ),
