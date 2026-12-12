@@ -3463,7 +3463,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       surface: {
         label: "绑定智能体界面",
-        helpText: "该技能绑定的智能体界面（ADR-0063 §3）。把它挂到界面不相符的智能体上会在解析时直接报错，而不是悄悄跳过。默认 'ask'。",
+        helpText: "哪个智能体可以使用此技能：Ask 在对话中回答问题，Build 搭建和修改应用，也可以选「两者」。默认为 Ask。",
         options: {
           ask: "Ask（对话界面）",
           build: "Build（创作界面）",

@@ -3463,7 +3463,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       surface: {
         label: "Superficie",
-        helpText: "Superficie de agente a la que se vincula esta habilidad (ADR-0063 §3). Vincularla a un agente con una superficie distinta falla de forma explícita al resolver, no se omite en silencio. 'ask' por defecto.",
+        helpText: "Qué agente puede usar esta habilidad: Ask responde preguntas en la conversación, Build crea y modifica la aplicación, o elija Ambos. Por defecto: Ask.",
         options: {
           ask: "Ask (superficies conversacionales)",
           build: "Build (superficies de creación)",

@@ -3463,7 +3463,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       surface: {
         label: "繫結 AI 代理介面",
-        helpText: "該技能繫結的 AI 代理介面（ADR-0063 §3）。把它掛到介面不相符的 AI 代理上會在解析時直接回報錯誤，而不是悄悄跳過。預設 'ask'。",
+        helpText: "哪個 AI 代理可以使用此技能：Ask 在對話中回答問題，Build 建置和修改應用，也可以選「兩者」。預設為 Ask。",
         options: {
           ask: "Ask（對話介面）",
           build: "Build（創作介面）",

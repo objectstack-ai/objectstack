@@ -3463,7 +3463,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       surface: {
         label: "Surface",
-        helpText: "Agent surface this skill binds to (ADR-0063 §3). Binding it to an agent whose surface disagrees is a hard failure at resolve time, not a silent skip. Default 'ask'.",
+        helpText: "Which agent can use this skill: Ask answers questions in conversation, Build creates and changes the app, or choose Both. Defaults to Ask.",
         options: {
           ask: "Ask (conversational surfaces)",
           build: "Build (authoring surfaces)",
