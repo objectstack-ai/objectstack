@@ -63,7 +63,7 @@ const result = AiAgentRunSchema.parse(data);
 | **definitionVersion** | `string` | optional | Which published definition ran, as the history of the agent numbers it; absent for a draft run |
 | **object** | `string` | ✅ | Object of the record the run was given (the writeBack object at run time) |
 | **recordId** | `string` | ✅ | The record the run was given |
-| **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went |
+| **field** | `string` | optional | The writeBack field at run time: where a write goes, or went. Always set for an agent that declares a writeBack; optional because what a run does for an agent that declares none is not settled yet |
 | **startedBy** | `{ id: string; name?: string }` | ✅ | Who ran it |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
 | **endedAt** | `string` | optional | End time (ISO 8601); absent while running |
@@ -85,7 +85,7 @@ const result = AiAgentRunSchema.parse(data);
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **code** | `string` | ✅ | Error code of the failure, as the failing step answered it |
-| **message** | `string` | ✅ | Why the run failed, in words the panel shows |
+| **message** | `string` | ✅ | Why the run failed, in words the panel shows. A sentence that holds no field value and no reply text (ADR-0164 point 7): a failing step's own message can quote record content, so it is never copied here verbatim; if wanted, it goes only on the run route's own answer to the person who ran it. At most 500 characters |
 
 
 ---
@@ -103,14 +103,14 @@ const result = AiAgentRunSchema.parse(data);
 | **refusal** | `true` | optional | Producer-declared: the 5xx this envelope carries is a deliberate refusal whose `message` is authored for the caller, so a boundary that reads the declaration keeps it verbatim (until the withhold arms read it, a declared refusal is still withheld). Absent (the default) on a declared fault, whose `message` is withheld from the body and logged for the operator; redundant on a 4xx. Presence is the declaration — `true` is the only value. |
 | **category** | `string` | optional | Error category (e.g. validation, authorization) |
 | **httpStatus** | `integer` | optional | HTTP status of the response carrying this error |
-| **details** | `{ reason: Enum<'agent_disabled' \| 'agent_has_no_write_back' \| 'draft_not_found' \| …>; skills?: string[]; violations?: string[] }` | optional | Present on a refusal with a named reason |
+| **details** | `{ reason: Enum<'agent_disabled' \| 'draft_not_found' \| 'draft_skill_unresolved' \| …>; skills?: string[]; violations?: string[] }` | optional | Present on a refusal with a named reason |
 | **requestId** | `string` | optional | Request ID for tracking |
 
 ### Nested Shape: `AiAgentRunError.details`
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **reason** | `Enum<'agent_disabled' \| 'agent_has_no_write_back' \| 'draft_not_found' \| …>` | ✅ | The named refusal |
+| **reason** | `Enum<'agent_disabled' \| 'draft_not_found' \| 'draft_skill_unresolved' \| …>` | ✅ | The named refusal |
 | **skills** | `string[]` | optional | On draft_skill_unresolved: the skill names that did not resolve |
 | **violations** | `string[]` | optional | On draft_outside_bounds: each bound the draft breaks, in the publish door's words |
 
@@ -143,7 +143,6 @@ Allowed Values: `ROUTE_NOT_FOUND`
 ### Allowed Values
 
 * `agent_disabled`
-* `agent_has_no_write_back`
 * `draft_not_found`
 * `draft_skill_unresolved`
 * `draft_outside_bounds`
@@ -204,7 +203,7 @@ This schema accepts one of the following structures:
 | **definitionVersion** | `string` | optional | Which published definition ran, as the history of the agent numbers it; absent for a draft run |
 | **object** | `string` | ✅ | Object of the record the run was given (the writeBack object at run time) |
 | **recordId** | `string` | ✅ | The record the run was given |
-| **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went |
+| **field** | `string` | optional | The writeBack field at run time: where a write goes, or went. Always set for an agent that declares a writeBack; optional because what a run does for an agent that declares none is not settled yet |
 | **startedBy** | `{ id: string; name?: string }` | ✅ | Who ran it |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
 | **endedAt** | `string` | optional | End time (ISO 8601); absent while running |
@@ -283,7 +282,7 @@ running: not ended yet (a list read while it runs); succeeded: the model answere
 | **definitionVersion** | `string` | optional | Which published definition ran, as the history of the agent numbers it; absent for a draft run |
 | **object** | `string` | ✅ | Object of the record the run was given (the writeBack object at run time) |
 | **recordId** | `string` | ✅ | The record the run was given |
-| **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went |
+| **field** | `string` | optional | The writeBack field at run time: where a write goes, or went. Always set for an agent that declares a writeBack; optional because what a run does for an agent that declares none is not settled yet |
 | **startedBy** | `{ id: string; name?: string }` | ✅ | Who ran it |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
 | **endedAt** | `string` | optional | End time (ISO 8601); absent while running |

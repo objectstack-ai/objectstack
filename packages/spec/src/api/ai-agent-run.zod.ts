@@ -47,7 +47,10 @@ import { DispatcherErrorCode } from './dispatcher.zod';
 
 /**
  * Which definition of the agent a run executes (ADR-0164 point 2, ruling
- * 7636681861: a draft can be tried, preview only).
+ * 7636681861: a draft can be tried, preview only). That a draft run reads the
+ * saved draft and never a definition sent in the request (F1), and that the
+ * record marks which one ran (F4), follow the decision thread's reading
+ * 7643814747 on card #40905.
  *
  * - `published`: the definition last published. The only one a run that writes
  *   executes, so every write points at a definition History holds.
@@ -61,8 +64,10 @@ export const AiAgentRunVersionSchema = lazySchema(() => z.enum(['published', 'dr
 // ── POST /api/v1/ai/agents/:agentName/run ─────────────────────────────────
 
 /**
- * The message a draft run with `dryRun: false` is refused with. Exported so
- * the producer and the panel name the rule in the same words.
+ * The message a draft run with `dryRun: false` is refused with (400
+ * VALIDATION_ERROR, no `details.reason`). Exported so the producer and the
+ * panel name the rule in the same words: the union's top-level issue does not
+ * carry it, so a producer sends this const rather than the parse issue's text.
  */
 export const AGENT_DRAFT_RUN_WRITES_MESSAGE =
   'A draft run is preview only: set dryRun to true, or publish the draft and run the published version to write';
@@ -140,7 +145,10 @@ export const AiAgentRunSchema = lazySchema(() => z.object({
   ),
   object: z.string().describe('Object of the record the run was given (the writeBack object at run time)'),
   recordId: z.string().describe('The record the run was given'),
-  field: z.string().describe('The writeBack field at run time: where a write goes, or went'),
+  field: z.string().optional().describe(
+    'The writeBack field at run time: where a write goes, or went. Always set for an agent that declares a '
+    + 'writeBack; optional because what a run does for an agent that declares none is not settled yet',
+  ),
   startedBy: z.object({
     id: z.string().describe('User id of the person who ran it: the subject of every read and of the write'),
     name: z.string().optional().describe('Display name, when the store resolved one'),
@@ -153,7 +161,11 @@ export const AiAgentRunSchema = lazySchema(() => z.object({
   writeBack: AiAgentRunWriteOutcomeSchema.describe('What the run did to the record'),
   error: z.object({
     code: z.string().describe('Error code of the failure, as the failing step answered it'),
-    message: z.string().describe('Why the run failed, in words the panel shows'),
+    message: z.string().max(500).describe(
+      'Why the run failed, in words the panel shows. A sentence that holds no field value and no reply text '
+      + '(ADR-0164 point 7): a failing step\'s own message can quote record content, so it is never copied here '
+      + 'verbatim; if wanted, it goes only on the run route\'s own answer to the person who ran it. At most 500 characters',
+    ),
   }).optional().describe('Present when status is failed'),
 }));
 
@@ -171,10 +183,10 @@ export const AiAgentRunResponseSchema = lazySchema(() => z.object({
 
 /**
  * `GET /api/v1/ai/agents/:agentName/runs` query. Newest first. The parameter
- * set is closed: a name outside it is refused 400 VALIDATION_ERROR rather than
- * dropped.
+ * set is closed: the schema is strict, so a name outside it fails the parse
+ * and the producer answers 400 VALIDATION_ERROR rather than dropping it.
  */
-export const AiAgentRunsQuerySchema = lazySchema(() => z.object({
+export const AiAgentRunsQuerySchema = lazySchema(() => z.strictObject({
   limit: z.coerce.number().int().min(1).max(100).optional().describe('Page size, 1 to 100 (the producer\'s default when absent)'),
   cursor: z.string().optional().describe('The nextCursor of the previous page'),
 }));
@@ -192,7 +204,10 @@ export const AiAgentRunsResponseSchema = lazySchema(() => z.object({
  * framework door's (UNAUTHENTICATED, NOT_IMPLEMENTED, SERVICE_UNAVAILABLE, and
  * the dispatcher's ROUTE_NOT_FOUND for a service that predates the routes). No
  * code is registered for these routes; a refusal is told apart by
- * `details.reason`.
+ * `details.reason`. A limiter or gateway in front of the service can still
+ * answer a code outside this set (RATE_LIMIT_EXCEEDED, TIMEOUT); a client
+ * shows any code it does not know as a generic failure rather than refusing
+ * the body.
  */
 export const AiAgentRunErrorCodeSchema = lazySchema(() => z.union([StandardErrorCode.extract([
   'UNAUTHENTICATED',
@@ -208,14 +223,14 @@ export const AiAgentRunErrorCodeSchema = lazySchema(() => z.union([StandardError
 ]), DispatcherErrorCode.extract(['ROUTE_NOT_FOUND'])]));
 
 /**
- * `error.details.reason` on a run refused before the model was called. Each
- * answers one of the questions ADR-0164 point 2 leaves to this contract, or a
- * rule of D6.
+ * `error.details.reason` on a run refused before the model was called. The
+ * draft reasons answer the questions ADR-0164 point 2 leaves to this contract
+ * (the decision thread's reading 7643814747 on card #40905, F2 and F3);
+ * `agent_disabled` is point 4's switch and `record_not_of_write_back_object` is
+ * D6's target.
  *
  * - `agent_disabled` (409 RESOURCE_CONFLICT): the agent is switched off
  *   (ADR-0164 point 4, card #41034). Refused from every entry.
- * - `agent_has_no_write_back` (409 RESOURCE_CONFLICT): the definition run
- *   declares no `writeBack`, so there is no object to take a record from.
  * - `draft_not_found` (404 RESOURCE_NOT_FOUND): `version: 'draft'` and the agent
  *   has no saved draft.
  * - `draft_skill_unresolved` (422 VALIDATION_ERROR): the draft names a skill the
@@ -226,16 +241,23 @@ export const AiAgentRunErrorCodeSchema = lazySchema(() => z.union([StandardError
  *   `surface: 'build'`, `access` or `permissions`, a skill that is not an
  *   `ask`-surface skill); `details.violations` says which, in the publish
  *   door's words. A draft run is held to every bound a published agent is
- *   (ruling 7637148428, 「三处都拦」).
+ *   (F3 of reading 7643814747: by the purpose of ruling 7637148428, not its
+ *   letter, since a draft run is none of the three doors it names).
  * - `record_not_of_write_back_object` (422 VALIDATION_ERROR): the record is not
  *   a record of the `writeBack` object.
  *
  * A record the caller cannot read answers 404 RECORD_NOT_FOUND, with no reason,
- * the same as a record that does not exist.
+ * the same as a record that does not exist. A `published` run of an agent never
+ * published answers 404 RESOURCE_NOT_FOUND with no reason, as an unknown agent
+ * does. When more than one refusal holds, the first in this list's order is
+ * answered.
+ *
+ * Not named yet: what a run does for an agent that declares no `writeBack`.
+ * ADR-0164 leaves it outside its record, and it is with the maintainer (F6 of
+ * card #40905, pending); a reason for it is added when it is ruled.
  */
 export const AiAgentRunRefusalReasonSchema = lazySchema(() => z.enum([
   'agent_disabled',
-  'agent_has_no_write_back',
   'draft_not_found',
   'draft_skill_unresolved',
   'draft_outside_bounds',

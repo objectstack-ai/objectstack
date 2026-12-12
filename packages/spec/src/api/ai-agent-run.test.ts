@@ -85,6 +85,17 @@ describe('AiAgentRunSchema', () => {
     expect(Object.keys(AiAgentRunSchema.shape)).not.toContain('reply');
   });
 
+  it('bounds the failure sentence, the one free-text field (ADR-0164 point 7)', () => {
+    const failed = { ...run, status: 'failed', writeBack: 'none' };
+    expect(AiAgentRunSchema.safeParse({ ...failed, error: { code: 'INTERNAL_ERROR', message: 'x'.repeat(500) } }).success).toBe(true);
+    expect(AiAgentRunSchema.safeParse({ ...failed, error: { code: 'INTERNAL_ERROR', message: 'x'.repeat(501) } }).success).toBe(false);
+  });
+
+  it('leaves field optional while what a run does without a writeBack is unruled (F6)', () => {
+    const { field: _f, ...noField } = run;
+    expect(AiAgentRunSchema.safeParse({ ...noField, dryRun: true, writeBack: 'preview' }).success).toBe(true);
+  });
+
   it('refuses a run without who started it or what it wrote', () => {
     const { startedBy: _s, ...noStarter } = run;
     expect(AiAgentRunSchema.safeParse(noStarter).success).toBe(false);
@@ -105,6 +116,8 @@ describe('AiAgentRunResponseSchema / AiAgentRunsResponseSchema', () => {
     expect(AiAgentRunsQuerySchema.parse({ limit: '20', cursor: 'c2' })).toEqual({ limit: 20, cursor: 'c2' });
     expect(AiAgentRunsQuerySchema.safeParse({ limit: '0' }).success).toBe(false);
     expect(AiAgentRunsQuerySchema.safeParse({ limit: '101' }).success).toBe(false);
+    // The parameter set is closed: an unknown name fails the parse, it is not dropped.
+    expect(AiAgentRunsQuerySchema.safeParse({ limit: '20', status: 'failed' }).success).toBe(false);
   });
 });
 
@@ -112,7 +125,6 @@ describe('AiAgentRunErrorSchema', () => {
   it('parses each named refusal with its standard code', () => {
     const cases = [
       { code: 'RESOURCE_CONFLICT', httpStatus: 409, details: { reason: 'agent_disabled' } },
-      { code: 'RESOURCE_CONFLICT', httpStatus: 409, details: { reason: 'agent_has_no_write_back' } },
       { code: 'RESOURCE_NOT_FOUND', httpStatus: 404, details: { reason: 'draft_not_found' } },
       { code: 'VALIDATION_ERROR', httpStatus: 422, details: { reason: 'draft_skill_unresolved', skills: ['ticket_reader'] } },
       { code: 'VALIDATION_ERROR', httpStatus: 422, details: { reason: 'draft_outside_bounds', violations: ['surface build'] } },
@@ -132,5 +144,7 @@ describe('AiAgentRunErrorSchema', () => {
   it('refuses a code outside the route vocabulary and an unnamed reason', () => {
     expect(AiAgentRunErrorSchema.safeParse({ code: 'DATABASE_ERROR', message: 'x' }).success).toBe(false);
     expect(AiAgentRunErrorSchema.safeParse({ code: 'RESOURCE_CONFLICT', message: 'x', details: { reason: 'agent_busy' } }).success).toBe(false);
+    // F6 is unruled, so the contract names no reason for an agent without a writeBack yet.
+    expect(AiAgentRunErrorSchema.safeParse({ code: 'RESOURCE_CONFLICT', message: 'x', details: { reason: 'agent_has_no_write_back' } }).success).toBe(false);
   });
 });
