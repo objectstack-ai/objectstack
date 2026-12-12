@@ -1,5 +1,85 @@
 # @object-ui/plugin-calendar
 
+## 19.1.0
+
+### Patch Changes
+
+- 02487c5: fix(ui): views whose filter, sort or date binding names a field a disabled package withholds load their records
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  When a package that adds a field to an object is disabled, the served object leaves the field out and lists it under `_withheldFields`, and the data API refuses any read that names it (`400 INVALID_FIELD`). A view saved while the package was on can still name that field. Before, such a view failed: a calendar whose filter, sort or start date named the field showed an error instead of events, and a standalone kanban, gallery, gantt, timeline, map or grid whose authored filter or sort named it showed no records; a grid's export failed the same way.
+  
+  Each of these views now reads its records without the comparisons and sort entries that name a withheld field, and keeps the rest of its filter and sort. A calendar whose start or end date field is withheld reads without a date window on that field, and a calendar that opens on its first or next record (`initialDate: first_record` / `next_record`) opens on today when its start date field is withheld. A list view whose kanban lane, calendar, gallery, timeline, gantt or map binding names a withheld field says so in its notice line, as it already did for the filter and sort. A gantt search leaves the withheld field out of its search fields; when every search field it names is withheld, it sends the term without search fields, so the server searches its default fields. A kanban asked to page its lanes whose lane field is withheld reads its records in one query instead of one query per lane. The view's saved definition is not changed: enabling the package again brings the field back into every read.
+  
+  `@object-ui/core` exports the helpers the views share: `withoutWithheldFilterFields`, `withoutWithheldSort`, `omitFilterFieldsNamed` and `viewBindingFieldRefs`. No prop or metadata changed. Nothing to migrate.
+- c678858: fix(ui): a standalone view says when it leaves out a filter or sort on a field a disabled package withholds
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  While a package that adds a field to an object is disabled, a view reads its records without the filter comparisons and sort entries that name that field, because the data API refuses the name. A list view already says so in a notice line above its records. A kanban, calendar, gallery, gantt, timeline, map or grid placed on its own (a page or dashboard element) left them out silently, so it showed more records than its filter selects, or in a different order, and nothing on screen said why.
+  
+  Each of these views now draws the list view's notice line, in the same words, naming the fields its own read left out; a kanban also names a lane field it cannot page on. The line is not drawn when the package is enabled, and not drawn by a view whose records come from a list view, which draws its own. What the view reads is unchanged.
+  
+  `@object-ui/core` exports `withheldNamesLeftOut` (the withheld names a read leaves out of a filter, sort and other references) and `NO_WITHHELD_NAMES_LEFT_OUT`; `@object-ui/components` exports `WithheldFieldsNotice`. No prop or metadata changed. Nothing to migrate.
+- d606018: fix(ui): a kanban keeps its lane totals, and standalone views name every field they leave out, while a package whose field they use is disabled
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  While a package that adds a field to an object is disabled, the data API refuses any read that names the field. A kanban placed on its own (a page or dashboard element) asked its lane totals and swimlane counts with its full filter, so when the filter named such a field those reads were refused and the lanes showed no totals. They now leave that comparison out, as the board's own record read already does, and a board whose lane field is withheld asks for no lane totals.
+  
+  The notice line a standalone kanban, calendar, gallery, gantt, timeline or map draws now also names a withheld field the view itself is bound to (a calendar's or timeline's start date, a map coordinate, a gallery cover, a kanban's card fields and similar), and a gantt or grid names a withheld field in its `searchableFields`, as the list view's notice already does. The view's saved definition is not changed: enabling the package again brings everything back.
+  
+  No prop or metadata changed. Nothing to migrate.
+- Updated dependencies [02487c5]
+- Updated dependencies [2052180]
+- Updated dependencies [d5bf219]
+- Updated dependencies [312b9ef]
+- Updated dependencies [37ac366]
+- Updated dependencies [662dcf5]
+- Updated dependencies [c4da115]
+- Updated dependencies [6f1a5ad]
+- Updated dependencies [37a76a9]
+- Updated dependencies [d9d5023]
+- Updated dependencies [9f815db]
+- Updated dependencies [e79431a]
+- Updated dependencies [9b7cedc]
+- Updated dependencies [ba75be8]
+- Updated dependencies [41a591b]
+- Updated dependencies [54774e8]
+- Updated dependencies [6122d95]
+- Updated dependencies [3018e1d]
+- Updated dependencies [da28b1c]
+- Updated dependencies [ae81901]
+- Updated dependencies [0fff1bb]
+- Updated dependencies [0c76034]
+- Updated dependencies [efee40a]
+- Updated dependencies [0cb0179]
+- Updated dependencies [877dec7]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [473dc1c]
+- Updated dependencies [b39923a]
+- Updated dependencies [307f74f]
+- Updated dependencies [2a744ef]
+- Updated dependencies [ba3541a]
+- Updated dependencies [e637572]
+- Updated dependencies [7ce8156]
+- Updated dependencies [c678858]
+- Updated dependencies [d6ea164]
+- Updated dependencies [04a9123]
+- Updated dependencies [13d304a]
+  - @object-ui/core@19.1.0
+  - @object-ui/i18n@19.1.0
+  - @object-ui/types@19.1.0
+  - @object-ui/plugin-detail@19.1.0
+  - @object-ui/components@19.1.0
+  - @object-ui/react@19.1.0
+  - @object-ui/mobile@19.1.0
+  - @object-ui/permissions@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

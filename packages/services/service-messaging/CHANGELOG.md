@@ -1,5 +1,156 @@
 # @objectstack/service-messaging
 
+## 19.1.0
+
+### Patch Changes
+
+- a6e397f: fix: the approval Slack DM and the approval e-mail link the request under one deployment-level public origin
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A host that set only plugin-approvals' `publicBaseUrl` option got an absolute link in the approval e-mail and a Slack DM with no link at all: the e-mail read the option, the DM read only `OS_AUTH_URL` / `BETTER_AUTH_URL` / `OS_BASE_URL`. With both set to different addresses the two messages pointed at different hosts. And where both read the same environment variable they wrote that address differently: the e-mail kept the value as typed (host case, a default port), the DM normalised it. Both now read one origin, normalised once.
+  
+  - `@objectstack/core`: new public exports for the deployment's public origin (`packages/core/src/public-origin.ts`). `publicOriginService(ctx)` answers the kernel's resolver on the `public-origin` service slot, creating it on first ask. A plugin that owns a setting naming the deployment's address calls `register(registrant, origin)` in its `init()`; whoever builds a link that leaves the Console calls `resolve()` when it builds it. The answer is the registered origin, else `OS_AUTH_URL`, legacy `BETTER_AUTH_URL`, then `OS_BASE_URL`, normalised once (`normalizePublicOrigin`: scheme and host lower-cased; default port, credentials, query and fragment dropped; sub-path kept; no trailing slash), and never a guessed `localhost`. Also exported: `createPublicOriginService`, `resolveEnvPublicOrigin`, `PublicOriginRegistrationError`, `PUBLIC_ORIGIN_SERVICE`, `PUBLIC_ORIGIN_ENV_NAMES` and the types.
+  - A deployment has one public origin. `register` throws `PublicOriginRegistrationError` when a second registrant names a different origin (`reason: 'conflict'`, naming both), when the value is not an absolute `http(s)` URL (`'invalid'`), or when it arrives after the origin was already read and would change that answer (`'late'`). Thrown from a plugin's `init()` it fails the boot. Registering the same origin again, in any spelling, is accepted.
+  - `@objectstack/service-messaging`: `MessagingServicePlugin` mounts the Slack channel with the resolver as its origin, asked on every delivery. A DM's link therefore follows a registered origin, and is absolute where only a registered origin exists. `deploymentOrigin` stays exported and answers what it answered before (the environment's address alone), now through core's chain; a host that mounts `mountSlackChannel` itself and passes no `getPublicOrigin` is unchanged.
+  - `@objectstack/plugin-approvals`: the `publicBaseUrl` option is registered as the deployment's public origin in `init()`, and the plugin builds its e-mail and action links under the resolver's answer from `start()` on.
+  
+  What an existing deployment can notice:
+  
+  - `publicBaseUrl` set, no address in the environment: the Slack DM now carries the link the e-mail carries. Before, it carried the title only.
+  - `publicBaseUrl` set beside a different `OS_AUTH_URL` / `OS_BASE_URL`: the DM link moves from the environment's address to the option's, the one the e-mail already used.
+  - The origin in approval e-mail links is now normalised: `https://App.Example.com:443/` is written `https://app.example.com`, and a query string or fragment on the configured value is dropped. A value already written as a plain origin, with or without a sub-path, is unchanged.
+  - A `publicBaseUrl` that is not an absolute `http(s)` URL used to force relative links even when the environment named an address. It now registers nothing, the plugin warns once at start, and the links fall back to the environment's address, or stay relative when there is none. The warning no longer repeats the rejected value.
+  
+  Nothing to migrate. Folding plugin-email's and the auth service's own origin chains into the resolver is a separate change.
+- 58a9c5b: feat(messaging): HTTP deliveries show their event by name, beside the raw value
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup's HTTP delivery list now has an Event column that names the record change behind each webhook delivery in the admin's language: 记录创建, Record updated, Records deleted in bulk, and so on. The Label column beside it still shows the raw value (`data.record.created`), which is what the receiving system gets in the `X-Objectstack-Event` header and has to match on.
+  
+  `sys_http_delivery` gains an optional select column, `event`. The outbox fills it when it writes the row: the label itself when the label is one of the platform's data-event types, and empty otherwise. A flow `http` node's `flow:NODE` label stays empty. No producer passes the value, and a label outside the list can never fail the insert. The Recent and Failures views show Event immediately left of Label, and the option labels ship in all 11 platform locales.
+  
+  The schema sync adds the column on boot. Rows written before this change have no event and show only their label. The table keeps rows for 30 days, so they age out by themselves. Nothing to migrate.
+- 2a7deab: fix(messaging): the notification template help no longer promises title and body on every topic
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The help under Subject / Title and Body on Setup's notification template form now says what a template on the chosen topic can actually use. That is `{{ topic }}`, plus each value the topic sends, written `{{ name }}` or `{{ payload.name }}` (the topic picker lists them). `{{ title }}` and `{{ body }}` are offered only on topics sent as notifications.
+  
+  The help used to name `{{ title }}` and `{{ body }}` for every topic. The SMS sign-in code and SMS invitation topics fill neither, so an administrator who followed the help sent texts with blanks in them. The help is updated in all 11 platform locales. No rendering changed, and nothing to migrate.
+- f3eff5d: fix: the Setup test email and the administrator-message notification topic speak the reader's language
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `plugin-email`: "Send test email" sent the subject `ObjectStack mail test` and an English body in every deployment. The mail is now written in the caller's display language (the same one the test's toast already uses, 11 languages) and names the brand it goes out under (the form's From name, else the Branding product name, else the deployment's name) instead of a fixed "ObjectStack" (#40302). With no provider chosen (the page's Provider select is empty and only the manifest default `smtp` answers), the test now asks for a provider first instead of an SMTP host.
+  - `service-messaging`: the `org.announcement` topic (messages an administrator sends from Setup) was registered with English fallbacks only, so the notification settings page showed "Message from an administrator" in every language. Its name and description are now keyed into the package's catalog in all 11 shipped languages (#40309).
+  - `service-settings`: the zh-CN Setup › Email page copy uses full-width punctuation.
+- 896a77f: feat(webhooks): send a test delivery from a webhook's record in Setup
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A webhook record in Setup now has a **Send Test** button. It sends one test delivery to the webhook's URL and tells the operator how it went: delivered with the receiver's status, not delivered with the reason (for example `EGRESS_REFUSED`), or still sending.
+  
+  The test is not a hand-built request. It goes through `POST /api/v1/webhooks/test` (body `{ webhookId }`), which enqueues one delivery on the same HTTP outbox every event uses, so the egress guard, the HMAC signature, the webhook's custom headers, its timeout and the retry schedule all apply, and the attempt is a `sys_http_delivery` row of that webhook. Its body is synthetic (`type: "webhook.test"`, `test: true`, `recordId: null`), never a real record, and it carries `X-Objectstack-Event: webhook.test`; the delivery's Event column shows it as **Test send**.
+  
+  The door admits the same caller as redeliver: signed in, allowed to edit `sys_webhook`, and only for a webhook of the caller's active organization. A webhook that cannot send (stored with `GET`, or whose signing secret or headers cannot be read back) is refused `409 RESOURCE_CONFLICT` and nothing is sent. A hosted kernel serves the same path through the dispatcher's new `/webhooks/test` domain, forwarded to the optional `IWebhookService.handleTest` member; with no member it answers `501 NOT_IMPLEMENTED`.
+- 73cc7be: fix(messaging): an in-app message reaches members of its own organization only
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Every recipient a notification's audience resolves to, whatever audience entry produced it (a user id, a `user:` id, an email address or a selector), is a member of the organization that owns the notification, the one `role:` and `org:members` already resolve in. A user who is not a member of that organization is not a recipient of it: the emit reaches the rest of its audience and says at `warn` which recipients it left out. An audience entry that names something belonging to another organization reaches no one, exactly as one that names nothing. An email address keeps its address, as an email no user holds does. An address no user holds (a phone number, an outside email) is delivered as before, and an emit that no organization owns resolves its audience as before.
+  
+  A flow's notify step judges an address by the members of the same organization, and gives every address no member holds one answer: on a step that does not send email the step fails with one message naming the recipient, instead of reporting a delivery that reached no one; on a step that sends email and another channel, the address is mailed and handed to no other channel. The description of a notify node's `recipients` (the node's config, the spec reference and the flows guide) now says a written or computed address reaches the member of the notification's organization who holds it.
+  
+  What to check after upgrading: a user who should receive an organization's notifications is a member of it (`sys_member`). No metadata or API changed. Nothing to migrate.
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [ca04ff3]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [e0afdad]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [312b9ef]
+- Updated dependencies [334088b]
+- Updated dependencies [c4da115]
+- Updated dependencies [65a3ada]
+- Updated dependencies [e79431a]
+- Updated dependencies [3fa0a4d]
+- Updated dependencies [000cdde]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [5a715a8]
+- Updated dependencies [ae81901]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [b943379]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [66b503e]
+- Updated dependencies [8115364]
+- Updated dependencies [72d796b]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [0302b6c]
+- Updated dependencies [752363f]
+- Updated dependencies [b79fa53]
+- Updated dependencies [65705a2]
+- Updated dependencies [04a9123]
+- Updated dependencies [7591791]
+- Updated dependencies [8654050]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [90a72b3]
+- Updated dependencies [6f97086]
+- Updated dependencies [0186f13]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+  - @objectstack/spec@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/platform-objects@19.1.0
+  - @objectstack/types@19.1.0
+  - @objectstack/metadata-core@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

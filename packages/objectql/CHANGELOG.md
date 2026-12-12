@@ -1,5 +1,211 @@
 # @objectstack/objectql
 
+## 19.1.0
+
+### Minor Changes
+
+- d156225: fix(objectql)!: an extension's two-segment `currencyField` whose first segment is no master_detail is refused at the save
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered record-currency-path-via-extension-judged-as-served -->
+  
+  **BREAKING** accept-set narrowing of the record-currency follow door (ADR-0144 D2, amended). A record-mode amount that an `objectExtensions` entry or an `object_extension` item adds, whose `currencyField` is a two-segment path `FIELD.CODE` and whose first segment is not a `master_detail` field of the object as served (a field the object does not hold, the amount itself, a `lookup`, or any other type), is now refused 422 `INVALID_METADATA`. The refusal names the object, the field and the pointer, says why the first segment cannot carry a child to a parent's currency, and lists the object's `master_detail` candidates. An object body was already refused the same pointer at parse; an extension could not be judged there, because its first segment may be a field only the owner or another extension declares, and the served-object door read only a path whose first segment is a `master_detail`. Such an extension was saved 200 and served, and every later write of the amount was refused `ERR_CURRENCY_CODE_REQUIRED`.
+  
+  - **Where it is asked.** A published single save of an `object_extension` item (PUT `/api/v1/meta/object_extension/NAME`), the batch writers, and an install, upgrade or reload on a running server, as for the other follow-door pairs. Also the owner of the extended object, re-registering with the first segment an extension's amount starts at turned into a non-`master_detail` field: the refusal names the package that adds the amount, before its remedy. On a server that already serves such an amount (a cold boot registers it unasked), a single save and the batch writers judge against the slot left empty, so these are refused too: any published single save or batch-writer row of the owner, changed or not, and an unchanged re-publish of that extension. Not the cold boot.
+  - **Not refused.** A path whose first segment is a `master_detail` the owner, another enabled extension or the same body declares (its second segment is judged as before), and an install, upgrade or reload that leaves such a pointer as it found it.
+  
+  Fix: start the path at a `master_detail` field of the extended object (`currencyField: 'MASTER_DETAIL.CODE'`), make the first segment a `master_detail`, or name a code field of the extended object in one segment. An owner refused over an extension's amount it did not change is corrected through the extension's package: it is saved or upgraded with the pointer corrected, or uninstalled, and the owner is then saved again unchanged.
+- db1cb3f: feat(data): a `url` field accepts a bare domain and stores it with `https://`
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  `acme.example` written to a `url` field is stored as `https://acme.example`, and `www.acme.example/path` as `https://www.acme.example/path`, on every write path: form, inline cell, REST, MCP and import. Before, REST, MCP and import refused it with `invalid_url`, the form was blocked by the browser's own URL tooltip, and the inline cell by the Console's `http(s)`-only url check. A url parameter in an action dialog is now sent in its `https://` form too.
+  
+  - **`@objectstack/spec`.** `normalizeUrlFieldValue(value)`, `isBareDomainUrl(value)` and `URL_FIELD_DEFAULT_SCHEME` (`@objectstack/spec/data`) are the one rule that the server and the Console share. `URL_FIELD_STORED_VALUE_RE` is the pattern a stored `url` value must match (the server's `invalid_url` check), and `URL_FIELD_ACCEPTED_VALUE_RE` is the set the server accepts on write, after the rule. A trimmed value with no scheme gets `https://` when it is host-shaped: at least two dot-separated labels with a letter in the last one, or an IPv4 address, then an optional `:port` and path. A value with surrounding whitespace that is a stored url value once trimmed (a pasted `  https://acme.example  `) comes back trimmed; whitespace inside a value is left as written. Anything else comes back unchanged.
+  - **`@objectstack/objectql`.** The write-door rewrite applies the rule on `insert`, `update`, the `validate` dry run and the seed verdict (`validateInsertValues`). Values the `url` check accepted before (`scheme://…`, `/…`, `data:`, `blob:`) are stored unchanged. A value that is still not a URL after the rule (`not a url`, `javascript:alert(1)`) is refused with `invalid_url`, as before.
+  - **`@object-ui/fields`.** `UrlField` uses a text input with `inputMode="url"`, in a form and in a list cell, so the browser's own unlocalized URL tooltip no longer blocks the submit. When the field loses focus, the value is shown in its normalized form. Read-only, in a form field and in a list or detail cell, a stored bare domain links to its `https://` form, and only values that start with `http://` or `https://` and same-origin root-relative paths (`/api/v1/storage/files/…`, not `//host`) become a link; any other scheme (`ftp://`, `javascript:`, `data:`) is shown as text. The form and the inline grid check a written value against the server's accept set (`URL_FIELD_ACCEPTED_VALUE_RE`), so `ftp://…`, `/api/v1/storage/files/…` and a bare domain are no longer refused there before the server sees them.
+- 8654050: Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered default-permission-set-second-holder-refused -->
+  
+  A permission set every member receives by default has one holder. A permission-set name that is read with no package keeps one holder, whatever the namespaces (ADR-0150 D3): a set declared `isDefault: true`, a set the `everyone` or `guest` anchor names, and a name that grants (`sys_user_permission_set` rows) carry with no `permission_set_package`. Two packages of two namespaces may still each hold an ordinary permission set of one name (ADR-0150 D9), unchanged.
+  
+  - The registry's package door and item seam, install-local, and the metadata save, publish and restore of a permission set refuse a second package declaring such a name, before anything registers or is stored, with `422 NAMESPACE_CONFLICT` (install-local: `422 PLUGIN_REGISTER_FAILED`) naming the name, the package that holds it and, for grants, their count and the ids of a handful of them.
+  - A deployment that already holds two packages for such a name still boots: the security plugin's catalog reference report names the name, its holders and why it keeps one, at every boot, until one is renamed or uninstalled.
+  - `@objectstack/core` adds `CallerlessPermissionSetUse`, `describeCallerlessPermissionSetUses`, `findCallerlessPermissionSetDoubleHolders` and the grant-row binding (`bindPackagelessGrantPermissionSets`, `notePackagelessGrantRow`, `packagelessGrantRowsNaming`, `packagelessGrantRowCount`), which keeps, per set name, a count and a bounded handful of row ids; `permissionSetHoldersMeet` takes an optional fourth argument. `SchemaRegistry` adds `callerlessPermissionSetUses(name)`.
+  
+  **BREAKING** for a package that declares a permission set under a name another package of another namespace already holds, where either declares it `isDefault: true`, the `everyone` or `guest` anchor names it, or grants carry it with no package: its install, and a save, publish or restore of that set through the metadata door, answered 2xx and now answer 422, registering and storing nothing.
+  
+  Migration — FROM: a second package's set named like a default set another package holds. TO: a set of its own name. Fix: rename the arriving set (prefix it with your package's namespace) and grant or suggest the new name, or uninstall the package that holds the name first; where only grants naming no package carry the name, bind each after review with `os migrate stored-references bind --table sys_user_permission_set --id ID --package PACKAGE`, then install again.
+
+### Patch Changes
+
+- aba2bd7: Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The closed-state lock's refusal for a write it cannot judge (ADR-0162 D4: a line that names its master by something other than one id, a read of the state that fails, a many-row write past the per-row ceiling on a store with no line probe) now carries a person-facing sentence. A new Operation Message Catalog key, `record_closed_unjudged`, with no placeholders, in en, zh-CN, ja-JP and es-ES, is set as that refusal's `userMessage` in the caller's locale. It does not say the record is closed and names no record id, API name or state value, so ADR-0162 D8 holds on every path of the lock. The refusal's code (`409 RECORD_LOCKED`), its `reason` (`cannot_judge`) and its developer `message` are unchanged.
+- f1b64bb: fix(objectql): a multi-row update fills a validation message's stored-row holes
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A validation rule message such as `Note {{ record.note }} was {{ previous.note }}` now reads the same on a multi-row (filter) update as on a single-record update. Before, on an object whose only rules are `format` or `json_schema`, a multi-row update rendered every `previous` hole, and every `record` hole over a field the update did not write, empty, because nothing else on that object asked for the stored rows.
+  
+  Now the update reads the matched rows once when a rule message (or its translation) carries a hole, and judges each row with its own stored values, naming the row in the refusal (`(record <id>)`), as rules that read the stored row already did. Whether the write is refused does not change. An update that matches no row is still judged once on its payload. A message with no hole reads nothing more than before.
+  
+  The validation docs now also say that a `datetime` hole renders in the server's time zone when the write carries none (a platform job, an anonymous form submission). Nothing to migrate.
+- 2cf6526: feat(spec,objectql): a roll-up of a `dynamic` roll-up may declare `currencyMode: 'dynamic'`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  A `sum`, `min`, `max` or `avg` summary may now declare `currencyConfig: { currencyMode: 'dynamic' }` (or `{}`) when the child field it rolls up is itself a `sum`, `min`, `max` or `avg` summary that declares `currencyMode: 'dynamic'`. Such a total is drawn in the organization's home currency, as a roll-up of a `dynamic` currency field already is. For example, a project's approved budget can sum its budget lines' `total_cost`, where `total_cost` is a `dynamic` roll-up of each line's cost items.
+  
+  The child summary's own declaration is judged by the same rule, by `defineStack` (`os validate`, the build) and by a single-object save or publish on a running server, in either registration order, so an acyclic chain ends at a `currency` field in `dynamic` mode. A chain that never reaches one is refused at both doors: a summary that rolls up itself through a self `master_detail`, or objects whose `dynamic` summaries roll up each other. On a running server, a new roll-up over a stored `dynamic` summary whose own roll-up is already refused is refused as well. A child summary that declares no `currencyConfig` carries no currency and stays refused, and the message now tells you to declare `dynamic` on it. A `count` child stays refused.
+  
+  Every stack that parsed before still parses. New exports from `@objectstack/spec/data`: `isTenantCurrencySummary`, `isTenantCurrencyRollupSource`, `dynamicRollupChainDefectOf` (with its `DynamicRollupChainDefect` type) and `recordCurrencyDynamicRollupChainError`. Nothing to migrate.
+- a937aa7: fix(metadata-protocol, objectql): the boot log no longer says a stored row its own package serves is unserved, or names another package as the one it shadows
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A stored row bound to a package that ships its name, on a type whose rows take their package's own slot (a webhook, a tool, and the other per-package store types except a flow), is served there: the reads naming that package answer it. At boot two lines misreported such a row.
+  
+  - The sealed-overlay census (`metadata_sealed_overlay_unserved`) named it with "No read serves them". It now names a row only when no read serves it. A row bound to its own package is named only if the registry did not take it.
+  - The registry's `[Registry] Collision` line named the first package to register the name as the one the row shadows, and said every read serves the row. Under two holders of the name, a row bound to the second holder was reported against the first. The line now names the row's own package, and says that a read of the name in that package serves the row, while another package shipping the name keeps serving its own.
+  
+  The cold-boot bare-name warning also reads more exactly: for a function clash, it is the package that installs, and its owner group's functions and hooks stay unbound in this process.
+  
+  What each read serves is unchanged.
+- bee9299: fix(objectql): every held copy of a packaged validation rule is reported, one per `.custom` package that holds it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When two `.custom` customization packages extend one object and each carries a validation rule under a name a package ships (a state a package upgrade can reach, since the load path reports such copies and never refuses them), the served object read's `_validationRuleProvenance` decoration now lists a `held` entry for each of them, each naming its own package. Before, the second copy replaced the first, so the decoration named one held copy, and a console reading the other pair showed its rule, which does not run, as live. Which rule runs is unchanged: the package's rule, as before. The entry shape is unchanged. Nothing to migrate.
+- 0302b6c: Clause-②: yes
+  Metadata-protocol: none
+  
+  An agent run's write can now be told apart from a chat's in the audit log (ADR-0164 D6). `ExecutionContext.performedBy` gains an optional `runId`: the id of the run record the server opened when a person ran an agent on a record, set beside `agentId` and never for a chat turn. The engine copies it to hooks as `HookContext.provenance.performedByRunId`, and the record-write audit writer records it as `sys_audit_log.metadata.agent_run_id`, only when the in-product agent is the recorded performer (the same rule as `conversation_id`); the action-invocation, data-export and dataset-query rows carry it by the same shared rule, and a lowered hook body sees it on `ctx.provenance` like the other marks. `performedBy.agentId`'s contract text now covers an agent run as well as a chat. Nothing changes for a write without `runId`, and an OAuth client row never carries it. No producer in this repository sets `runId` yet; the hosted agent run is the first.
+- ab638f6: Clause-②: no
+  Metadata-protocol: none
+  
+  The refused-key note on `ObjectQL#listRegisteredActions` (keys refused as ambiguous are listed with `refused: true`) moved to the `ActionsFacet.listRegisteredActions` docblock in `engine-actions.ts`; the public method keeps a one-sentence plain-text summary of it. Comment-only, no behaviour change.
+- d1d4aea: fix(objectql): the unqualified handler listing says where a call that names no package is refused
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  `ObjectQL#listRegisteredActions()` called without a package now lists a key with `refused: true` where a call that names no package is refused naming its owners. Dispatch and the listing read one answer, so a reader that gates such a call judges exactly what the engine will do. Rows elsewhere, and the listing for a call naming a package, are unchanged.
+- 742f100: Shipped-text corrections. The protocol-19 selection conversion's TODO now reads "the arm it declares, ..., does not" (its antecedent is the verb phrase), and its header names the refusal as an object whose declared `selection` arm does not keep the lists' order. The cold-boot bare-name warning no longer says a further package declaring a clashing function name is refused at install: a function installs and the bind of its owner group's functions and hooks fails, so they stay unbound.
+- 7ba9931: feat(plugin-sharing): a member who can read the record a task or a note points at reads that task or note
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A task (`sys_task`) and a note (`sys_note`) were read by their creator, by the task's assignee and through a share. A manager who opened an account did not see the follow-ups on it. Now a member who can read the record a task or note points at (`object_name` + `record_id`) reads the task or note too: by id, in lists, in counts and aggregates, through MCP, search and analytics, and in the comment thread on the task. Writing is unchanged: a member who reads a task or note only through its record writes nothing on it, the record it points at included. Who could edit or delete it before (its creator, the task's assignee, an edit share) still can, under the same rules.
+  
+  What an operator sees and can do:
+  
+  - A record that is deleted, or that the member cannot read, gives no read of its tasks and notes: they fall back to creator, assignee and share.
+  - An external (portal) principal reads no task or note this way.
+  - A task or note is never read through another task or note, through an object narrowed by an object-scoped read middleware, through an object on another datasource, through an object whose chain of `controlled_by_parent` masters is too deep to compose, or through an object in the legacy `namespace__name` form. Boot names those objects once at `info`; no read is refused for them.
+  - Where the driver that stores tasks and notes does not declare `supports.readableIdsLeaf` (MongoDB and OData today), they keep the old rule, and boot says so once at `warn`. The SQL drivers and the in-memory driver declare it. An engine implementation without `compilesReadableIdsLeafFor` gets the same old rule and the same line at boot.
+  - `security/explain` on a task or note names the record that admits the row, and answers what the read answers.
+  
+  For plugin authors, every addition is optional or new, and nothing is removed:
+  
+  - `IObjectQLEngine` (`@objectstack/spec/contracts`) gains one optional member, `compilesReadableIdsLeafFor(objectName)`: the engine's answer for whether the driver serving an object compiles a `ReadableIds` leaf. An implementation without it keeps satisfying the interface, and gets no arm.
+  - `@objectstack/core` gains eleven value exports. Moved from `@objectstack/plugin-audit`, which keeps its own exports with their signatures: `PARENT_OBJECT_NAME_RE`, `doorServedParentObjects`, `namedParentObjects`, `enumerateParentObjects`, `parentProbeClassOf`, `planParentReads`. New: `PRIMARY_RECORD_READ_OBJECTS`, `PRIMARY_RECORD_READ_MAX_CHAIN_DEPTH`, `derivesReadFromPrimaryRecord`, `judgePrimaryRecordParents`, `withheldPrimaryRecordParents`. Their types come with them.
+  - The exported `SharingEngine` of `@objectstack/plugin-sharing` gains six optional members, the ones the arm asks of the engine: `registry`, `hasObjectMiddleware`, `resolveEffectiveDatasource`, `compilesReadableIdsLeafFor`, `aggregate`, `getDriverForObject`. An engine double written before this change still satisfies it.
+- Updated dependencies [90e67df]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [43b8028]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [9d43f98]
+- Updated dependencies [1d6694e]
+- Updated dependencies [587d859]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [af9ccf7]
+- Updated dependencies [3c0db9d]
+- Updated dependencies [65a3ada]
+- Updated dependencies [a937aa7]
+- Updated dependencies [9f815db]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [b943379]
+- Updated dependencies [5c58b30]
+- Updated dependencies [ddffa67]
+- Updated dependencies [cbb9c39]
+- Updated dependencies [95b6441]
+- Updated dependencies [e6cb116]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [7d1970f]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [0302b6c]
+- Updated dependencies [752363f]
+- Updated dependencies [65705a2]
+- Updated dependencies [ba7f411]
+- Updated dependencies [04a9123]
+- Updated dependencies [7591791]
+- Updated dependencies [8654050]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [c7b090c]
+- Updated dependencies [90a72b3]
+- Updated dependencies [6f97086]
+- Updated dependencies [0186f13]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+  - @objectstack/metadata-protocol@19.1.0
+  - @objectstack/spec@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/formula@19.1.0
+  - @objectstack/metadata@19.1.0
+  - @objectstack/types@19.1.0
+  - @objectstack/metadata-core@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

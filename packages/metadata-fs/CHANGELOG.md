@@ -1,5 +1,11 @@
 # @objectstack/metadata-fs
 
+## 19.1.0
+
+### Patch Changes
+
+- @objectstack/metadata-core@19.1.0
+
 ## 19.0.0
 
 ### Patch Changes

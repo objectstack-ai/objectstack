@@ -1,5 +1,194 @@
 # @objectstack/verify
 
+## 19.1.0
+
+### Patch Changes
+
+- 259b4e6: feat(verify): a flow refusal carries the userMessage the door served
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `VerifyRefusal`, the error `flows.run`, `flows.resume` and `actions.run` throw when the route refuses, now carries `userMessage` when the route's envelope served one. That is where a hook's catalogued, localized refusal sentence lives for a failed flow, while `message` keeps the run's diagnostic. A test can now pin that sentence through the handle, for example after a failed screen-flow submit, instead of calling the REST resume door directly. The field is optional and absent when the route served none. Nothing else on the refusal changes.
+- Updated dependencies [764cedb]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [2fdfb52]
+- Updated dependencies [5ea7e14]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [8e1bdaf]
+- Updated dependencies [1d6694e]
+- Updated dependencies [72abbb5]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [ca04ff3]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [942eff4]
+- Updated dependencies [fefeb16]
+- Updated dependencies [45b8630]
+- Updated dependencies [378fcff]
+- Updated dependencies [00c70a4]
+- Updated dependencies [547ad54]
+- Updated dependencies [f1b64bb]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [259b4e6]
+- Updated dependencies [a442d47]
+- Updated dependencies [62e3972]
+- Updated dependencies [3c36c35]
+- Updated dependencies [9558a2c]
+- Updated dependencies [e0afdad]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [c1c6f1d]
+- Updated dependencies [c019c17]
+- Updated dependencies [312b9ef]
+- Updated dependencies [704cf13]
+- Updated dependencies [0491682]
+- Updated dependencies [334088b]
+- Updated dependencies [fedc665]
+- Updated dependencies [58a9c5b]
+- Updated dependencies [c4da115]
+- Updated dependencies [37a76a9]
+- Updated dependencies [3c0db9d]
+- Updated dependencies [65a3ada]
+- Updated dependencies [a937aa7]
+- Updated dependencies [e79431a]
+- Updated dependencies [3fa0a4d]
+- Updated dependencies [000cdde]
+- Updated dependencies [7e91033]
+- Updated dependencies [cacbc0f]
+- Updated dependencies [c8142d6]
+- Updated dependencies [a694652]
+- Updated dependencies [871ab1c]
+- Updated dependencies [ba75be8]
+- Updated dependencies [bf52b7a]
+- Updated dependencies [c828771]
+- Updated dependencies [2a7deab]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [f3eff5d]
+- Updated dependencies [da28b1c]
+- Updated dependencies [5a715a8]
+- Updated dependencies [ae81901]
+- Updated dependencies [819c4d7]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [b943379]
+- Updated dependencies [36d4659]
+- Updated dependencies [bee9299]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [d72d51c]
+- Updated dependencies [207b75f]
+- Updated dependencies [877dec7]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [2df4098]
+- Updated dependencies [1c9fff1]
+- Updated dependencies [d713572]
+- Updated dependencies [4d2b470]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [08c65a1]
+- Updated dependencies [b6832cf]
+- Updated dependencies [23997ba]
+- Updated dependencies [9510b47]
+- Updated dependencies [991b30e]
+- Updated dependencies [f013498]
+- Updated dependencies [cfcd65e]
+- Updated dependencies [80c4f2f]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [66b503e]
+- Updated dependencies [8115364]
+- Updated dependencies [72d796b]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [0302b6c]
+- Updated dependencies [752363f]
+- Updated dependencies [b79fa53]
+- Updated dependencies [65705a2]
+- Updated dependencies [4c861da]
+- Updated dependencies [69b329a]
+- Updated dependencies [ba7f411]
+- Updated dependencies [ab638f6]
+- Updated dependencies [644ebcb]
+- Updated dependencies [d1d4aea]
+- Updated dependencies [04a9123]
+- Updated dependencies [32cf777]
+- Updated dependencies [bdd12c5]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [4a20148]
+- Updated dependencies [7591791]
+- Updated dependencies [16aa2a1]
+- Updated dependencies [8654050]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [8365b9f]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [73cc7be]
+- Updated dependencies [f7eda88]
+- Updated dependencies [f586b7f]
+- Updated dependencies [13d304a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [d1d4aea]
+- Updated dependencies [90a72b3]
+- Updated dependencies [6f97086]
+- Updated dependencies [764d2c9]
+- Updated dependencies [a0a6aea]
+- Updated dependencies [0186f13]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+  - @objectstack/plugin-security@19.1.0
+  - @objectstack/spec@19.1.0
+  - @objectstack/plugin-auth@19.1.0
+  - @objectstack/plugin-approvals@19.1.0
+  - @objectstack/objectql@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/service-messaging@19.1.0
+  - @objectstack/service-analytics@19.1.0
+  - @objectstack/platform-objects@19.1.0
+  - @objectstack/service-knowledge@19.1.0
+  - @objectstack/service-automation@19.1.0
+  - @objectstack/runtime@19.1.0
+  - @objectstack/plugin-audit@19.1.0
+  - @objectstack/service-settings@19.1.0
+  - @objectstack/plugin-sharing@19.1.0
+  - @objectstack/mcp@19.1.0
+  - @objectstack/rest@19.1.0
+  - @objectstack/plugin-email@19.1.0
+  - @objectstack/plugin-webhooks@19.1.0
+  - @objectstack/metadata@19.1.0
+  - @objectstack/service-storage@19.1.0
+  - @objectstack/types@19.1.0
+  - @objectstack/service-segmenter@19.1.0
+  - @objectstack/service-package@19.1.0
+  - @objectstack/service-mailbox@19.1.0
+  - @objectstack/knowledge-pgvector@19.1.0
+  - @objectstack/plugin-hono-server@19.1.0
+  - @objectstack/plugin-pinyin-search@19.1.0
+  - @objectstack/service-cache@19.1.0
+  - @objectstack/service-datasource@19.1.0
+  - @objectstack/service-job@19.1.0
+  - @objectstack/service-push@19.1.0
+  - @objectstack/service-queue@19.1.0
+  - @objectstack/service-realtime@19.1.0
+  - @objectstack/service-record-context@19.1.0
+  - @objectstack/service-sms@19.1.0
+  - @objectstack/trigger-api@19.1.0
+  - @objectstack/trigger-record-change@19.1.0
+  - @objectstack/trigger-schedule@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

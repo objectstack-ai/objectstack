@@ -1,5 +1,171 @@
 # @objectstack/service-automation
 
+## 19.1.0
+
+### Patch Changes
+
+- 00c70a4: fix(automation): a run the engine is resuming reports `running`, so the approvals reconciler does not read it as stopped
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  While a process resumes a parked run, `getRun` in that process (the default read and the strict read) now answers `running` for it, from the moment the resume takes the run's pause until the run parks again or ends. Before, such a run read as `paused` with no pause left, or as no row, because the resume deletes the pause row and nothing else is written until the next pause or the end. The approvals reconciler already reads `running` as "cannot tell" at any age, so two of its judgements that both fall inside one resume no longer place the approval as stopped. `running` was already a value of the run's published status type; no flow run reported it until now. The `running` entry carries the flow, start time, trigger and the steps logged up to the pause, and no variables.
+  
+  The mark is held in the process doing the resume and is never stored: another process reading the same run during that resume still sees what the stored rows say, and a process that dies mid-resume leaves no `running` behind.
+- a442d47: refactor(automation): the flow catalogue lives in one module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor. The flows an engine holds and what each registration records beside them (the shadowing receipts, the refused registrations, where each armed body came from and what an at-rest arming loaded it past, the authoring-status disable, the version history, each body's content identity and the reader a pinned body is recovered through) now live in one flow catalogue module each engine builds, together with the registration doors that write them and the registration-time checks. Each engine still keeps its own flows and records. Every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
+- 62e3972: refactor(automation): the flow slots live in one module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor. The `(package, name)` slot table and the records kept beside it (the shared-slot trigger declines already said, where each moved key went, the loader's readers and the defaults they answered, the flow and connector name resolvers and the boot's holder seal) now live in one flow slot module each engine builds, together with the slot, holder and name-resolution members that read them. The engine no longer builds a per-engine host for them, so `engine.ts` only wires its modules together. Each engine still keeps its own slots. Every public `AutomationEngine` member keeps its signature and answers as before. The published declaration of `AutomationEngine` changes only in its private members.
+- 08c65a1: refactor(automation): retire the engine's last two slot stubs
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Internal refactor. The engine no longer keeps private forwarders for the packaged-flow default reader and the unpackaged `defaultActive` refusal; the modules that use them reach the flow slot module directly. Behaviour, public members and the published declaration's public surface are unchanged.
+- cfcd65e: fix(service-automation): a run one process is resuming reads as running in every process of a multi-node deployment
+  
+  Clause-②: no
+  Metadata-protocol: none — no key, value, status or metadata type changes.
+  
+  While a process resumes a parked run, `getRun` in that process has reported it `running`. Another process of the same deployment read only the stored rows, which hold no pause and no newer row during the resume, so it read the run as gone; the approvals reconciler could then end a document's hold between two approval steps early. Where the cluster driver's state is shared by every process (any driver but `memory`), the resuming process now also keeps a mark for the run in the cluster key-value store, with a 30-second time-to-live renewed every ten seconds, and withdraws it when the run parks again or ends. `getRun` in another process answers `running` while the mark is live, unless the run's terminal row is already stored. A process that dies mid-resume stops renewing, and its mark lapses on its own; nothing is written to the run row. With the `memory` driver or no cluster service, nothing changes.
+- 4a20148: Clause-②: no
+  Metadata-protocol: none
+  
+  An elevated write made for a named person no longer carries empty `positions` / `permissions` beside that person's id, so a `runAs: 'user'` hook the write fires resolves the person's own grants instead of the member baseline the empty arrays used to leave it on. The write itself is authorized exactly as before.
+  
+  - Connector connection writes (connect, reconnect, revoke) also name the connection's organization, so the hook runs on the person's grants in that organization, with its members as peers. The organization scopes the write at the driver too; every row it addresses is already that organization's.
+  - An approval decision made through an emailed action link names the request's organization the same way, as the status mirror already did.
+  - Connector credential writes and the flow activation ledger write belong to no organization, so there the hook resolves the person's organization-less envelope: each of the person's memberships still lends its role name as a position, but no position or permission-set grant stored for an organization applies (what a role confers stays inside its own organization), the person is alone as peer, and platform standing applies where the person holds it.
+  
+  Hand-built contexts follow the same rule: carried arrays are kept as they are, even empty ones; leave them off, and name the organization as `tenantId`, to have the person's grants in it resolved.
+- 73cc7be: fix(messaging): an in-app message reaches members of its own organization only
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Every recipient a notification's audience resolves to, whatever audience entry produced it (a user id, a `user:` id, an email address or a selector), is a member of the organization that owns the notification, the one `role:` and `org:members` already resolve in. A user who is not a member of that organization is not a recipient of it: the emit reaches the rest of its audience and says at `warn` which recipients it left out. An audience entry that names something belonging to another organization reaches no one, exactly as one that names nothing. An email address keeps its address, as an email no user holds does. An address no user holds (a phone number, an outside email) is delivered as before, and an emit that no organization owns resolves its audience as before.
+  
+  A flow's notify step judges an address by the members of the same organization, and gives every address no member holds one answer: on a step that does not send email the step fails with one message naming the recipient, instead of reporting a delivery that reached no one; on a step that sends email and another channel, the address is mailed and handed to no other channel. The description of a notify node's `recipients` (the node's config, the spec reference and the flows guide) now says a written or computed address reaches the member of the notification's organization who holds it.
+  
+  What to check after upgrading: a user who should receive an organization's notifications is a member of it (`sys_member`). No metadata or API changed. Nothing to migrate.
+- Updated dependencies [90e67df]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [5ea7e14]
+- Updated dependencies [43b8028]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [9d43f98]
+- Updated dependencies [1d6694e]
+- Updated dependencies [587d859]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [ca04ff3]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [f1b64bb]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [e0afdad]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [312b9ef]
+- Updated dependencies [af9ccf7]
+- Updated dependencies [334088b]
+- Updated dependencies [c4da115]
+- Updated dependencies [3c0db9d]
+- Updated dependencies [65a3ada]
+- Updated dependencies [a937aa7]
+- Updated dependencies [9f815db]
+- Updated dependencies [e79431a]
+- Updated dependencies [3fa0a4d]
+- Updated dependencies [000cdde]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [871ab1c]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [da28b1c]
+- Updated dependencies [5a715a8]
+- Updated dependencies [ae81901]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [b943379]
+- Updated dependencies [5c58b30]
+- Updated dependencies [ddffa67]
+- Updated dependencies [cbb9c39]
+- Updated dependencies [bee9299]
+- Updated dependencies [95b6441]
+- Updated dependencies [e6cb116]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [2df4098]
+- Updated dependencies [4d2b470]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [80c4f2f]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [66b503e]
+- Updated dependencies [7d1970f]
+- Updated dependencies [8115364]
+- Updated dependencies [72d796b]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [0302b6c]
+- Updated dependencies [752363f]
+- Updated dependencies [b79fa53]
+- Updated dependencies [65705a2]
+- Updated dependencies [69b329a]
+- Updated dependencies [ab638f6]
+- Updated dependencies [04a9123]
+- Updated dependencies [7591791]
+- Updated dependencies [8654050]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [d1d4aea]
+- Updated dependencies [c7b090c]
+- Updated dependencies [90a72b3]
+- Updated dependencies [6f97086]
+- Updated dependencies [0186f13]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+  - @objectstack/metadata-protocol@19.1.0
+  - @objectstack/spec@19.1.0
+  - @objectstack/plugin-auth@19.1.0
+  - @objectstack/objectql@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/platform-objects@19.1.0
+  - @objectstack/formula@19.1.0
+  - @objectstack/types@19.1.0
+  - @objectstack/metadata-core@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

@@ -1,5 +1,118 @@
 # @objectstack/skills
 
+## 19.1.0
+
+### Patch Changes
+
+- a1c1949: fix(skills): objectstack-query's aggregation and pagination rules no longer carry an unchecked copy of an example they already check
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `rules/aggregation.md` and `rules/pagination.md` of `objectstack-query` each ended in "common mistake" blocks that paired a wrong query with a right one. The right half repeated an example the same file already type-checks, and the pair as a whole was left out of the example check, so an agent could copy it with nothing holding it to the contract. Each mistake is now one or two sentences with the wrong spelling inline, pointing at the checked example above it:
+  
+  - **`rules/aggregation.md`.** A missing `alias`, `where` on an aggregation alias, and `sum` / `avg` on a non-numeric field. Every fenced example in the file is now type-checked against `@objectstack/spec`.
+  - **`rules/pagination.md`.** A keyset filter on a field that is not the sort key, a page with no `orderBy`, a large `offset`, and a list query with no `limit`. The `top` / `limit` equivalence is now a type-checked example.
+  
+  `rules/pagination.md`'s REST pattern also showed a route and a response the platform does not serve (`/api/v1/posts`, answering `data` plus a `pagination` object). It now shows the list route as it is: `GET /api/v1/data/post?limit=20&offset=40&sort=-created_at`, answering `{ object, records, total, hasMore }`, with `total` left out when the request sends `count=false`.
+  
+  No rule is removed, and both files are shorter. Nothing an author can write changes.
+- e460caf: fix(lint): a lookup into another package's object is refused with the route that builds
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A package whose child object looks up an object another package defines (an extension package's child list on `crm_account`, say) is refused by `os validate`, `os build` and `os lint` with `object-reference-unknown` when it is built on its own. The verdict is unchanged. Its fix line used to offer only "point it at one of this stack's objects, or at a platform object", which is no fix for a lookup that is meant to cross packages.
+  
+  - **`@objectstack/lint`.** On a build, the fix line of a `lookup` or `master_detail` target that resolves to no object now also names the route that builds: both packages composed into one artifact with `composeStacks(stacks, { manifest: 'preserve' })`. It says that a manifest `dependencies` entry does not resolve the name at build. Every other site of the rule, the publish doors and a platform-shaped miss keep their fix lines.
+  - **`@objectstack/skills`.** `objectstack-data` § Object Extension Model says the same of `os validate` / `os build` beside its `place` example, whose child list `acme_contract` sits on another package's `crm_account`.
+  
+  No build that passed fails, and none that failed passes.
+- ec7f51d: fix(skills): objectstack-data teaches option values in validation conditions, the `__c` name of a customer rule on an installed package's object, and `closedStates`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Three things `objectstack-data` did not say, each already enforced by the platform:
+  
+  - **`rules/validation.md`, Expression Syntax.** A validation condition compares a choice field with its option `value`. A label is refused by `os validate` and at publish (`validation-condition-option-label`), and a stored rule that compares one blocks the object's next publish until the value is written or the rule is switched off with `active: false`.
+  - **`rules/validation.md`, Validation Properties.** A validation rule that a `.custom` package adds to an installed package's object ends in `__c` and never takes a package rule's name. The package's rule keeps running, and save, publish, `os validate` and `os build` refuse either mistake.
+  - **`rules/validation.md`, Closing a Record.** The object key `closedStates`: the declaration, the `409 RECORD_LOCKED` refusal, the field and value rules, lines closed with their master, what a system context still writes and how a document is reopened, the write order, and that publishing a declaration closes stored records at once. `SKILL.md` points at it.
+  
+  Nothing an author can write changes. The bundle's eval cases are not shipped.
+- 256e410: docs(skills): objectstack-ui and objectstack-data teach a field group's `columns`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A field group may declare `columns: 1` or `2`, the ceiling on how many columns its fields take on the record page. The skills did not name the key, so an agent could not learn it from them. Two places now teach it, with no file growing:
+  
+  - **`objectstack-ui/SKILL.md`, trap 5 (the object declares its record page).** A group's `columns: 2` sets its section to at most two columns: a narrow surface draws one, a wide field takes the row, the forms ignore it, and it is refused beside `relatedList`.
+  - **`objectstack-data/references/examples-objects.md`, Field Groups.** One bullet for the key, and the example's first group declares `columns: 2`. The section's heading drops its "(MVP)" suffix, so its anchor is now `#field-groups`.
+  
+  Nothing an author can write changes. The bundle's eval cases are not shipped.
+- 256e410: docs(skills): objectstack-ui and objectui name what a navigation `url` may open
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A `type: 'url'` navigation entry's `url` takes an `http://` or `https://` URL, a `mailto:` address or an in-app path that starts with a single `/`; publish refuses anything else and the console draws a stored one as no link. Three places did not state it (the ui skill's row said "External or custom URL", the objectui route table "external", the navigation rule named the key only) and now do, with no file growing:
+  
+  - **`objectstack-ui/SKILL.md`, Navigation Item Types.** The `url` row names the set.
+  - **`objectstack-ui/rules/navigation.md`, keys by type.** `url` carries the set and what is refused (another scheme, `//host`, a `./` path, a template), and the entry's `target` (`'_blank'` for a new tab) is named.
+  - **`objectui/guides/app-composition.md`, the route table.** The `url` row says the address opens as written, names the set, and that any other value draws no link.
+  
+  Nothing an author can write changes. The bundle's eval cases are not shipped.
+- edfd553: docs(skills): the skills name "Save as new", the picklist_extension pair item and the package PATCH body keys
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Three corrections to the published skills, text only.
+  
+  - The objectstack-automation and objectstack-platform skills called Studio's copy action "new similar". Studio, the server's refusals and the docs name it "Save as new"; the skills and the two eval cases that assert the name now do too.
+  - `skills/objectstack-data/references/examples-objects.md`, § Object Extension Model: a customer adds a value to an installed package's shared option list with a `picklist_extension` item of the package's paired `.custom` package, stored under the list's name. Every value it adds ends in `__c`, and an unsuffixed value is refused `400 VALIDATION_ERROR` at its `options.N.value`. The skill taught neither, so an agent asked to add a value edited the package's list or wrote an unsuffixed value and was refused.
+  - `skills/objectstack-platform/SKILL.md` trap 2 and `references/bootstrap.md` § Customizing an installed package: `PATCH /api/v1/packages/:id` reads `name`, `description`, `version` and `dependencies` (flat or all under `manifest`) and refuses any other body key `400 VALIDATION_ERROR`; a package's metadata is saved as items through `PUT /api/v1/meta/:type/:name?package=ID`.
+- 5458ef3: fix(skills): objectstack-data shows how a record enters an ownership queue, the `count` roll-up literal and a person field on a junction
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Three lines of `objectstack-data` now carry what an agent had to guess, with no file growing:
+  
+  - **`rules/security.md`, Ownership queues.** The `defineQueue` example says how a record gets into the queue: an assignment-rule entry whose `assignTo` is `{ type: 'queue', value }` with no `strategy` parks it for a claim (the rule itself is taught in `objectstack-automation`). Before, the example only pointed at the other skill, and an agent wrote the `queue` column on insert, which the platform refuses for a caller outside that queue.
+  - **`rules/field-types.md`, `summary` row.** The row writes `function: 'count'` and that a count names no `field`.
+  - **`rules/relationships.md`, junction example.** The junction's attribute is now a person, `assigned_by: { type: 'user' }`, so "who added it" on a junction reads as a `user` field.
+  
+  Nothing an author can write changes. The bundle's eval cases are not shipped.
+- 5bfc6b0: docs(skills): the objectstack-i18n key map names `description` on a picklist translation
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `skills/objectstack-i18n/SKILL.md`, one line of the key map: `picklists.{picklist}: label, options.{value}` becomes `picklists.{picklist}: label, description, options.{value}`. The contract declares `picklists.{picklist}.description`, the translated text of the picklist's own `description`; the skill listed `label` and the option labels alone, so an agent authoring a bundle left that string in the source language.
+- 1578f1d: docs(skills): the objectstack-formula date trap names a date ordered against a number
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `skills/objectstack-formula/SKILL.md`, trap 5, one sentence: "The build refuses date arithmetic (`end - start`, `date + n`)" becomes "The build refuses date arithmetic (`end - start`, `date + n`) and a date ordered against a number". The build refuses `record.due_date > 5` and `record.due_date > record.amount` wherever a record or flow expression is judged (`date-number-ordering`), and the skill named date arithmetic alone, so an agent kept writing a condition the build rejects. The two rewrites the sentence already lists are the ones the refusal prescribes: a day count ordered against the number (`daysBetween(today(), record.due)`), or the date ordered against a date (`daysFromNow(n)`).
+- 8115364: feat(platform-objects): a task or a note can name the one record it is about
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `sys_task` and `sys_note` gain an optional primary record: `object_name` (the object's machine name) and `record_id` (the record's id, `referenceVia: 'object_name'`), indexed together. A task or note names at most one record, or none; there is no multi-attach.
+  
+  The platform keeps the pair on every write:
+  
+  - Both halves or neither. A row with one half is refused with `400 VALIDATION_FAILED`, the empty half named (`required`). An update that leaves one half out reads it from the stored row; a predicate update writes both halves or neither.
+  - Only a record the writer can read. Setting or changing the pointer asks the writer's own read of that record; a record they cannot read, a missing record and an unknown object are one refusal, `reference_not_found` at `record_id`. A write that leaves the pointer as it was is not asked again, so a task whose record was deleted keeps its pointer and stays editable.
+  
+  Who may write the pair is who may edit the task or note. The pointer grants nothing on the record it names, and does not change who reads the task or note. Seeds resolve `record_id` against the object `object_name` names, as for the platform's other record pointers, including a target seeded later in the same load, on a new row or on a row an earlier load landed.
+  
+  The platform catalog in the `objectstack-project` skill no longer says the two objects link to no record.
+
 ## 19.0.0
 
 ### Patch Changes
