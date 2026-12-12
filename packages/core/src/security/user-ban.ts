@@ -13,7 +13,10 @@
  *  - the API-key admission seam (`resolveApiKeyAdmission`), which answers a
  *    banned owner's key as a key that does not exist;
  *  - plugin-auth's principal-session mint and the agent-forward identity view,
- *    which refuse a banned user.
+ *    which refuse a banned user;
+ *  - [ADR-0165 D4] the background-run entrance (`resolveAgentAccountRunContext`),
+ *    which refuses a suspended AI service account on every call a run makes,
+ *    as it refuses that account's keys.
  *
  * Parity with the vendor's sign-in check, deliberately:
  *  - the flag is the ban; a row without it is not banned whatever the expiry;
