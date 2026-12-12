@@ -1,0 +1,505 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * AgentTestPanel — the "Test run" tab of a customer agent's page (card #40905,
+ * ADR-0164 D4/D6). An administrator picks one record of the object the agent's
+ * `writeBack` names and runs the agent on it, synchronously, through
+ * `POST /api/v1/ai/agents/:agentName/run`.
+ *
+ * What the panel holds to, each from a recorded decision:
+ *
+ *   - **The write switch is never implicit.** `dryRun` is always sent, and the
+ *     panel opens on "preview only"; turning it off shows what will be written
+ *     before the button says "Run and write" (ADR-0164, Consequences).
+ *   - **A draft run is preview only** (ruling 7636681861): picking the draft
+ *     locks the switch on, and the request is the contract's draft arm
+ *     (`version: 'draft'`, `dryRun: true`). The run reads the SAVED draft, never
+ *     the form (reading 7643814747 F1), and the panel says so.
+ *   - **No write-back field, no run** (ruling 7652931504, F6): the panel asks the
+ *     administrator to set one first, preview included.
+ *   - **No AI service, said up front**: the runs read the host makes when the
+ *     panel opens is the probe; a `not_configured` answer greys the button and
+ *     explains, instead of failing on the first press (ADR-0078).
+ *
+ * A run that reached the model is shown from its run record (`status`,
+ * `writeBack`); a request refused before the model call is shown as "Not run",
+ * with the contract's named reason in words.
+ */
+
+import * as React from 'react';
+import { AlertTriangle, Ban, CheckCircle2, ChevronsUpDown, Loader2, Lock, Play, ServerOff, XCircle } from 'lucide-react';
+import { Button, Input, Switch, cn } from '@object-ui/components';
+import { RecordPickerDialog } from '@object-ui/fields';
+import { useAdapter } from '@object-ui/react';
+import {
+  AiAgentRunRefusalReasonSchema,
+  type AiAgentRunError,
+  type AiAgentRunRequest,
+  type AiAgentRunResponse,
+  type AiAgentRun,
+} from '@objectstack/spec/api';
+import { t as tr, tFormat } from '../i18n.js';
+import { formatRunSeconds, runAgent, type AgentRunCallResult, type AgentRunsState } from './agent-run-api.js';
+
+export interface AgentWriteBack {
+  object: string;
+  field: string;
+}
+
+export interface AgentTestPanelProps {
+  agentName: string;
+  /** The agent's `writeBack`, as the form holds it; absent ⇒ the F6 prompt. */
+  writeBack?: AgentWriteBack;
+  /** The runs read: its `not_configured` answer is the panel's probe. */
+  runsState: AgentRunsState;
+  /** Called after every request that reached the server, so the run lists refresh. */
+  onRunEnded?: () => void;
+  locale?: string;
+}
+
+type Version = 'published' | 'draft';
+
+/** Build the request body: the draft arm takes `dryRun: true` and nothing else. */
+export function buildRunRequest(version: Version, recordId: string, previewOnly: boolean): AiAgentRunRequest {
+  return version === 'draft'
+    ? { recordId, dryRun: true, version: 'draft' }
+    : { recordId, dryRun: previewOnly, version: 'published' };
+}
+
+export function AgentTestPanel({ agentName, writeBack, runsState, onRunEnded, locale }: AgentTestPanelProps) {
+  const adapter = useAdapter() as unknown;
+  const [version, setVersion] = React.useState<Version>('published');
+  const [recordId, setRecordId] = React.useState('');
+  const [previewSwitch, setPreviewSwitch] = React.useState(true);
+  const [pickerOpen, setPickerOpen] = React.useState(false);
+  const [running, setRunning] = React.useState(false);
+  const [outcome, setOutcome] = React.useState<{ result: AgentRunCallResult<AiAgentRunResponse>; recordId: string } | null>(null);
+
+  const isDraft = version === 'draft';
+  const previewOnly = isDraft || previewSwitch;
+  const notConfigured = runsState.status === 'not_configured';
+  const canRun = !!writeBack && !notConfigured && !running && recordId.trim().length > 0;
+
+  const onRun = async () => {
+    if (!canRun) return;
+    const id = recordId.trim();
+    setRunning(true);
+    setOutcome(null);
+    const result = await runAgent(agentName, buildRunRequest(version, id, previewOnly));
+    setRunning(false);
+    setOutcome({ result, recordId: id });
+    if (result.kind !== 'offline') onRunEnded?.();
+  };
+
+  if (!writeBack) {
+    return (
+      <PanelCard>
+        <Notice
+          testId="agent-test-no-write-back"
+          icon={AlertTriangle}
+          tone="amber"
+          title={tr('engine.agentRun.noWriteBack.title', locale)}
+          body={tr('engine.agentRun.noWriteBack.body', locale)}
+        />
+      </PanelCard>
+    );
+  }
+
+  return (
+    <PanelCard>
+      {/* Which definition runs */}
+      <div className="space-y-2">
+        <div className="text-[13px] font-semibold" id="agent-test-version">
+          {tr('engine.agentRun.version.label', locale)}
+        </div>
+        <div role="group" aria-labelledby="agent-test-version" className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+          {/* Phone width carries the short label (frame 6), so two buttons share one row. */}
+          <PickButton pressed={!isDraft} onClick={() => setVersion('published')}>
+            <span className="sm:hidden">{tr('engine.agentRun.runs.version.published', locale)}</span>
+            <span className="hidden sm:inline">{tr('engine.agentRun.version.published', locale)}</span>
+          </PickButton>
+          <PickButton pressed={isDraft} onClick={() => setVersion('draft')}>
+            <span className="sm:hidden">{tr('engine.agentRun.runs.version.draft', locale)}</span>
+            <span className="hidden sm:inline">{tr('engine.agentRun.version.draft', locale)}</span>
+          </PickButton>
+        </div>
+        {isDraft && (
+          <p className="text-xs text-muted-foreground" data-testid="agent-test-draft-hint">
+            {tr('engine.agentRun.version.draftHint', locale)}
+          </p>
+        )}
+      </div>
+
+      {/* The record */}
+      <div className="space-y-2">
+        <label htmlFor="agent-test-record" className="block text-[13px] font-semibold">
+          {tFormat('engine.agentRun.record.label', locale, { object: writeBack.object })}
+        </label>
+        <div className="flex items-center gap-2">
+          <Input
+            id="agent-test-record"
+            value={recordId}
+            onChange={(e) => setRecordId(e.target.value)}
+            placeholder={tr('engine.agentRun.record.placeholder', locale)}
+            className="h-10 min-w-0 flex-1 font-mono text-sm"
+          />
+          {adapter != null && (
+            <Button type="button" variant="outline" className="h-10 shrink-0 gap-1" onClick={() => setPickerOpen(true)}>
+              <ChevronsUpDown className="h-3.5 w-3.5" />
+              {tr('engine.agentRun.record.pick', locale)}
+            </Button>
+          )}
+        </div>
+        <p className="text-xs text-muted-foreground">{tr('engine.agentRun.record.hint', locale)}</p>
+      </div>
+
+      {/* Preview-only switch */}
+      <div
+        className={cn(
+          'rounded-lg p-3.5',
+          previewOnly
+            ? 'border bg-muted/40'
+            : 'border-2 border-orange-400 bg-orange-50 dark:border-orange-500 dark:bg-orange-950/30',
+        )}
+        data-testid="agent-test-preview-box"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-sm font-semibold">
+              <label htmlFor="agent-test-preview">{tr('engine.agentRun.preview.label', locale)}</label>
+              {isDraft && <Lock aria-hidden className="h-3.5 w-3.5 text-muted-foreground" />}
+            </div>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {tr(
+                isDraft
+                  ? 'engine.agentRun.preview.hintDraft'
+                  : previewOnly
+                    ? 'engine.agentRun.preview.hintOn'
+                    : 'engine.agentRun.preview.hintOff',
+                locale,
+              )}
+            </p>
+          </div>
+          <Switch
+            id="agent-test-preview"
+            checked={previewOnly}
+            disabled={isDraft}
+            onCheckedChange={(v) => setPreviewSwitch(!!v)}
+          />
+        </div>
+        {!previewOnly && (
+          <p
+            className="mt-2.5 flex items-start gap-2 text-[13px] text-orange-800 dark:text-orange-300"
+            data-testid="agent-test-write-warning"
+          >
+            <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{tFormat('engine.agentRun.preview.writeWarning', locale, { field: writeBack.field })}</span>
+          </p>
+        )}
+      </div>
+
+      {/* Run */}
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+        <Button type="button" className="h-11 gap-2 sm:h-10" disabled={!canRun} onClick={onRun} data-testid="agent-test-run">
+          {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+          {running
+            ? tr('engine.agentRun.run.running', locale)
+            : tr(previewOnly ? 'engine.agentRun.run.preview' : 'engine.agentRun.run.write', locale)}
+        </Button>
+        <span className="text-xs text-muted-foreground">{tr('engine.agentRun.run.costNote', locale)}</span>
+      </div>
+
+      {notConfigured ? (
+        <NotConfiguredNotice locale={locale} />
+      ) : (
+        outcome && (
+          <RunOutcome
+            result={outcome.result}
+            recordId={outcome.recordId}
+            writeBack={writeBack}
+            locale={locale}
+          />
+        )
+      )}
+
+      {adapter != null && pickerOpen && (
+        <RecordPickerDialog
+          open={pickerOpen}
+          onOpenChange={(o: boolean) => setPickerOpen(o)}
+          dataSource={adapter as React.ComponentProps<typeof RecordPickerDialog>['dataSource']}
+          objectName={writeBack.object}
+          title={tr('engine.agentRun.record.pickTitle', locale)}
+          onSelect={() => {}}
+          onSelectRecords={(records: Array<{ id?: unknown }>) => {
+            const r = records?.[0];
+            if (r?.id != null) setRecordId(String(r.id));
+            setPickerOpen(false);
+          }}
+        />
+      )}
+    </PanelCard>
+  );
+}
+
+function PanelCard({ children }: { children: React.ReactNode }) {
+  return <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-4 sm:p-5">{children}</div>;
+}
+
+function PickButton({ pressed, onClick, children }: { pressed: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={cn(
+        'h-11 rounded-lg border px-3 text-[13px] transition-colors sm:h-9',
+        pressed
+          ? 'border-foreground bg-foreground text-background'
+          : 'border-input bg-background text-foreground hover:bg-muted/60',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+const NOTICE_TONE = {
+  gray: 'border bg-muted/40',
+  amber: 'border border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30',
+} as const;
+
+function Notice({
+  icon: Icon,
+  title,
+  body,
+  tone = 'gray',
+  testId,
+  children,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  body?: string;
+  tone?: keyof typeof NOTICE_TONE;
+  testId?: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className={cn('flex gap-3 rounded-lg p-4', NOTICE_TONE[tone])} data-testid={testId} role="status">
+      <Icon aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+      <div className="min-w-0 space-y-1.5">
+        <div className="text-sm font-semibold">{title}</div>
+        {body && <p className="text-[13px] leading-relaxed text-muted-foreground">{body}</p>}
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function NotConfiguredNotice({ locale }: { locale?: string }) {
+  return (
+    <Notice
+      testId="agent-run-not-configured"
+      icon={ServerOff}
+      title={tr('engine.agentRun.notConfigured.title', locale)}
+      body={tr('engine.agentRun.notConfigured.body', locale)}
+    />
+  );
+}
+
+function versionLabel(run: AiAgentRun, locale?: string): string {
+  if (run.version === 'draft') return tr('engine.agentRun.runs.version.draft', locale);
+  return run.definitionVersion
+    ? tFormat('engine.agentRun.runs.version.publishedN', locale, { version: run.definitionVersion })
+    : tr('engine.agentRun.runs.version.published', locale);
+}
+
+function runMeta(run: AiAgentRun, locale?: string): string {
+  const seconds = formatRunSeconds(run.durationMs);
+  const version = versionLabel(run, locale);
+  return seconds
+    ? tFormat('engine.agentRun.result.meta', locale, { version, seconds, id: run.id })
+    : tFormat('engine.agentRun.result.metaNoTime', locale, { version, id: run.id });
+}
+
+function RunOutcome({
+  result,
+  recordId,
+  writeBack,
+  locale,
+}: {
+  result: AgentRunCallResult<AiAgentRunResponse>;
+  recordId: string;
+  writeBack: AgentWriteBack;
+  locale?: string;
+}) {
+  if (result.kind === 'not_configured') return <NotConfiguredNotice locale={locale} />;
+  if (result.kind === 'offline') {
+    return <Notice testId="agent-run-offline" icon={XCircle} title={tr('engine.agentRun.offline', locale)} />;
+  }
+  if (result.kind === 'refused') {
+    return <RefusedNotice status={result.status} error={result.error} writeBack={writeBack} locale={locale} />;
+  }
+
+  const { run, reply } = result.data;
+  const field = run.field ?? writeBack.field;
+
+  if (run.status === 'failed') {
+    const refused = run.writeBack === 'refused';
+    return (
+      <div
+        className="space-y-2 rounded-lg border border-rose-200 bg-rose-50 p-3.5 dark:border-rose-900 dark:bg-rose-950/30"
+        data-testid="agent-run-failed"
+        role="status"
+      >
+        <div className="flex items-center gap-1.5 text-[13px] font-semibold text-rose-800 dark:text-rose-300">
+          <XCircle aria-hidden className="h-4 w-4" />
+          {tr(refused ? 'engine.agentRun.result.writeRefused' : 'engine.agentRun.result.failed', locale)}
+        </div>
+        {refused && (
+          <p className="text-[13px] leading-relaxed text-foreground/80">
+            {tFormat('engine.agentRun.result.writeRefusedBody', locale, { field })}
+          </p>
+        )}
+        {run.error?.message && (
+          <p className="text-[13px] leading-relaxed text-foreground/80" data-testid="agent-run-error-message">
+            {run.error.message}
+          </p>
+        )}
+        <p className="text-xs text-muted-foreground">{tFormat('engine.agentRun.result.calledModel', locale, { id: run.id })}</p>
+      </div>
+    );
+  }
+
+  const written = run.writeBack === 'written';
+  const draft = run.version === 'draft';
+  return (
+    <div
+      className={cn(
+        'space-y-2.5 rounded-lg border p-3.5',
+        written
+          ? 'border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30'
+          : draft
+            ? 'border-violet-200 bg-violet-50 dark:border-violet-900 dark:bg-violet-950/30'
+            : 'bg-muted/40',
+      )}
+      data-testid={written ? 'agent-run-written' : 'agent-run-preview'}
+      role="status"
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+        <span
+          className={cn(
+            'inline-flex items-center gap-1.5 font-semibold',
+            draft && !written ? 'text-violet-800 dark:text-violet-300' : 'text-emerald-800 dark:text-emerald-300',
+          )}
+        >
+          <CheckCircle2 aria-hidden className="h-4 w-4" />
+          {tr(written ? 'engine.agentRun.result.done' : 'engine.agentRun.result.previewDone', locale)}
+        </span>
+        <span className={cn(draft && !written ? 'text-violet-800 dark:text-violet-300' : 'text-emerald-800 dark:text-emerald-300')}>
+          {written
+            ? tFormat('engine.agentRun.result.writtenTo', locale, { record: run.recordId || recordId, field })
+            : tr(draft ? 'engine.agentRun.result.draftNotWritten' : 'engine.agentRun.result.notWritten', locale)}
+        </span>
+        <span className="text-muted-foreground">{runMeta(run, locale)}</span>
+      </div>
+      {reply != null && reply !== '' && (
+        <div
+          className="whitespace-pre-line rounded-md border bg-background p-3 text-[13px] leading-relaxed"
+          data-testid="agent-run-reply"
+        >
+          {reply}
+        </div>
+      )}
+      {draft && <p className="text-xs text-muted-foreground">{tr('engine.agentRun.result.draftNote', locale)}</p>}
+    </div>
+  );
+}
+
+/** The words for a refusal before the model call: the named reason first, then the code. */
+export function refusalReasonText(
+  status: number,
+  error: AiAgentRunError | null,
+  writeBack: AgentWriteBack,
+  locale?: string,
+): string {
+  switch (error?.details?.reason) {
+    case 'agent_disabled':
+      return tr('engine.agentRun.reason.agentDisabled', locale);
+    case 'draft_not_found':
+      return tr('engine.agentRun.reason.draftNotFound', locale);
+    case 'draft_skill_unresolved':
+      return tr('engine.agentRun.reason.draftSkillUnresolved', locale);
+    case 'draft_outside_bounds':
+      return tr('engine.agentRun.reason.draftOutsideBounds', locale);
+    case 'record_not_of_write_back_object':
+      return tFormat('engine.agentRun.reason.recordNotOfWriteBackObject', locale, { object: writeBack.object });
+    default:
+      break;
+  }
+  switch (error?.code) {
+    case 'PERMISSION_DENIED':
+      return tr('engine.agentRun.reason.permissionDenied', locale);
+    case 'RECORD_NOT_FOUND':
+      return tr('engine.agentRun.reason.recordNotFound', locale);
+    case 'RESOURCE_NOT_FOUND':
+      return tr('engine.agentRun.reason.notPublished', locale);
+    default:
+      return status === 403
+        ? tr('engine.agentRun.reason.permissionDenied', locale)
+        : tr('engine.agentRun.reason.other', locale);
+  }
+}
+
+/** The refusal codes the contract names without a `details.reason`. */
+const NAMED_REFUSAL_CODES: ReadonlySet<string> = new Set(['PERMISSION_DENIED', 'RECORD_NOT_FOUND', 'RESOURCE_NOT_FOUND']);
+
+/**
+ * Whether the panel has its own words for this refusal: a `details.reason` the
+ * spec enum lists, or one of the codes the contract names. Any other reason (one
+ * a newer producer sends before the enum names it) is not named, so the
+ * producer's own sentence is shown.
+ */
+export function isNamedRefusal(error: AiAgentRunError | null): boolean {
+  const reason = error?.details?.reason;
+  if (reason != null) return AiAgentRunRefusalReasonSchema.safeParse(reason).success;
+  return NAMED_REFUSAL_CODES.has(String(error?.code));
+}
+
+function RefusedNotice({
+  status,
+  error,
+  writeBack,
+  locale,
+}: {
+  status: number;
+  error: AiAgentRunError | null;
+  writeBack: AgentWriteBack;
+  locale?: string;
+}) {
+  const reason = error?.details?.reason;
+  const named = isNamedRefusal(error);
+  const list = reason === 'draft_skill_unresolved' ? error?.details?.skills : reason === 'draft_outside_bounds' ? error?.details?.violations : undefined;
+  return (
+    <Notice
+      testId="agent-run-refused"
+      icon={Ban}
+      title={tFormat('engine.agentRun.refused.title', locale, { reason: refusalReasonText(status, error, writeBack, locale) })}
+    >
+      {reason === 'agent_disabled' && (
+        <p className="text-[13px] text-muted-foreground">{tr('engine.agentRun.reason.agentDisabledHint', locale)}</p>
+      )}
+      {list && list.length > 0 && (
+        <ul className="list-disc space-y-0.5 pl-5 text-[13px] text-muted-foreground" data-testid="agent-run-refused-list">
+          {list.map((item) => (
+            <li key={item} className={reason === 'draft_skill_unresolved' ? 'font-mono' : undefined}>
+              {item}
+            </li>
+          ))}
+        </ul>
+      )}
+      {/* A refusal the contract does not name: the producer's own sentence is the explanation. */}
+      {!named && error?.message && <p className="text-[13px] text-muted-foreground">{error.message}</p>}
+      <p className="text-xs text-muted-foreground">{tr('engine.agentRun.refused.noCost', locale)}</p>
+    </Notice>
+  );
+}

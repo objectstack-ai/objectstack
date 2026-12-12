@@ -316,7 +316,8 @@ describe('ActionPreview — the designer words read engine.actionPreview.* (obje
 // ─── AgentPreview ────────────────────────────────────────────────────────────
 
 const AGENT_FULL = {
-  name: 'sales_copilot',
+  // A platform agent: "Try in chat" is drawn for those only (#40905).
+  name: 'ask',
   label: 'Sales Copilot',
   role: 'Account assistant',
   instructions: 'Be kind.',

@@ -1,0 +1,291 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+import { z } from 'zod';
+import { lazySchema } from '../shared/lazy-schema';
+import { ApiErrorSchema } from './contract.zod';
+import { StandardErrorCode } from './errors.zod';
+import { DispatcherErrorCode } from './dispatcher.zod';
+
+/**
+ * The run routes of a customer-built agent (ADR-0164 D4 and D6, card #40905):
+ * an administrator runs the agent on one record from the test panel on the
+ * agent's page in Studio, and reads the agent's past runs beside it.
+ *
+ * | Method | Path | Request | `data` on success |
+ * |:--|:--|:--|:--|
+ * | POST | `/api/v1/ai/agents/:agentName/run`  | {@link AiAgentRunRequestSchema} | {@link AiAgentRunResponseSchema} |
+ * | GET  | `/api/v1/ai/agents/:agentName/runs` | {@link AiAgentRunsQuerySchema} (query) | {@link AiAgentRunsResponseSchema} |
+ *
+ * Like the other `/api/v1/ai/**` shapes, these describe the wire and not a
+ * protocol this repository serves. The producer is cloud's AI service
+ * (cloud#5687 for the run, cloud#5688 for the write-back and the run store).
+ * Every success body is the platform envelope `{ success: true, data }`, and
+ * each response schema here is the `data` payload. A failure body is
+ * `{ success: false, error }` with `error` an {@link AiAgentRunErrorSchema}.
+ *
+ * The framework door answers ahead of any handler, with no `details`
+ * (`packages/runtime` `domains/ai.ts`): 401 UNAUTHENTICATED for a caller with
+ * no session, 501 NOT_IMPLEMENTED when the deployment serves no AI (the open
+ * edition's default; the test panel says so in words, ADR-0078), and 503
+ * SERVICE_UNAVAILABLE before the AI routes are published. A deployment whose
+ * AI service predates these routes answers 404 ROUTE_NOT_FOUND (the
+ * dispatcher's code), which the panel reads the same way as 501.
+ *
+ * **Who may call.** Both routes are for the people who may author the agent
+ * (ADR-0164 D3: the `manage_metadata` capability). Anyone else is refused 403
+ * PERMISSION_DENIED. A run acts as the person who called it (ADR-0164 D5): their
+ * grants decide every read and the write, and the agent holds none of its own.
+ *
+ * **One answer for every run that started.** A run that reached the model is
+ * answered 200 with its record, {@link AiAgentRunSchema}, whether it succeeded
+ * or failed; a refused write is a failed run (ADR-0164 D6). A request refused
+ * before the model was called is answered with an error, and with a named
+ * reason where {@link AiAgentRunRefusalReasonSchema} names one; it costs nothing.
+ */
+
+// ── Which definition a run executes ───────────────────────────────────────
+
+/**
+ * Which definition of the agent a run executes (ADR-0164 point 2, ruling
+ * 7636681861: a draft can be tried, preview only). That a draft run reads the
+ * saved draft and never a definition sent in the request (F1), and that the
+ * record marks which one ran (F4), follow the decision thread's reading
+ * 7643814747 on card #40905.
+ *
+ * - `published`: the definition last published. The only one a run that writes
+ *   executes, so every write points at a definition History holds.
+ * - `draft`: the draft the metadata door holds for this agent, as last saved.
+ *   The route reads it from the server; a request never carries a definition of
+ *   its own, so what was run is what the draft store holds, and unsaved edits in
+ *   a form are not part of it. A draft run is always preview only.
+ */
+export const AiAgentRunVersionSchema = lazySchema(() => z.enum(['published', 'draft']));
+
+// ── POST /api/v1/ai/agents/:agentName/run ─────────────────────────────────
+
+/**
+ * The message a draft run with `dryRun: false` is refused with (400
+ * VALIDATION_ERROR, no `details.reason`). Exported so the producer and the
+ * panel name the rule in the same words: the union's top-level issue does not
+ * carry it, so a producer sends this const rather than the parse issue's text.
+ */
+export const AGENT_DRAFT_RUN_WRITES_MESSAGE =
+  'A draft run is preview only: set dryRun to true, or publish the draft and run the published version to write';
+
+/**
+ * `POST /api/v1/ai/agents/:agentName/run`. Runs the agent once, synchronously,
+ * on one record of the object its `writeBack` names; the call returns when the
+ * run has ended.
+ *
+ * `dryRun` is required, not defaulted: whether a run writes to a real record is
+ * never left to a default (ADR-0164, Consequences: the switch's state has to be
+ * hard to miss). The body is one of two shapes, so the rule that a draft run
+ * never writes is in the published JSON Schema too, not only in the parse:
+ * a run of the published definition takes either value of `dryRun`; a run of
+ * the draft takes `dryRun: true` and nothing else.
+ */
+export const AiAgentRunRequestSchema = lazySchema(() => z.union([
+  z.object({
+    recordId: z.string().min(1).describe(
+      'Id of the record to run on: a record of the object the agent\'s writeBack names, read as the caller',
+    ),
+    dryRun: z.boolean().describe(
+      'true: preview only. The model is called and the reply returned; nothing is written. false: the reply is '
+      + 'written into the writeBack field of the record',
+    ),
+    version: z.literal('published').optional().describe('Run the published definition (absent reads as published)'),
+  }),
+  z.object({
+    recordId: z.string().min(1).describe(
+      'Id of the record to run on: a record of the object the agent\'s writeBack names, read as the caller',
+    ),
+    dryRun: z.literal(true, { error: AGENT_DRAFT_RUN_WRITES_MESSAGE }).describe(
+      'Always true: a draft run is preview only',
+    ),
+    version: z.literal('draft').describe('Run the saved draft, preview only'),
+  }),
+]));
+
+// ── The run record ────────────────────────────────────────────────────────
+
+/** How a run ended. */
+export const AiAgentRunStatusSchema = lazySchema(() => z.enum(['running', 'succeeded', 'failed']).describe(
+  'running: not ended yet (a list read while it runs); succeeded: the model answered and, unless preview only, '
+  + 'the reply was written; failed: the model call or the write failed, see error',
+));
+
+/**
+ * What a run did to the record (ADR-0164 D6: a run writes one field of one
+ * record, or nothing).
+ *
+ * - `written`: the reply was written into the `writeBack` field.
+ * - `preview`: preview only (`dryRun: true`); nothing was meant to be written.
+ * - `refused`: the write was refused (field permission, validation, a hook);
+ *   the record is unchanged and the run is `failed`.
+ * - `none`: the run ended before a write was tried (the model call failed).
+ */
+export const AiAgentRunWriteOutcomeSchema = lazySchema(() => z.enum(['written', 'preview', 'refused', 'none']));
+
+/**
+ * One run of an agent, as the run route answers it and as the runs list holds
+ * it (ADR-0164 D6: every run is recorded, a preview included).
+ *
+ * It names who ran which agent on which record, when, how it ended and whether
+ * it wrote. It carries **no reply and no record content** (ADR-0164 point 7: a
+ * run record is not a second read path); the reply is read in the field it was
+ * written to, under that field's permissions, and only the run route's own
+ * answer hands it to the person who ran it.
+ */
+export const AiAgentRunSchema = lazySchema(() => z.object({
+  id: z.string().describe('Run id: the performedBy.runId its write carries'),
+  agentName: z.string().describe('The agent that ran'),
+  version: AiAgentRunVersionSchema.describe('Which definition ran: the published one, or the saved draft'),
+  definitionVersion: z.string().optional().describe(
+    'Which published definition ran, as the history of the agent numbers it; absent for a draft run',
+  ),
+  object: z.string().describe('Object of the record the run was given (for an agent that declares a writeBack, its object at run time)'),
+  recordId: z.string().describe('The record the run was given'),
+  field: z.string().optional().describe(
+    'The writeBack field at run time: where a write goes, or went. Always set for an agent that declares a '
+    + 'writeBack; optional because what a run does for an agent that declares none is not settled yet',
+  ),
+  startedBy: z.object({
+    id: z.string().describe('User id of the person who ran it: the subject of every read and of the write'),
+    name: z.string().optional().describe('Display name, when the store resolved one'),
+  }).describe('Who ran it'),
+  startedAt: z.string().describe('Start time (ISO 8601)'),
+  endedAt: z.string().optional().describe('End time (ISO 8601); absent while running'),
+  durationMs: z.number().int().nonnegative().optional().describe('Wall time of the run in milliseconds'),
+  status: AiAgentRunStatusSchema,
+  dryRun: z.boolean().describe('Whether the run was preview only'),
+  writeBack: AiAgentRunWriteOutcomeSchema.describe('What the run did to the record'),
+  error: z.object({
+    code: z.string().describe('Error code of the failure, as the failing step answered it'),
+    message: z.string().max(500).describe(
+      'Why the run failed, in words the panel shows. A sentence that holds no field value and no reply text '
+      + '(ADR-0164 point 7): a failing step\'s own message can quote record content, so it is never copied here '
+      + 'verbatim. At most 500 characters',
+    ),
+  }).optional().describe('Present when status is failed'),
+}));
+
+/**
+ * `POST /api/v1/ai/agents/:agentName/run` — the `data` payload of a run that
+ * started. `reply` is the model's answer, returned to the person who ran it
+ * and to nobody else (the runs list never carries it).
+ */
+export const AiAgentRunResponseSchema = lazySchema(() => z.object({
+  run: AiAgentRunSchema.describe('The run, as recorded'),
+  reply: z.string().optional().describe('The model\'s reply; absent when the model call failed'),
+}));
+
+// ── GET /api/v1/ai/agents/:agentName/runs ─────────────────────────────────
+
+/**
+ * `GET /api/v1/ai/agents/:agentName/runs` query. Newest first. The parameter
+ * set is closed: the schema is strict, so a name outside it fails the parse
+ * and the producer answers 400 VALIDATION_ERROR rather than dropping it.
+ */
+export const AiAgentRunsQuerySchema = lazySchema(() => z.strictObject({
+  limit: z.coerce.number().int().min(1).max(100).optional().describe('Page size, 1 to 100 (the producer\'s default when absent)'),
+  cursor: z.string().optional().describe('The nextCursor of the previous page'),
+}));
+
+/** `GET /api/v1/ai/agents/:agentName/runs` — the `data` payload. */
+export const AiAgentRunsResponseSchema = lazySchema(() => z.object({
+  runs: z.array(AiAgentRunSchema).describe('Runs of this agent, newest first'),
+  nextCursor: z.string().optional().describe('Cursor of the next page; absent on the last page'),
+}));
+
+// ── Refusals ──────────────────────────────────────────────────────────────
+
+/**
+ * The `error.code` vocabulary of the run routes: the handler's codes and the
+ * framework door's (UNAUTHENTICATED, NOT_IMPLEMENTED, SERVICE_UNAVAILABLE, and
+ * the dispatcher's ROUTE_NOT_FOUND for a service that predates the routes). No
+ * code is registered for these routes; a refusal is told apart by
+ * `details.reason`. A limiter or gateway in front of the service can still
+ * answer a code outside this set (RATE_LIMIT_EXCEEDED, TIMEOUT); a client
+ * shows any code it does not know as a generic failure rather than refusing
+ * the body.
+ */
+export const AiAgentRunErrorCodeSchema = lazySchema(() => z.union([StandardErrorCode.extract([
+  'UNAUTHENTICATED',
+  'PERMISSION_DENIED',
+  'VALIDATION_ERROR',
+  'RESOURCE_NOT_FOUND',
+  'RECORD_NOT_FOUND',
+  'RESOURCE_CONFLICT',
+  'QUOTA_EXCEEDED',
+  'INTERNAL_ERROR',
+  'NOT_IMPLEMENTED',
+  'SERVICE_UNAVAILABLE',
+]), DispatcherErrorCode.extract(['ROUTE_NOT_FOUND'])]));
+
+/**
+ * `error.details.reason` on a run refused before the model was called. The
+ * draft reasons answer the questions ADR-0164 point 2 leaves to this contract
+ * (the decision thread's reading 7643814747 on card #40905: `draft_not_found`
+ * follows from F1, the other two are F2 and F3);
+ * `agent_disabled` is point 4's switch and `record_not_of_write_back_object` is
+ * D6's target.
+ *
+ * - `agent_disabled` (409 RESOURCE_CONFLICT): the agent is switched off
+ *   (ADR-0164 point 4, card #41034). Refused from every entry.
+ * - `draft_not_found` (404 RESOURCE_NOT_FOUND): `version: 'draft'` and the agent
+ *   has no saved draft.
+ * - `draft_skill_unresolved` (422 VALIDATION_ERROR): the draft names a skill the
+ *   runtime cannot resolve; `details.skills` lists them. The model is not called
+ *   with a partial skill set (ADR-0078).
+ * - `draft_outside_bounds` (422 VALIDATION_ERROR): the draft declares what
+ *   publish refuses on a customer agent (ADR-0164 D1: a reserved name,
+ *   `surface: 'build'`, `access` or `permissions`, a skill that is not an
+ *   `ask`-surface skill); `details.violations` says which, in the publish
+ *   door's words. A draft run is held to every bound a published agent is
+ *   (F3 of reading 7643814747: by the purpose of ruling 7637148428, not its
+ *   letter, since a draft run is none of the three doors it names).
+ * - `record_not_of_write_back_object` (422 VALIDATION_ERROR): the record is not
+ *   a record of the `writeBack` object.
+ *
+ * A record the caller cannot read answers 404 RECORD_NOT_FOUND, with no reason,
+ * the same as a record that does not exist. A `published` run of an agent never
+ * published answers 404 RESOURCE_NOT_FOUND with no reason, as an unknown agent
+ * does. When more than one refusal holds, the first in this list's order is
+ * answered.
+ *
+ * Not named yet: what a run does for an agent that declares no `writeBack`.
+ * ADR-0164 leaves it outside its record, and it is with the maintainer (F6 of
+ * card #40905, pending); a reason for it is added when it is ruled.
+ */
+export const AiAgentRunRefusalReasonSchema = lazySchema(() => z.enum([
+  'agent_disabled',
+  'draft_not_found',
+  'draft_skill_unresolved',
+  'draft_outside_bounds',
+  'record_not_of_write_back_object',
+]));
+
+/** The `error` of a run route failure. */
+export const AiAgentRunErrorSchema = lazySchema(() => ApiErrorSchema.extend({
+  code: AiAgentRunErrorCodeSchema.describe('Error code'),
+  details: z.object({
+    reason: AiAgentRunRefusalReasonSchema.describe('The named refusal'),
+    skills: z.array(z.string()).optional().describe('On draft_skill_unresolved: the skill names that did not resolve'),
+    violations: z.array(z.string()).optional().describe('On draft_outside_bounds: each bound the draft breaks, in the publish door\'s words'),
+  }).optional().describe('Present on a refusal with a named reason'),
+}));
+
+// ── Types ─────────────────────────────────────────────────────────────────
+
+export type AiAgentRunVersion = z.input<typeof AiAgentRunVersionSchema>;
+export type AiAgentRunRequest = z.input<typeof AiAgentRunRequestSchema>;
+export type AiAgentRunStatus = z.input<typeof AiAgentRunStatusSchema>;
+export type AiAgentRunWriteOutcome = z.input<typeof AiAgentRunWriteOutcomeSchema>;
+export type AiAgentRun = z.input<typeof AiAgentRunSchema>;
+export type AiAgentRunResponse = z.input<typeof AiAgentRunResponseSchema>;
+export type AiAgentRunsQuery = z.input<typeof AiAgentRunsQuerySchema>;
+export type AiAgentRunsQueryParsed = z.infer<typeof AiAgentRunsQuerySchema>;
+export type AiAgentRunsResponse = z.input<typeof AiAgentRunsResponseSchema>;
+export type AiAgentRunErrorCode = z.input<typeof AiAgentRunErrorCodeSchema>;
+export type AiAgentRunRefusalReason = z.input<typeof AiAgentRunRefusalReasonSchema>;
+export type AiAgentRunError = z.input<typeof AiAgentRunErrorSchema>;

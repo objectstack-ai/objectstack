@@ -1,0 +1,297 @@
+# Ai Agent Run schema — API Protocol reference
+
+<!-- ⚠️  AUTO-GENERATED — DO NOT EDIT. Run packages/spec/scripts/build-docs.ts to regenerate. -->
+
+The run routes of a customer-built agent (ADR-0164 D4 and D6, card #40905):
+an administrator runs the agent on one record from the test panel on the
+agent's page in Studio, and reads the agent's past runs beside it.
+
+| Method | Path | Request | `data` on success |
+|:--|:--|:--|:--|
+| POST | `/api/v1/ai/agents/:agentName/run`  | [`AiAgentRunResponseSchema](AiAgentRunRequestSchema`) |
+| GET  | `/api/v1/ai/agents/:agentName/runs` | [`AiAgentRunsResponseSchema](AiAgentRunsQuerySchema` (query)) |
+
+Like the other `/api/v1/ai/**` shapes, these describe the wire and not a
+protocol this repository serves. The producer is cloud's AI service
+(cloud#5687 for the run, cloud#5688 for the write-back and the run store).
+Every success body is the platform envelope `{ success: true, data }`, and
+each response schema here is the `data` payload. A failure body is
+`{ success: false, error }` with `error` an `AiAgentRunErrorSchema`.
+
+The framework door answers ahead of any handler, with no `details`
+(`packages/runtime` `domains/ai.ts`): 401 UNAUTHENTICATED for a caller with
+no session, 501 NOT_IMPLEMENTED when the deployment serves no AI (the open
+edition's default; the test panel says so in words, ADR-0078), and 503
+SERVICE_UNAVAILABLE before the AI routes are published. A deployment whose
+AI service predates these routes answers 404 ROUTE_NOT_FOUND (the
+dispatcher's code), which the panel reads the same way as 501.
+
+**Who may call.** Both routes are for the people who may author the agent
+(ADR-0164 D3: the `manage_metadata` capability). Anyone else is refused 403
+PERMISSION_DENIED. A run acts as the person who called it (ADR-0164 D5): their
+grants decide every read and the write, and the agent holds none of its own.
+
+**One answer for every run that started.** A run that reached the model is
+answered 200 with its record, `AiAgentRunSchema`, whether it succeeded
+or failed; a refused write is a failed run (ADR-0164 D6). A request refused
+before the model was called is answered with an error, and with a named
+reason where `AiAgentRunRefusalReasonSchema` names one; it costs nothing.
+
+> **Source:** `packages/spec/src/api/ai-agent-run.zod.ts`
+
+## TypeScript Usage
+
+```typescript
+import { AiAgentRunSchema, AiAgentRunErrorSchema, AiAgentRunErrorCodeSchema, AiAgentRunRefusalReasonSchema, AiAgentRunRequestSchema, AiAgentRunResponseSchema, AiAgentRunStatusSchema, AiAgentRunVersionSchema, AiAgentRunWriteOutcomeSchema, AiAgentRunsQuerySchema, AiAgentRunsResponseSchema } from '@objectstack/spec/api';
+import type { AiAgentRun, AiAgentRunError, AiAgentRunErrorCode, AiAgentRunRefusalReason, AiAgentRunRequest, AiAgentRunResponse, AiAgentRunStatus, AiAgentRunVersion, AiAgentRunWriteOutcome, AiAgentRunsQuery, AiAgentRunsResponse } from '@objectstack/spec/api';
+
+// Validate data
+const result = AiAgentRunSchema.parse(data);
+```
+
+---
+
+## AiAgentRun
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **id** | `string` | ✅ | Run id: the performedBy.runId its write carries |
+| **agentName** | `string` | ✅ | The agent that ran |
+| **version** | `Enum<'published' \| 'draft'>` | ✅ | Which definition ran: the published one, or the saved draft |
+| **definitionVersion** | `string` | optional | Which published definition ran, as the history of the agent numbers it; absent for a draft run |
+| **object** | `string` | ✅ | Object of the record the run was given (for an agent that declares a writeBack, its object at run time) |
+| **recordId** | `string` | ✅ | The record the run was given |
+| **field** | `string` | optional | The writeBack field at run time: where a write goes, or went. Always set for an agent that declares a writeBack; optional because what a run does for an agent that declares none is not settled yet |
+| **startedBy** | `{ id: string; name?: string }` | ✅ | Who ran it |
+| **startedAt** | `string` | ✅ | Start time (ISO 8601) |
+| **endedAt** | `string` | optional | End time (ISO 8601); absent while running |
+| **durationMs** | `integer` | optional | Wall time of the run in milliseconds |
+| **status** | `Enum<'running' \| 'succeeded' \| 'failed'>` | ✅ | running: not ended yet (a list read while it runs); succeeded: the model answered and, unless preview only, the reply was written; failed: the model call or the write failed, see error |
+| **dryRun** | `boolean` | ✅ | Whether the run was preview only |
+| **writeBack** | `Enum<'written' \| 'preview' \| 'refused' \| 'none'>` | ✅ | What the run did to the record |
+| **error** | `{ code: string; message: string }` | optional | Present when status is failed |
+
+### Nested Shape: `AiAgentRun.startedBy`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **id** | `string` | ✅ | User id of the person who ran it: the subject of every read and of the write |
+| **name** | `string` | optional | Display name, when the store resolved one |
+
+### Nested Shape: `AiAgentRun.error`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **code** | `string` | ✅ | Error code of the failure, as the failing step answered it |
+| **message** | `string` | ✅ | Why the run failed, in words the panel shows. A sentence that holds no field value and no reply text (ADR-0164 point 7): a failing step's own message can quote record content, so it is never copied here verbatim. At most 500 characters |
+
+
+---
+
+## AiAgentRunError
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **code** | `Enum<'UNAUTHENTICATED' \| 'PERMISSION_DENIED' \| 'VALIDATION_ERROR' \| 'RESOURCE_NOT_FOUND' \| 'RECORD_NOT_FOUND' \| 'RESOURCE_CONFLICT' \| 'QUOTA_EXCEEDED' \| 'INTERNAL_ERROR' \| 'NOT_IMPLEMENTED' \| 'SERVICE_UNAVAILABLE'> \| Enum<'ROUTE_NOT_FOUND'>` | ✅ | Error code |
+| **declaredCode** | `string` | optional | The producer-declared code, verbatim, when it is not a member of the closed `code` vocabulary — the open, author-authored channel (app-specific spellings; ADR-0112) |
+| **message** | `string` | ✅ | Readable error message |
+| **userMessage** | `string` | optional | Producer-marked user-facing refusal text, verbatim, in the request's locale: platform-composed text falls back to the workspace default locale, then `en`; an app-authored refusal falls back to its declared wording. Present exactly when the producer opted in at throw time; consumers render it to end users as received and keep their generic substitution for anything unmarked. Status-agnostic; never replaces `message`. |
+| **refusal** | `true` | optional | Producer-declared: the 5xx this envelope carries is a deliberate refusal whose `message` is authored for the caller, so a boundary that reads the declaration keeps it verbatim (until the withhold arms read it, a declared refusal is still withheld). Absent (the default) on a declared fault, whose `message` is withheld from the body and logged for the operator; redundant on a 4xx. Presence is the declaration — `true` is the only value. |
+| **category** | `string` | optional | Error category (e.g. validation, authorization) |
+| **httpStatus** | `integer` | optional | HTTP status of the response carrying this error |
+| **details** | `{ reason: Enum<'agent_disabled' \| 'draft_not_found' \| 'draft_skill_unresolved' \| …>; skills?: string[]; violations?: string[] }` | optional | Present on a refusal with a named reason |
+| **requestId** | `string` | optional | Request ID for tracking |
+
+### Nested Shape: `AiAgentRunError.details`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **reason** | `Enum<'agent_disabled' \| 'draft_not_found' \| 'draft_skill_unresolved' \| …>` | ✅ | The named refusal |
+| **skills** | `string[]` | optional | On draft_skill_unresolved: the skill names that did not resolve |
+| **violations** | `string[]` | optional | On draft_outside_bounds: each bound the draft breaks, in the publish door's words |
+
+
+---
+
+## AiAgentRunErrorCode
+
+### Union Options
+
+This schema accepts one of the following structures:
+
+#### Option 1
+
+Allowed Values: `UNAUTHENTICATED`, `PERMISSION_DENIED`, `VALIDATION_ERROR`, `RESOURCE_NOT_FOUND`, `RECORD_NOT_FOUND`, `RESOURCE_CONFLICT`, `QUOTA_EXCEEDED`, `INTERNAL_ERROR`, `NOT_IMPLEMENTED`, `SERVICE_UNAVAILABLE`
+
+---
+
+#### Option 2
+
+Allowed Values: `ROUTE_NOT_FOUND`
+
+---
+
+
+---
+
+## AiAgentRunRefusalReason
+
+### Allowed Values
+
+* `agent_disabled`
+* `draft_not_found`
+* `draft_skill_unresolved`
+* `draft_outside_bounds`
+* `record_not_of_write_back_object`
+
+
+---
+
+## AiAgentRunRequest
+
+### Union Options
+
+This schema accepts one of the following structures:
+
+#### Option 1
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **recordId** | `string` | ✅ | Id of the record to run on: a record of the object the agent's writeBack names, read as the caller |
+| **dryRun** | `boolean` | ✅ | true: preview only. The model is called and the reply returned; nothing is written. false: the reply is written into the writeBack field of the record |
+| **version** | `'published'` | optional | Run the published definition (absent reads as published) |
+
+---
+
+#### Option 2
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **recordId** | `string` | ✅ | Id of the record to run on: a record of the object the agent's writeBack names, read as the caller |
+| **dryRun** | `true` | ✅ | Always true: a draft run is preview only |
+| **version** | `'draft'` | ✅ | Run the saved draft, preview only |
+
+---
+
+
+---
+
+## AiAgentRunResponse
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **run** | `{ id: string; agentName: string; version: Enum<'published' \| 'draft'>; definitionVersion?: string; … }` | ✅ | The run, as recorded |
+| **reply** | `string` | optional | The model's reply; absent when the model call failed |
+
+### Nested Shape: `AiAgentRunResponse.run`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **id** | `string` | ✅ | Run id: the performedBy.runId its write carries |
+| **agentName** | `string` | ✅ | The agent that ran |
+| **version** | `Enum<'published' \| 'draft'>` | ✅ | Which definition ran: the published one, or the saved draft |
+| **definitionVersion** | `string` | optional | Which published definition ran, as the history of the agent numbers it; absent for a draft run |
+| **object** | `string` | ✅ | Object of the record the run was given (for an agent that declares a writeBack, its object at run time) |
+| **recordId** | `string` | ✅ | The record the run was given |
+| **field** | `string` | optional | The writeBack field at run time: where a write goes, or went. Always set for an agent that declares a writeBack; optional because what a run does for an agent that declares none is not settled yet |
+| **startedBy** | `{ id: string; name?: string }` | ✅ | Who ran it |
+| **startedAt** | `string` | ✅ | Start time (ISO 8601) |
+| **endedAt** | `string` | optional | End time (ISO 8601); absent while running |
+| **durationMs** | `integer` | optional | Wall time of the run in milliseconds |
+| **status** | `Enum<'running' \| 'succeeded' \| 'failed'>` | ✅ | running: not ended yet (a list read while it runs); succeeded: the model answered and, unless preview only, the reply was written; failed: the model call or the write failed, see error |
+| **dryRun** | `boolean` | ✅ | Whether the run was preview only |
+| **writeBack** | `Enum<'written' \| 'preview' \| 'refused' \| 'none'>` | ✅ | What the run did to the record |
+| **error** | `{ code: string; message: string }` | optional | Present when status is failed |
+
+
+---
+
+## AiAgentRunStatus
+
+running: not ended yet (a list read while it runs); succeeded: the model answered and, unless preview only, the reply was written; failed: the model call or the write failed, see error
+
+### Allowed Values
+
+* `running`
+* `succeeded`
+* `failed`
+
+
+---
+
+## AiAgentRunVersion
+
+### Allowed Values
+
+* `published`
+* `draft`
+
+
+---
+
+## AiAgentRunWriteOutcome
+
+### Allowed Values
+
+* `written`
+* `preview`
+* `refused`
+* `none`
+
+
+---
+
+## AiAgentRunsQuery
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **limit** | `integer` | optional | Page size, 1 to 100 (the producer's default when absent) |
+| **cursor** | `string` | optional | The nextCursor of the previous page |
+
+
+---
+
+## AiAgentRunsResponse
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **runs** | `{ id: string; agentName: string; version: Enum<'published' \| 'draft'>; definitionVersion?: string; … }[]` | ✅ | Runs of this agent, newest first |
+| **nextCursor** | `string` | optional | Cursor of the next page; absent on the last page |
+
+### Nested Shape: `AiAgentRunsResponse.runs[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **id** | `string` | ✅ | Run id: the performedBy.runId its write carries |
+| **agentName** | `string` | ✅ | The agent that ran |
+| **version** | `Enum<'published' \| 'draft'>` | ✅ | Which definition ran: the published one, or the saved draft |
+| **definitionVersion** | `string` | optional | Which published definition ran, as the history of the agent numbers it; absent for a draft run |
+| **object** | `string` | ✅ | Object of the record the run was given (for an agent that declares a writeBack, its object at run time) |
+| **recordId** | `string` | ✅ | The record the run was given |
+| **field** | `string` | optional | The writeBack field at run time: where a write goes, or went. Always set for an agent that declares a writeBack; optional because what a run does for an agent that declares none is not settled yet |
+| **startedBy** | `{ id: string; name?: string }` | ✅ | Who ran it |
+| **startedAt** | `string` | ✅ | Start time (ISO 8601) |
+| **endedAt** | `string` | optional | End time (ISO 8601); absent while running |
+| **durationMs** | `integer` | optional | Wall time of the run in milliseconds |
+| **status** | `Enum<'running' \| 'succeeded' \| 'failed'>` | ✅ | running: not ended yet (a list read while it runs); succeeded: the model answered and, unless preview only, the reply was written; failed: the model call or the write failed, see error |
+| **dryRun** | `boolean` | ✅ | Whether the run was preview only |
+| **writeBack** | `Enum<'written' \| 'preview' \| 'refused' \| 'none'>` | ✅ | What the run did to the record |
+| **error** | `{ code: string; message: string }` | optional | Present when status is failed |
+
+
+---
+

@@ -31,7 +31,20 @@
  *      tokens whenever someone clicks the tab is bad UX.
  * Instead the toolbar carries a "Try in chat" link to the console's agent
  * chat, where the saved version of this agent can be exercised properly —
- * see `AgentChatLink` below for where it points (objectui#10640).
+ * see `AgentChatLink` below for where it points (objectui#10640). The link is
+ * drawn for a PLATFORM agent only (`ask` / `build` and their aliases): a
+ * customer agent is not offered in chat (ADR-0164), so a link to it would
+ * open a chat that cannot pick it.
+ *
+ * A customer agent gets the run surface instead (card #40905, ADR-0164 D4/D6):
+ * an administrator holding `manage_metadata` (ADR-0164 D3, the same capability
+ * the run routes admit) sees "Test run" and "Runs" tabs beside the summary,
+ * where a run is deliberate — a record is picked, the write switch is shown,
+ * and the cost is stated before the button is pressed. The two concerns above
+ * hold there too: a draft runs only as SAVED (never the form's unsaved edits)
+ * and only as a preview, and nothing calls the model until the button is
+ * pressed. The tabs' runs read (`useAgentRuns`) starts when one of them first
+ * opens, never on the summary.
  */
 
 import * as React from 'react';
@@ -49,11 +62,15 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Link, useInRouterContext } from 'react-router-dom';
-import { cn, EmptyDescription } from '@object-ui/components';
-import { agentRouteName } from '@object-ui/plugin-chatbot/core';
+import { cn, EmptyDescription, Tabs, TabsContent, TabsList, TabsTrigger } from '@object-ui/components';
+import { AGENT_ALIAS_GROUPS, agentRouteName } from '@object-ui/plugin-chatbot/core';
 import type { MetadataPreviewProps } from '../preview-registry.js';
 import { t as tr, tFormat } from '../i18n.js';
+import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
 import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShell.js';
+import { AgentTestPanel, type AgentWriteBack } from './AgentTestPanel.js';
+import { AgentRunsPanel } from './AgentRunsPanel.js';
+import { useAgentRuns } from './agent-run-api.js';
 
 interface ModelConfig {
   model?: string;
@@ -102,7 +119,26 @@ function AgentChatLink({ agentName, locale }: { agentName: string; locale?: stri
   ) : null;
 }
 
+/** A platform agent (`ask` / `build`, or a retired alias of one): the agents chat offers. */
+export function isPlatformAgent(agentName: string): boolean {
+  return AGENT_ALIAS_GROUPS.some((group) => group.includes(agentName));
+}
+
+/** The draft's `writeBack` target, when it names both halves. */
+function readWriteBack(value: unknown): AgentWriteBack | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const { object, field } = value as { object?: unknown; field?: unknown };
+  return typeof object === 'string' && object && typeof field === 'string' && field ? { object, field } : undefined;
+}
+
+type AgentTab = 'overview' | 'test' | 'runs';
+
 export function AgentPreview({ name, draft, locale }: MetadataPreviewProps) {
+  const canAuthor = useCanAuthorMetadata();
+  const [tab, setTab] = React.useState<AgentTab>('overview');
+  // The runs read starts when a run tab first opens and stays live after.
+  const [runsWanted, setRunsWanted] = React.useState(false);
+  const [runsReload, setRunsReload] = React.useState(0);
   const d = draft as Record<string, unknown>;
   const agentName = String(d.name ?? name ?? '');
   const label = String(d.label ?? agentName);
@@ -116,6 +152,12 @@ export function AgentPreview({ name, draft, locale }: MetadataPreviewProps) {
   const memory = d.memory as Record<string, unknown> | undefined;
   const guardrails = d.guardrails as Record<string, unknown> | undefined;
   const permissions = Array.isArray(d.permissions) ? (d.permissions as string[]) : [];
+  const writeBack = readWriteBack(d.writeBack);
+  const platform = isPlatformAgent(agentName);
+  // The run surface needs a saved agent (`name` is empty in create mode), a
+  // customer agent, and an administrator the run routes admit.
+  const runTabs = !!name && !!agentName && !platform && canAuthor;
+  const { state: runsState, loadMore } = useAgentRuns(agentName, runTabs && runsWanted, runsReload);
 
   if (!agentName && !instructions && skills.length === 0) {
     return (
@@ -128,9 +170,66 @@ export function AgentPreview({ name, draft, locale }: MetadataPreviewProps) {
   return (
     <PreviewShell
       hint="agent"
-      toolbar={agentName && <AgentChatLink agentName={agentName} locale={locale} />}
+      toolbar={agentName && platform ? <AgentChatLink agentName={agentName} locale={locale} /> : undefined}
     >
       <PreviewErrorBoundary>
+        {runTabs ? (
+          <Tabs
+            value={tab}
+            onValueChange={(v) => {
+              setTab(v as AgentTab);
+              if (v !== 'overview') setRunsWanted(true);
+            }}
+            className="flex flex-col"
+          >
+            <TabsList aria-label={tr('engine.agentRun.tabsLabel', locale)} className="mx-3 mt-3 self-start">
+              <TabsTrigger value="overview">{tr('engine.agentRun.tab.overview', locale)}</TabsTrigger>
+              <TabsTrigger value="test">{tr('engine.agentRun.tab.test', locale)}</TabsTrigger>
+              <TabsTrigger value="runs">{tr('engine.agentRun.tab.runs', locale)}</TabsTrigger>
+            </TabsList>
+            <TabsContent value="overview" className="mt-0">{overview()}</TabsContent>
+            <TabsContent value="test" className="mt-0 p-3">
+              <div className="flex flex-wrap items-start gap-4">
+                <div className="min-w-0 flex-[999_1_480px]">
+                  <AgentTestPanel
+                    agentName={agentName}
+                    writeBack={writeBack}
+                    runsState={runsState}
+                    onRunEnded={() => setRunsReload((k) => k + 1)}
+                    locale={locale}
+                  />
+                </div>
+                {writeBack && runsState.status !== 'not_configured' && (
+                  <div className="min-w-0 flex-[1_1_320px]">
+                    <AgentRunsPanel
+                      state={runsState}
+                      variant="recent"
+                      onShowAll={() => setTab('runs')}
+                      locale={locale}
+                    />
+                  </div>
+                )}
+              </div>
+            </TabsContent>
+            <TabsContent value="runs" className="mt-0 p-3">
+              <AgentRunsPanel
+                state={runsState}
+                variant="full"
+                onRefresh={() => setRunsReload((k) => k + 1)}
+                onLoadMore={loadMore}
+                locale={locale}
+              />
+            </TabsContent>
+          </Tabs>
+        ) : (
+          overview()
+        )}
+      </PreviewErrorBoundary>
+    </PreviewShell>
+  );
+
+  function overview() {
+    return (
         <div className="grid lg:grid-cols-[1fr_240px] gap-0">
           <div className="p-3 space-y-3 min-w-0">
             {/* Persona header */}
@@ -160,6 +259,9 @@ export function AgentPreview({ name, draft, locale }: MetadataPreviewProps) {
                   )}
                   {model.maxTokens != null && (
                     <Pill label={tFormat('engine.agentPreview.maxTokens', locale, { count: String(model.maxTokens) })} />
+                  )}
+                  {writeBack && (
+                    <Pill label={tFormat('engine.agentRun.writeBackPill', locale, { object: writeBack.object, field: writeBack.field })} />
                   )}
                 </div>
               </div>
@@ -237,9 +339,8 @@ export function AgentPreview({ name, draft, locale }: MetadataPreviewProps) {
             )}
           </div>
         </div>
-      </PreviewErrorBoundary>
-    </PreviewShell>
-  );
+    );
+  }
 }
 
 function Section({
