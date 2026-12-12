@@ -148,7 +148,9 @@ export function followLentEnvelope(registry: unknown, type: string, name: string
 
 /**
  * Forget every record of the stored row `type`/`name` (one `member`, or all
- * when none is named): its env-wide row was removed, and what remains is laid
+ * when none is named; the removal heal names the member its walk reads, the
+ * canonical one for a removal that named none, so another member's record
+ * stays, record 7640265747 S8): its env-wide row was removed, and what remains is laid
  * in again from the store by the removal's own heal. A record kept for a row
  * left to another package's artifact holds no entry of the row the removal
  * could lift, so without this that package's uninstall laid the deleted row

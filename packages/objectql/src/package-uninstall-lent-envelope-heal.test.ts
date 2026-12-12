@@ -300,6 +300,32 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
     expect(restarted.read('account.all_accounts')).toMatchObject({ label: 'env all', _provenance: 'org' });
   });
 
+  it('an email template with two members: the canonical row deleted (no member named), then A uninstalled, the other member answers what a restart answers (record 7640265747, S8)', async () => {
+    const zh = (label: string) => ({ ...body('email_template', label), locale: 'zh-CN' });
+    // The store keeps the canonical member as `null` (`overlayMemberValue`).
+    const rows: Row[] = [
+      { ...storedRow('email_template', 'env en', null), bundle_member: null },
+      { ...storedRow('email_template', 'env zh', null), id: 'email_template_env_zh', bundle_member: 'zh-CN', metadata: JSON.stringify(zh('env zh')) },
+    ];
+    const installBoth = (q: ObjectQL) => q.registerApp({
+      id: A, name: A, version: '1.0.0', type: 'app', namespace: 'alpha',
+      emailTemplates: [body('email_template', 'alpha own'), zh('alpha own zh')],
+    } as never);
+    const p = boot(rows);
+    installBoth(p.ql);
+    await p.hydrate('email_template');
+    const zhEntry = (r: ObjectQL['registry']) => r.getItem('email_template', 'welcome', undefined, 'zh-CN') as Row | undefined;
+    expect(zhEntry(p.registry), 'A installed').toMatchObject({ label: 'env zh', _packageId: A, _provenance: 'package' });
+    await p.protocol.deleteMetaItem({ type: 'email_template', name: 'welcome' } as never);
+    expect(rows.map((r) => r.bundle_member), 'the canonical row alone is gone').toEqual(['zh-CN']);
+    p.registry.uninstallPackage(A);
+    const fresh = boot(rows);
+    await fresh.hydrate('email_template');
+    const restarted = zhEntry(fresh.registry);
+    expect(restarted).toMatchObject({ label: 'env zh', _provenance: 'org' });
+    expect(zhEntry(p.registry)).toEqual(restarted);
+  });
+
   it('the row\'s own lock family is its own again, not the lock the package lent (N3)', async () => {
     const own = { _lock: 'none', _lockReason: 'the row\'s own', _lockSource: 'package' };
     const rows = [storedRow('dashboard', 'env row', null, own)];

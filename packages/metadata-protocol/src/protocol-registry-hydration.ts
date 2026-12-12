@@ -1944,7 +1944,9 @@ export class ProtocolRegistryHydrationFacet {
         if (organizationId !== null && organizationId !== undefined) return;
         // [#37500] The removed row's uninstall-heal records go with it: what
         // remains is laid in below from the store (record 7638356194, S7).
-        forgetLentEnvelope((host.engine as { registry?: unknown } | undefined)?.registry, canonicalMetaType(type), name, member);
+        // Only the member the removal addresses, the canonical one when none
+        // is named, as the walk below reads it (record 7640265747, S8).
+        forgetLentEnvelope((host.engine as { registry?: unknown } | undefined)?.registry, canonicalMetaType(type), name, bundleMemberDiscriminator(type, member));
         // [#23149, #23198] The view container's expansions, through the one
         // reconcile, with the empty set a removed row implies; it heals each
         // by this same walk. See the header. Ahead of the container's own
