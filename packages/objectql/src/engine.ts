@@ -1121,16 +1121,16 @@ export class ObjectQL implements IObjectQLEngine {
    * which since D3 are refused at dispatch, so having the inventory is what
    * makes that refusal a checklist instead of a support ticket.
    *
-   * [ADR-0150 D4, #31673] With `options.packageId`, the handlers a call naming
-   * that package dispatches (`executeAction`'s package-keyed answer), one per
-   * key, each with the `coordinate` whose slot holds it, so a reader gating
-   * that call judges the handler it runs. Without it, every key the
-   * unqualified slot holds, each with the handler a call that names no package
-   * runs for it (`executeAction`'s unqualified answer: a disabled package's
-   * handler held there while an enabled owner remains is reported as that
-   * owner's), so a reader gating such a call judges the handler it runs too.
+   * [ADR-0150 D4, #31673] With `options.packageId`, the handlers a call naming that package
+   * dispatches (`executeAction`'s package-keyed answer), one per key, each with the `coordinate`
+   * whose slot holds it, so a reader gating that call judges the handler it runs. Without it, every
+   * key the unqualified slot holds, each with the handler a call that names no package runs for it
+   * (`executeAction`'s unqualified answer: a disabled package's handler held there while an enabled
+   * owner remains is reported as that owner's), so a reader gating such a call judges the handler
+   * it runs too. A key where such a call is refused is listed with `refused: true` (see
+   * engine-actions.ts).
    */
-  listRegisteredActions(options?: ExecuteActionOptions): Array<{ objectName: string; actionName: string; package?: string; coordinate?: string }> {
+  listRegisteredActions(options?: ExecuteActionOptions): Array<{ objectName: string; actionName: string; package?: string; coordinate?: string; refused?: true }> {
     // [#29986 codemod] The body moved to `engine-actions.ts` (see `ActionsHost`).
     return ActionsFacet.listRegisteredActions.call(actionsHost.of(this), options);
   }
