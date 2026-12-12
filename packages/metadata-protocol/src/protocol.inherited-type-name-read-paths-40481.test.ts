@@ -21,13 +21,14 @@
  *   `getMetaItems` (`previewDrafts`)                | `items: []`     | 503               | `items: []`
  *   `getMetaItemsPerPackage` (`previewDrafts`)      | `items: []`     | 503               | `items: []`
  *   `getMetaItemsForExecution` (`previewDrafts`)    | `items: []`     | 503               | `items: []`
+ *   `getMetaItemLayered` (`GET /meta/:type/:name/layers`) | same answer | 503               | same answer
  *
- * Not pinned here: `getMetaItemLayered` itself still answers 503 for an
- * inherited name, from a raw index outside this slice (the overlay lock layer,
- * `protocol-stored-row-bindings.ts`); the card carries that site.
+ * The layered door reaches the overlay lock layer
+ * (`protocol-stored-row-bindings.ts`, `overlayLockLayerAt`), whose
+ * other-spelling read folds by own key too.
  *
- * Harness: the real protocol over a read-only fake engine whose `find`
- * runs the real engine's comparand verdict on `where` first, so a
+ * Harness: the real protocol over a read-only fake engine whose `find` and
+ * `findOne` run the real engine's comparand verdict on `where` first, so a
  * filter the real store refuses is refused here too. It has no write verb.
  * The `constructor` and `toString` rows go red with the fix reverted. The
  * `__proto__` rows stay green there: its raw index answers `Object.prototype`,
@@ -55,6 +56,10 @@ function makeProtocol() {
             // The real engine's verdict on a filter comparand, run before any row is read.
             normalizeFilterComparandTypes(opts?.where ?? {}, `find('${objectName}')`);
             return [];
+        },
+        async findOne(objectName: string, opts?: { where?: Record<string, unknown> }) {
+            normalizeFilterComparandTypes(opts?.where ?? {}, `findOne('${objectName}')`);
+            return null;
         },
         async count() { return 0; },
         async getObjectSchema() { return undefined; },
@@ -84,6 +89,18 @@ describe('[#40481] the read paths answer an inherited type name as they answer `
         expect(control).toEqual({ value: undefined });
 
         expect(await answerOf(() => protocol.packagelessLayeredReadRefusal({ type, name: NAME }))).toEqual(control);
+    });
+
+    it.each(INHERITED)('getMetaItemLayered({ type: %s }) answers what it answers for `fieldz`', async (type) => {
+        const protocol = makeProtocol();
+        const control = await answerOf(() => protocol.getMetaItemLayered({ type: CONTROL, name: NAME }));
+        expect(control.code).toBeUndefined();
+        expect((control.value as { type?: unknown }).type).toBe(CONTROL);
+
+        // The answer echoes the request's `type`; every other field is the control's.
+        const answer = await answerOf(() => protocol.getMetaItemLayered({ type, name: NAME }));
+        expect(answer.code).toBeUndefined();
+        expect(answer.value).toEqual({ ...(control.value as object), type });
     });
 
     for (const method of ['getMetaItems', 'getMetaItemsPerPackage', 'getMetaItemsForExecution'] as const) {
