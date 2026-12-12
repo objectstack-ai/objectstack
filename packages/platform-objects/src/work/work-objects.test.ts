@@ -39,7 +39,7 @@ describe('sys_task / sys_note — declarations', () => {
   it('sys_task carries exactly the card fields, plus the declared owner anchor', () => {
     expect(SysTask.name).toBe('sys_task');
     expect(Object.keys(SysTask.fields).sort()).toEqual(
-      ['assignee_id', 'completed_at', 'description', 'due_at', 'owner_id', 'status', 'title'],
+      ['assignee_id', 'completed_at', 'description', 'due_at', 'object_name', 'owner_id', 'record_id', 'status', 'title'],
     );
     expect(SysTask.fields.title).toMatchObject({ type: 'text', required: true });
     expect(SysTask.fields.description).toMatchObject({ type: 'richtext' });
@@ -55,14 +55,27 @@ describe('sys_task / sys_note — declarations', () => {
 
   it('sys_note carries an optional title, a rich-text body and the read-only heading a list shows', () => {
     expect(SysNote.name).toBe('sys_note');
-    expect(Object.keys(SysNote.fields).sort()).toEqual(['body', 'heading', 'owner_id', 'title']);
+    expect(Object.keys(SysNote.fields).sort()).toEqual(['body', 'heading', 'object_name', 'owner_id', 'record_id', 'title']);
     expect(SysNote.fields.title.required).not.toBe(true);
     expect(SysNote.fields.body).toMatchObject({ type: 'richtext' });
     expect(SysNote.fields.heading).toMatchObject({ type: 'text', readonly: true });
     expect(SysNote.nameField).toBe('heading');
   });
 
-  it('carries no link to another record: no lookup but the user anchors, no related list', () => {
+  it('each names at most one primary record: an optional, writable object_name + record_id pointer pair, indexed', () => {
+    for (const obj of [SysTask, SysNote]) {
+      const fields = obj.fields as Record<string, { type: string; required?: boolean; readonly?: boolean; referenceVia?: string; maxLength?: number }>;
+      expect(fields.object_name, obj.name).toMatchObject({ type: 'text', maxLength: 255 });
+      expect(fields.record_id, obj.name).toMatchObject({ type: 'text', maxLength: 255, referenceVia: 'object_name' });
+      for (const half of ['object_name', 'record_id']) {
+        expect(fields[half].required, `${obj.name}.${half}`).not.toBe(true);
+        expect(fields[half].readonly, `${obj.name}.${half}`).not.toBe(true);
+      }
+      expect(obj.indexes).toContainEqual(expect.objectContaining({ fields: ['object_name', 'record_id'] }));
+    }
+  });
+
+  it('carries no other link to a record: no lookup but the user anchors, no related list', () => {
     for (const obj of [SysTask, SysNote]) {
       for (const [name, field] of Object.entries(obj.fields as Record<string, { type: string; reference?: string }>)) {
         if (field.type === 'lookup' || field.type === 'master_detail' || field.type === 'user') {
@@ -219,13 +232,17 @@ describe('installWorkObjectHooks', () => {
     };
   }
 
-  it('registers a before-insert and a before-update hook on each object, under the package id', () => {
+  it('registers the stamp and the primary-record check, before insert and before update, on each object, under the package id', () => {
     const engine = fakeEngine();
     installWorkObjectHooks(engine, 'pkg.work');
     expect(engine.hooks.map((h) => `${h.event}:${h.options?.object}:${h.options?.packageId}`).sort()).toEqual([
       'beforeInsert:sys_note:pkg.work',
+      'beforeInsert:sys_note:pkg.work',
+      'beforeInsert:sys_task:pkg.work',
       'beforeInsert:sys_task:pkg.work',
       'beforeUpdate:sys_note:pkg.work',
+      'beforeUpdate:sys_note:pkg.work',
+      'beforeUpdate:sys_task:pkg.work',
       'beforeUpdate:sys_task:pkg.work',
     ]);
   });
@@ -292,14 +309,19 @@ describe('PlatformObjectsPlugin registers the work objects', () => {
     const engine = { registerHook: (event: string, _h: unknown, options?: any) => registered.push({ event, options }) };
     const { ctx } = makeCtx({ objectql: engine });
     await new PlatformObjectsPlugin().start(ctx);
-    // The four before-write stamps, and the assignee's notice on sys_task:
-    // start always hands the hooks a messaging getter, resolved per write.
+    // The four before-write stamps, the four primary-record checks, and the
+    // assignee's notice on sys_task: start always hands the hooks a messaging
+    // getter, resolved per write.
     expect(registered.filter((r) => r.options?.packageId === WORK_OBJECTS_MANIFEST.id).map((r) => `${r.event}:${r.options?.object}`).sort()).toEqual([
       'afterInsert:sys_task',
       'afterUpdate:sys_task',
       'beforeInsert:sys_note',
+      'beforeInsert:sys_note',
+      'beforeInsert:sys_task',
       'beforeInsert:sys_task',
       'beforeUpdate:sys_note',
+      'beforeUpdate:sys_note',
+      'beforeUpdate:sys_task',
       'beforeUpdate:sys_task',
     ]);
   });
@@ -360,8 +382,12 @@ describe('the task assignee notice (task.assigned)', () => {
       'afterInsert:sys_task:pkg.work',
       'afterUpdate:sys_task:pkg.work',
       'beforeInsert:sys_note:pkg.work',
+      'beforeInsert:sys_note:pkg.work',
+      'beforeInsert:sys_task:pkg.work',
       'beforeInsert:sys_task:pkg.work',
       'beforeUpdate:sys_note:pkg.work',
+      'beforeUpdate:sys_note:pkg.work',
+      'beforeUpdate:sys_task:pkg.work',
       'beforeUpdate:sys_task:pkg.work',
     ]);
   });

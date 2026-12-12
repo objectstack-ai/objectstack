@@ -24,7 +24,7 @@ export const skillForm = defineMetadataForm({
         // control. Three members here, not the agent's two: a skill may bind to
         // both surfaces, and that third member is the whole reason the key is
         // separately authorable.
-        { field: 'surface', type: 'select', colSpan: 1, helpText: "Agent surface this skill binds to (ADR-0063 §3). Binding it to an agent whose surface disagrees is a hard failure at resolve time, not a silent skip. Default 'ask'.", options: [
+        { field: 'surface', type: 'select', colSpan: 1, helpText: 'Which agent can use this skill: Ask answers questions in conversation, Build creates and changes the app, or choose Both. Defaults to Ask.', options: [
           { label: 'Ask (conversational surfaces)', value: 'ask' },
           { label: 'Build (authoring surfaces)', value: 'build' },
           { label: 'Both', value: 'both' },

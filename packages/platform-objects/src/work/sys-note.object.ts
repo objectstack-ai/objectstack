@@ -3,10 +3,14 @@
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 
 /**
- * sys_note — a note, built into the platform (step 1: no links to records).
+ * sys_note — a note, built into the platform, optionally about one record.
  *
  * A title and a rich-text body. A note needs no record: it is content of its
- * own, listed, searched and given views like any object. It is an ordinary
+ * own, listed, searched and given views like any object. It may name the ONE
+ * record it is about with `object_name` + `record_id`, the pointer pair
+ * `sys_task` carries, under the same rules (`work/hooks.ts`): both halves or
+ * neither, only a record the writer can read, left as it is when the record is
+ * deleted, granting nothing on that record. It is an ordinary
  * customizable object — an organization adds fields and views — and comments
  * and attachments work on it as on any record.
  *
@@ -84,6 +88,20 @@ export const SysNote = ObjectSchema.create({
       description: 'The title, or the first line of the body when the title is empty. Kept by the platform.',
     }),
 
+    // The primary record, as on `sys_task` (see its docblock).
+    object_name: Field.text({
+      label: 'Related Object',
+      maxLength: 255,
+      description: 'Machine name of the object of the record this note is about. Set together with Related To, or neither.',
+    }),
+
+    record_id: Field.text({
+      label: 'Related To',
+      maxLength: 255,
+      referenceVia: 'object_name',
+      description: 'Id of the record this note is about, in the object named by Related Object.',
+    }),
+
     // The owner anchor `sharingModel: 'private'` reads (see the docblock).
     owner_id: Field.lookup('sys_user', {
       label: 'Owner',
@@ -92,6 +110,7 @@ export const SysNote = ObjectSchema.create({
 
   indexes: [
     { fields: ['owner_id'] },
+    { fields: ['object_name', 'record_id'] },
   ],
 
   enable: {

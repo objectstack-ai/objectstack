@@ -441,6 +441,13 @@ export {
   KNOWLEDGE_SOURCE_FOLLOW_BRINGS_NOTHING,
 } from './validate-knowledge-source.js';
 export type { KnowledgeSourceFinding, KnowledgeSourceSeverity } from './validate-knowledge-source.js';
+export {
+  validateAgentWriteBack,
+  AGENT_WRITE_BACK_OBJECT_UNKNOWN,
+  AGENT_WRITE_BACK_FIELD_UNKNOWN,
+  AGENT_WRITE_BACK_FIELD_NOT_TEXT,
+} from './validate-agent-write-back.js';
+export type { AgentWriteBackFinding, AgentWriteBackSeverity } from './validate-agent-write-back.js';
 
 export {
   validateAssignmentRules,

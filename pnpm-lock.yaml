@@ -1795,6 +1795,9 @@ importers:
       '@objectstack/spec':
         specifier: workspace:*
         version: link:../spec
+      '@objectstack/types':
+        specifier: workspace:*
+        version: link:../types
     devDependencies:
       '@objectstack/core':
         specifier: workspace:*
