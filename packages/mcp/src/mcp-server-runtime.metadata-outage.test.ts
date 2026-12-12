@@ -83,7 +83,8 @@ type AnyRecord = Record<string, any>;
 
 const LOADER_FAILURE = 'database: connect ECONNREFUSED 10.0.0.5:5432';
 
-const AGENT = { name: 'data_chat', instructions: 'You answer questions about the data.' };
+// [#41064] A platform agent: agent_prompt serves only the platform's own agents.
+const AGENT = { name: 'data_chat', instructions: 'You answer questions about the data.', _provenance: 'platform' };
 const OBJECT = { name: 'acct', label: 'Account', fields: { title: { type: 'text' } } };
 
 function makeLogger() {

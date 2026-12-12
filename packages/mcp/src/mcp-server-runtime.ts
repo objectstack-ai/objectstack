@@ -1036,6 +1036,41 @@ function agentReadOf(mergedRead: McpMergedMetadataRead | undefined): McpMergedMe
     : undefined;
 }
 
+/**
+ * [#41064, ADR-0164 D1/D6] The platform's own registration mark, mirrored from
+ * `@objectstack/metadata`'s `PLATFORM_PROVENANCE` (this package does not
+ * depend on it). Only `MetadataManager.register(…, { origin: 'platform' })`
+ * writes it; every other write strips it and the artifact door refuses an
+ * item that carries it, so no customer can produce it.
+ */
+const PLATFORM_AGENT_PROVENANCE = 'platform';
+
+/** The package-less sentinel a rehydrated store row carries in place of a package id. */
+const OVERLAY_PACKAGE_SENTINEL = 'sys_metadata';
+
+/**
+ * [#41064] Whether `agent_prompt` serves this agent record: the maintainer's
+ * ruling (option B on the card) serves the platform's own agents only.
+ *
+ * Platform means the platform's mark on the record and no package, the
+ * reading of `@objectstack/metadata`'s `isPlatformOrigin` and of cloud's
+ * `agentRecordOwner`. Every other record is a customer agent and is not
+ * served: one an administrator builds in a package of their own, one that
+ * arrives sealed in an installed package (it carries that package), and an
+ * environment's own record. A platform agent declared `active: false` is
+ * disabled and is not served either. The roster ({@link readAgentRoster})
+ * and the get ({@link buildAgentPromptResult}) both ask this, so the
+ * argument never teaches a name the get refuses.
+ */
+function isServedAgentRecord(raw: unknown): boolean {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const record = raw as { _provenance?: unknown; _packageId?: unknown; active?: unknown };
+  if (record._provenance !== PLATFORM_AGENT_PROVENANCE) return false;
+  const packageId = record._packageId;
+  if (typeof packageId === 'string' && packageId !== '' && packageId !== OVERLAY_PACKAGE_SENTINEL) return false;
+  return record.active !== false;
+}
+
 /** An `Error: …` answer on the prompt surface — this file's existing shape. */
 function promptError(text: string): AgentPromptResult {
   return { messages: [{ role: 'user' as const, content: { type: 'text' as const, text } }] };
@@ -1111,6 +1146,16 @@ export async function buildAgentPromptResult(
       );
     }
     return promptError(`Error: Agent "${agentName}" not found`);
+  }
+
+  // [#41064] The platform's own enabled agents only ({@link isServedAgentRecord}):
+  // a customer agent, sealed or not, and a disabled one are refused here, at
+  // the by-name read, and no instructions are served.
+  if (!isServedAgentRecord(read.data)) {
+    return promptError(
+      `Error: Agent "${agentName}" is not served here — agent_prompt serves only the platform's own `
+        + 'enabled agents, never one a package or an environment holds.',
+    );
   }
 
   const agent = read.data as Agent;
@@ -1258,9 +1303,15 @@ function routeBareSkillPromptNames(
  * metadata service holds no copy of those, so a roster read from it alone told
  * a boot whose only agent a package ships that it held none, and the prompt
  * was not advertised. The completeness verdict is still the metadata
- * service's, as for the skill listing. `agent` is a code-only type (ADR-0063 §2
- * closes `*.agent.ts` to third parties, and the save door refuses a runtime
- * create), so no runtime write grows the set after boot.
+ * service's, as for the skill listing.
+ *
+ * [#41064] The roster names only the agents the get serves
+ * ({@link isServedAgentRecord}): the platform's own enabled agents. Customer
+ * agents exist (ADR-0164 D1 opens the type to a customer's package) and are
+ * never served here, so they are never named; a read that names only
+ * customer agents leaves the prompt unadvertised. Agents the platform
+ * registers do so at boot, so the snapshot taken here holds every agent the
+ * prompt serves.
  */
 async function readAgentRoster(
   metadataService: IMetadataService,
@@ -1280,6 +1331,7 @@ async function readAgentRoster(
     const row = item as { name?: unknown; _packageId?: unknown } | null | undefined;
     const name = row?.name;
     if (typeof name !== 'string' || name.length === 0) continue;
+    if (!isServedAgentRecord(item)) continue;
     const packageId = typeof row?._packageId === 'string' && row._packageId !== '' ? row._packageId : undefined;
     const namespace = packageId ? packageNamespace?.(packageId) : undefined;
     agents.push({ face: deriveAiFaceName({ name, namespace }), name, ...(packageId ? { packageId } : {}) });
@@ -2687,8 +2739,8 @@ export class MCPServerRuntime {
     const agents = roster.state === 'agents' ? roster.agents : [];
     if (roster.state === 'none') {
       logger?.info(
-        '[MCP] agent_prompt not advertised — this boot registers no agent, so nothing could answer it. '
-          + 'It is listed on a boot that holds at least one agent, one a package ships included.',
+        '[MCP] agent_prompt not advertised — this boot registers no agent it serves, so nothing could answer it. '
+          + 'It serves only the platform\'s own enabled agents, and is listed on a boot that holds at least one.',
       );
     } else {
       if (roster.state === 'unknown') {
