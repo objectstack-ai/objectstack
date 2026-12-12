@@ -9,14 +9,16 @@
  *
  * A member cannot hand a row they own to another user, where the applicable
  * policies' write check is the helper's. The helper declares `check` equal to
- * its `using`. Policies in one permission set combine with OR, for the row
- * scope and the write check alike (`rls.zod.ts` `check`, ADR-0058 D4): a
- * broader sibling policy in the same set widens what its members may read and
- * write, including rows they do not own, so the helper's rule holds only where
- * no broader sibling admits the write. Organization-wide visibility that should
+ * its `using`. The policies that apply to a caller, across every permission
+ * set they hold, combine with OR, for the row scope and the write check alike
+ * (`rls.zod.ts` `check`, ADR-0058 D4): a broader policy that applies to the
+ * caller, in any of their sets, widens what they may read and write, including
+ * rows they do not own, so the helper's rule holds only where no applicable
+ * broader policy admits the write. Organization-wide visibility that should
  * leave the owner rule standing for writes belongs in a select-only policy.
- * Both check-declaring helpers are pinned here as broader siblings: the
- * allow-all helper and the tenant helper.
+ * Both check-declaring helpers are pinned here as broader policies: the
+ * allow-all helper, held in a set of its own, and the tenant helper, held in
+ * the owner helper's set.
  *
  * ## What stops being admitted beside the helper
  *
@@ -385,7 +387,7 @@ describe('a position the allow-all helper names keeps its write access beside th
   });
 });
 
-describe('policies in one set OR-combine: a broader sibling widens writes (the bound of the rule)', () => {
+describe('the policies that apply to a caller OR-combine across their sets: a broader one widens writes (the bound of the rule)', () => {
   const seedTeamRow = async () => {
     const id = nextId('team');
     await engine.insert(TEAM, { id, user_id: ME, org_ref: ORG, note: 'mine', created_by: ME }, SYS);
