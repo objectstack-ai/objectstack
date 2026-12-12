@@ -2929,7 +2929,7 @@ describe('an addressed action call is judged as the item its resolved owner key 
 
     for (const name of ['sign_off', 'approve'] as const) {
         for (const host of [false, true]) {
-            it(`a disabled package's declaration owns no handler: it does not gate another package's own call, in every order (A '${name}'${host ? ', beside host code' : ''})`, async () => {
+            it(`a disabled package's declaration owns no other package's own code: it does not gate another package's own call, in every order (A '${name}'${host ? ', beside host code' : ''})`, async () => {
                 const steps: Array<[string, () => unknown]> = [
                     ['owner', accountOwnedBy('com.acme.omicron')], ['A', alphaStandaloneOnAccount(name)],
                     ['B decl', holderOnAccount(B, 'beta', false)], ['B handler', holderHandler(B, 'beta')],
