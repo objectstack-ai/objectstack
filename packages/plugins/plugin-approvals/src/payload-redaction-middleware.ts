@@ -66,8 +66,19 @@ export interface MiddlewareEngine {
 
 export const APPROVAL_REQUEST_OBJECT = 'sys_approval_request';
 
+/** The column that holds the run's start copy of the record (`redactSnapshot`). */
+const SNAPSHOT_COLUMN = 'payload_json';
+
 /** The column that holds the prior values and the readings ({@link redactHeldReadings}). */
 export const HELD_READINGS_COLUMN = 'prior_values_json';
+
+/** The value-bearing columns this seam narrows, each by the subject object's field answer. */
+const VALUE_COLUMNS = [SNAPSHOT_COLUMN, HELD_READINGS_COLUMN] as const;
+
+/** Take every value-bearing column off a row. */
+function withholdValueColumns(row: Record<string, unknown>): void {
+  for (const column of VALUE_COLUMNS) if (row[column] !== undefined) delete row[column];
+}
 
 /** Parse a stored snapshot string; non-JSON is left alone. */
 function parseSnapshot(raw: unknown): { ok: boolean; value: unknown } {
@@ -98,13 +109,13 @@ export async function redactRowsInPlace(
   const cache = new Map<string, string[] | undefined>();
   for (const row of list as any[]) {
     if (!row || typeof row !== 'object') continue;
-    const parsed = parseSnapshot(row.payload_json);
+    const parsed = parseSnapshot(row[SNAPSHOT_COLUMN]);
     const held = parseSnapshot(row[HELD_READINGS_COLUMN]);
     if (!parsed.ok && !held.ok) continue;
     const object = String(row.object_name ?? '').trim();
     if (!object) {
-      // No subject object, no answer to narrow the column by: it is not served.
-      if (row[HELD_READINGS_COLUMN] !== undefined) delete row[HELD_READINGS_COLUMN];
+      // No subject object, no answer to narrow the columns by: neither is served.
+      withholdValueColumns(row);
       continue;
     }
     if (!cache.has(object)) {
@@ -118,7 +129,7 @@ export async function redactRowsInPlace(
     }
     if (parsed.ok) {
       const { payload, redactedKeys } = redactSnapshot(parsed.value, readable);
-      if (redactedKeys.length > 0) row.payload_json = JSON.stringify(payload);
+      if (redactedKeys.length > 0) row[SNAPSHOT_COLUMN] = JSON.stringify(payload);
     }
     if (held.ok) {
       const { value, redactedKeys } = redactHeldReadings(held.value, readable);
@@ -127,18 +138,18 @@ export async function redactRowsInPlace(
   }
 }
 
-/** The column the prior values column is narrowed by. */
+/** The column the value-bearing columns are narrowed by. */
 const SUBJECT_OBJECT_COLUMN = 'object_name';
 
 /**
- * A projection naming the prior values column without the subject object
+ * A projection naming a value-bearing column without the subject object
  * column gets that column added for the read; answers whether it added it, so
  * the caller removes it from what is served.
  */
 function projectSubjectObject(ast: unknown): boolean {
   const fields = (ast as { fields?: unknown } | undefined)?.fields;
   if (!Array.isArray(fields) || fields.length === 0) return false;
-  if (!fields.some((f) => String(f) === HELD_READINGS_COLUMN)) return false;
+  if (!fields.some((f) => (VALUE_COLUMNS as readonly string[]).includes(String(f)))) return false;
   if (fields.some((f) => String(f) === SUBJECT_OBJECT_COLUMN)) return false;
   fields.push(SUBJECT_OBJECT_COLUMN);
   return true;
@@ -153,13 +164,15 @@ function servedRows(result: unknown): Record<string, unknown>[] {
  * Register the generic-door seam. `getSecurity` is resolved lazily on each
  * read because the security plugin may register after this one.
  *
- * The prior values column is served under the reader's field-level redaction
- * on every read, whatever columns the read projects: a projection that names
- * it is read with the subject object column too (removed again from the
- * served rows). Prior values are withheld whenever the reader's field answer
- * is unavailable: when the redaction fails, and when no answer can be had for
- * the reader (no field-visibility source, or one that has no answer), the
- * column is not served. A system read is served it whole.
+ * The snapshot and prior values columns are served under the reader's
+ * field-level redaction on every read, whatever columns the read projects: a
+ * projection that names either is read with the subject object column too
+ * (removed again from the served rows). When the redaction fails, and on a row
+ * with no subject object, neither column is served. Prior values are also
+ * withheld when no answer can be had for the reader (no field-visibility
+ * source, or one that has no answer); the snapshot then keeps the fail-open
+ * `resolveReadableSnapshotFields` documents. A system read is served both
+ * whole.
  */
 export function bindSnapshotRedactionMiddleware(
   engine: MiddlewareEngine,
@@ -178,10 +191,10 @@ export function bindSnapshotRedactionMiddleware(
     try {
       await redactRowsInPlace(opCtx.result, getSecurity(), opCtx.context, logger);
     } catch (err: any) {
-      logger?.warn?.('[approvals] snapshot redaction middleware failed; the prior values column is not served', {
+      logger?.warn?.('[approvals] snapshot redaction middleware failed; the snapshot and prior values columns are not served', {
         error: err?.message ?? String(err),
       });
-      for (const row of servedRows(opCtx.result)) delete row[HELD_READINGS_COLUMN];
+      for (const row of servedRows(opCtx.result)) withholdValueColumns(row);
     }
     if (added) for (const row of servedRows(opCtx.result)) delete row[SUBJECT_OBJECT_COLUMN];
   }, { object: APPROVAL_REQUEST_OBJECT });
