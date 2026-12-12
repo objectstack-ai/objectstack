@@ -58,8 +58,14 @@ const TASK_SUBITEM = 'qa_prr_task_subitem';
 const GATED = 'qa_prr_gated';
 /** `controlled_by_parent` over GATED: its chain reaches a D5.2 object. */
 const GATED_DETAIL = 'qa_prr_gated_detail';
-/** A `controlled_by_parent` chain over ACCOUNT: `CHAIN[i]` has `i + 1` masters below it. */
-const CHAIN = Array.from({ length: 6 }, (_, i) => `qa_prr_chain_${i + 1}`);
+/**
+ * A `controlled_by_parent` chain over ACCOUNT: `CHAIN[i]` has `i + 1` masters
+ * below it. Named so the DEEPEST sorts first, and all of them before ACCOUNT:
+ * the arms are written in name order and the engine reuses a scope it has
+ * already answered on the read, so a chain met after its masters costs no
+ * depth. Met first, it costs all of it, which is the case the bound is for.
+ */
+const CHAIN = Array.from({ length: 6 }, (_, i) => `qa_prr_a_chain_${6 - i}`);
 
 /** The legacy `namespace__name` form: its table is `legacy`, not its name. */
 const LEGACY = 'qa_prr__legacy';
@@ -238,7 +244,7 @@ describe('ADR-0139 D7.2, D7.3: no read of tasks or notes is refused for a cycle,
   it('the judgement withholds each of those parents by name, and writes an arm for the chain at the bound', () => {
     const names = ['sys_note', 'sys_task', TASK_ITEM, TASK_SUBITEM, CHAIN[5]!, CHAIN[4]!, CHAIN[3]!, 'qa_prr_no_such_object', 'Not A Name', GATED, GATED_DETAIL, LEGACY, ACCOUNT, PROJECT];
     const judged = judgePrimaryRecordParents(ql as never, 'sys_task', names);
-    expect(judged?.parents).toEqual([ACCOUNT, CHAIN[3]!, PROJECT].sort());
+    expect(judged?.parents).toEqual([CHAIN[3]!, ACCOUNT, PROJECT]);
     expect(Object.fromEntries((judged?.withheld ?? []).map((r) => [r.object, r.why]))).toEqual({
       sys_note: 'work-object',
       sys_task: 'work-object',
