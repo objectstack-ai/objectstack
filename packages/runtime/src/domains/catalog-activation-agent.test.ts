@@ -44,7 +44,12 @@ function boot(opts: { posture?: 'single' | 'group' | 'isolated'; agents?: Row[] 
     const writes: Row[] = [];
     const matches = (row: Row, where: Row | undefined): boolean =>
         Object.entries(where ?? {}).every(([k, v]) => {
-            if (v && typeof v === 'object' && '$in' in (v as Row)) return ((v as Row).$in as unknown[]).includes(row[k]);
+            if (k.startsWith('$')) throw new Error(`fake driver: unsupported operator ${k}`);
+            if (v && typeof v === 'object') {
+                const ops = Object.keys(v as Row);
+                if (ops.length !== 1 || ops[0] !== '$in') throw new Error(`fake driver: unsupported operator ${ops.join(',')}`);
+                return ((v as Row).$in as unknown[]).includes(row[k]);
+            }
             if (v === null) return (row[k] ?? null) === null;
             return row[k] === v;
         });

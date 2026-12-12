@@ -15,7 +15,12 @@ function engineWith(rows: Array<Record<string, unknown>>, opts: { ledger?: boole
         async find(object: string, options: any) {
             const matched = object !== 'sys_metadata_activation'
                 ? []
-                : rows.filter((r) => Object.entries(options?.where ?? {}).every(([k, v]) => r[k] === v));
+                : rows.filter((r) => Object.entries(options?.where ?? {}).every(([k, v]) => {
+                    if (k.startsWith('$') || (v !== null && typeof v === 'object')) {
+                        throw new Error(`fake driver: unsupported where ${k}`);
+                    }
+                    return r[k] === v;
+                }));
             return typeof options?.limit === 'number' ? matched.slice(0, options.limit) : matched;
         },
     };
