@@ -217,7 +217,8 @@ export interface ApprovalRequestRow {
    * Served under the reader's field-level redaction, by the answer
    * {@link ApprovalRequestRow.payload} is narrowed by: as served, `{}` is also
    * a set every field of which is withheld from this reader. Withheld, absent
-   * as served, whenever the reader's field answer is unavailable.
+   * as served, whenever the reader's field answer is unavailable; a system
+   * read is served it whole.
    */
   prior_values?: Record<string, unknown> | null;
   /**
@@ -229,7 +230,8 @@ export interface ApprovalRequestRow {
    * before requests recorded it, and where the record could not be read as
    * the request opened. Served under the reader's field-level redaction, by
    * the answer {@link ApprovalRequestRow.payload} is narrowed by; withheld
-   * whenever the reader's field answer is unavailable.
+   * whenever the reader's field answer is unavailable; a system read is
+   * served it whole.
    */
   opening_reading?: Record<string, unknown>;
   /**
@@ -237,7 +239,8 @@ export interface ApprovalRequestRow {
    * reading taken as the revise window opened. Present only on a request that
    * was sent back. Served under the reader's field-level redaction, by the
    * answer {@link ApprovalRequestRow.payload} is narrowed by; withheld
-   * whenever the reader's field answer is unavailable.
+   * whenever the reader's field answer is unavailable; a system read is
+   * served it whole.
    */
   send_back_reading?: Record<string, unknown>;
   /** ADR-0019 correlation: the suspended flow run this request belongs to. */
