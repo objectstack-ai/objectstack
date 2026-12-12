@@ -18,8 +18,10 @@
  * row of a kind in {@link APPROVAL_ACTIVITY_STEPS} — `submit`, `approve`,
  * `reject`, `recall`, `revise` (sent back for revision), `resubmit`,
  * `cancel` and [ADR-0019 amendment R5, #40399] `restore` (the record put
- * back to its values before submission, 「已恢复为提交前的值」, or, where a rule
- * or a hook of the app refused that write, that it was not) — the hook
+ * back to its values before submission, 「已恢复为提交前的值」; where it put back
+ * no field, that none was; where the write was refused, that the values were
+ * not put back, with the platform's cause in its own line where the cause
+ * was the platform's and not a rule or a hook of the app) — the hook
  * appends one `sys_activity` row about that record. Reading the decision log rather than calling in from each decision
  * method keeps `approval-service.ts` untouched, and a step the service learns
  * to record in a new place reaches the stream with no second call site.
@@ -109,6 +111,7 @@ import { REQUEST_READ_OPS, type RequestVisibilitySource } from './request-read-g
 import { approvalMessageKey, interpolate } from './approval-notification-text.js';
 import { flowNameOfProcess, readerLabelsFor, type ReaderLabelI18n, type ReaderLabels } from './reader-locale-labels.js';
 import { enMessages, type ApprovalMessageId } from './translations/messages.js';
+import { restoreRefusalCauseOfNote, storedRestoreFields, RESTORE_OUTCOME_COLUMN } from './approval-service/prior-values-restore.js';
 
 /** The activity stream's table (plugin-audit's). */
 export const ACTIVITY_OBJECT = 'sys_activity';
@@ -128,12 +131,31 @@ export const APPROVAL_ACTIVITY_SOURCE_OBJECT = APPROVAL_REQUEST_OBJECT;
 /** The hook package the producer binds under, so a second `start()` replaces it. */
 export const APPROVAL_ACTIVITY_HOOK_PACKAGE = 'plugin-approvals:activity';
 
+/**
+ * [ADR-0019 amendment R5, #40399] How a `restore` entry ended, when not as
+ * its line says: `unchanged`, no field was put back; `refused`, a rule or a
+ * hook of the app refused the write; `refused_*`, the platform's three causes
+ * (`RestoreRefusalCause` in `prior-values-restore.ts`).
+ */
+export type ApprovalActivityVariant =
+  | 'unchanged'
+  | 'refused'
+  | 'refused_unreadable'
+  | 'refused_kept_changing'
+  | 'refused_unguarded';
+
+const ACTIVITY_VARIANTS: ReadonlySet<string> = new Set<ApprovalActivityVariant>([
+  'unchanged', 'refused', 'refused_unreadable', 'refused_kept_changing', 'refused_unguarded',
+]);
+
 /** The catalog sentences of one step kind: its line, and for a decision at a step the twin naming the step. */
 export interface ApprovalActivityStep {
   line: ApprovalMessageId;
   stepped?: ApprovalMessageId;
   /** The line of a step whose write a rule or a hook of the app refused (a `restore` row that carries its refusal). */
   refused?: ApprovalMessageId;
+  /** [#40399] The line of each other way a `restore` entry ended ({@link ApprovalActivityVariant}). */
+  variants?: Readonly<Partial<Record<ApprovalActivityVariant, ApprovalMessageId>>>;
 }
 
 /**
@@ -151,7 +173,18 @@ export const APPROVAL_ACTIVITY_STEPS: Readonly<Partial<Record<ApprovalActionKind
   cancel: { line: 'approvalActivityCancelled' },
   // [ADR-0019 amendment R5] The entry names no field: a reader is named only
   // the fields they may read, and the stored line is served to every reader.
-  restore: { line: 'approvalActivityRestored', refused: 'approvalActivityRestoreRefused' },
+  // [#40399] An outcome that put back no field is not drawn as restored, and
+  // each platform cause of a refusal has its own line.
+  restore: {
+    line: 'approvalActivityRestored',
+    refused: 'approvalActivityRestoreRefused',
+    variants: {
+      unchanged: 'approvalActivityRestoreUnchanged',
+      refused_unreadable: 'approvalActivityRestoreRefusedUnreadable',
+      refused_kept_changing: 'approvalActivityRestoreRefusedKeptChanging',
+      refused_unguarded: 'approvalActivityRestoreRefusedUnguarded',
+    },
+  },
 });
 
 /** `sys_activity.summary` holds at most this many characters. */
@@ -184,20 +217,27 @@ const text = (value: unknown): string | null =>
 export function approvalActivityMessage(
   kind: string,
   stepLabel: unknown,
-  refused = false,
+  variant: boolean | ApprovalActivityVariant = false,
 ): { id: ApprovalMessageId; params: Record<string, string> } | null {
   const step = Object.prototype.hasOwnProperty.call(APPROVAL_ACTIVITY_STEPS, kind)
     ? APPROVAL_ACTIVITY_STEPS[kind as ApprovalActionKind]
     : undefined;
   if (!step) return null;
-  if (refused && step.refused) return { id: step.refused, params: {} };
+  const which = variant === true ? 'refused' : variant === false ? undefined : variant;
+  const own = which ? step.variants?.[which] : undefined;
+  if (own) return { id: own, params: {} };
+  if (which && which !== 'unchanged' && step.refused) return { id: step.refused, params: {} };
   const label = step.stepped ? text(stepLabel) : null;
   return label && step.stepped ? { id: step.stepped, params: { step: label } } : { id: step.line, params: {} };
 }
 
 /** The summary an approval entry is written with: its catalog sentence in English ({@link approvalActivityMessage}). */
-export function approvalActivitySummary(kind: string, stepLabel: unknown, refused = false): string | null {
-  const message = approvalActivityMessage(kind, stepLabel, refused);
+export function approvalActivitySummary(
+  kind: string,
+  stepLabel: unknown,
+  variant: boolean | ApprovalActivityVariant = false,
+): string | null {
+  const message = approvalActivityMessage(kind, stepLabel, variant);
   return message ? interpolate(enMessages[message.id], message.params).slice(0, SUMMARY_MAX) : null;
 }
 
@@ -221,9 +261,9 @@ export function approvalActivityRow(
   const recordId = action.record_id == null ? null : String(action.record_id);
   const requestId = action.request_id == null ? null : String(action.request_id);
   if (!kind || !object || !recordId || !requestId) return null;
-  // A `restore` row carries a `comment` only where its write was refused.
-  const refused = kind === 'restore' && text(action.comment) !== null;
-  const summary = approvalActivitySummary(kind, action.step_label, refused);
+  const variant = kind === 'restore' ? restoreActivityVariant(action) : undefined;
+  const refused = variant !== undefined && variant !== 'unchanged';
+  const summary = approvalActivitySummary(kind, action.step_label, variant ?? false);
   if (!summary) return null;
   const actorId = text(action.actor_id);
   const stepLabel = text(action.step_label);
@@ -244,10 +284,26 @@ export function approvalActivityRow(
       kind: APPROVAL_ACTIVITY_KIND,
       action: kind,
       ...(refused ? { refused: true } : {}),
+      ...(variant ? { variant } : {}),
       ...(stepLabel ? { step_label: stepLabel } : {}),
       ...(flow && stepName ? { flow_name: flow, step_name: stepName } : {}),
     }),
   };
+}
+
+/**
+ * [ADR-0019 amendment R5, #40399] How a `restore` row ended, read off the row
+ * as written (the hook is handed the whole stored row): a `comment` is written
+ * only on a refusal, and names its cause (`restoreRefusalCauseOfNote`); a
+ * `restore_outcome` that names no field as `restored` put back nothing.
+ * `undefined` for a restore that put a field back.
+ */
+function restoreActivityVariant(action: Record<string, unknown>): ApprovalActivityVariant | undefined {
+  const cause = restoreRefusalCauseOfNote(action.comment);
+  if (cause) return cause === 'app' ? 'refused' : `refused_${cause}`;
+  const fields = storedRestoreFields(action[RESTORE_OUTCOME_COLUMN]);
+  if (fields && !Object.values(fields).includes('restored')) return 'unchanged';
+  return undefined;
 }
 
 /**
@@ -434,7 +490,10 @@ export function localizeApprovalActivityRow(row: Record<string, unknown>, labels
   const flow = text(metadata.flow_name);
   const node = text(metadata.step_name);
   const step = (flow && node ? labels.stepLabel(flow, node) : undefined) ?? text(metadata.step_label);
-  const message = approvalActivityMessage(text(metadata.action) ?? '', step, metadata.refused === true);
+  const variant = typeof metadata.variant === 'string' && ACTIVITY_VARIANTS.has(metadata.variant)
+    ? (metadata.variant as ApprovalActivityVariant)
+    : metadata.refused === true;
+  const message = approvalActivityMessage(text(metadata.action) ?? '', step, variant);
   if (!message) return;
   const line = labels.sentence(approvalMessageKey(message.id), message.params);
   if (line) row.summary = line.slice(0, SUMMARY_MAX);

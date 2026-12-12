@@ -13,8 +13,29 @@
  * be written again. So each side is put in one canonical spelling, by the
  * field's declared type, before the two are compared as canonical JSON.
  *
+ * [N2] Order is set aside only where the field holds a SET of values: a
+ * multi-value field (`isMultiValueField`: a multi-select, checkboxes, tags,
+ * or a select, lookup, user, file or image declared `multiple: true`). A
+ * `json` or `text` value is a value whose order is the record's own, so one
+ * that differs from its prior value only in order has moved, and is written
+ * back.
+ *
  * A leaf module: it imports nothing from `../approval-service.ts`.
  */
+
+import { isMultiValueField } from '@objectstack/spec/data';
+
+/** What the compare reads of a field's declaration: its type, and whether it is declared multi-value. */
+export interface FieldValueDef {
+  type: string;
+  multiple?: boolean;
+}
+
+/** A field's declaration as the compare is handed it: the declaration, its type alone, or nothing. */
+export type FieldValueDefLike = FieldValueDef | string | undefined;
+
+const defOf = (def: FieldValueDefLike): FieldValueDef =>
+  typeof def === 'string' ? { type: def } : def ?? { type: '' };
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Date);
@@ -50,10 +71,11 @@ function canonicalJson(v: unknown): unknown {
   return out;
 }
 
-/** One field value in the canonical spelling of its declared `type`. */
-export function canonicalFieldValue(type: string | undefined, value: unknown): unknown {
+/** One field value in the canonical spelling of its declaration (`def`, or its type alone). */
+export function canonicalFieldValue(def: FieldValueDefLike, value: unknown): unknown {
   if (value === undefined || value === null) return null;
-  const t = String(type ?? '');
+  const field = defOf(def);
+  const t = String(field.type ?? '');
   if (NUMERIC_TYPES.has(t)) {
     if (typeof value === 'number') return value;
     if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) return Number(value);
@@ -75,9 +97,9 @@ export function canonicalFieldValue(type: string | undefined, value: unknown): u
   }
   const list = arrayOf(value);
   if (Array.isArray(list)) {
-    // A set of values (a multi-select, a multi-value lookup): its order is
-    // the driver's, not the record's.
-    if (list.every((item) => item === null || ['string', 'number', 'boolean'].includes(typeof item))) {
+    // [N2] A set of values (a multi-select, a multi-value lookup): its order
+    // is the driver's, not the record's. Any other list keeps its order.
+    if (isMultiValueField(field) && list.every((item) => item === null || ['string', 'number', 'boolean'].includes(typeof item))) {
       return [...list].map((item) => JSON.stringify(item)).sort();
     }
     return canonicalJson(list);
@@ -85,13 +107,13 @@ export function canonicalFieldValue(type: string | undefined, value: unknown): u
   return canonicalJson(value);
 }
 
-/** Whether `a` and `b` are the same stored value of a field of `type`. */
-export function sameFieldValue(type: string | undefined, a: unknown, b: unknown): boolean {
-  return JSON.stringify(canonicalFieldValue(type, a)) === JSON.stringify(canonicalFieldValue(type, b));
+/** Whether `a` and `b` are the same stored value of a field declared as `def`. */
+export function sameFieldValue(def: FieldValueDefLike, a: unknown, b: unknown): boolean {
+  return JSON.stringify(canonicalFieldValue(def, a)) === JSON.stringify(canonicalFieldValue(def, b));
 }
 
-/** The declared type of each field of `object` the engine's schema names (`{}` without one). */
-export function fieldTypesOf(engine: { getSchema?(object: string): unknown }, object: string): Record<string, string> {
+/** The declaration of each field of `object` the engine's schema names, its type and `multiple` (`{}` without one). */
+export function fieldTypesOf(engine: { getSchema?(object: string): unknown }, object: string): Record<string, FieldValueDef> {
   let schema: unknown;
   try {
     schema = engine.getSchema?.(object);
@@ -99,9 +121,9 @@ export function fieldTypesOf(engine: { getSchema?(object: string): unknown }, ob
     schema = undefined;
   }
   const fields = isPlainObject(schema) && isPlainObject(schema.fields) ? schema.fields : {};
-  const out: Record<string, string> = {};
+  const out: Record<string, FieldValueDef> = {};
   for (const [name, def] of Object.entries(fields)) {
-    if (isPlainObject(def) && typeof def.type === 'string') out[name] = def.type;
+    if (isPlainObject(def) && typeof def.type === 'string') out[name] = { type: def.type, multiple: def.multiple === true };
   }
   return out;
 }

@@ -653,7 +653,9 @@ export interface ApprovalRequestRow {
  *                  abandonment). No actor (the row above it carries the person
  *                  who rejected or recalled); the fields put back and skipped
  *                  ride {@link ApprovalActionRow.restore}; on a refusal,
- *                  `comment` holds a fixed sentence.
+ *                  `comment` holds a fixed sentence for its cause (a rule or
+ *                  a hook of the app, or one of the platform's three), with
+ *                  the rule's name where the refusal names one.
  *
  * `reassign` / `remind` / `request_info` / `comment` / `ooo_substitute` are
  * thread interactions and never move the flow; `revise` / `resubmit` do.
@@ -891,9 +893,12 @@ export interface ApprovalRestoreOutcome {
   /**
    * - `restored`: the write landed, or every field already held its prior
    *   value; {@link skipped} may still name fields;
-   * - `refused`: a rule or a hook of the app refused the write, the record
-   *   could not be read, or it kept changing through three attempts; no field
-   *   was put back and the transition stands. {@link refusal} says why;
+   * - `refused`: a rule or a hook of the app refused the write, or one of
+   *   the platform's three causes held: the record could not be read, it kept
+   *   changing through three attempts, or, on an object without the
+   *   `updated_at` stamp, a value to put back is one no condition can name (a
+   *   list or an object), so the write was not issued unguarded; no field was
+   *   put back and the transition stands. {@link refusal} says why;
    * - `unchanged`: every field was skipped; nothing was put back;
    * - `not_recorded`: the request records no prior values, so nothing was put
    *   back; {@link notRecorded} says why.
@@ -903,7 +908,7 @@ export interface ApprovalRestoreOutcome {
   restored: string[];
   /** The fields that were not put back, each with its reason. */
   skipped: Array<{ field: string; reason: ApprovalRestoreSkipReason }>;
-  /** On `refused`: the refusing rule's or hook's own message, or the platform's sentence for the other two causes. */
+  /** On `refused`: the refusing rule's or hook's own message, or the platform's sentence for each of its three causes. */
   refusal?: string;
   /** On `not_recorded`: why the prior values are not recorded. */
   notRecorded?: ApprovalRestoreNotRecordedReason;

@@ -237,3 +237,41 @@ export const FLOW_BRANCH_LABEL_UNMATCHED_EXPLANATION: RuleExplanation = {
       'time, where the engine warns when it meets the shape.',
   ],
 };
+
+export const FLOW_APPROVAL_RESTORE_CANNOT_ACT_EXPLANATION: RuleExplanation = {
+  rule: 'flow-approval-restore-cannot-act',
+  covers: 'why `restorePriorValues: true` acts only on an update-started approval',
+  paragraphs: [
+    'An approval request holds the values its record had before the save that started the approval, and the ' +
+      'restore puts those back when the request is rejected, recalled or abandoned. Only an update of the record ' +
+      'has such values: a create, a delete, a schedule, an API call, a screen or a manual start hands the ' +
+      'approval none, so the request records that it holds none and the restore puts nothing back.',
+    'Reported only where the node WRITES `restorePriorValues: true`. The key is on wherever it is not written, ' +
+      'and a node that leaves it out is not reported: every create-started approval would otherwise carry a ' +
+      'finding its author can do nothing about. A start is a record update when its `triggerType` binds an ' +
+      'update (`record-after-update`, `record-before-update`, or `record-after-write` and `record-before-write`, ' +
+      'which bind a create and an update).',
+    'One reading this finding cannot see: a flow run as a `subflow` of an update-started flow inherits that ' +
+      'run\'s values from before the save, so an approval in it can restore. Where the flow is only ever run ' +
+      'that way, the written key does act, and the finding can be read as a note. It never fails a build.',
+  ],
+};
+
+export const FLOW_APPROVAL_RESTORE_REJECT_REAPPROVES_EXPLANATION: RuleExplanation = {
+  rule: 'flow-approval-restore-reject-reapproves',
+  covers: 'why a reject that leads to another approval conflicts with the restore',
+  paragraphs: [
+    'With the restore on, a reject puts the record back to its values before the save that started the ' +
+      'approval, before the `reject` edge runs. An approval node further down that edge, or the same node ' +
+      'reached again, then opens a request on the values the reject has just put back: the approver is asked ' +
+      'to approve what the record held before anyone proposed a change.',
+    'Two ways out. To let the submitter rework the proposal and submit it again, send the record back ' +
+      'through a `revise` edge into an `approval_revise` node, whose resubmit edge returns to the approval ' +
+      'marked `type: \'back\'` (ADR-0044): a send-back restores nothing. Or, where the rejected values should ' +
+      'stay on the record for the next approval to judge, write `restorePriorValues: false` on that node.',
+    'Judged on every approval node whose restore is on, written `true` or left out, in a flow whose start is ' +
+      'a record update; a node that writes `false` is not reported, and neither is a flow with another start ' +
+      '(`flow-approval-restore-cannot-act` covers a written `true` there). The edge is followed through every ' +
+      'node it reaches in its own graph, back edges included. A warning: it never fails a build.',
+  ],
+};

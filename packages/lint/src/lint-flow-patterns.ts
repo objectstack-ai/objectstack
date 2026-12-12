@@ -189,6 +189,7 @@ import {
 } from './flow-walk.js';
 import type { UserTextParams } from './finding-user-text.js';
 import { objectsAsServed, recordsOf } from './object-graph.js';
+import { scanApprovalRestore } from './lint-flow-approval-restore.js';
 
 export interface FlowLintFinding {
   where: string;
@@ -2772,6 +2773,9 @@ export function lintFlowPatterns(stack: AnyRec): FlowLintFinding[] {
       //      branch on either decision; an http node without a timeout can hold
       //      its run indefinitely.
       scanApprovalDecisionEdges(at, graphNodes, graphEdges, findings, sites);
+      // (c'') ADR-0019 amendment R6 ▲7 — `restorePriorValues` where it cannot
+      //       act, and a reject that leads on to more approval with it on.
+      scanApprovalRestore(flow, flowName, at, graphNodes, graphEdges, findings, (n) => sites.nodes.get(n)?.path);
       scanHttpTimeouts(at, graphNodes, findings, sites);
 
       // (d) #3863 — an edge labelled like an error path but typed 'default' is an
