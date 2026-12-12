@@ -365,7 +365,7 @@ describe('ADR-0151 D6 an AI service account\'s own row at the ban doors', () => 
 
   for (const [what, deps] of [
     ['the engine read throws', (ctx: AuthBanContextLike) => depsFor(ctx, fakeEngine({}, { readFails: true }))],
-    ['no data engine is wired', (ctx: AuthBanContextLike) => ({ getAuthContext: async () => ctx })],
+    ['no data engine is wired', (ctx: AuthBanContextLike) => ({ getAuthContext: async () => ctx, getDataEngine: () => undefined })],
   ] as const) {
     it(`when ${what}, both doors answer 503 SERVICE_UNAVAILABLE and change nothing`, async () => {
       const { ctx, rec } = fakeContext({});
