@@ -441,7 +441,13 @@ export class ActionsFacet {
     return shared[0];
   }
 
-  /** The body of `ObjectQL#listRegisteredActions`; the method's docblock there is its contract. */
+  /**
+   * The body of `ObjectQL#listRegisteredActions`; the method's docblock there
+   * is its contract, together with this: a key where a call that names no
+   * package is refused naming its owners (the rule `executeAction` applies) is
+   * listed with `refused: true`: that call runs nothing there. Dispatch and
+   * this listing read one answer ({@link unqualifiedDispatch}).
+   */
   static listRegisteredActions(this: Pick<ActionsHost, 'actions' | 'packageActions' | 'registry'>, options?: ExecuteActionOptions): Array<{ objectName: string; actionName: string; package?: string; coordinate?: string; refused?: true }> {
     const out: Array<{ objectName: string; actionName: string; package?: string; coordinate?: string; refused?: true }> = [];
     const entries: Iterable<[string, ActionHandlerEntry, string?, boolean?]> = options?.packageId === undefined
