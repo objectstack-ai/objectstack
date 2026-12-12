@@ -28,7 +28,9 @@ const ticket = {
   },
 };
 const account = { name: 'account', fields: { owner_id: OWNER_FIELD_DEF } };
-const grant = { name: 'sys_user_permission_set', fields: { user_id: { type: 'lookup', reference: 'sys_user' } } };
+// The grant table as it is declared (`plugin-security`): `managedBy: 'system-data'`
+// is what keeps it out of the hand-over, not its `sys_` name.
+const grant = { name: 'sys_user_permission_set', managedBy: 'system-data', fields: { user_id: { type: 'lookup', reference: 'sys_user' } } };
 const managed = { name: 'auth_session', managedBy: 'better-auth', fields: { user_id: { type: 'lookup', reference: 'sys_user' } } };
 
 describe('[#30205] userAssignedWorkFields', () => {
@@ -419,5 +421,106 @@ describe('[#35399] owner_id follows the object\'s Change Owner switch (userActio
     const engine = fakeEngine(rows, { configs });
     await transferUserAssignedWork(engine, 'u_gone', 'u_next', CALLER);
     expect(engine.tables.get('expense_line')!.find((r) => r.id === 'l3')!.owner_id).toBe('u_gone');
+  });
+});
+
+// [#40895] The platform's tasks and notes are work: a `sys_` name no longer
+// exempts an object, its own declaration does. `sys_task` and `sys_note`
+// declare no `managedBy` (they are ordinary customizable objects) and their own
+// `owner_id` (a `sys_` object gets no injected one), so a banned user's tasks
+// and notes are counted and handed over; every platform table that is
+// infrastructure declares `managedBy` and stays out. Shapes as
+// `@objectstack/platform-objects` declares them; that package pins the real
+// definitions against this rule.
+const sysTask = {
+  name: 'sys_task',
+  sharingModel: 'private',
+  fields: {
+    title: { type: 'text' },
+    assignee_id: { type: 'user' },
+    completed_at: { type: 'datetime', readonly: true },
+    object_name: { type: 'text' },
+    record_id: { type: 'text', referenceVia: 'object_name' },
+    owner_id: { type: 'lookup', reference: 'sys_user' },
+    ...AUDIT_FIELD_DEFS,
+  },
+};
+const sysNote = {
+  name: 'sys_note',
+  sharingModel: 'private',
+  fields: { title: { type: 'text' }, owner_id: { type: 'lookup', reference: 'sys_user' }, ...AUDIT_FIELD_DEFS },
+};
+const WORK_CONFIGS = { sysTask, sysNote, grant, user: { name: 'sys_user', fields: {} } };
+
+function workSeed(): Record<string, Row[]> {
+  return {
+    sys_user: [{ id: 'u_gone', banned: true }, { id: 'u_next', banned: false }],
+    sys_task: [
+      // owned AND assigned, owned only, assigned only, someone else's
+      { id: 'k1', owner_id: 'u_gone', assignee_id: 'u_gone', created_by: 'u_gone' },
+      { id: 'k2', owner_id: 'u_gone', assignee_id: 'u_x' },
+      { id: 'k3', owner_id: 'u_x', assignee_id: 'u_gone' },
+      { id: 'k4', owner_id: 'u_x', assignee_id: 'u_x' },
+    ],
+    sys_note: [{ id: 'n1', owner_id: 'u_gone', created_by: 'u_gone' }, { id: 'n2', owner_id: 'u_x' }],
+    sys_user_permission_set: [{ id: 'g1', user_id: 'u_gone' }],
+  };
+}
+
+describe('[#40895] a banned user\'s tasks and notes count in the hand-over', () => {
+  it('sys_task\'s owner and assignee and sys_note\'s owner are in the roster; provenance is not', () => {
+    expect(userAssignedWorkFields([sysTask, sysNote]).fields).toEqual([
+      { object: 'sys_task', field: 'assignee_id', multiple: false, transferable: true },
+      { object: 'sys_task', field: 'owner_id', multiple: false, transferable: true },
+      { object: 'sys_note', field: 'owner_id', multiple: false, transferable: true },
+    ]);
+  });
+
+  it('CONTROL: a platform table that declares managedBy stays out, whichever bucket — a grant is not work', () => {
+    for (const managedBy of ['platform', 'config', 'system-data', 'engine-owned', 'append-only', 'synced', 'better-auth']) {
+      const table = { name: 'sys_user_permission_set', managedBy, fields: { user_id: { type: 'lookup', reference: 'sys_user' } } };
+      expect(userAssignedWorkFields([table]).fields).toEqual([]);
+    }
+  });
+
+  it('counts them as the caller, and leaves the grant uncounted', async () => {
+    const engine = fakeEngine(workSeed(), { configs: WORK_CONFIGS });
+    const summary = await countUserAssignedWork(engine, 'u_gone', CALLER);
+    expect(summary).toEqual({
+      userId: 'u_gone',
+      objects: [
+        { object: 'sys_task', field: 'assignee_id', count: 2, transferable: true },
+        { object: 'sys_task', field: 'owner_id', count: 2, transferable: true },
+        { object: 'sys_note', field: 'owner_id', count: 1, transferable: true },
+      ],
+      total: 5,
+      truncated: false,
+      unreadable: [],
+    });
+    expect(engine.calls.some((c) => c.object === 'sys_user_permission_set')).toBe(false);
+  });
+
+  it('moves them to the target as the caller; the grant and who-did-what stay', async () => {
+    const engine = fakeEngine(workSeed(), { configs: WORK_CONFIGS });
+    const report = await transferUserAssignedWork(engine, 'u_gone', 'u_next', CALLER);
+    expect(report).toEqual({
+      fromUserId: 'u_gone',
+      toUserId: 'u_next',
+      objects: [
+        { object: 'sys_task', field: 'assignee_id', updated: 2, failed: 0, failures: [] },
+        { object: 'sys_task', field: 'owner_id', updated: 2, failed: 0, failures: [] },
+        { object: 'sys_note', field: 'owner_id', updated: 1, failed: 0, failures: [] },
+      ],
+      updated: 5,
+      failed: 0,
+      remaining: 0,
+    });
+    expect(engine.tables.get('sys_task')!.map((r) => [r.id, r.owner_id, r.assignee_id])).toEqual([
+      ['k1', 'u_next', 'u_next'], ['k2', 'u_next', 'u_x'], ['k3', 'u_x', 'u_next'], ['k4', 'u_x', 'u_x'],
+    ]);
+    expect(engine.tables.get('sys_note')!.map((r) => r.owner_id)).toEqual(['u_next', 'u_x']);
+    expect(engine.tables.get('sys_task')![0].created_by).toBe('u_gone');
+    expect(engine.tables.get('sys_user_permission_set')).toEqual([{ id: 'g1', user_id: 'u_gone' }]);
+    expect(engine.calls.filter((c) => c.op === 'update').every((c) => c.context === CALLER)).toBe(true);
   });
 });
