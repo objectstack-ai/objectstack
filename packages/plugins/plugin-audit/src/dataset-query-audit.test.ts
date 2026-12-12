@@ -259,7 +259,7 @@ describe('the dataset_query opt-in through AuditPlugin and the `audit` slot', ()
 });
 
 describe('[#33694] an in-product AI query is marked on the dataset_query row by the CRUD mirror\'s rule', () => {
-  const PERFORMER_KEYS = ['performed_by', 'on_behalf_of', 'conversation_id', 'confirmation_id'];
+  const PERFORMER_KEYS = ['performed_by', 'on_behalf_of', 'conversation_id', 'confirmation_id', 'agent_run_id'];
   const QUERIED_AT = new Date('2026-11-17T00:00:00.000Z');
   const aiQuery = (performedBy: Record<string, string>) =>
     queryEvent({ context: { userId: 'u_analyst', tenantId: 'org_a', performedBy } as any });

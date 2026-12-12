@@ -551,6 +551,17 @@ export { createFieldPresenceProbe, resolveRecordOrganizationField } from '@objec
  */
 const PERFORMED_IN_CONVERSATION_KEY = 'conversation_id';
 const PERFORMED_UNDER_CONFIRMATION_KEY = 'confirmation_id';
+/**
+ * [ADR-0164 D6, #40904] The `sys_audit_log.metadata` key naming the agent run
+ * an in-product agent performed the operation in, beside `performed_by`: the
+ * mark that tells an agent run's write from a chat's. Copied from
+ * `ExecutionContext.performedBy.runId` (for a record write, through
+ * `HookContext.provenance.performedByRunId`), never from the request.
+ * Deliberately NOT `run_id`: the action-invocation row already writes
+ * `run_id` as the paused flow run a `resume_run` continued, and an agent run
+ * that resumes a flow carries both ids on one row.
+ */
+const PERFORMED_IN_RUN_KEY = 'agent_run_id';
 
 /**
  * One server-stamped attribution mark, read only as a non-blank string
@@ -562,15 +573,17 @@ function attributionMark(value: unknown): string | undefined {
 
 /**
  * The performer of one operation, in the shape of `ExecutionContext.performedBy`
- * (`HookContext.provenance` carries the same four marks as
+ * (`HookContext.provenance` carries the same five marks as
  * `performedByClientId` / `performedByAgentId` / `performedByConversationId` /
- * `performedByConfirmationId`). Each member is read only as a non-blank string.
+ * `performedByConfirmationId` / `performedByRunId`). Each member is read only
+ * as a non-blank string.
  */
 export interface AuditPerformerSource {
   clientId?: unknown;
   agentId?: unknown;
   conversationId?: unknown;
   confirmationId?: unknown;
+  runId?: unknown;
 }
 
 /** The performer keys one `sys_audit_log.metadata` object carries. */
@@ -579,6 +592,7 @@ export interface AuditPerformerMetadata {
   on_behalf_of: string | null;
   conversation_id?: string;
   confirmation_id?: string;
+  agent_run_id?: string;
 }
 
 /**
@@ -598,11 +612,13 @@ export interface AuditPerformerMetadata {
  * carried both, the OAuth client keeps the column it has always held and the
  * agent is dropped with its marks.
  *
- * The conversation and the confirmation are the in-product path's own marks,
- * so they are written ONLY when the in-product agent is the performer the row
- * records — never beside an OAuth client id. That is what the spec promises a
- * reader of `performed_by`, which holds either kind. Each is present only when
- * the producer stamped it: no confirmation key ⇒ the operation needed none.
+ * The conversation, the confirmation and the run (ADR-0164 D6, #40904) are the
+ * in-product path's own marks, so they are written ONLY when the in-product
+ * agent is the performer the row records — never beside an OAuth client id.
+ * That is what the spec promises a reader of `performed_by`, which holds
+ * either kind. Each is present only when the producer stamped it: no
+ * confirmation key ⇒ the operation needed none; an `agent_run_id` ⇒ the
+ * agent wrote in an agent run, not in a chat.
  *
  * `onBehalfOf` is the row's own `user_id` value, so the two sides of rule 4
  * come from one source and never disagree. Answers `undefined` when no
@@ -624,11 +640,15 @@ export function auditPerformerMetadata(
   const performedUnderConfirmationId = agentIsRecordedPerformer
     ? attributionMark(performer?.confirmationId)
     : undefined;
+  const performedInRunId = agentIsRecordedPerformer
+    ? attributionMark(performer?.runId)
+    : undefined;
   return {
     performed_by: performedBy,
     on_behalf_of: onBehalfOf ?? null,
     ...(performedInConversationId ? { [PERFORMED_IN_CONVERSATION_KEY]: performedInConversationId } : {}),
     ...(performedUnderConfirmationId ? { [PERFORMED_UNDER_CONFIRMATION_KEY]: performedUnderConfirmationId } : {}),
+    ...(performedInRunId ? { [PERFORMED_IN_RUN_KEY]: performedInRunId } : {}),
   };
 }
 
@@ -2480,6 +2500,7 @@ export function installAuditWriters(
         agentId: provenance?.performedByAgentId,
         conversationId: provenance?.performedByConversationId,
         confirmationId: provenance?.performedByConfirmationId,
+        runId: provenance?.performedByRunId,
       },
       userId,
     );
@@ -2632,10 +2653,10 @@ export function installAuditWriters(
     // is read from and a `user_id` that stays null. No key ⇒ no SCIM
     // connection acted.
     //
-    // `conversation_id` / `confirmation_id` (#33694) ride ONLY beside a
-    // `performed_by` naming the in-product agent: the conversation it
-    // performed the write in, and the pending item the person's approval
-    // decided for it. Each is present only when the producer stamped it — no
+    // `conversation_id` / `confirmation_id` (#33694) and `agent_run_id` (#40904)
+    // ride ONLY beside a `performed_by` naming the in-product agent: the
+    // conversation it performed the write in, the pending item the person's
+    // approval decided for it, and the agent run it wrote in. Each is present only when the producer stamped it — no
     // confirmation key ⇒ the write needed none.
     if (performer || impersonatedBy || signInStamp || scimConnectionId) {
       auditRow.metadata = safeStringify({

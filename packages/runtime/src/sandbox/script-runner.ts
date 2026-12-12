@@ -296,6 +296,7 @@ export interface ScriptContext {
     performedByAgentId?: string;
     performedByConversationId?: string;
     performedByConfirmationId?: string;
+    performedByRunId?: string;
     impersonatedBy?: string;
   };
   /**

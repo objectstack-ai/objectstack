@@ -777,6 +777,18 @@ describe('ObjectQL Engine', () => {
             expect(seen.session).not.toHaveProperty('performedBy');
         });
 
+        it('[#40904] copies an agent run\'s runId beside agentId onto provenance; the session stays the person', async () => {
+            const seen = capture();
+
+            await engine.insert('task', { title: 'a run wrote this' }, {
+                context: { userId: 'u1', performedBy: { agentId: 'ticket_triage', runId: 'run_1' } },
+            });
+
+            expect(seen.provenance).toEqual({ performedByAgentId: 'ticket_triage', performedByRunId: 'run_1' });
+            expect(seen.session).toMatchObject({ userId: 'u1' });
+            expect(seen.session).not.toHaveProperty('performedBy');
+        });
+
         it('CONTROL: the OAuth door\'s clientId alone still reaches provenance unchanged', async () => {
             const seen = capture();
 
