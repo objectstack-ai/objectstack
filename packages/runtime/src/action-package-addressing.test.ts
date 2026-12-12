@@ -2952,6 +2952,87 @@ describe('an addressed action call is judged as the item its resolved owner key 
         }
     }
 
+    /** MCP `run_action` naming no package: `approve` on `account`, as the caller `ec`. */
+    const runApproveBare = (ec: Record<string, unknown>) =>
+        invokeBusinessAction(deps, { request: {} } as any, 'approve', { objectName: 'account' }, {
+            driver: engine, ec, getMeta: () => undefined,
+            readObjects: () => readMergedItems(protocol, 'object'),
+            readActions: () => readMergedItems(protocol, 'action'),
+            callData: async () => ({}),
+        } as any).catch((error: any) => ({ thrown: [error?.status, error?.code] }));
+    /** The second declaration of `approve` on `account`, with no handler of its own, and the doors that call it. */
+    const handlerlessApprove = {
+        'package B': {
+            declare: holderOnAccount(B, 'beta', false),
+            routes: ['/actions/beta/account/approve', '/actions/account/approve'],
+            mcp: (ec: Record<string, unknown>) => runApprove('beta', ec),
+        },
+        environment: {
+            declare: () => environmentItemOnObject('target', true),
+            routes: ['/actions/_env/account/approve', '/actions/account/approve'],
+            mcp: runApproveBare,
+        },
+    } as const;
+
+    for (const second of ['package B', 'environment'] as const) {
+        it(`a disabled package's declaration still gates a shared handler a call runs, on every address and the MCP door, in every order (beside ${second}'s declaration)`, async () => {
+            const { declare, routes, mcp } = handlerlessApprove[second];
+            const steps: Array<[string, () => unknown]> = [
+                ['owner', accountOwnedBy('com.acme.omicron')], ['A', alphaStandaloneOnAccount('sign_off')],
+                ['host', sharedHandler], ['second', declare],
+            ];
+            for (const [order, register] of allOrders(steps)) {
+                for (const route of routes) {
+                    freshEngine();
+                    register();
+                    engine.registry.disablePackage(A);
+                    const refused = await post(route, noGate);
+                    expect([refused.status, refused.body?.error?.code], `${order}, ${route}: ${JSON.stringify(refused.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+                    expect(ran, `${order}, ${route}`).toEqual([]);
+                    const admitted = await post(route, ownerGate);
+                    expect([admitted.status, admitted.body?.data], `${order}, ${route}: ${JSON.stringify(admitted.body)}`).toEqual([200, 'ran host']);
+                }
+                freshEngine();
+                register();
+                engine.registry.disablePackage(A);
+                const answer: any = await mcp(noGate);
+                expect(answer?.thrown, `${order}: ${JSON.stringify(answer)}`).toEqual([403, 'PERMISSION_DENIED']);
+                expect(ran, order).toEqual([]);
+            }
+        });
+    }
+
+    for (const second of ['package B', 'environment'] as const) {
+        it(`a disabled package's declaration still gates an override customizing its own package's handler, on every address and the MCP door, in every order (beside ${second}'s declaration)`, async () => {
+            const { declare, routes, mcp } = handlerlessApprove[second];
+            const steps: Array<[string, () => unknown]> = [
+                ['owner', accountOwnedBy('com.acme.omicron')], ['A', alphaStandaloneOnAccount('sign_off')],
+                ['A handler', holderHandler(A, 'alpha')], ['second', declare],
+            ];
+            /** Every step in `order`, then an override bound at A's coordinate over A's handler, then A disabled. */
+            const boot = (register: () => void) => {
+                freshEngine();
+                register();
+                engine.registerActionOverride('account', 'approve', () => { ran.push('override'); return 'ran override'; }, 'metadata-service', A);
+                engine.registry.disablePackage(A);
+            };
+            for (const [order, register] of allOrders(steps)) {
+                for (const route of routes) {
+                    boot(register);
+                    const refused = await post(route, noGate);
+                    expect([refused.status, refused.body?.error?.code], `${order}, ${route}: ${JSON.stringify(refused.body)}`).toEqual([403, 'PERMISSION_DENIED']);
+                    expect(ran, `${order}, ${route}`).toEqual([]);
+                    const admitted = await post(route, ownerGate);
+                    expect([admitted.status, admitted.body?.data], `${order}, ${route}: ${JSON.stringify(admitted.body)}`).toEqual([200, 'ran override']);
+                }
+                boot(register);
+                const answer: any = await mcp(noGate);
+                expect(answer?.thrown, `${order}: ${JSON.stringify(answer)}`).toEqual([403, 'PERMISSION_DENIED']);
+                expect(ran, order).toEqual([]);
+            }
+        });
+    }
+
     it('a declaration is an owner only of a handler its own dispatch reaches: the environment\'s item runs its own handler, gated by its own requirements alone', async () => {
         for (const [order, register] of bothOrders([packagedObject, environmentItemWithHandler])) {
             freshEngine();

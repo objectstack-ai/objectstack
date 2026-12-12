@@ -6582,8 +6582,9 @@ const PLANE_AUTHORED_HANDLER_PACKAGE = 'metadata-service';
  *    nothing where no door makes that call (another enabled package declares
  *    its name on its owner key, so its bare address is refused);
  *  - a DISABLED package's declaration makes no call at any door, so it owns
- *    no other holder's handler, whatever its name; a handler of its own
- *    package's stays gated by it;
+ *    no handler that is another package's own code, whatever its name; a
+ *    shared handler (host code, a plugin), a handler of its own package's and
+ *    an override customizing one stay gated by it, as on an enabled package;
  *  - so at a key one package and host code hold, where the call
  *    naming no package runs whichever handler was registered last, a
  *    handler-less declaration under another name owns that package's handler
@@ -6816,12 +6817,19 @@ export async function actionHandlerOwnerRefusal(deps: ActionExecutionDeps,
         return reachesSameHandler(packageListing(declared), row, keys);
     };
     // A disabled package's declaration answers no call at any door (each of
-    // its addresses is refused before dispatch), so its own calls run nothing
-    // and it owns no other holder's handler; a handler of its own package's
-    // stays its own.
+    // its addresses is refused before dispatch), so it owns no handler that is
+    // ANOTHER package's own code: an entry registered under that package's
+    // label (`app:<id>`). Every other handler it reaches stays gated by it, as
+    // on an enabled package: a shared handler (host code, a plugin), its own
+    // package's, and an entry whose code owner the listing does not report —
+    // an override or the environment's resync, which may customize its own
+    // package's handler (an override bound at its coordinate, its code
+    // beneath). Keeping an owner only adds a gate.
+    const anotherPackagesCode = (declared: string): boolean =>
+        typeof dispatchedLabel === 'string' && dispatchedLabel.startsWith('app:') && dispatchedLabel !== `app:${declared}`;
     const disabledElsewhere = (row: HandlerOwnerCandidate): boolean => {
         const declared = knownDeclaringPackage(row);
-        return declared !== undefined && !enabledPackage(declared) && dispatchedLabel !== `app:${declared}`;
+        return declared !== undefined && !enabledPackage(declared) && anotherPackagesCode(declared);
     };
     const owners = new Map<string, HandlerOwnerCandidate[]>();
     for (const row of population) {

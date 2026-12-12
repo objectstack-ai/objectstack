@@ -1,16 +1,11 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
 // [ADR-0066 D4, ADR-0150 D4] An action's gate is judged by the declaration
-// that owns the handler that runs — for a package's STANDALONE declaration
-// bound to its object, beside the environment's own package-less row of the
-// same object and name that holds no handler of its own. Both are laid as
-// rows of a real `sys_metadata` store (SQLite file), in either order, and read
-// into the registry by the protocol's own hydration (`loadMetaFromDb`), with
-// the package's handler bound before or after it; each door is driven on a
-// fresh boot: the
-// environment's address, the bare address, the package's address and the MCP
-// `run_action` door. A caller the package's declaration refuses runs nothing on
-// any of them; a caller it admits runs the package's handler.
+// that owns the handler that runs, for declarations laid as rows of a real
+// `sys_metadata` store (SQLite file) and read into the registry by the
+// protocol's own hydration (`loadMetaFromDb`), in every registration order,
+// on a fresh boot per case: a caller the owning declaration refuses runs
+// nothing; a caller it admits runs the call.
 
 import '@objectstack/metadata';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -49,11 +44,9 @@ for (const rows of ['package row first', 'environment row first'] as const) {
 const named = (order: Order) => `${order.rows}, handler ${order.handler}`;
 
 /**
- * One fresh boot over a fresh store: package A installed with its `account`;
- * A's standalone `approve` bound to `account` (gated on `owner_gate`) and the
- * environment's package-less `approve` on `account`, both laid as stored rows
- * in `order.rows` and read in by the protocol's hydration; A's own handler,
- * registered before or after that hydration.
+ * One fresh boot over a fresh store: the declarations laid as stored rows in
+ * `order.rows` and read in by the protocol's hydration, the handler registered
+ * before or after that hydration.
  */
 async function boot(shape: Shape, order: Order) {
     const root = mkdtempSync(join(tmpdir(), 'os-owner-gate-'));
@@ -117,7 +110,7 @@ async function boot(shape: Shape, order: Order) {
 
 const ROUTES = ['/actions/_env/account/approve', '/actions/account/approve', '/actions/ownergate/account/approve'] as const;
 
-describe('a package\'s standalone gated declaration beside the environment\'s stored row of its object and name, through the real hydration', () => {
+describe('an action\'s gate is judged by the declaration that owns the handler that runs, through the real hydration', () => {
     for (const shape of ['body', 'target'] as const) {
         it(`an action's gate is judged by the declaration that owns the handler that runs, on every address (${shape})`, async () => {
             for (const order of ORDERS) {
