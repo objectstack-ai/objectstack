@@ -42,6 +42,7 @@ import { render, waitFor, screen, cleanup, fireEvent } from '@testing-library/re
 import { ComponentRegistry } from '@object-ui/core';
 import { SchemaRendererProvider } from '@object-ui/react';
 import type { ListViewSchema } from '@object-ui/types';
+import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { ListView } from '../ListView';
 
 const OBJECT = 'showcase_invoice';
@@ -233,5 +234,82 @@ describe('ListView non-grid bulk Delete vs `userActions.delete.visibleWhen` (obj
     } finally {
       warn.mockRestore();
     }
+  });
+});
+
+/**
+ * objectstack#40996 — the same bar for a member with no `delete` grant on
+ * `sys_task`: the Delete goes through the owner's delete door (the
+ * `listBulkDeleteOwn` row, asked of the create grant), so it is drawn, and it
+ * acts on the selected tasks the member OWNS alone (`owner_id` = `u1`); the
+ * rest are skipped and the bar says how many, as for a `visibleWhen` above.
+ */
+describe('ListView non-grid bulk Delete through the owner door (objectstack#40996)', () => {
+  let prevGallery: ReturnType<typeof ComponentRegistry.get>;
+  const OWN = { id: 't1', name: 'Mine', owner_id: 'u1' };
+  const OWN_EXPANDED = { id: 't2', name: 'Also mine', owner_id: { id: 'u1', name: 'Ada' } };
+  const OTHERS = { id: 't3', name: 'Theirs', owner_id: 'u2' };
+  const GRANTS = { allowRead: true, allowCreate: true, allowEdit: true };
+
+  function member(objects: MePermissionsAuthenticatedResponse['objects']): MePermissionsAuthenticatedResponse {
+    return {
+      authenticated: true, userId: 'u1', tenantId: null, positions: [], hasAnyQueue: false,
+      objectsUsingQueues: [], permissionSets: [], objects, fields: {},
+    };
+  }
+
+  function renderAs(objectName: string, perms: MePermissionsAuthenticatedResponse) {
+    const onBulkAction = vi.fn();
+    const dataSource = {
+      find: vi.fn().mockResolvedValue([{ ...OWN }, { ...OWN_EXPANDED }, { ...OTHERS }]),
+      findOne: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(),
+      getObjectSchema: vi.fn().mockResolvedValue({
+        name: objectName,
+        fields: { id: { type: 'text' }, name: { type: 'text' }, owner_id: { type: 'lookup', reference: 'sys_user' } },
+        actions: [{ name: 'archive', label: 'Archive', locations: ['selection'] }],
+      }),
+    };
+    registerSelectingGallery([OWN, OWN_EXPANDED, OTHERS]);
+    render(
+      <MePermissionsProvider initialPermissions={perms}>
+        <SchemaRendererProvider dataSource={dataSource as any}>
+          <ListView schema={{ ...schema, objectName }} dataSource={dataSource as any} onBulkAction={onBulkAction} />
+        </SchemaRendererProvider>
+      </MePermissionsProvider>,
+    );
+    return { onBulkAction };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prevGallery = ComponentRegistry.get('object-gallery');
+  });
+
+  afterEach(() => {
+    cleanup();
+    if (prevGallery) ComponentRegistry.register('object-gallery', prevGallery);
+    else ComponentRegistry.unregister('object-gallery');
+  });
+
+  it('draws Delete for the member, acts on their own tasks only, and reports the other one skipped', async () => {
+    const { onBulkAction } = renderAs('sys_task', member({ sys_task: GRANTS }));
+    await waitFor(() => expect(screen.getByTestId('bulk-action-delete')).toBeInTheDocument());
+    expect(await screen.findByTestId('bulk-skipped-notice')).toHaveTextContent('1');
+    fireEvent.click(screen.getByTestId('bulk-action-delete'));
+    expect(dispatchedIds(onBulkAction, 'delete')).toEqual(['t1', 't2']);
+  });
+
+  it('CONTROL: an object with no owner door draws no Delete for the same member', async () => {
+    renderAs('crm_lead', member({ crm_lead: GRANTS }));
+    await waitFor(() => expect(screen.getByTestId('bulk-action-archive')).toBeInTheDocument());
+    expect(screen.queryByTestId('bulk-action-delete')).not.toBeInTheDocument();
+  });
+
+  it('CONTROL: with the delete grant on sys_task the whole selection is deleted, as before', async () => {
+    const { onBulkAction } = renderAs('sys_task', member({ sys_task: { ...GRANTS, allowDelete: true } }));
+    await waitFor(() => expect(screen.getByTestId('bulk-action-delete')).toBeInTheDocument());
+    expect(screen.queryByTestId('bulk-skipped-notice')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('bulk-action-delete'));
+    expect(dispatchedIds(onBulkAction, 'delete')).toEqual(['t1', 't2', 't3']);
   });
 });
