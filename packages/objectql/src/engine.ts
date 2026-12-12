@@ -52,6 +52,7 @@ import { negotiatedMessageLocale, objectDisplayLabel, validationMessageContext }
 // below hand each body the members it reads (`DatasourceRoutingHost`).
 import { getDriver, matchPattern, resolveDatasourceFromMapping } from './engine-datasource-routing.js';
 import { relationSemiJoinServes } from './relation-semi-join.js';
+import { compilesReadableIdsLeafFor } from './engine-readable-ids-leaf-capability.js';
 import { fixedReadLeafClassAnswerOf } from './fixed-read-leaf-engine-answer.js';
 // [#25522 cut 3] The lifecycle health bodies; the methods of the same names
 // below hand each body the members it reads (`LifecycleHealthHost`).
@@ -1917,6 +1918,8 @@ export class ObjectQL implements IObjectQLEngine {
     // [#29986 codemod] The body moved to `engine-middleware-and-context.ts` (see `MiddlewareAndContextHost`).
     return MiddlewareAndContextFacet.hasObjectMiddleware.call(middlewareAndContextHost.of(this), objectName);
   }
+
+  compilesReadableIdsLeafFor(objectName: string): boolean { return compilesReadableIdsLeafFor(this, objectName); } // [ADR-0139 D7.4] see `engine-readable-ids-leaf-capability.ts`
 
   /** [ADR-0155 D4] `IObjectQLEngine.fixedReadLeafClassOf`: the seam's own recognition of D4's two classes for `leaf`, `null` for neither. */
   fixedReadLeafClassOf(leaf: FixedReadLeaf): EngineFixedReadLeafClass | null { return fixedReadLeafClassAnswerOf(this, leaf); }

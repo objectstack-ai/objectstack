@@ -113,6 +113,15 @@ const CALLERS: Record<string, Classification> = {
       + 'that only narrows the read the caller addressed, whose own door already admitted it; no row and no field of the '
       + 'parent is served, and a refused parent answers `$in: []`',
   },
+  // [ADR-0139 D7] `security/explain`'s record pass over a task's or a note's primary-record arm.
+  'packages/plugins/plugin-security/src/security-plugin-explain-access.ts': {
+    kind: 'not-a-door',
+    reason:
+      '`security/explain` resolving a primary-record arm at the record (`resolveReadableParentRecord`): it asks the admission '
+      + 'of the PARENT object as the ReadableIds composition asks it (ADR-0139 D2 step 1), so the verdict it reports for a '
+      + 'task or note is the read\'s; a refused parent answers the empty set, an admitted one is read as the explained '
+      + 'principal, through the engine middleware, for the pointed-at id alone, and no row and no field of the parent is served',
+  },
   'packages/metadata-protocol/src/protocol-batch-data.ts': {
     kind: 'not-a-door',
     reason:
