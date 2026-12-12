@@ -9,17 +9,18 @@
  * `POST /api/v1/auth/service-account/resume`, which checks the account's
  * organization and its accountable owner (`service-account-lifecycle.ts`).
  * Every writer of `sys_user` reaches the same columns, so the rule is judged
- * where every writer meets: the `sys_user` `beforeUpdate` row guard
+ * where every writer meets: the `sys_user` row guard
  * (`registerServiceAccountRowGuard`, `service-account-identity.ts`), which
- * calls {@link judgeServiceAccountStopWrite} for an AI service account's row.
+ * calls {@link judgeServiceAccountStopWrite} on an update of an AI service
+ * account's row, and {@link judgeServiceAccountStopInsert} on its insert.
  *
  * ## What is refused, outside the resume door
  *
  *  1. **Lifting the stop.** A write of `banned` as anything but on, on an
  *     account whose ban flag is set.
- *  2. **Giving it an expiry.** A write of a non-empty `ban_expires`: a stop
- *     that lapses would admit the account's keys while its owner may still be
- *     disabled.
+ *  2. **Giving it an expiry.** A write of a non-empty `ban_expires`, on an
+ *     update or on the insert that creates the account: the stop lasts until
+ *     it is resumed through the door that checks the owner.
  *  3. **Relabelling a stop in force.** A write of a different `ban_reason` on
  *     an account whose ban holds: the reason decides who may resume it (a
  *     platform administrator's stop only a platform administrator lifts), so
@@ -32,6 +33,10 @@
  * which makes it last (`service-account-owner-leaves.ts` does exactly that
  * when the owner is disabled, and `/admin/ban-user` on a platform
  * administrator's timed stop).
+ *
+ * A write may name a column in both spellings (`ban_reason` and
+ * `banReason`); every spelling it names is judged, and one that fails refuses
+ * the write.
  *
  * The refusal is `403 PERMISSION_DENIED`, the engine-policy shape both
  * transports already map (the auth adapter's `rethrowAsBetterAuthError`, the
@@ -140,10 +145,9 @@ function spendAdmission(accountId: string | undefined): Admission | undefined {
 const has = (data: Record<string, unknown>, key: string): boolean =>
   Object.prototype.hasOwnProperty.call(data, key);
 
-/** The first spelling of a column the write names, as `[present, value]`. */
-function written(data: Record<string, unknown>, keys: readonly string[]): [boolean, unknown] {
-  for (const key of keys) if (has(data, key)) return [true, data[key]];
-  return [false, undefined];
+/** The value of every spelling of a column the write names; empty when it names none. */
+function written(data: Record<string, unknown>, keys: readonly string[]): unknown[] {
+  return keys.filter((key) => has(data, key)).map((key) => data[key]);
 }
 
 const isEmpty = (v: unknown): boolean => v === undefined || v === null || v === '';
@@ -157,6 +161,20 @@ function refuse(message: string): Error {
   err.status = 403;
   err.object = 'sys_user';
   return err;
+}
+
+const NO_EXPIRY_REFUSAL =
+  'This user is an AI service account, and its suspension has no expiry: it lasts until it is resumed through '
+  + `${RESUME_DOOR}. Nothing was changed.`;
+
+/**
+ * Judge the ban columns of a new AI service account's row (rule 2 at
+ * creation): a stop it is created with has no expiry either. Throws the
+ * refusal; returns when the insert may land. The caller has already decided
+ * the row is an AI service account.
+ */
+export function judgeServiceAccountStopInsert(data: Record<string, unknown>): void {
+  if (written(data, BAN_EXPIRES).some((expires) => !isEmpty(expires))) throw refuse(NO_EXPIRY_REFUSAL);
 }
 
 /**
@@ -173,33 +191,23 @@ export function judgeServiceAccountStopWrite(
   const admission = spendAdmission(typeof previous.id === 'string' ? previous.id : undefined);
   if (admission?.act === 'resume') return;
 
-  const [bannedNamed, banned] = written(data, BANNED);
-  if (bannedNamed && !isOnFlag(banned) && isOnFlag(previous.banned)) {
+  if (isOnFlag(previous.banned) && written(data, BANNED).some((banned) => !isOnFlag(banned))) {
     throw refuse(
       'This user is an AI service account, and its suspension is lifted only through the door that checks its '
         + `accountable owner: ${RESUME_DOOR}. Nothing was changed.`,
     );
   }
-  const [expiresNamed, expires] = written(data, BAN_EXPIRES);
-  if (expiresNamed && !isEmpty(expires)) {
-    throw refuse(
-      'This user is an AI service account, and its suspension has no expiry: it lasts until it is resumed through '
-        + `${RESUME_DOOR}. Nothing was changed.`,
-    );
-  }
-  const [reasonNamed, reason] = written(data, BAN_REASON);
+  if (written(data, BAN_EXPIRES).some((expires) => !isEmpty(expires))) throw refuse(NO_EXPIRY_REFUSAL);
   const storedReason = previous.ban_reason ?? previous.banReason ?? null;
-  const relabelAdmitted =
+  const relabelAdmitted = (reason: unknown): boolean =>
     admission?.act === 'platform-administrator-ban'
     && reason === admission.reason
     && admission.isFamilyReason(storedReason)
     && !admission.isFamilyReason(reason);
-  if (
-    reasonNamed
-    && !relabelAdmitted
-    && isUserBanInForce(previous as never, nowMs)
-    && (reason ?? null) !== storedReason
-  ) {
+  const relabels = written(data, BAN_REASON).some(
+    (reason) => !relabelAdmitted(reason) && (reason ?? null) !== storedReason,
+  );
+  if (relabels && isUserBanInForce(previous as never, nowMs)) {
     throw refuse(
       'This user is an AI service account that is already suspended, and its suspension keeps its own reason. It is '
         + `lifted only through ${RESUME_DOOR}. Nothing was changed.`,

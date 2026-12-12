@@ -55,6 +55,14 @@ describe('ADR-0151 D6 judgeServiceAccountStopWrite', () => {
     expect(verdict({ ban_expires: null }, { ...SUSPENDED, ban_expires: new Date(Date.now() + 60_000).toISOString() })).toBe('admitted');
   });
 
+  it('judges every spelling of a column the write names: one that fails refuses the write', () => {
+    const later = new Date(Date.now() + 60_000);
+    expect(verdict({ ban_expires: null, banExpires: later }, RUNNING)).toEqual(REFUSED);
+    expect(verdict({ banned: true, ban_reason: SUSPENDED.ban_reason, banReason: 'Relabelled' }, SUSPENDED)).toEqual(REFUSED);
+    // CONTROL: both spellings, each one the rule admits.
+    expect(verdict({ banned: true, ban_reason: SUSPENDED.ban_reason, banReason: SUSPENDED.ban_reason, ban_expires: null, banExpires: null }, SUSPENDED)).toBe('admitted');
+  });
+
   it('admits a write that names no ban column', () => {
     expect(verdict({ name: 'Renamed' }, SUSPENDED)).toBe('admitted');
   });

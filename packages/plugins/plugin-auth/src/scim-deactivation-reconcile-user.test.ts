@@ -274,6 +274,7 @@ afterEach(() => {
  * every case. The manager and the SCIM credential stay per case, built fresh
  * by {@link boot} on the emptied database.
  */
+const SERVICE_ACCOUNT_ROW_GUARD_PACKAGE = 'test.service-account-row';
 const enginePool = sqliteEnginePool(bootEngine, { keepBootOrganizations: true });
 afterEach(enginePool.release);
 afterAll(enginePool.destroy);
@@ -347,7 +348,7 @@ async function bootEngine(): Promise<BootedSqliteEngine> {
   for (const [object, fields] of Object.entries(MANAGED_EXTENSION_EDITABLE_FIELDS)) {
     if (object !== 'sys_user') registerManagedUpdateWhitelist(object, fields);
   }
-  registerServiceAccountRowGuard(engine, { packageId: 'test.service-account-row' });
+  registerServiceAccountRowGuard(engine, { packageId: SERVICE_ACCOUNT_ROW_GUARD_PACKAGE });
   registerIdentityWriteGuard(engine, { packageId: 'test.identity-write-guard' });
   registerApiKeyRestoreGuard(engine, { packageId: 'test.api-key-restore-guard' });
   registerLastAdminGuard(engine as unknown as LastAdminGuardEngine, {
@@ -1341,20 +1342,32 @@ async function agentAccount(
   org = AGENT_ORG,
   ban?: { banReason: string; banExpires: Date },
 ): Promise<string> {
-  await h.engine.insert(
-    'sys_user',
-    {
-      id,
-      name: id,
-      email: `${id}@agents.example`,
-      email_verified: false,
-      principal_kind: 'agent',
-      accountable_user_id: ownerId,
-      // A row written with a ban of its own, as one stopped before the stop guard was.
-      ...(ban ? { banned: true, ban_reason: ban.banReason, ban_expires: ban.banExpires } : {}),
-    },
-    SYSTEM,
-  );
+  const insert = () =>
+    h.engine.insert(
+      'sys_user',
+      {
+        id,
+        name: id,
+        email: `${id}@agents.example`,
+        email_verified: false,
+        principal_kind: 'agent',
+        accountable_user_id: ownerId,
+        // A row written with a ban of its own, as one stopped before the stop guard was.
+        ...(ban ? { banned: true, ban_reason: ban.banReason, ban_expires: ban.banExpires } : {}),
+      },
+      SYSTEM,
+    );
+  if (ban) {
+    // A row from before the rule: written with the row guard, which refuses that expiry today, detached.
+    h.engine.unregisterHooksByPackage(SERVICE_ACCOUNT_ROW_GUARD_PACKAGE);
+    try {
+      await insert();
+    } finally {
+      registerServiceAccountRowGuard(h.engine, { packageId: SERVICE_ACCOUNT_ROW_GUARD_PACKAGE });
+    }
+  } else {
+    await insert();
+  }
   await h.engine.insert('sys_member', { id: `mem_${id}`, user_id: id, organization_id: org, role: 'member' }, SYSTEM);
   const ownerThere = await h.engine.find('sys_member', { where: { user_id: ownerId, organization_id: org } }, SYSTEM);
   if (!Array.isArray(ownerThere) || ownerThere.length === 0) {
@@ -1772,7 +1785,7 @@ describe('an AI service account\'s stop is lifted only through resume, whichever
     const soon = new Date(Date.now() + 2_000);
     const rawLapsed = await agentAccount(h, ivy.userId, 'usr_agent_ivy_lapsed', AGENT_ORG, { banReason: 'Cooling off', banExpires: past });
     const rawTimed = await agentAccount(h, ivy.userId, 'usr_agent_ivy_timed', AGENT_ORG, { banReason: 'Cooling off', banExpires: soon });
-    expect(await keyDoor(h, rawLapsed), 'a lapsed ban admits the key').toBe('admitted');
+    expect(await keyDoor(h, rawLapsed), 'CONTROL: the row as stored, before it is re-judged').toBe('admitted');
 
     expect(await adminBan(h, ivy.userId, 'Policy violation')).toMatchObject({ serviceAccounts: 2, complete: true });
     // The lapsed one is suspended for the owner's ban; the timed one keeps its reason and loses its expiry.
@@ -1820,7 +1833,7 @@ describe('an AI service account\'s stop is lifted only through resume, whichever
       banReason: 'Cooling off',
       banExpires: new Date(Date.now() + 2_000),
     });
-    expect(await keyDoor(h, rawLapsed), 'a lapsed ban admits the key').toBe('admitted');
+    expect(await keyDoor(h, rawLapsed), 'CONTROL: the row as stored, before it is re-judged').toBe('admitted');
 
     // The lapsed ban: banned again, with no expiry left behind.
     expect(await adminBanVerdict(h, { userId: 'usr_agent_max_lapsed', banReason: 'Abuse' })).toMatchObject({
@@ -1889,7 +1902,7 @@ describe('an AI service account stored with a timed ban is re-judged once per de
     const rawGone = await agentAccount(h, cy.userId, 'usr_agent_heal_d_deactivated', AGENT_ORG, { banReason: 'Cooling off', banExpires: past });
     await disableDirectly(h, ben.userId, 'Policy violation');
     await disableDirectly(h, cy.userId, SCIM_DEACTIVATION_BAN_REASON);
-    expect([await keyDoor(h, rawBanned), await keyDoor(h, rawGone)], 'a lapsed ban admits the key').toEqual(['admitted', 'admitted']);
+    expect([await keyDoor(h, rawBanned), await keyDoor(h, rawGone)], 'CONTROL: the row as stored, before it is re-judged').toEqual(['admitted', 'admitted']);
 
     const logger = quietLogger();
     // Two rows a page: the walk crosses page boundaries.
@@ -1945,7 +1958,7 @@ describe('an AI service account stored with a timed ban is re-judged once per de
     await h.engine.delete('sys_member', { where: { id: `mem_${gil.userId}_${AGENT_ORG}` }, ...SYSTEM } as never);
     // A retired account: no membership that holds now.
     await h.engine.delete('sys_member', { where: { id: 'mem_usr_agent_heal_h_retired' }, ...SYSTEM } as never);
-    expect(await keyDoor(h, rawLeft), 'a lapsed ban admits the key').toBe('admitted');
+    expect(await keyDoor(h, rawLeft), 'CONTROL: the row as stored, before it is re-judged').toBe('admitted');
 
     const pass = await runOneTimeServiceAccountTimedBanHeal(h.engine, quietLogger());
     expect(pass.status).toBe('ran');

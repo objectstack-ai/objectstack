@@ -65,7 +65,11 @@
 
 import { SystemObjectName } from '@objectstack/spec/system';
 import { validationFailure } from '@objectstack/types';
-import { judgeServiceAccountStopWrite, SERVICE_ACCOUNT_STOP_FIELDS } from './service-account-stop-guard.js';
+import {
+  judgeServiceAccountStopInsert,
+  judgeServiceAccountStopWrite,
+  SERVICE_ACCOUNT_STOP_FIELDS,
+} from './service-account-stop-guard.js';
 
 /** The `sys_user.principal_kind` value of an AI service account. */
 export const AGENT_PRINCIPAL_KIND = 'agent';
@@ -301,6 +305,8 @@ async function judgeInsert(engine: any, data: Record<string, unknown>): Promise<
   }
   const owner = data.accountable_user_id;
   if (written === AGENT_PRINCIPAL_KIND) {
+    // [ADR-0151 D6] Its stop has no expiry, from the row's first write.
+    judgeServiceAccountStopInsert(data);
     const ownerId = str(owner);
     if (!ownerId) throw ownerRequired();
     await assertOwnerIsAPerson(engine, ownerId, str(data.id));
