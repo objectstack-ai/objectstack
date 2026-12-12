@@ -1919,10 +1919,7 @@ export class ObjectQL implements IObjectQLEngine {
     return MiddlewareAndContextFacet.hasObjectMiddleware.call(middlewareAndContextHost.of(this), objectName);
   }
 
-  /** [ADR-0139 D7.4] `IObjectQLEngine.compilesReadableIdsLeafFor`: whether the driver that stores `objectName` declares `DriverCapabilities.readableIdsLeaf` (`engine-readable-ids-leaf-capability.ts`). */
-  compilesReadableIdsLeafFor(objectName: string): boolean {
-    return compilesReadableIdsLeafFor.call({ getDriverForObject: (name) => this.getDriverForObject(name) }, objectName);
-  }
+  compilesReadableIdsLeafFor(objectName: string): boolean { return compilesReadableIdsLeafFor(this, objectName); } // [ADR-0139 D7.4] see `engine-readable-ids-leaf-capability.ts`
 
   /** [ADR-0155 D4] `IObjectQLEngine.fixedReadLeafClassOf`: the seam's own recognition of D4's two classes for `leaf`, `null` for neither. */
   fixedReadLeafClassOf(leaf: FixedReadLeaf): EngineFixedReadLeafClass | null { return fixedReadLeafClassAnswerOf(this, leaf); }

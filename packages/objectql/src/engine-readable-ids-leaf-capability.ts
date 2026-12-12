@@ -31,10 +31,10 @@ export interface ReadableIdsLeafCapabilityHost {
  * routing itself throws — each is "no driver here compiles the leaf". Reads
  * the declaration only: no driver call, nothing logged.
  */
-export function compilesReadableIdsLeafFor(this: ReadableIdsLeafCapabilityHost, objectName: string): boolean {
+export function compilesReadableIdsLeafFor(engine: ReadableIdsLeafCapabilityHost, objectName: string): boolean {
   let driver: ReturnType<ObjectQL['getDriverForObject']>;
   try {
-    driver = this.getDriverForObject(objectName);
+    driver = engine.getDriverForObject(objectName);
   } catch {
     return false;
   }
