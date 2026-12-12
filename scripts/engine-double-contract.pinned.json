@@ -5957,6 +5957,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/runtime/src/domains/catalog-activation-agent.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/runtime/src/domains/catalog-activation-door.test.ts",
       "verb": "update",
       "pinned": 1

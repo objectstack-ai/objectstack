@@ -910,8 +910,9 @@ describe('operation message catalog — the domain modules\' 501 sentences (#378
 
   // [#38150] `packages_move_in_unsupported` (the move-in door's 501) in,
   // `packages_orphan_adoption_unsupported` (the retired adopt-orphans door's) out.
-  it('names the thirty-seven keys (thirty-one sentences, six activation nouns)', () => {
-    expect(KEYS).toHaveLength(37);
+  // [ADR-0164 point 4] `catalog_activation_noun_agent` in: the door switches a customer agent.
+  it('names the thirty-eight keys (thirty-one sentences, seven activation nouns)', () => {
+    expect(KEYS).toHaveLength(38);
   });
 
   it.each(KEYS)('%s: every locale translates it and keeps the English placeholders', (key) => {

@@ -638,6 +638,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     catalog_activation_noun_webhook: 'declared webhook',
     catalog_activation_noun_queue: 'declared queue',
     catalog_activation_noun_assignment_rule: 'declared assignment rule',
+    catalog_activation_noun_agent: 'agent',
     permission_set_clone_pair_unsupported:
       "Permission set '{{name}}' is shipped by read-only package '{{packageId}}', so its copy belongs in that package's paired customization package, and this deployment's metadata protocol cannot ensure one.",
     permission_set_clone_no_protocol:
@@ -768,6 +769,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     catalog_activation_noun_webhook: '声明的 webhook',
     catalog_activation_noun_queue: '声明的队列',
     catalog_activation_noun_assignment_rule: '声明的分配规则',
+    catalog_activation_noun_agent: 'AI 员工',
     permission_set_clone_pair_unsupported:
       "权限集 '{{name}}' 由只读软件包 '{{packageId}}' 提供，因此它的副本应存入该软件包配对的定制包，而此部署的元数据协议无法确保该定制包存在。",
     permission_set_clone_no_protocol: '此部署没有可用于保存副本的元数据协议，因此无法在这里复制权限集。',
@@ -926,6 +928,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     catalog_activation_noun_webhook: '宣言された Webhook',
     catalog_activation_noun_queue: '宣言されたキュー',
     catalog_activation_noun_assignment_rule: '宣言された割り当てルール',
+    catalog_activation_noun_agent: 'エージェント',
     permission_set_clone_pair_unsupported:
       "権限セット '{{name}}' は読み取り専用パッケージ '{{packageId}}' が提供しているため、そのコピーはこのパッケージと対になるカスタマイズパッケージに属しますが、このデプロイメントのメタデータプロトコルはそれを確保できません。",
     permission_set_clone_no_protocol: 'このデプロイメントにはコピーを保存するためのメタデータプロトコルがないため、ここでは権限セットを複製できません。',
@@ -1101,6 +1104,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     catalog_activation_noun_webhook: 'el webhook declarado',
     catalog_activation_noun_queue: 'la cola declarada',
     catalog_activation_noun_assignment_rule: 'la regla de asignación declarada',
+    catalog_activation_noun_agent: 'el agente',
     permission_set_clone_pair_unsupported:
       "El conjunto de permisos '{{name}}' lo proporciona el paquete de solo lectura '{{packageId}}', así que su copia pertenece al paquete de personalización emparejado con ese paquete, y el protocolo de metadatos de esta implementación no puede asegurarlo.",
     permission_set_clone_no_protocol:
