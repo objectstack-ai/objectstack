@@ -1,0 +1,5 @@
+{
+  "file": "packages/spec/src/system/book.zod.ts",
+  "adrs": ["ADR-0046"],
+  "invariant": "ADR-0046 §6.7: a `'public'` book reaches only the docs it owns, or names. Its rules (a name pattern, a tag, a `...` rest) and a doc's own `group` placement reach only a doc owned as the book is owned (`ownedAsBook`: the book's own package's doc, or, for a book bound to no package, a doc bound to none); a group's `package` scope does not widen that, and any other doc enters a public book only where a group pins its exact name in `pages`. A doc a rule or placement names but does not reach is listed in `BookPlacement.unreached`, never dropped without a word, and keeps the audience the other books give it. Books of every other audience read their rules and placements as before. What a public book publishes is always its own author's decision."
+}

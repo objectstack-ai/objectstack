@@ -398,3 +398,84 @@ describe.each(ORDERS)('a package\'s implicit book that places the environment\'s
         expect([res.statusCode, treeLabels(res.body)]).toEqual([200, ['environment doc']]);
     });
 });
+
+// ── A public book reaches only the docs it owns, or names ───────────────────
+
+describe('a public book reaches only the docs it owns, or names, on every docs door', () => {
+    const LOOSE_BODY = 'A note written in this environment.';
+    // A doc bound to no package that the book's catch-all names, and another
+    // package's doc whose own `group` names the book's group.
+    const LOOSE_DOC = { name: 'env_note', label: 'environment note', content: LOOSE_BODY };
+    const PLACED_DOC = { name: 'beta_note', label: 'beta note', content: BETA_BODY, group: 'start', _packageId: BETA };
+    const reachingBook = {
+        name: 'alpha_manual', label: 'Alpha manual', audience: 'public', _packageId: ALPHA,
+        groups: [{ key: 'start', label: 'Start', include: '*' }],
+    };
+    const docs = [ALPHA_DOC, LOOSE_DOC, PLACED_DOC];
+    const readNamed = (rest: any, name: string) => call(rest, '/:type/:name', { type: 'doc', name });
+
+    it('an anonymous caller is served the book\'s own doc, and neither doc its rules name without owning', async () => {
+        const rest = setup({ books: [reachingBook], docs, anonymous: true });
+        expect(treeLabels((await bookTree(rest, 'alpha_manual')).body)).toEqual(['alpha doc']);
+        const listed = items((await listDocs(rest)).body).map((d: any) => d.label);
+        expect(listed).toEqual(['alpha doc']);
+        for (const name of ['env_note', 'beta_note']) {
+            const res = await readNamed(rest, name);
+            expect([name, envelope(res)]).toEqual([name, { status: 401, code: 'UNAUTHENTICATED' }]);
+            expect(JSON.stringify(res.body ?? null)).not.toMatch(/environment\. |beta package/);
+        }
+    });
+
+    it('a signed-in member still reads each doc the book does not reach', async () => {
+        const rest = setup({ books: [reachingBook], docs });
+        for (const name of ['env_note', 'beta_note']) {
+            const res = await readNamed(rest, name);
+            expect([name, res.statusCode]).toEqual([name, 200]);
+        }
+    });
+
+    it('the tree read tells the book\'s author which docs the book does not reach, once each', async () => {
+        // The package's tests run with `OS_REST_LOG: silent`; this case reads the line.
+        vi.stubEnv('OS_REST_LOG', 'warn');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const rest = setup({ books: [{ ...reachingBook, name: 'alpha_reach_manual' }], docs, anonymous: true });
+            await bookTree(rest, 'alpha_reach_manual');
+            await bookTree(rest, 'alpha_reach_manual');
+            const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("'alpha_reach_manual'"));
+            expect(lines).toHaveLength(2);
+            expect(lines.find((l) => l.includes("'env_note'"))).toMatch(/group 'start' names it by its rule.*pin/);
+            expect(lines.find((l) => l.includes("'beta_note'"))).toMatch(/its own `group` names the book's group 'start'.*pin/);
+        } finally {
+            warn.mockRestore();
+            vi.unstubAllEnvs();
+        }
+    });
+
+    it('the tree read tells each environment the process serves, and names it', async () => {
+        vi.stubEnv('OS_REST_LOG', 'warn');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const book = { ...reachingBook, name: 'alpha_env_manual' };
+            for (const env of ['env_east', 'env_west', 'env_east']) {
+                const rest = setup({ books: [book], docs, anonymous: true });
+                rest.resolveRequestEnvironmentId = async () => env;
+                await bookTree(rest, 'alpha_env_manual');
+            }
+            const lines = warn.mock.calls.map((c) => String(c[0]))
+                .filter((l) => l.includes("'alpha_env_manual'") && l.includes("'env_note'"));
+            expect(lines.map((l) => l.match(/environment '([a-z_]+)'/)?.[1])).toEqual(['env_east', 'env_west']);
+        } finally {
+            warn.mockRestore();
+            vi.unstubAllEnvs();
+        }
+    });
+
+    it('CONTROL: pinning a doc\'s exact name publishes it in the book', async () => {
+        const pinning = { ...reachingBook, groups: [{ key: 'start', label: 'Start', pages: [ALPHA_DOC.name, 'env_note', 'beta_note'] }] };
+        const rest = setup({ books: [pinning], docs, anonymous: true });
+        for (const name of ['env_note', 'beta_note']) {
+            expect([name, (await readNamed(rest, name)).statusCode]).toEqual([name, 200]);
+        }
+    });
+});

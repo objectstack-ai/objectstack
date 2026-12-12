@@ -104,7 +104,12 @@ export const BookGroupSchema = lazySchema(() =>
     package: z
       .string()
       .optional()
-      .describe('Scope the rule to a package id (default: the book package; cross-package via ADR-0048)'),
+      .describe(
+        'Scope the rule to a package id (default: the book package; cross-package via ADR-0048). '
+          + "In a 'public' book a rule reaches only the docs owned as the book is owned, whatever this names; "
+          + "pin another package's doc by its exact name in `pages`, and keep `'...'` there to keep the group's "
+          + "rule members (a group with `pages` keeps its rule members only through `'...'`) (ADR-0046 §6.7)",
+      ),
     // `xReference: 'doc'` declares the binding the property NAME misstates:
     // every string here names a DOC (or is a `'---'` / `'...'` literal), never
     // a `page` item. The reference index (`reference-sites.ts`) derives its
@@ -351,6 +356,18 @@ function matchesInclude(doc: ResolverDoc, include: BookInclude, scopePackage?: s
   return Array.isArray(doc.tags) && doc.tags.includes(include.tag);
 }
 
+/**
+ * Whether a doc is owned as a book is owned (ADR-0046 §6.7): stamped with the
+ * book's own package, or, for a book bound to no package, bound to none
+ * either. A `'public'` book's rules — a name pattern, a tag, a `...` rest —
+ * and a doc's own `group` placement reach only such docs; any other doc
+ * enters a public book only where the book pins it by its exact name. So
+ * what a public book publishes is always its own author's decision.
+ */
+function ownedAsBook(doc: ResolverDoc, bookPackage?: string): boolean {
+  return (doc.packageId || undefined) === (bookPackage || undefined);
+}
+
 function byOrderThenLabel(a: ResolverDoc, b: ResolverDoc): number {
   return (a.order ?? 0) - (b.order ?? 0) || (a.label ?? a.name).localeCompare(b.label ?? b.name);
 }
@@ -422,8 +439,17 @@ function namesStampedBy(docs: readonly ResolverDoc[], packages: readonly string[
  *    `package`; a doc of any OTHER package is not this book's to catch — it
  *    stays reachable through its own package's book. When the book declares
  *    no package at all, every unclaimed doc is an orphan, as before.
- *    Explicit placement is NOT scoped: a doc of another package whose
- *    `group` names one of this book's groups still joins that group.
+ *    Explicit placement is NOT scoped by `package`: a doc of another
+ *    package whose `group` names one of an `'org'` or gated book's groups
+ *    still joins that group (such a placement never makes a doc readable
+ *    without sign-in).
+ *  - A `'public'` book reaches only the docs it owns, or names (ADR-0046
+ *    §6.7): its rules — a name pattern, a tag, a `...` rest — and a doc's
+ *    own `group` placement reach only a doc owned as the book is owned (its
+ *    own package's; for a book bound to no package, a doc bound to none). Any
+ *    other doc enters it only where a group pins the doc's exact name. A doc
+ *    a rule or placement names but does not reach is listed in
+ *    {@link BookPlacement.unreached}, never dropped without a word.
  *  - A name stands for ONE doc of the book (ADR-0046 §6.7, the doc is the
  *    envelope a read serves): where several docs share a name — a package's
  *    doc and the environment's own, or two packages' — a pinned page, a rule
@@ -482,6 +508,29 @@ export interface BookPlacement {
    * so the claim and the tree are one set for every book.
    */
   pages: ReadonlyMap<string, readonly ResolverDoc[]>;
+  /**
+   * For a `'public'` book, the docs one of its rules or a doc's own `group`
+   * placement names but that are not owned as the book is owned, so the book
+   * does not claim them (ADR-0046 §6.7); empty for every other book. Such a
+   * doc keeps the audience the other books that claim it give it, `'org'`
+   * when none does. The tree read tells the book's author through it. Listed
+   * on first read, so a caller that never asks pays nothing for it.
+   */
+  readonly unreached: readonly UnreachedBookDoc[];
+}
+
+/**
+ * A doc a `'public'` book names by a rule or that names the book's group,
+ * which the book does not reach because the doc is not owned as the book is
+ * owned ({@link BookPlacement.unreached}).
+ */
+export interface UnreachedBookDoc {
+  /** The doc of the corpus. */
+  doc: ResolverDoc;
+  /** The key of the first group that names it. */
+  group: string;
+  /** `include`: the group's rule matches it; `group`: its own `group` names the group. */
+  by: 'include' | 'group';
 }
 
 /**
@@ -523,11 +572,20 @@ export function resolveBookPlacement(
   // packages are judged as one set, never one group's scope at a time.
   const stampedByBook = namesStampedBy(docs, ownPackages);
   const yieldsToBookDoc = (d: ResolverDoc): boolean => !d.packageId && stampedByBook.has(d.name);
+  // How a doc matches a group by rule or explicit placement, before ownership.
+  const matchedBy = (d: ResolverDoc, group: BookGroup, scope: string | undefined): UnreachedBookDoc['by'] | undefined => {
+    if (yieldsToBookDoc(d)) return undefined;
+    if (group.include != null && matchesInclude(d, group.include, scope)) return 'include';
+    if (d.group != null && d.group === group.key) return 'group';
+    return undefined;
+  };
+  // A public book's rules and placements reach only the docs owned as the
+  // book is owned (`ownedAsBook`); a pinned name is not asked this.
+  const reachesOwnedOnly = isPublicAudience(book.audience);
+  const reaches = (d: ResolverDoc): boolean => !reachesOwnedOnly || ownedAsBook(d, bookPackage);
   // A group's members by rule or explicit placement, before one doc per name.
   const memberOf = (d: ResolverDoc, group: BookGroup, scope: string | undefined): boolean =>
-    !yieldsToBookDoc(d) &&
-    ((group.include != null && matchesInclude(d, group.include, scope)) ||
-      (d.group != null && d.group === group.key));
+    matchedBy(d, group, scope) !== undefined && reaches(d);
 
   // First pass: rule/explicit membership for groups WITHOUT an explicit `pages`
   // override, so a `...` in an override group can later draw from its own rest.
@@ -627,10 +685,38 @@ export function resolveBookPlacement(
     }
   }
 
+  // The docs a public book's rule or a doc's own placement names but does not
+  // reach, each once, under the first group that names it: what the book's
+  // author is told instead of a page silently missing. A name the book
+  // places anyway (pinned, or its own doc of the name) is not listed. Read
+  // lazily, once: only the tree read asks for it, and nothing above changes
+  // after the placement is returned.
+  let unreached: readonly UnreachedBookDoc[] | undefined;
+  const listUnreached = (): readonly UnreachedBookDoc[] => {
+    const found: UnreachedBookDoc[] = [];
+    if (!reachesOwnedOnly) return found;
+    const listed = new Set<ResolverDoc>();
+    for (const group of groupsSorted) {
+      if (group.pages && !group.pages.includes('...')) continue;
+      const scope = group.package ?? bookPackage;
+      for (const d of docs) {
+        if (listed.has(d) || claimed.has(d.name) || reaches(d)) continue;
+        const by = matchedBy(d, group, scope);
+        if (!by) continue;
+        listed.add(d);
+        found.push({ doc: d, group: group.key, by });
+      }
+    }
+    return found;
+  };
+
   return {
     tree: { name: book.name, label: book.label, groups: resolvedGroups },
     docOf: (entry) => placed.get(entry),
     pages,
+    get unreached() {
+      return (unreached ??= listUnreached());
+    },
   };
 }
 

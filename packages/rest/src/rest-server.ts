@@ -5784,6 +5784,7 @@ export class RestServer {
             extractLocale: (...a) => this.extractLocale(...a),
             resolveExecCtx: (...a) => this.resolveExecCtx(...a),
             resolveI18nService: (...a) => this.resolveI18nService(...a),
+            resolveRequestEnvironmentId: (...a) => this.resolveRequestEnvironmentId(...a),
             metaItemReadGate: (...a) => this.metaItemReadGate(...a),
             maskObjectDocument: (...a) => this.maskObjectDocument(...a),
             anonymousFormIntakeWarnings: (...a) => this.anonymousFormIntakeWarnings(...a),
