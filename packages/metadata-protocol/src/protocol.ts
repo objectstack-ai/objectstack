@@ -8857,6 +8857,7 @@ export class ObjectStackProtocolImplementation implements
         name: string,
         owner: string | null | undefined,
         verb: 'save' | 'publish' | 'restore',
+        body?: unknown,
     ): Promise<(Error & { code: 'NAMESPACE_CONFLICT'; status: 422 }) | undefined> {
         const readEngine = () => this.engine;
         const host: ThisParameterType<typeof permissionSetNameCollisionRefusal> = {
@@ -8865,7 +8866,7 @@ export class ObjectStackProtocolImplementation implements
             rethrowUnlessMetadataStoreUnprovisioned: (...a) => this.rethrowUnlessMetadataStoreUnprovisioned(...a),
             storedOverlayEntries: (...a) => this.storedOverlayEntries(...a),
         };
-        return permissionSetNameCollisionRefusal.call(host, singularType, name, owner, verb);
+        return permissionSetNameCollisionRefusal.call(host, singularType, name, owner, verb, body);
     }
 
     /**

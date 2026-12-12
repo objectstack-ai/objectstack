@@ -10,7 +10,7 @@ import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import type { DataSource, TimelineSchema, ListViewTimelineConfig, ViewNavigationConfig } from '@object-ui/types';
 import { useDataScope, useNavigationOverlay, useSafeFieldLabel, useSettledSchema, useDataInvalidation, useFilterScope, useResolvedFilter, classifyLoadError } from '@object-ui/react';
 import { NavigationOverlay, DataEmptyState, LazyIcon, WithheldFieldsNotice } from '@object-ui/components';
-import { extractRecords, buildExpandFields, convertSortToQueryParams, createFieldColorResolver, recordDisplayValueAt, toDisplayDate, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT } from '@object-ui/core';
+import { extractRecords, buildExpandFields, convertSortToQueryParams, createFieldColorResolver, recordDisplayValueAt, toDisplayDate, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { firstDayOfWeek, useDisplayLocale } from '@object-ui/i18n';
 import { usePullToRefresh } from '@object-ui/mobile';
@@ -427,16 +427,6 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
   // rows are not this effect's query.
   const fetchesForItself = !!schema.objectName && !boundData && !schema.items && !(props as any).data;
   const invalidationNonce = useDataInvalidation(fetchesForItself ? schema.objectName : undefined);
-  // objectstack#40991 — the withheld names this rail's own read leaves out
-  // (its filter's comparisons, its sort entries), drawn as the list view's
-  // notice line. A rail whose items come from a host draws none: the host
-  // prunes its own request and says so itself.
-  const withheldLeftOut = useMemo(
-    () => (fetchesForItself
-      ? withheldNamesLeftOut(readWithheldFieldNames(objectDef), { filter: queryFilter, sort: schema.sort })
-      : NO_WITHHELD_NAMES_LEFT_OUT),
-    [fetchesForItself, objectDef, queryFilter, schema.sort],
-  );
 
   useEffect(() => {
     const seq = ++fetchSeqRef.current;
@@ -613,6 +603,23 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
   const variantField = schema.mapping?.variant ?? 'variant';
   const groupByField = timelineConfig?.groupByField ?? schema.groupByField;
   const colorField = timelineConfig?.colorField ?? schema.colorField;
+
+  // objectstack#40991 — the withheld names this rail's own read leaves out
+  // (its filter's comparisons, its sort entries), drawn as the list view's
+  // notice line. A rail whose items come from a host draws none: the host
+  // prunes its own request and says so itself.
+  // objectstack#41020 — and its own bindings as resolved above (a withheld
+  // start date dates no item), as the list view names them.
+  const withheldLeftOut = useMemo(
+    () => (fetchesForItself
+      ? withheldNamesLeftOut(readWithheldFieldNames(objectDef), {
+          filter: queryFilter,
+          sort: schema.sort,
+          refs: [startDateField, endDateField, groupByField, colorField, ...viewBindingFieldRefs(timelineConfig)],
+        })
+      : NO_WITHHELD_NAMES_LEFT_OUT),
+    [fetchesForItself, objectDef, queryFilter, schema.sort, startDateField, endDateField, groupByField, colorField, timelineConfig],
+  );
 
   // Transform data to items if we have raw data and no explicit items.
   // Heavy work (sorting, bucket grouping, option-color lookup) happens once

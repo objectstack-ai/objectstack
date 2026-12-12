@@ -21,6 +21,10 @@
  *    `edit`, and the member baseline's ownership floor (`owner_only_writes`,
  *    `created_by == current_user.id`) defers to that share.
  *
+ * [#40893] The owner's delete is not a bit of that grant: it is plugin-auth's
+ * own-row delete doors (`task-note-routes.ts`), pinned on a real runtime in
+ * `task-note-doors.test.ts` there. The `no delete` pin below stays.
+ *
  * Real stack: an `ObjectKernel` with `ObjectQLPlugin` over an in-memory
  * better-sqlite3 database, `PlatformObjectsPlugin`, `SecurityPlugin` with the platform permission
  * sets only (every member resolves `member_default` and nothing else — no
