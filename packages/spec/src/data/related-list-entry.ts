@@ -67,8 +67,13 @@ export const RELATED_LIST_BUILTIN_PART_OF: Readonly<Record<string, RecordPageBui
  * `<field> = <this id>` and `<referenceVia> = <this object>`. Unlike a
  * `lookup` / `master_detail` child, a pointer list is drawn only where an
  * entry names it: an object with no `relatedLists`, or one that leaves it
- * out, shows none (there is no per-object switch). It is never a body table,
- * so a field group's `relatedList` naming one is refused as one that is not.
+ * out, shows none (there is no per-object switch). A bare name of a child
+ * that ALSO holds a `lookup` / `master_detail` field referencing this object
+ * keeps naming those FK lists alone, as it did before pointers counted; its
+ * pointer list is named as `child.field`. The pointer's `referenceVia` must
+ * name another field the child declares. It is never a body table, so a
+ * field group's `relatedList` naming only pointers is refused
+ * ({@link fieldGroupPointerListRefusal}).
  *
  * The built-in tabs and the parts of the activity stream
  * ({@link isRecordPageBuiltinTab}, {@link RELATED_LIST_BUILTIN_PART_OF}) keep
@@ -91,6 +96,31 @@ export function isRecordPointerRelationship(field: { readonly type?: unknown; re
  */
 export function isPointerRelatedListChild(name: string): boolean {
   return !isRecordPageBuiltinTab(name) && !Object.prototype.hasOwnProperty.call(RELATED_LIST_BUILTIN_PART_OF, name);
+}
+
+/**
+ * [#40888] The refusal of a field group whose `relatedList` names record
+ * pointer lists only ({@link isRecordPointerRelationship}): a pointer list is
+ * never a body table, whatever its field declares, so no group can place it.
+ * `named` is what the entry names, each with its child field's definition;
+ * `undefined` when it names nothing, or names any relationship that is not a
+ * pointer (that one is judged by the body-table rule). One sentence, written
+ * by `defineStack` and by `@objectstack/lint` `validate-related-list-refs`.
+ */
+export function fieldGroupPointerListRefusal(
+  objectName: string,
+  index: number,
+  entry: string,
+  named: ReadonlyArray<{ readonly child: string; readonly field: string; readonly def: unknown }>,
+): string | undefined {
+  if (named.length === 0) return undefined;
+  if (!named.every((r) => isRecordPointerRelationship(r.def as { type?: unknown; referenceVia?: unknown } | null))) return undefined;
+  const lists = named.map((r) => `'${r.child}.${r.field}'`).join(', ');
+  return (
+    `Object '${objectName}' fieldGroups[${index}].relatedList '${entry}' names a record pointer list (${lists}), ` +
+    `which is never a body table: a field group's relatedList only places a body table, so the record page draws ` +
+    `nothing at the group. Remove the group's relatedList, and name the list in relatedLists to show it as a tab.`
+  );
 }
 
 /** One `relatedLists` entry in its object form: the relationship named, with its own title and columns. */

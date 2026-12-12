@@ -1066,6 +1066,7 @@
     "externalColumnMapTargets": "src/data/injected-system-column-provenance.ts#externalColumnMapTargets (function)",
     "fieldForm": "src/data/field.metadata-form.ts#fieldForm (const)",
     "fieldGroupBodyTableRefusal": "src/data/related-list-body-table.ts#fieldGroupBodyTableRefusal (function)",
+    "fieldGroupPointerListRefusal": "src/data/related-list-entry.ts#fieldGroupPointerListRefusal (function)",
     "fieldGroupsPlaceRelationship": "src/data/related-list-body-table.ts#fieldGroupsPlaceRelationship (function)",
     "fieldValuePlainText": "src/data/field-plain-text.ts#fieldValuePlainText (function)",
     "filterOperatorFieldTypeFit": "src/data/filter-operator-field-type-fit.ts#filterOperatorFieldTypeFit (function)",

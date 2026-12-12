@@ -93,21 +93,24 @@
  *     follows the declared rule and a list the owner left out stays hidden.
  *     With no decoration, nothing in this derivation changes.
  *   - A RECORD POINTER (objectstack#40888): a child's `text` field declaring
-     `referenceVia` (`@objectstack/spec`'s `isRecordPointerRelationship`, the
-     id half of a pair whose sibling names the target object per row, as
-     `sys_task.record_id` / `object_name` do) is an inbound relationship of
-     every object. Its list is derived ONLY when the parent's `relatedLists`
-     names it (the bare child, or `child.field`): an object that names it
-     shows the tab, and no other does, with no per-object switch. The list is
-     the child's rows whose pair names this record: `referenceField` is the id
-     half, and `filter` carries the other half (`{ [referenceVia]: parent }`),
-     which `RelatedList` AND-composes with `{ [referenceField]: parentId }`
-     exactly as it does a declared scope, so its rows, its count and "View
-     all" read the one pair. Columns and sort are the child's own, as for any
-     list. Never a body table. `pointerVia` names the sibling, so "New" seeds
-     it beside the link. A child named like a built-in tab or an activity
-     stream part (`isPointerRelatedListChild`) gives none.
-   - An entry's own TITLE and COLUMNS (objectstack#35899): the object form
+ *     `referenceVia` (`@objectstack/spec`'s `isRecordPointerRelationship`, the
+ *     id half of a pair whose sibling names the target object per row, as
+ *     `sys_task.record_id` / `object_name` do) is an inbound relationship of
+ *     every object. Its list is derived ONLY when the parent's `relatedLists`
+ *     names it (the bare child, or `child.field`): an object that names it
+ *     shows the tab, and no other does, with no per-object switch. A bare
+ *     name of a child that ALSO has a lookup / master_detail to this object
+ *     keeps naming those FK lists alone; its pointer is named `child.field`.
+ *     The sibling must be another field the child declares. The list is the
+ *     child's rows whose pair names this record: `referenceField` is the id
+ *     half, and `filter` carries the other half (`{ [referenceVia]: parent }`),
+ *     which `RelatedList` AND-composes with `{ [referenceField]: parentId }`
+ *     exactly as it does a declared scope, so its rows, its count and "View
+ *     all" read the one pair. Columns and sort are the child's own, as for any
+ *     list. Never a body table. `pointerVia` names the sibling, so "New" seeds
+ *     it beside the link. A child named like a built-in tab or an activity
+ *     stream part (`isPointerRelatedListChild`) gives none.
+ *   - An entry's own TITLE and COLUMNS (objectstack#35899): the object form
  *     `{ list, label, columns }` wins over the FK's `relatedListTitle` /
  *     `relatedListColumns`, for every list that entry names first, wherever
  *     the list is drawn (its tab, or the body table a field group places).
@@ -567,10 +570,17 @@ export function deriveRelatedLists(
         // names it, as the pair's rows that name this record.
         const via = fieldDef.referenceVia as string;
         const pointer = { childObject: child.name, referenceField: fieldName };
+        // A bare name of a child with an FK to this object names its FK lists
+        // alone, as before pointers counted: the pointer is `child.field`.
+        const childHasFk = childFields.some(([name, def]) =>
+          !!def && (def.type === 'lookup' || def.type === 'master_detail')
+          && def.reference === parentName && !AUDIT_FK_FIELDS.has(name));
+        const exact = `${child.name}.${fieldName}`;
         if (
           !isPointerRelatedListChild(child.name)
+          || via === fieldName
           || !childFields.some(([name]) => name === via)
-          || !declaredNames.some((name) => relatedListEntryNames(name, pointer))
+          || !declaredNames.some((name) => (childHasFk ? name === exact : relatedListEntryNames(name, pointer)))
         ) continue;
         referenced.push({
           childObject: child.name,

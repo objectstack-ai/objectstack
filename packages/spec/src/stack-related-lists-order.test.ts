@@ -355,13 +355,66 @@ describe('defineStack — relatedLists names a child that points here through a 
     expect(named?.issues?.[0]).toContain("'rlo_task', 'rlo_memo'");
   });
 
-  it('refuses a field group naming a pointer list: it is never a body table', () => {
+  it('refuses a field group naming a pointer list with the pointer sentence: it is never a body table', () => {
     const refusal = refusalOf(() => defineStack(pointerStack(lead({
       fieldGroups: [{ key: 'memos', label: 'Memos', relatedList: 'rlo_memo' }],
     }))));
     expect(refusal?.code).toBe('STACK_CROSS_REFERENCE_INVALID');
     expect(refusal?.issues).toHaveLength(1);
-    expect(refusal?.issues?.[0]).toContain("fieldGroups[0].relatedList 'rlo_memo' names a related list that is not a body table");
+    expect(refusal?.issues?.[0]).toBe(
+      "Object 'rlo_lead' fieldGroups[0].relatedList 'rlo_memo' names a record pointer list ('rlo_memo.record_id'), " +
+        "which is never a body table: a field group's relatedList only places a body table, so the record page draws " +
+        "nothing at the group. Remove the group's relatedList, and name the list in relatedLists to show it as a tab.",
+    );
+    expect(refusal?.issues?.[0]).not.toContain("relatedList: 'primary'");
+  });
+
+  // A child holding a master_detail to this object AND a pointer: its bare
+  // name keeps meaning the FK, as before pointers counted.
+  const call = (extra: Record<string, unknown> = {}) => ({
+    name: 'rlo_call',
+    label: 'Call',
+    fields: {
+      lead_id: { type: 'master_detail' as const, label: 'Lead', reference: 'rlo_lead', ...extra },
+      object_name: { type: 'text' as const, label: 'Related Object' },
+      record_id: { type: 'text' as const, label: 'Related To', referenceVia: 'object_name' },
+    },
+  });
+
+  it('accepts a field group placing the master_detail of a child that also holds a pointer, as main does', () => {
+    expect(() => defineStack(pointerStack(lead({
+      fieldGroups: [{ key: 'calls', label: 'Calls', relatedList: 'rlo_call' }],
+    }), call()))).not.toThrow();
+    expect(() => defineStack(pointerStack(lead({
+      fieldGroups: [{ key: 'calls', label: 'Calls', relatedList: 'rlo_call.lead_id' }],
+    }), call()))).not.toThrow();
+  });
+
+  it('refuses that group naming the pointer by child.field, and names the FK side card as before (controls)', () => {
+    const pointer = refusalOf(() => defineStack(pointerStack(lead({
+      fieldGroups: [{ key: 'calls', label: 'Calls', relatedList: 'rlo_call.record_id' }],
+    }), call())));
+    expect(pointer?.issues).toHaveLength(1);
+    expect(pointer?.issues?.[0]).toContain("names a record pointer list ('rlo_call.record_id')");
+    // The FK made a side card: the body-table sentence names the FK alone, not the pointer.
+    const side = refusalOf(() => defineStack(pointerStack(lead({
+      fieldGroups: [{ key: 'calls', label: 'Calls', relatedList: 'rlo_call' }],
+    }), call({ relatedList: true }))));
+    expect(side?.issues).toHaveLength(1);
+    expect(side?.issues?.[0]).toContain("'rlo_call.lead_id' is a side card");
+    expect(side?.issues?.[0]).not.toContain('record_id');
+  });
+
+  it('accepts the bare name and child.field for the pointer of a child with an FK here', () => {
+    expect(() => defineStack(pointerStack(lead({ relatedLists: ['rlo_call', 'rlo_call.record_id'] }), call()))).not.toThrow();
+  });
+
+  it('counts no pointer whose referenceVia names no other field of the child', () => {
+    const orphan = { ...memo({ referenceVia: 'missing' }) };
+    const refusal = refusalOf(() => defineStack(pointerStack(lead({ relatedLists: ['rlo_memo'] }), orphan)));
+    expect(refusal?.issues?.[0]).toContain("'rlo_memo' matches no inbound relationship");
+    const self = refusalOf(() => defineStack(pointerStack(lead({ relatedLists: ['rlo_memo'] }), memo({ referenceVia: 'record_id' }))));
+    expect(self?.issues?.[0]).toContain("'rlo_memo' matches no inbound relationship");
   });
 
   it('keeps the built-in names: a child named like the activity stream gives no pointer list', () => {

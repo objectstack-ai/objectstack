@@ -1081,6 +1081,7 @@
     "externalColumnMapTargets (function)",
     "fieldForm (const)",
     "fieldGroupBodyTableRefusal (function)",
+    "fieldGroupPointerListRefusal (function)",
     "fieldGroupsPlaceRelationship (function)",
     "fieldValuePlainText (function)",
     "filterOperatorFieldTypeFit (function)",

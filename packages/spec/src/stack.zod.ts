@@ -16,6 +16,7 @@ import { validateNamespaceNotAddressLiteral } from './kernel/address-grammar';
 import { PLATFORM_CAPABILITY_TOKENS, RETIRED_PLATFORM_CAPABILITY_GUIDANCE } from './kernel/platform-capabilities';
 import { DatasourceSchema } from './data/datasource.zod';
 import {
+  fieldGroupPointerListRefusal,
   isPointerRelatedListChild,
   isRecordPageBuiltinTab,
   isRecordPointerRelationship,
@@ -4788,9 +4789,12 @@ const RELATED_LIST_AUDIT_FKS: ReadonlySet<string> = new Set(['created_by', 'upda
  * [#40888] A child's record pointer (a `text` field declaring `referenceVia`,
  * `isRecordPointerRelationship`) is an inbound relationship of EVERY object,
  * since its sibling column can name any of them: `sys_task` and `sys_note`
- * declare one, so an object's `relatedLists` may name them. A field group
- * naming one is refused by the body-table sentence below (a pointer list is
- * never a body table). The built-in tab names keep their branch, which runs
+ * declare one, so an object's `relatedLists` may name them. A bare name of a
+ * child that also has an FK to this object keeps naming its FKs alone (the
+ * pointer is `child.field`), and a pointer whose `referenceVia` names no other
+ * field of the child is none. A field group naming only pointers is refused
+ * by `fieldGroupPointerListRefusal` (a pointer list is never a body table);
+ * one naming an FK is judged on it as before. The built-in tab names keep their branch, which runs
  * first, and a child carrying a built-in or activity-stream part name gives no
  * pointer list (`isPointerRelatedListChild`).
  *
@@ -4861,8 +4865,12 @@ function collectRelatedListNameErrors(
   for (const [child, fields] of fieldsByObject) {
     for (const [field, def] of Object.entries(fields)) {
       const fieldDef = asRecord(def);
-      if (fieldDef && isRecordPointerRelationship(fieldDef) && isPointerRelatedListChild(child)) {
-        pointers.push({ child, field, def: fieldDef });
+      if (fieldDef && isRecordPointerRelationship(fieldDef)) {
+        // Its object half must be another field of the child (ADR-0052 §5).
+        const via = fieldDef.referenceVia as string;
+        if (isPointerRelatedListChild(child) && via !== field && asRecord(fields[via])) {
+          pointers.push({ child, field, def: fieldDef });
+        }
         continue;
       }
       if (!fieldDef || (fieldDef.type !== 'lookup' && fieldDef.type !== 'master_detail')) continue;
@@ -4889,13 +4897,20 @@ function collectRelatedListNameErrors(
     const parentName = parent.name as string;
     if (seen.has(parentName)) continue;
     seen.add(parentName);
-    const relationships = [...(inbound.get(parentName) ?? []), ...pointers];
-    // The inbound relationships an entry names: every FK of a bare child, or the one `object.field`.
+    const fks = inbound.get(parentName) ?? [];
+    const relationships = [...fks, ...pointers];
+    // The inbound relationships an entry names: the one `object.field`, or
+    // every FK of a bare child. [#40888] A bare child with no FK to this
+    // object names its pointers; one with an FK keeps naming its FKs alone.
     const namedBy = (entry: string): NamedInboundRelationship[] => {
       const dot = entry.indexOf('.');
-      const child = dot === -1 ? entry : entry.slice(0, dot);
-      const field = dot === -1 ? undefined : entry.slice(dot + 1);
-      return relationships.filter((r) => r.child === child && (field === undefined || r.field === field));
+      if (dot !== -1) {
+        const child = entry.slice(0, dot);
+        const field = entry.slice(dot + 1);
+        return relationships.filter((r) => r.child === child && r.field === field);
+      }
+      const own = fks.filter((r) => r.child === entry);
+      return own.length > 0 ? own : pointers.filter((r) => r.child === entry);
     };
     const judge = (entry: unknown, where: string): void => {
       if (typeof entry !== 'string') return;
@@ -4924,7 +4939,9 @@ function collectRelatedListNameErrors(
         if (record?.relatedList === undefined) return;
         judge(record.relatedList, `fieldGroups[${i}].relatedList`);
         if (typeof record.relatedList !== 'string') return;
-        const refusal = fieldGroupBodyTableRefusal(parentName, i, record.relatedList, namedBy(record.relatedList));
+        const named = namedBy(record.relatedList);
+        const refusal = fieldGroupPointerListRefusal(parentName, i, record.relatedList, named)
+          ?? fieldGroupBodyTableRefusal(parentName, i, record.relatedList, named);
         if (refusal !== undefined) errors.push(refusal);
       });
     }

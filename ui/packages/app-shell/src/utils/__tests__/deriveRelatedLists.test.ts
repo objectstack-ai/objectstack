@@ -429,6 +429,29 @@ describe('deriveRelatedLists — record pointer lists (objectstack#40888)', () =
     expect(deriveRelatedLists(parent, [parent, sysTask, noSibling]).map((l) => l.childObject)).toEqual(['sys_task']);
   });
 
+  it('keeps a bare name of a child with an FK here naming the FK list alone; child.field names its pointer', () => {
+    const call = {
+      name: 'call',
+      label: 'Call',
+      fields: {
+        project: { type: 'lookup', reference: 'project' },
+        object_name: { type: 'text' },
+        record_id: { type: 'text', referenceVia: 'object_name' },
+      },
+    };
+    const bare = { ...project, relatedLists: ['call'] };
+    expect(deriveRelatedLists(bare, [bare, call]).map((l) => `${l.childObject}.${l.referenceField}`)).toEqual(['call.project']);
+    const both = { ...project, relatedLists: ['call', 'call.record_id'] };
+    expect(deriveRelatedLists(both, [both, call]).map((l) => `${l.childObject}.${l.referenceField}`))
+      .toEqual(['call.project', 'call.record_id']);
+  });
+
+  it('drops a pointer whose referenceVia names the field itself', () => {
+    const parent = { ...project, relatedLists: ['sys_note'] };
+    const selfVia = { ...sysNote, fields: { object_name: { type: 'text' }, record_id: { type: 'text', referenceVia: 'record_id' } } };
+    expect(deriveRelatedLists(parent, [parent, selfVia])).toEqual([]);
+  });
+
   it('never reads a built-in tab or an activity-stream part as a pointer list', () => {
     const activity = { ...sysNote, name: 'sys_activity' };
     const comment = { ...sysNote, name: 'sys_comment' };

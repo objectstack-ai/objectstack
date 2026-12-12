@@ -274,6 +274,38 @@ describe('validateRelatedListRefs — a child that points here through a record 
     ]);
   });
 
+  // A child holding a master_detail to this object AND a pointer: a bare
+  // name keeps meaning the FK, as before pointers counted.
+  const call = (extra: Record<string, unknown> = {}) => ({
+    name: 'rlo_call',
+    label: 'Call',
+    fields: {
+      lead_id: { type: 'master_detail', label: 'Lead', reference: 'rlo_lead', ...extra },
+      object_name: { type: 'text', label: 'Related Object' },
+      record_id: { type: 'text', label: 'Related To', referenceVia: 'object_name' },
+    },
+  });
+
+  it('accepts a field group placing the master_detail of a child that also holds a pointer, as main does', () => {
+    expect(rules(pointerStack(lead({ fieldGroups: [{ key: 'calls', label: 'Calls', relatedList: 'rlo_call' }] }), call()))).toEqual([]);
+    expect(rules(pointerStack(lead({ relatedLists: ['rlo_call', 'rlo_call.record_id'] }), call()))).toEqual([]);
+  });
+
+  it('refuses that group naming the pointer by child.field, with the pointer sentence and hint', () => {
+    const findings = validateRelatedListRefs(pointerStack(lead({
+      fieldGroups: [{ key: 'calls', label: 'Calls', relatedList: 'rlo_call.record_id' }],
+    }), call()));
+    expect(findings.map((f) => [f.rule, f.path])).toEqual([[RELATED_LIST_GROUP_NOT_BODY, 'objects[0].fieldGroups[0].relatedList']]);
+    expect(findings[0].message).toContain("names a record pointer list ('rlo_call.record_id'), which is never a body table");
+    expect(findings[0].hint).not.toContain("relatedList: 'primary'");
+  });
+
+  it('counts no pointer whose referenceVia names no other field of the child', () => {
+    expect(rules(pointerStack(lead({ relatedLists: ['rlo_memo'] }), memo({ referenceVia: 'missing' })), true)).toEqual([
+      [RELATED_LIST_REF_UNKNOWN, 'objects[0].relatedLists[0]'],
+    ]);
+  });
+
   it('judges an object entry\'s columns against the pointer child', () => {
     expect(rules(pointerStack(lead({ relatedLists: [{ list: 'rlo_memo', columns: ['nope'] }] })))).toEqual([
       [RELATED_LIST_COLUMN_UNKNOWN, 'objects[0].relatedLists[0].columns[0]'],
@@ -289,10 +321,15 @@ describe('validateRelatedListRefs — a child that points here through a record 
 
   it('writes the sentence defineStack writes, naming the pointer among the relationships', () => {
     const manifest = { id: 'com.example.rlo', namespace: 'rlo', name: 'rlo', version: '1.0.0', type: 'module' as const };
-    const stack = pointerStack(lead({
-      relatedLists: ['rlo_memo.heading'],
-      fieldGroups: [{ key: 'memos', label: 'Memos', relatedList: 'rlo_memo' }],
-    }));
+    const stack = {
+      objects: [lead({
+        relatedLists: ['rlo_memo.heading'],
+        fieldGroups: [
+          { key: 'memos', label: 'Memos', relatedList: 'rlo_memo' },
+          { key: 'calls', label: 'Calls', relatedList: 'rlo_call' },
+        ],
+      }), task, memo(), call({ relatedList: true })],
+    };
     let issues: readonly string[] = [];
     try {
       defineStack({ manifest, ...stack } as never);
@@ -300,8 +337,10 @@ describe('validateRelatedListRefs — a child that points here through a record 
       issues = (e as { issues?: readonly string[] }).issues ?? [];
     }
     const messages = validateRelatedListRefs(stack).map((f) => f.message);
-    expect(messages).toHaveLength(2);
-    expect(messages[0]).toContain("'rlo_task', 'rlo_memo'");
+    expect(messages).toHaveLength(3);
+    expect(messages[0]).toContain("'rlo_task', 'rlo_call.lead_id', 'rlo_memo', 'rlo_call.record_id'");
+    expect(messages[1]).toContain('names a record pointer list');
+    expect(messages[2]).toContain("'rlo_call.lead_id' is a side card");
     expect(issues).toEqual(messages);
   });
 });
