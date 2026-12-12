@@ -1205,7 +1205,7 @@ ${renderWiredImports()}
 // (onEnable, functions, the collections) belong here as named exports.
 export default defineStack({
   manifest: {
-    id: 'com.objectstack.plugin-${manifestIdSlug(name)}',
+    id: 'com.example.plugin-${manifestIdSlug(name)}',
     namespace: '${namespace}',
     version: '0.1.0',
     type: 'plugin',

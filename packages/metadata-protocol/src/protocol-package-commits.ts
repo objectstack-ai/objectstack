@@ -33,7 +33,7 @@ import type {
 import { packageScopedRowWhere } from './sys-metadata-repository.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import type { SysMetadataRepository } from './sys-metadata-repository.js';
-import { ConflictError, assertProtocolCompat } from '@objectstack/metadata-core';
+import { ConflictError, assertProtocolCompat, platformReservedMarkerError, platformReservedMarkerRefusal } from '@objectstack/metadata-core';
 import {
     planUnmanagedImport,
     UNMANAGED_SEED_TYPE,
@@ -338,6 +338,15 @@ export class ProtocolPackageCommitsFacet {
             (id) => registry?.getPackage?.(id),
         );
         if (pairRefusal !== undefined) throw Object.assign(new Error(pairRefusal), { statusCode: 400 });
+
+        // [#40601] The platform's markers, judged the same way and for the same
+        // reason: on the id and namespace this verb WOULD install, before a row
+        // is read, so every source meets the predicate `installPackage` asks.
+        const reservedRefusal = platformReservedMarkerRefusal(
+            { id: request.targetPackageId, namespace: targetNs },
+            { packageId: request.targetPackageId, installed: (id) => registry?.getPackage?.(id) },
+        );
+        if (reservedRefusal !== undefined) throw platformReservedMarkerError(reservedRefusal);
 
         // [ADR-0131 D6] The source's ENVIRONMENT rows — the ones every `/meta`
         // read serves. A legacy organization-scoped row is served by none of

@@ -41,6 +41,7 @@ import {
   type MarketplaceSolutionType,
 } from '@objectstack/spec/marketplace';
 import { ManifestSchema, resolveInstallModes } from '@objectstack/spec/kernel';
+import { platformReservedMarkerRefusal } from '@objectstack/metadata-core';
 import { printHeader, printKV, printSuccess, printError, printStep, printWarning, isExitSignal } from '../../utils/format.js';
 import { DEFAULT_CLOUD_URL, resolveCloudCredential } from '../../utils/cloud-config.js';
 import { describeEnvironment, installTargetLine, resolveInstallTarget, type InstallTargetResolution } from '../../utils/install-target.js';
@@ -815,6 +816,22 @@ export default class PackagePublish extends Command {
           'a lowercase letter followed by lowercase letters, digits or underscores ' +
           "(e.g. 'crm'). Fix `manifest.namespace` in objectstack.config.ts and rebuild.",
         );
+        this.exit(1);
+        return;
+      }
+      // [#40601] The platform's markers are not an author's: a package that
+      // declares a platform-reserved namespace, `scope: 'system'` or an id
+      // under `com.objectstack.` (the id this command publishes under, so a
+      // `--manifest-id` is judged too) would be read as the platform's
+      // wherever it is installed. Refused before any network call — the same
+      // predicate the install doors ask. The control plane's own publish door
+      // is the authority; this is the author's early, named answer.
+      const reservedRefusal = platformReservedMarkerRefusal(
+        { id: manifestId, namespace, scope: (artifact as { manifest?: { scope?: unknown } } | undefined)?.manifest?.scope },
+        { packageId: manifestId, action: 'published' },
+      );
+      if (reservedRefusal !== undefined) {
+        printError(reservedRefusal.message);
         this.exit(1);
         return;
       }

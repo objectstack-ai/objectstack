@@ -401,6 +401,15 @@ export { shadowedStoredRowsOf } from './stored-flow-slot.js';
 // instead of keeping a second copy of the requested-posture rule.
 export { unmanagedInstallPostureRefusal } from './package-unmanaged-install.js';
 
+// [#40601] The refusal of a package that declares a platform-reserved marker
+// (namespace "base"/"system"/"sys", `scope: 'system'`, an id under
+// `com.objectstack.`). It lives in `@objectstack/metadata-core`, below every
+// door; re-exported here as the protocol's own name for it. The doors are
+// `POST /api/v1/packages` and the install primitive, install-local,
+// `POST /api/v1/packages/publish`, `os package publish` and `os plugin
+// publish`; `os doctor` and the `sys_packages` boot hydration report at rest.
+export { platformReservedMarkerRefusal } from '@objectstack/metadata-core';
+
 // [ADR-0146 D3] The pair-shaped-id predicate: an install of `<base>.custom`
 // must carry the explicit pair namespace and the dependency on the base. The
 // install primitive and the duplicate ask it; exported so `POST /packages`

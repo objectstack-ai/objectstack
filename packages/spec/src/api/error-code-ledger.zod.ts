@@ -600,6 +600,17 @@ export const ERROR_CODE_LEDGER = {
     // tools' coded result. Second EMITTER of the code `@objectstack/rest`
     // registers: provenance, not identity.
     'FIELD_VISIBILITY_UNRESOLVED',
+    // [#40601] 400 on `POST /api/v1/packages` (`domains/packages.ts`): the
+    // package carries a platform-reserved marker (a namespace
+    // `ManifestSchema.namespace` reserves, judged on the namespace the package
+    // ends up holding, or an id under `com.objectstack.`), named in
+    // `details.marker` / `details.markers`, from
+    // `platformReservedMarkerRefusal` (`@objectstack/metadata-core`). The
+    // same code the local marketplace install (`@objectstack/cloud-connection`)
+    // answers for the same refusal. Not a VALIDATION_ERROR: the manifest is
+    // well formed; the door refuses whose identity it claims. Provenance, not
+    // identity.
+    'INVALID_REQUEST',
   ],
   '@objectstack/service-storage': [
     'ATTACHMENT_DELETE_DENIED',
@@ -856,6 +867,13 @@ export const ERROR_CODE_LEDGER = {
     // `dependency_missing` `AppCompatibilityCheck` issue and one fact row per
     // unmet entry in `error.details`.
     'DEPENDENCY_MISSING',
+    // [#40601] The platform-marker refusal's thrown carrier
+    // (`platformReservedMarkerError`, `platform-reserved-markers.ts`): 400,
+    // the markers in `details`, thrown by the install primitive and
+    // `duplicatePackage` (`@objectstack/metadata-protocol`) and answered with
+    // its `details` by `POST /api/v1/packages` (`domains/packages.ts`).
+    // Provenance, not identity.
+    'INVALID_REQUEST',
     // [ADR-0131 D6/D7, #23429] `readLegacyOrganizationRows`
     // (`legacy-organization-row.ts`, `LegacyOrganizationRowsUnreadable`) could
     // not tell a `sys_metadata`-family table's legacy organization rows from

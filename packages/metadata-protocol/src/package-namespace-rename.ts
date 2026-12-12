@@ -126,9 +126,10 @@ export interface NamespaceRename {
  * The platform-reserved namespaces (`ManifestSchema.namespace`'s rule:
  * "Platform-reserved namespaces: "base", "system", "sys""), which many
  * packages share, so none can carry one copy's names. Asked by the unmanaged
- * import's `targetNamespace`.
+ * import's `targetNamespace`. [#40601] One set, `@objectstack/metadata-core`'s,
+ * which the install and publish doors' platform-marker refusal reads too.
  */
-export const PLATFORM_RESERVED_NAMESPACES: ReadonlySet<string> = new Set(['base', 'system', 'sys']);
+export { PLATFORM_RESERVED_NAMESPACES } from '@objectstack/metadata-core';
 
 /**
  * [#30794] The storage identifier limit an OBJECT name meets: an object name is
