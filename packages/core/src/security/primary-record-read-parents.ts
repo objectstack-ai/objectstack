@@ -35,6 +35,7 @@
  */
 
 import { controlledByParentMasterOf } from '@objectstack/spec/data';
+import { StorageNameMapping } from '@objectstack/spec/system';
 import {
   PARENT_OBJECT_NAME_RE,
   doorServesParentObject,
@@ -75,6 +76,14 @@ export type PrimaryRecordParentWithheld =
   | 'object-middleware'
   /** It, or an object on its chain, is bound to another datasource than the work object (D7.3, D5.3). */
   | 'federated-parent'
+  /**
+   * It, or an object on its chain, is stored under another name than its own
+   * (the legacy `namespace__name` form, whose table drops the namespace). The
+   * engine composes a leaf by the OBJECT's name and the driver reads it as the
+   * table's, so an arm over one would fail the statement: every read of the
+   * work object would fail for a row nobody may even point at.
+   */
+  | 'storage-name'
   /** It, or its chain, cannot be classified: the engine answers neither class question, or a derived scope on the chain names no resolvable master or returns to itself (D7.3). */
   | 'cannot-classify';
 
@@ -228,6 +237,7 @@ export function judgePrimaryRecordParents(
     const { chain, fault } = derivedScopeChainOf(registry, object);
     if (chain.some(derivesReadFromPrimaryRecord)) { refuse('reaches-work-object', chain); continue; }
     if (fault) { refuse('cannot-classify', chain); continue; }
+    if (chain.some((member) => StorageNameMapping.resolveTableName({ name: member }) !== member)) { refuse('storage-name', chain); continue; }
     const classes = chain.map((member) => parentProbeClassOf(engine, workObject, member));
     const refused = classes.find((c) => c !== null);
     if (refused === 'engine-cannot-classify') { refuse('cannot-classify', chain); continue; }

@@ -61,6 +61,9 @@ const GATED_DETAIL = 'qa_prr_gated_detail';
 /** A `controlled_by_parent` chain over ACCOUNT: `CHAIN[i]` has `i + 1` masters below it. */
 const CHAIN = Array.from({ length: 6 }, (_, i) => `qa_prr_chain_${i + 1}`);
 
+/** The legacy `namespace__name` form: its table is `legacy`, not its name. */
+const LEGACY = 'qa_prr__legacy';
+
 const text = (name: string) => ({ name, type: 'text' });
 const detailOf = (name: string, master: string) => ({
   name,
@@ -75,6 +78,7 @@ const APP_OBJECTS = [
   detailOf(TASK_SUBITEM, TASK_ITEM),
   { name: GATED, label: 'Gated', sharingModel: 'public_read', fields: { name: text('name') } },
   detailOf(GATED_DETAIL, GATED),
+  { name: LEGACY, label: 'Legacy', sharingModel: 'public_read', fields: { name: text('name') } },
   ...CHAIN.map((name, i) => detailOf(name, i === 0 ? ACCOUNT : CHAIN[i - 1]!)),
 ];
 
@@ -218,6 +222,9 @@ describe('ADR-0139 D7.2, D7.3: no read of tasks or notes is refused for a cycle,
     ql.registerMiddleware(async (_op: unknown, next: () => Promise<void>) => { await next(); }, { object: GATED });
     await point('sys_task', 't_on_gated', GATED, 'gat_1');
     await point('sys_task', 't_on_gated_detail', GATED_DETAIL, 'gdt_1');
+    // An object stored under another name than its own: a leaf over it names a table that does not exist.
+    await sys(LEGACY, { id: 'leg_1', name: 'Legacy', organization_id: ORG });
+    await point('sys_task', 't_on_legacy', LEGACY, 'leg_1');
   }, 60_000);
 
   it('the judgement\'s depth bound is the derivation\'s; the engine\'s own is measured by the reads below', () => {
@@ -229,7 +236,7 @@ describe('ADR-0139 D7.2, D7.3: no read of tasks or notes is refused for a cycle,
   });
 
   it('the judgement withholds each of those parents by name, and writes an arm for the chain at the bound', () => {
-    const names = ['sys_note', 'sys_task', TASK_ITEM, TASK_SUBITEM, CHAIN[5]!, CHAIN[4]!, CHAIN[3]!, 'qa_prr_no_such_object', 'Not A Name', GATED, GATED_DETAIL, ACCOUNT, PROJECT];
+    const names = ['sys_note', 'sys_task', TASK_ITEM, TASK_SUBITEM, CHAIN[5]!, CHAIN[4]!, CHAIN[3]!, 'qa_prr_no_such_object', 'Not A Name', GATED, GATED_DETAIL, LEGACY, ACCOUNT, PROJECT];
     const judged = judgePrimaryRecordParents(ql as never, 'sys_task', names);
     expect(judged?.parents).toEqual([ACCOUNT, CHAIN[3]!, PROJECT].sort());
     expect(Object.fromEntries((judged?.withheld ?? []).map((r) => [r.object, r.why]))).toEqual({
@@ -243,6 +250,7 @@ describe('ADR-0139 D7.2, D7.3: no read of tasks or notes is refused for a cycle,
       'Not A Name': 'not-registered',
       [GATED]: 'object-middleware',
       [GATED_DETAIL]: 'object-middleware',
+      [LEGACY]: 'storage-name',
     });
   });
 
@@ -252,7 +260,7 @@ describe('ADR-0139 D7.2, D7.3: no read of tasks or notes is refused for a cycle,
       expect(await outcomeOf(ql.count(object, { context: as(userId) } as never))).toEqual({ kind: 'landed' });
       expect(await outcomeOf(ql.aggregate(object, { groupBy: ['object_name'], aggregations: [{ function: 'count', field: 'id', alias: 'n' }] } as never, { context: as(userId) } as never))).toEqual({ kind: 'landed' });
     }
-    for (const id of ['t_on_note', 't_on_task', 't_on_item', 't_on_deep', 't_on_bound', 't_on_ghost', 't_on_junk', 't_on_gated', 't_on_gated_detail']) {
+    for (const id of ['t_on_note', 't_on_task', 't_on_item', 't_on_deep', 't_on_bound', 't_on_ghost', 't_on_junk', 't_on_gated', 't_on_gated_detail', 't_on_legacy']) {
       expect(await outcomeOf(ql.findOne('sys_task', { where: { id }, context: as(userId) } as never)), id).toEqual({ kind: 'landed' });
     }
   });
@@ -269,7 +277,7 @@ describe('ADR-0139 D7.2, D7.3: no read of tasks or notes is refused for a cycle,
   });
 
   it('a row on a withheld parent derives nothing: it is read by its creator and by nobody else', async () => {
-    const withheld = ['t_on_note', 't_on_task', 't_on_item', 't_on_deep', 't_on_ghost', 't_on_junk', 't_on_gated', 't_on_gated_detail'];
+    const withheld = ['t_on_note', 't_on_task', 't_on_item', 't_on_deep', 't_on_ghost', 't_on_junk', 't_on_gated', 't_on_gated_detail', 't_on_legacy'];
     const readerSees = await listedAs(READER, 'sys_task');
     const creatorSees = await listedAs(CREATOR, 'sys_task');
     for (const id of withheld) {

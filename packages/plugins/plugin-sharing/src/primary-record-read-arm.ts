@@ -184,6 +184,7 @@ const WITHHELD_BECAUSE: Readonly<Record<string, string>> = {
   'chain-depth': 'its chain of derived read access is too deep to compose once a task is read through it',
   'object-middleware': 'it, or an object its read access is derived from, is narrowed by an object-scoped read middleware',
   'federated-parent': 'it, or an object its read access is derived from, is stored on another datasource',
+  'storage-name': 'it, or an object its read access is derived from, is stored under another name than its own (the legacy namespace__name form)',
   'cannot-classify': 'it, or an object its read access is derived from, cannot be classified',
 };
 
