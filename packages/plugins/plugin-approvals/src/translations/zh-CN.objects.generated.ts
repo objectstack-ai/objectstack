@@ -95,7 +95,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "快照",
-        help: "提交时的记录快照"
+        help: "运行开始时取得的记录快照：运行自己的副本，在该运行的每个请求上都相同"
+      },
+      prior_values_json: {
+        label: "原值",
+        help: "触发审批的那次更新之前，审批所涉字段的取值、此请求打开时的记录，以及退回时的记录"
       },
       flow_run_id: {
         label: "Flow Run",

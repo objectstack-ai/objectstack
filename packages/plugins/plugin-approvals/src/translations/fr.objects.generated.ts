@@ -95,7 +95,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "Instantané",
-        help: "Instantané de l’enregistrement au moment de la soumission"
+        help: "Instantané de l’enregistrement pris au démarrage de l’exécution : la copie propre de l’exécution, identique sur chaque demande de l’exécution"
+      },
+      prior_values_json: {
+        label: "Valeurs antérieures",
+        help: "Les valeurs que les champs concernés par l’approbation avaient avant la mise à jour qui l’a lancée, l’enregistrement à l’ouverture de cette demande et l’enregistrement à son renvoi"
       },
       flow_run_id: {
         label: "Exécution du flux",

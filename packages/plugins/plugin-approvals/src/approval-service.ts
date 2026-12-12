@@ -218,6 +218,11 @@ import {
   stopOf,
 } from './approval-service/run-step-log.js';
 import { parseJson } from './approval-service/parse-json.js';
+import {
+  heldReadingsAtOpening,
+  heldReadingsAtSendBack,
+  heldReadingsAtWindowClose,
+} from './approval-service/held-readings-store.js';
 import { ApprovalActors } from './approval-service/approval-actors.js';
 import { ApproverHolders } from './approval-service/approver-holders.js';
 import { ApproverResolver } from './approval-service/approver-resolver.js';
@@ -2943,14 +2948,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *
    * Read under system identity: approver routing is a platform concern and the
    * record is the flow's own subject, so the submitter's RLS/FLS must not narrow
-   * it. Degrades to `fallback` (the snapshot) when the record can't be re-read —
-   * hard-deleted between submit and node entry, or an object whose backend can't
-   * serve a point read — warning rather than throwing so a transient miss can't
-   * wedge an approval. That "warn but proceed" stance matches the
-   * no-concrete-approver guard (#3424) and the "record is gone" enrichment path
-   * that already falls back to the payload snapshot.
+   * it. Answers `undefined` when the record can't be re-read — hard-deleted
+   * between submit and node entry, or an object whose backend can't serve a
+   * point read — warning rather than throwing so a transient miss can't wedge
+   * an approval; the caller then resolves against the snapshot. That "warn but
+   * proceed" stance matches the no-concrete-approver guard (#3424) and the
+   * "record is gone" enrichment path that already falls back to the payload
+   * snapshot. [#40399] The opening's reading of the record
+   * (`heldReadingsAtOpening`) is this same read, not a second one.
    */
-  private async loadLiveRecord(object: string, recordId: string, fallback?: any): Promise<any> {
+  private async readLiveRecord(object: string, recordId: string): Promise<any> {
     try {
       const rows = await this.engine.find(object, {
         where: { id: recordId }, limit: 1, context: SYSTEM_CTX,
@@ -2970,7 +2977,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         + 'normally resolved from.',
       );
     }
-    return fallback ?? {};
+    return undefined;
   }
 
   // ── ADR-0019: Approval-as-flow-node ──────────────────────────
@@ -3031,6 +3038,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
        */
       submitterId?: string | null;
       record?: any;
+      /**
+       * [ADR-0019 R3, #40399] The pre-image of the save that started the run:
+       * the record as it stood before the update, as the run holds it
+       * (`previous`). Absent or not this record's: the request holds no prior
+       * values ({@link heldReadingsAtOpening}).
+       */
+      previous?: unknown;
       organizationId?: string | null;
       /**
        * #3447 P2: flow variables at node entry (nested by dotted key, as the
@@ -3154,7 +3168,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // #3447: resolve approvers against the record's LIVE state at node entry, not
     // the trigger snapshot carried in `input.record`. This is the whole fix — an
     // earlier step may have written the field this node routes on.
-    const liveRecord = await this.loadLiveRecord(input.object, input.recordId, input.record);
+    const storedRecord = await this.readLiveRecord(input.object, input.recordId);
+    const liveRecord = storedRecord ?? input.record ?? {};
     // Live state first, trigger snapshot second — the same precedence the
     // approver expansion just below applies to the record itself (#3447).
     const subjectOrg = this.recordOrgResolver.organizationOf(input.object, liveRecord, input.record);
@@ -3524,6 +3539,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       pending_approvers: approvers.join(','),
       pending_approver_labels: await this.display.slateLabels(approvers),
       payload_json: input.record != null ? JSON.stringify(this.snapshotRecord(input.object, input.record)) : null,
+      // [ADR-0019 R3, #40399] The approval's prior values and the record as
+      // this request opens, beside the snapshot (`held-readings-store.ts`).
+      prior_values_json: await heldReadingsAtOpening(this.engine, {
+        object: input.object, recordId: input.recordId, runId: input.runId, rootRunId: input.rootRun?.runId ?? null,
+        record: input.record, previous: input.previous, stored: storedRecord ?? null,
+        statusField: input.config.approvalStatusField ?? null,
+      }, this.logger),
       flow_run_id: input.runId,
       flow_node_id: input.nodeId,
       // [ADR-0162 Execution item 7] The request's approval: its root run.
@@ -4586,8 +4608,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       actor_id: recordedActor(context), comment: input.comment ?? null, created_at: now,
     }), { context: SYSTEM_CTX });
 
+    // [ADR-0019 R8 ▲9, #40399] A recall from the revise window grows the held
+    // set by the fields first changed inside the window.
+    const windowHeld = inReviseWindow
+      ? await heldReadingsAtWindowClose(this.engine, raw, config.approvalStatusField ?? null, this.logger)
+      : undefined;
     await this.engine.update('sys_approval_request', {
       id: requestId, status: 'recalled', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
+      ...(windowHeld !== undefined ? { prior_values_json: windowHeld } : {}),
     }, { context: SYSTEM_CTX });
     await this.syncApproverIndex(requestId, [], org, now);
     if (config.approvalStatusField) {
@@ -5058,8 +5086,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       return { request: fresh, runId, resumed, autoRejected: true, ...(resumeError ? { resumeError } : {}) };
     }
 
+    // [ADR-0019 R8, #40399] The reading of the record as the revise window opens.
+    const sendBackHeld = await heldReadingsAtSendBack(this.engine, raw, config.approvalStatusField ?? null, this.logger);
     await this.engine.update('sys_approval_request', {
       id: requestId, status: 'returned', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
+      ...(sendBackHeld !== undefined ? { prior_values_json: sendBackHeld } : {}),
     }, { context: SYSTEM_CTX });
     await this.syncApproverIndex(requestId, [], org, now);
     if (config.approvalStatusField) {
@@ -5179,6 +5210,27 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       step_name: nodeId, step_index: 0, action: 'resubmit',
       actor_id: recordedActor(context), comment: input.comment ?? null, created_at: now,
     }), { context: SYSTEM_CTX });
+    // [ADR-0019 R8 ▲9, #40399] The revise window closes: the held set grows by
+    // the fields first changed inside it, written on the returned request
+    // BEFORE the resume, so the next round's request carries the grown set.
+    const resubmitConfig = parseJson<ApprovalNodeConfig>(raw.node_config_json, { approvers: [] } as any);
+    const windowHeld = await heldReadingsAtWindowClose(
+      this.engine, raw, resubmitConfig.approvalStatusField ?? null, this.logger,
+    );
+    // A failure to write the readings never blocks a transition: the
+    // `resubmit` action row is already written, so a throw here would leave
+    // the run parked and a retry would record a second resubmit.
+    if (windowHeld !== undefined) {
+      try {
+        await this.engine.update('sys_approval_request', {
+          id: requestId, prior_values_json: windowHeld, updated_at: now,
+        }, { context: SYSTEM_CTX });
+      } catch (err: any) {
+        this.logger?.warn?.('[approvals] the resubmit went ahead without growing the prior values: they could not be written', {
+          request: requestId, error: err?.message ?? String(err),
+        });
+      }
+    }
 
     let resumed = false;
     let resumeError: string | undefined;
@@ -8354,7 +8406,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // snapshot and the subject title are narrowed by ONE answer for the reader;
     // [#23618] the lookup targets' titles by the same reader's answers for them.
     const served = await this.display.servedSubjectFields(list, context);
-    this.display.redactPayloads(list, served);
+    this.display.redactPayloads(list, served, context);
     await this.display.enrichRows(list, served, context);
     const labels = this.display.readerLabels(context);
     if (labels) for (const row of list) localizeRequestLabels(row, labels);
@@ -8654,7 +8706,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // snapshot and the subject title are narrowed by ONE answer for the reader;
     // [#23618] the lookup targets' titles by the same reader's answers for them.
     const served = await this.display.servedSubjectFields([row], context);
-    this.display.redactPayloads([row], served);
+    this.display.redactPayloads([row], served, context);
     await this.display.enrichRows([row], served, context);
     const labels = this.display.readerLabels(context);
     if (labels) localizeRequestLabels(row, labels);

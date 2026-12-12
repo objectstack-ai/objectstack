@@ -95,7 +95,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "Snapshot",
-        help: "Record snapshot at submission time"
+        help: "Record snapshot taken when the run started: the run's own copy, the same on every request of the run"
+      },
+      prior_values_json: {
+        label: "Prior Values",
+        help: "The values the fields the approval concerns held before the update that started it, the record as this request opened, and the record as it was sent back"
       },
       flow_run_id: {
         label: "Flow Run",
