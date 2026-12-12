@@ -56,7 +56,6 @@ export function RecordPointerField({ value, onChange, field, disabled, readonly 
 
   const recordId = String(value);
   const pointer = opening && opening.recordId === recordId ? opening : null;
-  const PointerFace = getCellRenderer(RECORD_POINTER_CARD_TYPE);
   const canClear = !disabled && !readonly;
   const removeLabel = String(t('lookup.remove', { label }));
 
@@ -64,7 +63,7 @@ export function RecordPointerField({ value, onChange, field, disabled, readonly 
     <div data-record-pointer-field={pointer ? 'set' : 'unresolved'} className="flex w-full min-w-0 items-start gap-2">
       <div className="min-w-0 flex-1">
         {pointer ? (
-          <PointerFace value={pointer} field={field as never} />
+          React.createElement(getCellRenderer(RECORD_POINTER_CARD_TYPE), { value: pointer, field: field as never })
         ) : (
           <span className="block truncate py-2 text-sm" title={recordId}>
             {recordId}
