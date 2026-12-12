@@ -26,6 +26,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { agentRouteName } from '@object-ui/plugin-chatbot/core';
+import { AiAgentRunErrorSchema, AiAgentRunsResponseSchema } from '@objectstack/spec/api';
 import { AgentPreview } from './AgentPreview';
 
 /** The session's `manage_metadata` answer, switchable per test (the hook fails open with no provider). */
@@ -222,7 +223,11 @@ describe('#40905 AgentPreview — the run tabs of a customer agent', () => {
     canAuthor.value = true;
   });
 
-  function stubRuns(status = 200, body: unknown = { success: true, data: { runs: [] } }) {
+  // Every fake body is parsed by the contract's own schema first.
+  const runsPage = (data: unknown) => ({ success: true, data: AiAgentRunsResponseSchema.parse(data) });
+  const runsFail = (error: unknown) => ({ success: false, error: AiAgentRunErrorSchema.parse(error) });
+
+  function stubRuns(status = 200, body: unknown = runsPage({ runs: [] })) {
     const spy = vi.fn(async () => new Response(JSON.stringify(body), { status }));
     vi.stubGlobal('fetch', spy);
     return spy;
@@ -243,7 +248,7 @@ describe('#40905 AgentPreview — the run tabs of a customer agent', () => {
   });
 
   it('greys the test run up front when the probe answers 501', async () => {
-    stubRuns(501, { success: false, error: { code: 'NOT_IMPLEMENTED', message: 'no AI service' } });
+    stubRuns(501, runsFail({ code: 'NOT_IMPLEMENTED', message: 'no AI service' }));
     render(<AgentPreview type="agent" name="ticket_summarizer" draft={CUSTOMER} />);
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Test run' }), { button: 0 });
     expect(await screen.findByTestId('agent-run-not-configured')).toBeTruthy();

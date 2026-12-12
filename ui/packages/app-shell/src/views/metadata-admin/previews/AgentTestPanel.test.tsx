@@ -14,6 +14,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import {
+  ApiErrorSchema,
   AiAgentRunErrorSchema,
   AiAgentRunRequestSchema,
   AiAgentRunResponseSchema,
@@ -235,6 +236,26 @@ describe('#40905 AgentTestPanel — refused (frame 3)', () => {
     expect(box.textContent).toContain('the request was refused');
     expect(box.textContent).toContain('recordId must not be blank');
   });
+
+  it('a reason the spec enum does not list shows the producer sentence, not only the generic title', async () => {
+    // A newer producer can send a reason before the enum names it (the
+    // ruled-but-not-yet-specced no-write-back refusal is the live case). The
+    // run-route schema refuses that body, so it is parsed as the generic
+    // ApiError envelope the producer still owes.
+    const error = {
+      code: 'RESOURCE_CONFLICT',
+      message: 'This agent declares no writeBack, so it cannot run.',
+      details: { reason: 'agent_has_no_write_back' },
+    };
+    expect(AiAgentRunErrorSchema.safeParse(error).success).toBe(false);
+    fakeRunEndpoint(409, { success: false, error: ApiErrorSchema.parse(error) });
+    renderPanel();
+    typeRecord('T-1');
+    fireEvent.click(runButton());
+    const box = await screen.findByTestId('agent-run-refused');
+    expect(box.textContent).toContain('the request was refused');
+    expect(box.textContent).toContain('This agent declares no writeBack, so it cannot run.');
+  });
 });
 
 describe('#40905 AgentTestPanel — no AI service (frame 4)', () => {
@@ -249,8 +270,8 @@ describe('#40905 AgentTestPanel — no AI service (frame 4)', () => {
   });
 
   it.each([
-    [501, { success: false, error: { code: 'NOT_IMPLEMENTED', message: 'AI service is not configured' } }],
-    [404, { success: false, error: { code: 'ROUTE_NOT_FOUND', message: 'Route Not Found' } }],
+    [501, fail({ code: 'NOT_IMPLEMENTED', message: 'AI service is not configured' })],
+    [404, fail({ code: 'ROUTE_NOT_FOUND', message: 'Route Not Found' })],
   ])('reads a %i from the run itself the same way', async (status, body) => {
     fakeRunEndpoint(status, body);
     renderPanel();

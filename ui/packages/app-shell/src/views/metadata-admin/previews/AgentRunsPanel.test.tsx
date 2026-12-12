@@ -7,7 +7,7 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
-import { AiAgentRunsResponseSchema, type AiAgentRun } from '@objectstack/spec/api';
+import { AiAgentRunErrorSchema, AiAgentRunsResponseSchema, type AiAgentRun } from '@objectstack/spec/api';
 import { AgentRunsPanel, RECENT_RUNS_COUNT, filterAgentRuns } from './AgentRunsPanel';
 import { fetchAgentRuns, type AgentRunsState } from './agent-run-api';
 
@@ -145,9 +145,12 @@ describe('#40905 AgentRunsPanel — recent strip', () => {
 describe('#40905 fetchAgentRuns — what each answer reads as', () => {
   const answer = (status: number, body: unknown) =>
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status })));
+  // Every fake body is parsed by the contract's own schema first.
+  const page = (data: unknown) => ({ success: true, data: AiAgentRunsResponseSchema.parse(data) });
+  const fail = (error: unknown) => ({ success: false, error: AiAgentRunErrorSchema.parse(error) });
 
   it('reads a page of runs, asking the closed query set', async () => {
-    const spy = vi.fn(async () => new Response(JSON.stringify({ success: true, data: { runs: [] } }), { status: 200 }));
+    const spy = vi.fn(async () => new Response(JSON.stringify(page({ runs: [] })), { status: 200 }));
     vi.stubGlobal('fetch', spy);
     const result = await fetchAgentRuns('ticket_summarizer', { limit: 50, cursor: 'c2' });
     expect(result).toEqual({ kind: 'ok', data: { runs: [] } });
@@ -156,12 +159,20 @@ describe('#40905 fetchAgentRuns — what each answer reads as', () => {
     expect([...url.searchParams.keys()].sort()).toEqual(['cursor', 'limit']);
   });
 
+  it('escapes the agent name into one path segment', async () => {
+    const spy = vi.fn(async () => new Response(JSON.stringify(page({ runs: [] })), { status: 200 }));
+    vi.stubGlobal('fetch', spy);
+    await fetchAgentRuns('a/b c?d');
+    const url = String((spy.mock.calls[0] as unknown[])[0]);
+    expect(url).toMatch(/\/api\/v1\/ai\/agents\/a%2Fb%20c%3Fd\/runs$/);
+  });
+
   it('reads 501 and a route the service lacks as not configured, and an unknown agent as refused', async () => {
-    answer(501, { success: false, error: { code: 'NOT_IMPLEMENTED', message: 'no AI' } });
+    answer(501, fail({ code: 'NOT_IMPLEMENTED', message: 'no AI' }));
     expect((await fetchAgentRuns('a')).kind).toBe('not_configured');
-    answer(404, { success: false, error: { code: 'ROUTE_NOT_FOUND', message: 'Route Not Found' } });
+    answer(404, fail({ code: 'ROUTE_NOT_FOUND', message: 'Route Not Found' }));
     expect((await fetchAgentRuns('a')).kind).toBe('not_configured');
-    answer(404, { success: false, error: { code: 'RESOURCE_NOT_FOUND', message: 'No such agent' } });
+    answer(404, fail({ code: 'RESOURCE_NOT_FOUND', message: 'No such agent' }));
     const unknown = await fetchAgentRuns('a');
     expect(unknown.kind).toBe('refused');
     expect(unknown.kind === 'refused' && unknown.error?.code).toBe('RESOURCE_NOT_FOUND');

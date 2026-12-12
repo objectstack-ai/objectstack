@@ -31,7 +31,13 @@ import { AlertTriangle, Ban, CheckCircle2, ChevronsUpDown, Loader2, Lock, Play, 
 import { Button, Input, Switch, cn } from '@object-ui/components';
 import { RecordPickerDialog } from '@object-ui/fields';
 import { useAdapter } from '@object-ui/react';
-import type { AiAgentRunError, AiAgentRunRequest, AiAgentRunResponse, AiAgentRun } from '@objectstack/spec/api';
+import {
+  AiAgentRunRefusalReasonSchema,
+  type AiAgentRunError,
+  type AiAgentRunRequest,
+  type AiAgentRunResponse,
+  type AiAgentRun,
+} from '@objectstack/spec/api';
 import { t as tr, tFormat } from '../i18n.js';
 import { formatRunSeconds, runAgent, type AgentRunCallResult, type AgentRunsState } from './agent-run-api.js';
 
@@ -444,6 +450,21 @@ export function refusalReasonText(
   }
 }
 
+/** The refusal codes the contract names without a `details.reason`. */
+const NAMED_REFUSAL_CODES: ReadonlySet<string> = new Set(['PERMISSION_DENIED', 'RECORD_NOT_FOUND', 'RESOURCE_NOT_FOUND']);
+
+/**
+ * Whether the panel has its own words for this refusal: a `details.reason` the
+ * spec enum lists, or one of the codes the contract names. Any other reason (one
+ * a newer producer sends before the enum names it) is not named, so the
+ * producer's own sentence is shown.
+ */
+export function isNamedRefusal(error: AiAgentRunError | null): boolean {
+  const reason = error?.details?.reason;
+  if (reason != null) return AiAgentRunRefusalReasonSchema.safeParse(reason).success;
+  return NAMED_REFUSAL_CODES.has(String(error?.code));
+}
+
 function RefusedNotice({
   status,
   error,
@@ -456,7 +477,7 @@ function RefusedNotice({
   locale?: string;
 }) {
   const reason = error?.details?.reason;
-  const named = reason != null || ['PERMISSION_DENIED', 'RECORD_NOT_FOUND', 'RESOURCE_NOT_FOUND'].includes(String(error?.code));
+  const named = isNamedRefusal(error);
   const list = reason === 'draft_skill_unresolved' ? error?.details?.skills : reason === 'draft_outside_bounds' ? error?.details?.violations : undefined;
   return (
     <Notice
