@@ -358,36 +358,27 @@ export function storedRestoreFields(raw: unknown): RestoreFieldOutcomes | undefi
   return isPlainObject(parsed) ? (parsed as RestoreFieldOutcomes) : undefined;
 }
 
-/**
- * Narrow what a restore names to the fields a reader may read, as the
- * request's snapshot is narrowed: `readable` is that answer; `undefined` with
- * a non-system reader withholds every field; the system is served it whole.
- * A withheld field and a field never held are the same absent member.
- */
-export function narrowRestoreFields(
-  fields: RestoreFieldOutcomes,
-  readable: readonly string[] | undefined,
-  isSystem: boolean,
-): RestoreFieldOutcomes {
-  if (isSystem) return { ...fields };
-  if (readable === undefined) return {};
-  const allowed = new Set(readable);
-  const out: RestoreFieldOutcomes = {};
-  for (const [f, o] of Object.entries(fields)) if (allowed.has(f)) out[f] = o;
-  return out;
+/** The field-keyed record of an outcome: each field it names, with what became of it. */
+export function restoreFieldsOfOutcome(outcome: ApprovalRestoreOutcome): RestoreFieldOutcomes {
+  const fields: RestoreFieldOutcomes = {};
+  for (const f of outcome.restored) fields[f] = 'restored';
+  for (const s of outcome.skipped) fields[s.field] = s.reason;
+  return fields;
 }
 
-/** {@link narrowRestoreFields} for an answer's outcome. */
-export function narrowRestoreOutcome(
+/**
+ * `outcome` naming only the fields `kept` holds: the reader's narrowing of
+ * {@link restoreFieldsOfOutcome} (the approvals service narrows it exactly as
+ * it narrows the request's prior values). A withheld field and a field never
+ * held are the same absent member.
+ */
+export function restoreOutcomeNarrowedTo(
   outcome: ApprovalRestoreOutcome,
-  readable: readonly string[] | undefined,
-  isSystem: boolean,
+  kept: RestoreFieldOutcomes,
 ): ApprovalRestoreOutcome {
-  if (isSystem) return outcome;
-  const allowed = readable === undefined ? new Set<string>() : new Set(readable);
   return {
     ...outcome,
-    restored: outcome.restored.filter((f) => allowed.has(f)),
-    skipped: outcome.skipped.filter((s) => allowed.has(s.field)),
+    restored: outcome.restored.filter((f) => f in kept),
+    skipped: outcome.skipped.filter((s) => s.field in kept),
   };
 }

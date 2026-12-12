@@ -231,8 +231,9 @@ import { ApprovalRuns } from './approval-service/approval-runs.js';
 import { ApprovalDisplay } from './approval-service/approval-display.js';
 import { ApprovalNotifier } from './approval-service/approval-notifier.js';
 import {
-  narrowRestoreFields,
-  narrowRestoreOutcome,
+  restoreFieldsOfOutcome,
+  restoreOutcomeNarrowedTo,
+  type RestoreFieldOutcomes,
   restorePriorValues,
   storedRestoreFields,
   RESTORE_OUTCOME_COLUMN,
@@ -4410,6 +4411,27 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     return noticeRefusedRestore({ holders: this.holders, notifier: this.notifier, logger: this.logger }, request, outcome);
   }
 
+  /**
+   * [ADR-0019 amendment R5] The fields a restore names, as `context` may be
+   * served them: narrowed exactly as the approval's prior values are, through
+   * the one seam that narrows those (`ApprovalDisplay.redactPayloads` over the
+   * reader's field answer). The names are the prior-value set's own keys, so a
+   * withheld field and a field never held are the same absent member.
+   */
+  private async servedRestoreFields(
+    fields: RestoreFieldOutcomes,
+    object: unknown,
+    context: ExecutionContext,
+    served?: ReadonlyMap<string, string[] | undefined>,
+  ): Promise<RestoreFieldOutcomes> {
+    const name = String(object ?? '');
+    const answer = served ?? await this.display.servedFields([name], context);
+    const row: Record<string, unknown> = { object_name: name, prior_values: { ...fields } };
+    this.display.redactPayloads([row as any], answer, context);
+    const kept = row.prior_values;
+    return kept && typeof kept === 'object' && !Array.isArray(kept) ? (kept as RestoreFieldOutcomes) : {};
+  }
+
   /** [ADR-0019 amendment R5] The answer's `restore`, narrowed to the caller's readable fields; `{}` when there is none. */
   private async servedRestore(
     outcome: ApprovalRestoreOutcome | undefined,
@@ -4417,9 +4439,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     context: ExecutionContext,
   ): Promise<{ restore?: ApprovalRestoreOutcome }> {
     if (!outcome) return {};
-    const name = String(object ?? '');
-    const readable = context?.isSystem ? undefined : (await this.display.servedFields([name], context)).get(name);
-    return { restore: narrowRestoreOutcome(outcome, readable, !!context?.isSystem) };
+    const kept = await this.servedRestoreFields(restoreFieldsOfOutcome(outcome), object, context);
+    return { restore: restoreOutcomeNarrowedTo(outcome, kept) };
   }
 
   /** [ADR-0019 amendment R5] Each `restore` row's fields, narrowed to the reader, as `restore`. */
@@ -4430,16 +4451,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     context: ExecutionContext,
   ): Promise<void> {
     const name = String(object ?? '');
-    let readable: string[] | undefined;
-    let asked = false;
+    let served: ReadonlyMap<string, string[] | undefined> | undefined;
     for (let i = 0; i < actions.length; i++) {
       const fields = actions[i]?.action === 'restore' ? storedRestoreFields(raws[i]?.[RESTORE_OUTCOME_COLUMN]) : undefined;
       if (!fields) continue;
-      if (!asked && !context?.isSystem) {
-        readable = (await this.display.servedFields([name], context)).get(name);
-        asked = true;
-      }
-      actions[i].restore = narrowRestoreFields(fields, readable, !!context?.isSystem);
+      served ??= await this.display.servedFields([name], context);
+      actions[i].restore = await this.servedRestoreFields(fields, name, context, served);
     }
   }
 
