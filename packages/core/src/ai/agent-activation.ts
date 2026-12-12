@@ -32,7 +32,7 @@
  * `ask` and `build` (ADR-0063 §1), and the retired spellings that resolve to
  * them, are the platform's, not a customer's: switching `ask` off would take
  * the shell's one 「问 AI」 entry (ADR-0160 D6) away from every member. The door
- * refuses them with {@link PLATFORM_AGENT_NOT_SWITCHABLE}, and this reader
+ * refuses them (`PLATFORM_AGENT_NOT_SWITCHABLE`, `@objectstack/runtime`), and this reader
  * never reports them off, so a row written around the door switches nothing.
  */
 
@@ -44,9 +44,6 @@ import {
 
 /** The ledger's `metadata_type` for an agent's row. */
 export const AGENT_ACTIVATION_TYPE = 'agent';
-
-/** The stable code of the door's refusal to switch a platform agent. */
-export const PLATFORM_AGENT_NOT_SWITCHABLE = 'PLATFORM_AGENT_NOT_SWITCHABLE';
 
 /**
  * Every name that refers to a platform agent: the two canonical ids

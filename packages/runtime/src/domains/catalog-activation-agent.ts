@@ -29,7 +29,6 @@
  */
 
 import {
-    PLATFORM_AGENT_NOT_SWITCHABLE,
     PackageScopedNameRefusedError,
     isPlatformAgentName,
     packageScopedRefusalMessage,
@@ -37,6 +36,12 @@ import {
 } from '@objectstack/core';
 import type { HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps } from '../domain-handler-registry.js';
+
+/**
+ * [ADR-0112] The stable code of the door's refusal to switch a platform agent,
+ * registered under `@objectstack/runtime` in the error-code ledger.
+ */
+export const PLATFORM_AGENT_NOT_SWITCHABLE = 'PLATFORM_AGENT_NOT_SWITCHABLE';
 
 /**
  * The door's refusal for a platform agent, or `undefined` for any other name.

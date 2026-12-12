@@ -558,8 +558,7 @@ export const ERROR_CODE_LEDGER = {
     // (`domains/catalog-activation-agent.ts`): the name is one of the
     // platform's own agents (`ask`, `build`, or a retired spelling of one), and
     // the disable switch covers customer agents only. Refused in either
-    // direction before the body is read; nothing is written. The constant is
-    // `PLATFORM_AGENT_NOT_SWITCHABLE` in `@objectstack/core`.
+    // direction before the body is read; nothing is written.
     'PLATFORM_AGENT_NOT_SWITCHABLE',
     'PROJECT_MEMBERSHIP_REQUIRED',
     'RECORD_GONE',                // share link resolves but the record was deleted
