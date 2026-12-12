@@ -134,8 +134,10 @@ describe('every slot reader takes the caller\'s acting addresses (#21379)', () =
         expect(adminRow?.viewer).toMatchObject({ can_act: false, can_override: true });
         // …and the bystander may not read it at all.
         expect(await list(bystanderToken, [bystanderId, BYSTANDER, SLOT])).toEqual([]);
-        // ⭐ The retired spelling lists nothing, for the holder either.
-        expect(await list(holderToken, [holderId, HOLDER, `role:${ROUTED_POSITION}`])).toEqual([]);
+        // ⭐ The retired spelling lists nothing, for the holder either. Asked
+        // alone: the holder's own id beside it would fold in every address they
+        // act as (#34409, ruling 7626577500) and list the request through the slot.
+        expect(await list(holderToken, [`role:${ROUTED_POSITION}`])).toEqual([]);
         expect(await detail(bystanderToken, tableRequest)).toBe(404);
 
         // ⭐ …is the default actor's decision answer, row for row.

@@ -164,7 +164,7 @@ async function boot() {
     where: { id: requestId }, context: SYSTEM,
   } satisfies EngineQueryOptions)) as any[])[0]?.status;
 
-  return { svc, open, actionsOf, statusOf };
+  return { engine, svc, open, actionsOf, statusOf };
 }
 
 type Rig = Awaited<ReturnType<typeof boot>>;
@@ -238,5 +238,31 @@ describe('a decision attaches only files its caller uploaded', () => {
     // The decision itself is recorded; this rig attaches no flow to resume.
     await refusalOf(reject(rig, requestId, [F_APPROVER_OWN]));
     expect(await rig.actionsOf(requestId)).toContainEqual({ action: 'reject', attachments: [F_APPROVER_OWN] });
+  });
+});
+
+/**
+ * The file-reference hooks stamp a copy made for a row's file field with the
+ * organization the row's write acts in (`HookContext.session.organizationId`,
+ * from the write's `tenantId`), so an action row carrying attachments is
+ * written in its request's organization.
+ */
+describe('approval action rows carrying attachments are written in the request\'s organization', () => {
+  it('a comment and a decision act in the request\'s organization, so a file copy made for either carries it', async () => {
+    const rig = await boot();
+    const requestId = await rig.open();
+    const acting: Array<{ action: unknown; organizationId: unknown }> = [];
+    rig.engine.registerHook('beforeInsert', (ctx: any) => {
+      acting.push({ action: ctx?.input?.data?.action, organizationId: ctx?.session?.organizationId ?? null });
+    }, { object: 'sys_approval_action' });
+
+    expect(await refusalOf(comment(rig, requestId, [F_SUBMITTER_OWN]))).toBeNull();
+    // The decision itself is recorded; this rig attaches no flow to resume.
+    await refusalOf(reject(rig, requestId, [F_APPROVER_OWN]));
+
+    expect(acting).toEqual([
+      { action: 'comment', organizationId: ORG_A },
+      { action: 'reject', organizationId: ORG_A },
+    ]);
   });
 });

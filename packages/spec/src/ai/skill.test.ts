@@ -329,6 +329,13 @@ describe('SkillSchema.answersFrom — the text a skill\'s answers rest on', () =
     expect(result.error?.issues[0]?.message).toContain('search_knowledge');
   });
 
+  it('the refusal does not offer a wildcard as the fix: an app skill may not write one', () => {
+    const result = SkillSchema.safeParse({ ...base, tools: ['query_records'], answersFrom });
+    const message = result.success ? '' : result.error.issues[0]?.message ?? '';
+    expect(message).toContain('search_knowledge');
+    expect(message).not.toMatch(/wildcard/i);
+  });
+
   it('refuses an empty list, an entry with no field, and an unknown key', () => {
     for (const bad of [[], [{ object: 'acme_handbook', fields: [] }], [{ object: 'acme_handbook' }], [{ ...answersFrom[0], mode: 'x' }]]) {
       expect(SkillSchema.safeParse({ ...base, tools: ['search_knowledge'], answersFrom: bad }).success).toBe(false);

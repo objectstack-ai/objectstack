@@ -6025,8 +6025,10 @@ describe('ApprovalService — "My Pending" position addresses (#21350)', () => {
     expect(await svc.countRequests(filter, REVIEWER)).toBe(1);
     expect(await svc.getRequest(req.id, REVIEWER)).not.toBeNull();
 
-    // ADR-0090 D3: the retired spelling is no ask for the same slot.
-    const retired = { status: 'pending' as const, approverId: ['u_reviewer', 'role:sales_manager'] };
+    // ADR-0090 D3: the retired spelling is no ask for the same slot. Asked
+    // alone: the caller's own id stands for every address they act under
+    // (#34409, ruling 7626577500), so beside it the miss would prove nothing.
+    const retired = { status: 'pending' as const, approverId: ['role:sales_manager'] };
     expect(await svc.listRequests(retired, REVIEWER), 'listed under role:').toEqual([]);
     expect(await svc.countRequests(retired, REVIEWER), 'counted under role:').toBe(0);
   });
@@ -6471,7 +6473,9 @@ describe('ApprovalService — the `role:` arm retired; the override decides what
     const svc = svcFor(engine);
     const req = await open(svc, toPosition);
 
-    const retired = { status: 'pending' as const, approverId: ['u_holder', 'role:sales_manager'] };
+    // Asked alone: the holder's own id stands for every address they act
+    // under (#34409, ruling 7626577500), so beside it the miss would prove nothing.
+    const retired = { status: 'pending' as const, approverId: ['role:sales_manager'] };
     expect(await svc.listRequests(retired, HOLDER)).toEqual([]);
     expect(await svc.countRequests(retired, HOLDER)).toBe(0);
     // SYS sees every row, so this miss is the filter's verdict alone.
