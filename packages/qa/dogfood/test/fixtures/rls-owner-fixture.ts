@@ -100,11 +100,15 @@ export const ownerScopedMemberSet: PermissionSet = PermissionSetSchema.parse({
  * answer `rls-hole`" — is pinned by `rls-runner.test.ts` on a scripted stack,
  * where the hole can still be planted.)
  */
+// The helper declares a write `check`; a `select` policy refuses one, so the
+// read-only shape drops it along with the operation.
+const { check: _ownerWriteCheck, ...ownerReadScope } = RLS.ownerPolicy('rls_note', 'created_by');
+
 export const readOnlyScopedMemberSet: PermissionSet = PermissionSetSchema.parse({
   name: FIXTURE_MEMBER_SET,
   label: 'RLS Fixture Member — owner-scoped reads only (no write policy: the by-id-write hole shape)',
   objects: noteCrud,
-  rowLevelSecurity: [{ ...RLS.ownerPolicy('rls_note', 'created_by'), operation: 'select' }],
+  rowLevelSecurity: [{ ...ownerReadScope, operation: 'select' }],
 });
 
 /**
