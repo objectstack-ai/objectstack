@@ -26,10 +26,13 @@
  * after `N.0`, an app on an earlier N release may never have met them, so the
  * run says how many and how to rerun. It prints nothing when step N holds no
  * such entry (an app on any N release has met all of it). The rerun names
- * `N.MINOR` as a placeholder, or the minor the manifest's `engines.protocol`
- * floor names (`^18.2.0` → `--from 18.2`) when that floor is in major N and
- * names a minor above 0: `^18` and `^18.0.0` say nothing about which 18
- * release the app is on, since every scaffold and `os lint` write one of them.
+ * `N.MINOR` as a placeholder, or the release the manifest's `engines.protocol`
+ * floor names when that floor is in major N and is above `N.0.0`
+ * (`^18.2.0` → `--from 18.2`, `^18.2.1` → `--from 18.2.1`: the patch is passed
+ * when the floor names one, since `N.m` reads as `N.m.0` and would replay a
+ * conversion an `N.m.p` app is already past). `^18` and `^18.0.0` say nothing
+ * about which 18 release the app is on, since every scaffold and `os lint`
+ * write one of them.
  */
 
 import { countMinorReplay, type MigrationFromVersion, type MinorReplayCount } from '@objectstack/spec/migrations';
@@ -77,8 +80,8 @@ export interface BareMajorHint {
   readonly missed: MinorReplayCount;
   /** The `--from` to rerun with: `N.m` from the manifest's floor, else the `N.MINOR` placeholder. */
   readonly rerun: string;
-  /** The minor the manifest's `engines.protocol` floor names, when it names one in major N. */
-  readonly floorMinor?: number;
+  /** The release the manifest's `engines.protocol` floor names, when it names one above `N.0.0` in major N. */
+  readonly floor?: string;
   /** The line the human run prints (the JSON payload carries it as `message`). */
   readonly message: string;
 }
@@ -109,14 +112,16 @@ export function bareMajorHint(
 
   const range = declaredProtocolRange(stack);
   const floor = range === undefined ? null : parseRangeFloor(range);
-  const floorMinor = floor && floor[0] === major && floor[1] > 0 ? floor[1] : undefined;
-  const rerun = floorMinor === undefined ? `--from ${major}.MINOR` : `--from ${major}.${floorMinor}`;
-  const where = floorMinor === undefined
+  const named = floor && floor[0] === major && (floor[1] > 0 || floor[2] > 0)
+    ? (floor[2] > 0 ? `${major}.${floor[1]}.${floor[2]}` : `${major}.${floor[1]}`)
+    : undefined;
+  const rerun = `--from ${named ?? `${major}.MINOR`}`;
+  const where = named === undefined
     ? `with ${rerun}, the ${major}.x release this app is on`
     : `with ${rerun}, the floor engines.protocol declares, or the ${major}.x release this app is on`;
   const message =
     `--from ${major} reads as the latest ${major}.x release, so step ${major} was not replayed: `
     + `${total} entr${total === 1 ? 'y' : 'ies'} (${missed.semantic} manual, ${missed.conversions} mechanical) `
     + `first shipped after ${major}.0 may have been missed. If this app is on an earlier ${major}.x release, rerun ${where}.`;
-  return { missed, rerun, ...(floorMinor === undefined ? {} : { floorMinor }), message };
+  return { missed, rerun, ...(named === undefined ? {} : { floor: named }), message };
 }

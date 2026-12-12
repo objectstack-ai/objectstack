@@ -178,9 +178,11 @@ describe('bareMajorHint', () => {
     expect(hint?.rerun).toBe('--from 18.MINOR');
   });
 
-  it('names the minor the engines.protocol floor names, only in the same major and above .0', () => {
+  it('names the release the engines.protocol floor names, only in the same major and above N.0.0', () => {
     expect(bareMajorHint({ manifest: { engines: { protocol: '^18.2.0' } } }, 18, 19)?.rerun).toBe('--from 18.2');
     expect(bareMajorHint({ engines: { protocol: '>=18.4 <20' } }, 18, 19)?.rerun).toBe('--from 18.4');
+    // `N.m` reads as `N.m.0`: a floor that names a patch is passed whole.
+    expect(bareMajorHint({ manifest: { engines: { protocol: '^18.2.1' } } }, 18, 19)?.rerun).toBe('--from 18.2.1');
     for (const range of ['^18', '^18.0.0', '^17.3.0', 'not a range']) {
       expect(bareMajorHint({ manifest: { engines: { protocol: range } } }, 18, 19)?.rerun).toBe('--from 18.MINOR');
     }
