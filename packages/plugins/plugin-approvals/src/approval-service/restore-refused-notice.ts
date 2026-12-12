@@ -7,8 +7,13 @@
  * platform's clock made (an escalation's `auto_reject`). Nobody reads an
  * answer there, so the organization's administrators are told, as they are
  * told of a refused write of the status mirror on a field the object closes
- * on, on the same topic: a rule or a hook of the app refused a write the
- * approval made to its own record, and the fix is that rule or hook. Where a
+ * on, on the same topic. [N1] The notice says which cause refused it, each in
+ * its own sentence: a rule or a hook of the app refused the write (the fix is
+ * that rule or hook, and the sentence carries the refusal's own message), or
+ * one of the platform's three causes, in which no rule or hook of the app has
+ * any part (the record could not be read; it kept changing through three
+ * attempts; on an object without the `updated_at` stamp, a value to put back
+ * no condition can name, which is not written unguarded). Where a
  * person is at the door (a decision, a recall, a send-back that
  * auto-rejects), the answer carries the outcome instead.
  *
@@ -20,10 +25,20 @@
 
 import type { ApprovalRestoreOutcome } from '@objectstack/spec/contracts';
 import { approvalNotificationText } from '../approval-notification-text.js';
+import type { ApprovalMessageId } from '../translations/messages.js';
+import { restoreRefusalCause, type RestoreRefusalCause } from './prior-values-restore.js';
 import type { ApprovalNotifier } from './approval-notifier.js';
 import type { ApproverHolders } from './approver-holders.js';
 import type { ApprovalServiceOptions } from './options.js';
 import { REFUSED_MIRROR_TOPIC } from './status-mirror.js';
+
+/** [N1] The notice's body for each cause of a refusal (`translations/messages.ts`). */
+export const RESTORE_REFUSED_NOTICE_BODIES: Readonly<Record<RestoreRefusalCause, ApprovalMessageId>> = Object.freeze({
+  app: 'approvalRestoreRefusedBody',
+  unreadable: 'approvalRestoreRefusedUnreadableBody',
+  kept_changing: 'approvalRestoreRefusedKeptChangingBody',
+  unguarded: 'approvalRestoreRefusedUnguardedBody',
+});
 
 /** What the notice needs of the approvals service. */
 export interface RestoreRefusedNoticeHost {
@@ -46,6 +61,7 @@ export async function noticeRefusedRestore(
   const requestId = String(request?.id ?? '');
   const requestOrg = request?.organization_id ?? null;
   const reason = outcome.refusal ?? '';
+  const body = RESTORE_REFUSED_NOTICE_BODIES[restoreRefusalCause(outcome.refusal)];
   try {
     const admins = await host.holders.organizationAdministrators(requestOrg);
     if ('ids' in admins && admins.ids.length) {
@@ -57,7 +73,7 @@ export async function noticeRefusedRestore(
         dedupKey: `approval-restore-refused-${requestId}`,
         about: { object: String(request?.object_name ?? ''), recordId: String(request?.record_id ?? '') },
         text: (subject) => approvalNotificationText({
-          title: 'approvalRestoreRefusedTitle', body: 'approvalRestoreRefusedBody',
+          title: 'approvalRestoreRefusedTitle', body,
           params: { ...subject, reason },
         }),
       });

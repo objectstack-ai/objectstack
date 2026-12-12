@@ -4433,7 +4433,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // The column is `internal: true`, so no `find` serves it: read by id.
     const ids = raws.filter((_, i) => actions[i]?.action === 'restore').map((r) => String(r?.id));
     const stored = ids.length && this.engine.resolveInternalField
-      ? await this.engine.resolveInternalField('sys_approval_action', ids, RESTORE_OUTCOME_COLUMN).catch(() => new Map())
+      ? await this.engine.resolveInternalField('sys_approval_action', ids, RESTORE_OUTCOME_COLUMN).catch((err: any) => {
+        this.logger?.warn?.('[approvals] the restore rows\' fields could not be read: the trail is served without them', {
+          rows: ids.length, error: err?.message ?? String(err),
+        });
+        return new Map();
+      })
       : undefined;
     for (let i = 0; i < actions.length; i++) {
       const raw = stored ? stored.get(String(raws[i]?.id)) : raws[i]?.[RESTORE_OUTCOME_COLUMN];
