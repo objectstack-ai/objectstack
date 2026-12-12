@@ -137,6 +137,7 @@
     "GetRecordContextOutputSchema (const)",
     "ImageContentSchema (const)",
     "KNOWLEDGE_AFFINITY_MAX_PLACES (const)",
+    "KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS (const)",
     "KNOWLEDGE_EXPAND_MAX_WINDOW (const)",
     "KNOWLEDGE_RETRIEVAL_MODES (const)",
     "KnowledgeAffinityCaller (type)",

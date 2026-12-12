@@ -283,6 +283,7 @@
     "ai/KnowledgeDocument:sourceId",
     "ai/KnowledgeDocument:sourceRecordId",
     "ai/KnowledgeDocument:title",
+    "ai/KnowledgeExpand:follow",
     "ai/KnowledgeExpand:window",
     "ai/KnowledgeHit:chunkId",
     "ai/KnowledgeHit:docHash",
