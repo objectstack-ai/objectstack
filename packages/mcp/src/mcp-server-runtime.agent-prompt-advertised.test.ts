@@ -610,7 +610,8 @@ describe('agent_prompt — the platform\'s own enabled agents only (#41064)', ()
 
   function readOver(agents: Array<{ name: string }>) {
     return {
-      getMetaItems: vi.fn(async ({ type }: { type: string }) => ({ type, items: type === 'agent' ? agents : [] })),
+      // The skill keeps the prompt surface up, so an absent agent_prompt is this rule's decision.
+      getMetaItems: vi.fn(async ({ type }: { type: string }) => ({ type, items: type === 'agent' ? agents : type === 'skill' ? [SKILL] : [] })),
       getMetaItem: vi.fn(async ({ type, name }: { type: string; name: string }) => ({
         type, name, item: type === 'agent' ? agents.find((a) => a.name === name) : undefined,
       })),
