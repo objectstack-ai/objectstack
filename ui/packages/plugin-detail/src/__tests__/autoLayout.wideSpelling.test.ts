@@ -187,8 +187,10 @@ describe('detail auto layout — an address takes the whole row, as on the form 
   });
 
   it('CONTROL — location and geolocation keep one cell', () => {
+    // `location` is the spec type; `geolocation` is an alias-table key only.
+    expect(SPEC_TYPES).toContain('location');
+    expect(SPEC_TYPES).not.toContain('geolocation');
     for (const type of ['location', 'geolocation']) {
-      expect(SPEC_TYPES).toContain(type);
       expect(isWideFieldType(type)).toBe(false);
       expect(isWideFieldType(mapFieldTypeToFormType(type))).toBe(false);
     }

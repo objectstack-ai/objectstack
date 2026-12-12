@@ -127,9 +127,11 @@ describe('form auto-layout — an address takes the whole row (#41097)', () => {
   it('CONTROL — location and geolocation stay one cell: their editors draw no map', () => {
     // The card's hedge ("probably applies to `location` when it renders a map")
     // measured: both editors are coordinate inputs plus buttons, with no map
-    // element, so the type-only answer stays narrow.
+    // element, so the type-only answer stays narrow. `location` is the spec
+    // type; `geolocation` is an alias-table key only, with its own widget.
+    expect(SPEC_TYPES).toContain('location');
+    expect(SPEC_TYPES).not.toContain('geolocation');
     for (const type of ['location', 'geolocation']) {
-      expect(SPEC_TYPES).toContain(type);
       expect(isWideFieldType(type)).toBe(false);
       expect(isWideFieldType(mapFieldTypeToFormType(type))).toBe(false);
       const f = { name: type, type: mapFieldTypeToFormType(type) } as unknown as FormField;

@@ -13,6 +13,8 @@
  * `location` and `geolocation` are the controls the card asked to measure:
  * their editors are coordinate inputs and buttons with no map element, so
  * they keep one cell. The rendered probe below is that measurement, kept.
+ * (`location` is the spec type; `geolocation` is an alias-table key with its
+ * own widget, measured here through the same dialog.)
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { cleanup, render, waitFor } from '@testing-library/react';
