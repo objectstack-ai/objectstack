@@ -26,7 +26,7 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -77,8 +77,34 @@ interface Run {
   exitCode: number | undefined;
 }
 
+/**
+ * A step-18 conversion retired after 18.2.0 (`retiredAfter`), so `--from 18.2`
+ * replays it and a bare `--from 18` does not: a `dynamic` currency config's
+ * `defaultCurrency` is stripped.
+ */
+const RETIRED_AFTER_18_2 = 'currency-config-dynamic-default-currency-removed';
+
+/** A config holding that shape as literals (`fv_order`), and, with `helper`, once more built by a helper call (`fv_quote`). */
+const writeConfig = (helper: boolean) => `
+${helper ? "const money = (code: string) => ({ type: 'currency', label: 'Price', currencyConfig: { currencyMode: 'dynamic', defaultCurrency: code } });\n" : ''}
+export default {
+  manifest: { id: 'com.example.from-version-write', name: 'From Version Write', version: '1.0.0', type: 'app' },
+  objects: [
+    {
+      name: 'fv_order',
+      label: 'Order',
+      fields: {
+        total: { type: 'currency', label: 'Total', currencyConfig: { currencyMode: 'dynamic', defaultCurrency: 'USD' } },
+      },
+    },${helper ? "\n    { name: 'fv_quote', label: 'Quote', fields: { price: money('EUR') } }," : ''}
+  ],
+};
+`;
+
 let root: string;
-const projects: Record<'plain' | 'floor' | 'bareFloor', string> = { plain: '', floor: '', bareFloor: '' };
+const projects: Record<'plain' | 'floor' | 'bareFloor' | 'write' | 'writeLeft', string> = {
+  plain: '', floor: '', bareFloor: '', write: '', writeLeft: '',
+};
 const runs = new Map<string, Promise<Run>>();
 
 /** Run the real command in-process once per distinct invocation, capturing both streams and any exit. */
@@ -134,14 +160,16 @@ const HINT_RE = /--from 18 reads as the latest 18\.x release, so step 18 was not
 
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), 'os-meta-from-version-'));
-  const write = (name: keyof typeof projects, engines: string) => {
+  const write = (name: keyof typeof projects, text: string) => {
     projects[name] = join(root, name);
     mkdirSync(projects[name]);
-    writeFileSync(join(projects[name], 'objectstack.config.ts'), config(engines));
+    writeFileSync(join(projects[name], 'objectstack.config.ts'), text);
   };
-  write('plain', '');
-  write('floor', ", engines: { protocol: '^18.2.0' }");
-  write('bareFloor', ", engines: { protocol: '^18.0.0' }");
+  write('plain', config(''));
+  write('floor', config(", engines: { protocol: '^18.2.0' }"));
+  write('bareFloor', config(", engines: { protocol: '^18.0.0' }"));
+  write('write', writeConfig(false));
+  write('writeLeft', writeConfig(true));
 });
 
 afterAll(() => {
@@ -221,6 +249,26 @@ describe('os migrate meta --from N.m', () => {
     expect(step18).toHaveLength(countMinorReplay({ major: 18, minor: 0 }, TERMINUS).semantic);
   }, 120_000);
 
+  it('--step labels the from-major\'s hop with the release it was filtered by, and no later hop', async () => {
+    const { stdout, exitCode } = await runMeta('plain', ['--from', '18.2', '--step']);
+    expect(exitCode).toBeUndefined();
+    expect(stdout).toContain('── protocol 18 (first shipped after 18.2.0) ──');
+    expect(stdout).toContain('── protocol 19 ──');
+    expect(stdout).not.toContain('── protocol 19 (first shipped after');
+  }, 120_000);
+
+  it('an inverted range still offers the wider range from the release, step 18\'s later entries included', async () => {
+    const { payload } = await json('plain', ['--from', '18.2', '--to', '17']);
+    expect(payload.replayedNothing?.reason).toBe('inverted-range');
+    // The wider range is the run `--from 18.2` makes to the end of the chain.
+    const replay = (await json('plain', ['--from', '18.2'])).payload;
+    const listed = replay.todos.length - replay.absentTodos.length;
+    expect(payload.replayedNothing.widestRange).toMatchObject({ from: 18, applied: replay.applied.length, manual: listed });
+    // Control: the bare major's wider range skips step 18, so it lists fewer.
+    const bare = (await json('plain', ['--from', '18', '--to', '17'])).payload;
+    expect(bare.replayedNothing.widestRange.manual).toBeLessThan(listed);
+  }, 120_000);
+
   it('the human run of a from-version prints no hint', async () => {
     const { stdout, exitCode } = await runMeta('plain', ['--from', '18.2']);
     expect(exitCode).toBeUndefined();
@@ -275,5 +323,45 @@ describe('os migrate meta --from: a malformed value is refused loudly', () => {
     const run = await runMeta('plain', ['--from', '18.x', '--json']);
     expect(run.exitCode).toBe(1);
     expect(JSON.parse(run.stdout)).toMatchObject({ error: 'invalid_from', from: '18.x' });
+  }, 120_000);
+});
+
+describe('os migrate meta --from N.m --write: the re-runs ask what the first run asked', () => {
+  const configOf = (project: keyof typeof projects) => readFileSync(join(projects[project], 'objectstack.config.ts'), 'utf8');
+  const ids = (list: Array<{ conversionId: string }>) => list.map((a) => a.conversionId);
+
+  it('writes a step-18 shape retired after 18.2.0, verifies it, and a second run applies nothing', async () => {
+    // Control: a bare major does not replay step 18, so it owes this source nothing.
+    const bare = await json('write', ['--from', '18']);
+    expect(ids(bare.payload.applied)).not.toContain(RETIRED_AFTER_18_2);
+    expect(configOf('write')).toContain("defaultCurrency: 'USD'");
+
+    const first = await json('write', ['--from', '18.2', '--write']);
+    expect(first.exitCode).toBeUndefined();
+    expect(ids(first.payload.applied)).toEqual([RETIRED_AFTER_18_2]);
+    expect(first.payload.write.status).toBe('written');
+    expect(ids(first.payload.write.written)).toEqual([RETIRED_AFTER_18_2]);
+    expect(first.payload.write.manual).toEqual([]);
+    expect(first.payload.write.verification).toMatchObject({ ok: true, stillApplied: [], vanished: [] });
+    expect(configOf('write')).not.toContain('defaultCurrency');
+
+    // Flags reordered: a distinct invocation, run again over the written source.
+    const second = await json('write', ['--write', '--from', '18.2']);
+    expect(second.exitCode).toBeUndefined();
+    expect(second.payload.applied).toEqual([]);
+  }, 120_000);
+
+  it('keeps the literal written when a helper-built site of the same shape is left by hand', async () => {
+    const { exitCode, payload } = await json('writeLeft', ['--from', '18.2', '--write']);
+    // The verification over the written sources still finds the left site: written, not restored.
+    expect(payload.write.status).toBe('written');
+    expect(payload.write.verification).toMatchObject({ ok: true });
+    expect(payload.write.written.map((w: { path: string }) => w.path)).toEqual([expect.stringContaining('fv_order')]);
+    expect(payload.write.manual.map((m: { path: string; conversionId: string }) => [m.conversionId, m.path]))
+      .toEqual([[RETIRED_AFTER_18_2, expect.stringContaining('fv_quote')]]);
+    expect(exitCode).toBe(1);
+    const text = configOf('writeLeft');
+    expect(text).not.toContain("defaultCurrency: 'USD'");
+    expect(text).toContain('defaultCurrency: code');
   }, 120_000);
 });
