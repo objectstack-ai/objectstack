@@ -643,6 +643,41 @@ configuration; a tenant-less object holds only values an operator must change wi
 > ruling `6258883445` on #24378, which is ruled and not yet shipped (the D6 note above). The clause stays
 > as written, and this note governs how it is read.
 
+> **Note (2026-12-12, #40866 `80c4f2f36d` and #40962 `b79fa53cf3`) — the tenant-less settings object
+> also holds values the platform records once.** The paragraph above says that a tenant-less object
+> "holds only values an operator must change without a restart". That object is
+> `sys_platform_setting`, the global rung of the settings cascade
+> (`packages/platform-objects/src/system/sys-platform-setting.object.ts`). Since #40866 it also holds
+> a second kind of row, which is not a rung of the cascade:
+>
+> - **What the rows are.** A value the platform records once for the whole deployment, under a
+>   namespace that starts with `internal:`. `SettingsService.recordOnce`
+>   (`packages/services/service-settings/src/settings-service.ts`) writes it with one insert and never
+>   overwrites it. A later boot reads the row back. When replicas boot together, the object's unique
+>   index over `namespace` and `key` lets one insert win, and the others read the winner's row back.
+> - **What is there today.** One row: `internal:auth` / `api_key_policy_started_at`, the date the
+>   API-key lifecycle policy took effect on the deployment. `AuthPlugin#recordApiKeyPolicyStart`
+>   (`packages/plugins/plugin-auth/src/auth-plugin.ts`) records it, and outside tests nothing else in
+>   this repository calls `recordOnce`. The `auth` setting of the same key serves the recorded date as
+>   its declared default. A date an operator saves on that setting is an ordinary global-rung row, and
+>   it wins over the record. A deployment that declares the date in its own configuration records no
+>   row.
+> - **No door writes them.** `registerManifest` refuses a namespace under the `internal:` prefix, in
+>   any letter case (#40962), so no settings manifest can register one. `SettingsService` refuses a
+>   read or a write that names such a namespace (`UnknownNamespaceError`, code
+>   `SETTINGS_UNKNOWN_NAMESPACE`), and the settings API answers `404 UNKNOWN_NAMESPACE`. Setup's
+>   settings pages go through that API, so they neither list nor write these rows. The cascade does
+>   not read them either: it resolves a registered namespace and reads that namespace's rows. The data
+>   API does not write them: the object is `managedBy: 'engine-owned'`, and `get` and `list` are its
+>   only API methods.
+> - **Why the row exists.** #40866 implements ruling of record `7618416629` on #40808 (route b′). One
+>   of its conditions is that the durable copy of the date is an internal key Setup cannot write. The
+>   ruling record does not name the object that holds it.
+>
+> The rest of D7 applies to these rows as it does to the rung's: the object has no organization
+> column, and object permission governs it. The sentence stays as written and is read with this note,
+> which records what `main` holds and makes no decision.
+
 ⚠️ **Membership in this list is decided by the writer, not by the object's name.** The read-side ledger
 grouped `sys_http_delivery`, `sys_inbox_message`, `sys_notification*` and `sys_email` as "plumbing"; the
 tree has since decided otherwise for each — #13565 stamps `sys_http_delivery` from the webhook's
