@@ -379,8 +379,9 @@ Mostly wired on the **graph**, not in node config:
   `approve`, a `get_record` reads the live value (`record` is the run's start
   copy) and an `update_record` copies it to `discount` and clears it; a
   reject's restore clears it. Deny submitters edit on `discount`: the approve
-  branch writes as the decider, who needs edit on both (an `auto_approve`
-  escalation has none: declare `runAs: 'system'`).
+  branch writes as the decider, who needs edit on both; after an
+  `auto_approve` escalation it writes as the submitter: declare
+  `runAs: 'system'`.
 
 ### Approval Best Practices
 

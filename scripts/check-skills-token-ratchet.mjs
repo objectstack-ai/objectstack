@@ -2931,13 +2931,13 @@ export const CEILINGS = new Map([
   // `approve` / `reject` downstream-node bullet. 23705 -> 24610 bytes; main carried 3 bytes of
   // headroom, the row moves +226, the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(24610 / 4)
-  // 6153 -> 6234 (the same card, the contract review's S1 and nits on #41093): the requested-value
+  // 6153 -> 6241 (the same card, the contract review's S1 and nits on #41093): the requested-value
   // recipe holds on a flow with a `revise` edge (the start condition also excludes the `returned`
   // status; a `get_record` reads the live value before the copy), the restore bullet names the
   // revise-window fields and `not_landed`, and who the approve branch writes as is completed. Same
-  // raise path, ruling record 6513306068, letter B. 24610 -> 24936 bytes, pinned AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(24936 / 4)
-  ['skills/objectstack-automation/references/state-machines-and-approvals.md', 6234],
+  // raise path, ruling record 6513306068, letter B. 24610 -> 24961 bytes, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(24961 / 4)
+  ['skills/objectstack-automation/references/state-machines-and-approvals.md', 6241],
   // 1779 -> 1769 (#26297): RE-LOCK at the landed count after a net cut — two
   // stale `{ type: 'lookup', reference: 'user' }` fields (an object that does
   // not exist) became `type: 'user'`; -10 tokens, the row follows the
