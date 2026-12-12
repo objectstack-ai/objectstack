@@ -127,6 +127,13 @@ describe('[ADR-0165 D4] the entrance admits an AI service account as itself', ()
     const ctx = await resolveAgentAccountRunContext(makeQl(t), { accountId: 'u_bot', ...RUN });
     expect(ctx.tenantId).toBe(ORG);
   });
+
+  it('a membership the store answers as organizationId is read as the resolver reads it, not as retired', async () => {
+    const t = tables();
+    t.sys_member[0] = { user_id: 'u_bot', organizationId: ORG, role: 'member' };
+    const ctx = await resolveAgentAccountRunContext(makeQl(t), { accountId: 'u_bot', ...RUN });
+    expect(ctx.tenantId).toBe(ORG);
+  });
 });
 
 describe('[ADR-0165 D4] the entrance refuses, and answers no envelope', () => {

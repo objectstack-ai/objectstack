@@ -208,9 +208,9 @@ export { isUserBanInForce, USER_BAN_FIELDS, type UserBanFields } from './user-ba
 
 // [ADR-0165 D4, D5] The in-process entrance of a background agent run: an AI
 // service account's id in, that account's execution context out, or a branded
-// refusal (not an account, suspended, retired). The platform's own seam, for the
-// host that runs background agent runs: no HTTP route, MCP tool or hook api
-// reaches it.
+// refusal (not an account, suspended, retired, or held in more than one
+// organization). The platform's own seam, for the host that runs background
+// agent runs: no HTTP route, MCP tool or hook api reaches it.
 export {
   resolveAgentAccountRunContext,
   AgentAccountRunRefusedError,

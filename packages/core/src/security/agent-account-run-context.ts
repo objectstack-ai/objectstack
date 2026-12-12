@@ -219,7 +219,10 @@ export async function resolveAgentAccountRunContext(
   const organizations = new Set<string>();
   for (const row of memberships) {
     if (!isGrantActive(row, nowMs)) continue;
-    const organizationId = row.organization_id;
+    // The resolver's own reading of a membership's organization, spelled as it
+    // builds `accessible_org_ids` (`resolveUserAuthzGrants`), so the two reads
+    // agree on the same row and step 3's re-check never names the wrong reason.
+    const organizationId = row.organization_id ?? row.organizationId;
     if (typeof organizationId === 'string' && organizationId) organizations.add(organizationId);
   }
   if (organizations.size === 0) throw new AgentAccountRunRefusedError('retired', accountId);
