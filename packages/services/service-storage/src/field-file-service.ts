@@ -34,6 +34,7 @@ import {
 } from './storage-limits.js';
 // The upload doors' own storage-key layout.
 import { buildKey } from './storage-routes.js';
+import { isHeldByAttachment } from './attachment-held-file.js';
 
 /**
  * [#25779] The server-side field-file verb — `IFieldFileService`, registered
@@ -290,6 +291,16 @@ export class FieldFileService implements IFieldFileService {
           409,
           `claimFiles: file ${id} is owned by ${file.owner.object}/${file.owner.recordId}.${file.owner.field}; a field ` +
             `file has one owner and is never transferred, so ${slot.object}/${slot.recordId}.${slot.field} cannot take it.`,
+        );
+      }
+      // A file an attachment holds keeps that holder, as a file another
+      // field owns keeps its owner (`attachment-held-file.ts`).
+      if (file.owner === null && (await isHeldByAttachment(engine, id))) {
+        refuse(
+          'RESOURCE_CONFLICT',
+          409,
+          `claimFiles: file ${id} is attached to a record; a file keeps the holder that took it first and is never ` +
+            `transferred, so ${slot.object}/${slot.recordId}.${slot.field} cannot take it.`,
         );
       }
     }

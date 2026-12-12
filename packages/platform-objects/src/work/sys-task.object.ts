@@ -182,5 +182,15 @@ export const SysTask = ObjectSchema.create({
 
   enable: {
     files: true,
+    // A member's agent answers "which of my tasks are overdue?" with the MCP
+    // record tools (list, describe, query, get one, aggregate). It reads the
+    // rows the member's own list shows, because the same gates decide both:
+    // this object's private sharing (the owner, and the assignee through
+    // `sys_task_assignee`). The primary record is served as the raw
+    // `object_name` + `record_id` pair; no read tool names that record past
+    // the member's own read of it. Read only: no MCP write tool opens a
+    // `sys_*` object, so a change an agent makes goes through an action that
+    // declares its own `ai.exposed`.
+    aiReadable: true,
   },
 });

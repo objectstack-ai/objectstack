@@ -25,6 +25,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { FIELD_FILE_SERVICE } from '@objectstack/spec/contracts';
 import type { IFieldFileService, IStorageService, StoreFieldFileInput } from '@objectstack/spec/contracts';
+import { SysAttachment } from '@objectstack/platform-objects/audit';
 import { SystemFile } from './objects/system-file.object.js';
 import { StorageServicePlugin } from './storage-service-plugin.js';
 import { FieldFileService } from './field-file-service.js';
@@ -251,6 +252,30 @@ describe('FIELD_FILE_SERVICE: the server-side field-file verb (#25779)', () => {
     // A file of another organization is not one this organization can claim.
     const elsewhere = await files.storeFile(input({ organizationId: 'org_b' }));
     expect(await refusalOf(files.claimFiles(slot('doc_2'), [elsewhere.fileId], 'org_a'))).toMatchObject({ status: 404 });
+  });
+
+  it('never takes a file an attachment holds: refused as a file another slot owns is', async () => {
+    const { ql, files } = await boot({ posture: 'isolated' });
+    ql.registry.registerObject(SysAttachment as any, 'test-25779');
+    await ql.syncSchemas();
+    const attached = await files.storeFile(input());
+    // The join row as the attach verb leaves it, written below the engine's
+    // attach gates, which are not what this pins.
+    await (ql.getDriverForObject('sys_attachment') as any).create('sys_attachment', {
+      id: 'att_1', file_id: attached.fileId, parent_object: 'ff_doc', parent_id: 'doc_9',
+      file_name: 'nda-v1.pdf', mime_type: 'application/pdf', size: 1, organization_id: 'org_a',
+    });
+
+    expect(await refusalOf(files.claimFiles(slot('doc_1'), [attached.fileId], 'org_a'))).toMatchObject({
+      code: 'RESOURCE_CONFLICT',
+      status: 409,
+    });
+    expect((await files.describeFiles([attached.fileId], 'org_a')).get(attached.fileId)?.owner).toBeNull();
+
+    // CONTROL: the same verb, a file nothing holds, is claimed.
+    const free = await files.storeFile(input({ filename: 'nda-v2.pdf' }));
+    await files.claimFiles(slot('doc_1'), [free.fileId], 'org_a');
+    expect((await files.describeFiles([free.fileId], 'org_a')).get(free.fileId)?.owner).toEqual(slot('doc_1'));
   });
 
   it('agrees with the reference hooks: a record write claims the stored file, and claimFiles then only commits it', async () => {

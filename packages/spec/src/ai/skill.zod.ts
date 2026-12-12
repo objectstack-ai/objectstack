@@ -291,9 +291,13 @@ export type SkillAnswerSource = z.input<typeof SkillAnswerSourceSchema>;
 export type SkillAnswerSourceParsed = z.infer<typeof SkillAnswerSourceSchema>;
 
 /**
- * A skill that declares `answersFrom` binds `search_knowledge`, by name or by
- * a wildcard that matches it: a held answer is sent back to that tool, so
- * without it the key could only refuse. Refused here, at parse.
+ * A skill that declares `answersFrom` binds `search_knowledge`: a held answer
+ * is sent back to that tool, so without it the key could only refuse. Refused
+ * here, at parse. The refusal tells the author to add the tool by name, the
+ * one spelling every skill may write. A trailing wildcard that matches the
+ * name passes this parse too, as the platform-skill pattern; in an app
+ * (package) skill `os validate` refuses it (`ai-skill-tool-wildcard`), so the
+ * refusal does not offer it.
  */
 function refuseUnboundAnswerSources(
   skill: { answersFrom?: unknown; tools?: unknown },
@@ -305,8 +309,8 @@ function refuseUnboundAnswerSources(
     path: ['tools'],
     message:
       `A skill with \`answersFrom\` sends an answer given without its text back to the \`${SEARCH_KNOWLEDGE_TOOL}\` `
-      + `tool, which this skill does not bind. Add "${SEARCH_KNOWLEDGE_TOOL}" to \`tools\` (or a wildcard that `
-      + 'matches it), or remove `answersFrom`.',
+      + `tool, which this skill does not bind. Add "${SEARCH_KNOWLEDGE_TOOL}" to \`tools\` by name, or remove `
+      + '`answersFrom`.',
   });
 }
 

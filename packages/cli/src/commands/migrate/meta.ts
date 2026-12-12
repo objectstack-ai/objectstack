@@ -14,6 +14,7 @@ import {
   MIGRATION_SUPPORT_FLOOR,
   type MigrationApplication,
   type MigrationChainResult,
+  type MigrationFromVersion,
   type MigrationHopResult,
   type MigrationTodo,
 } from '@objectstack/spec/migrations';
@@ -22,6 +23,7 @@ import { FILE_REFERENCE_TYPES, REFERENCE_VALUE_TYPES, STRUCTURED_JSON_TYPES } fr
 import { FILE_REFERENCES_MIGRATION_ID, VALUE_SHAPES_MIGRATION_ID } from '@objectstack/spec/system';
 import { loadConfig } from '../../utils/config.js';
 import { printNoneProvenAbsent, printUnansweredRelevance } from '../../utils/migrate-meta-relevance.js';
+import { bareMajorHint, parseFromFlag, FROM_SPELLINGS } from '../../utils/migrate-meta-from-version.js';
 import { authoringRuleUnionStack } from '../../utils/stack-collections.js';
 import {
   printHeader,
@@ -161,13 +163,17 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  *   edit is never named absent.
  * - A stack without a `packages` list, which is every one-package project,
  *   gets the plain chain result back unchanged.
+ *
+ * `from` is what the chain takes: a bare major, or a from-version (`--from
+ * N.m`) that also replays step N filtered by minor. Every other helper of this
+ * command judges by major and keeps taking one.
  */
 export function applyMetaMigrationsToPackages(
   stack: Record<string, unknown>,
-  fromMajor: number,
+  from: number | MigrationFromVersion,
   toMajor: number,
 ): MigrationChainResult {
-  const own = applyMetaMigrations(stack, fromMajor, toMajor);
+  const own = applyMetaMigrations(stack, from, toMajor);
   const entries = own.stack.packages;
   if (!Array.isArray(entries)) return own;
 
@@ -177,7 +183,7 @@ export function applyMetaMigrationsToPackages(
     bodies.push({
       index,
       prefix: `packages[${index}].manifest`,
-      run: applyMetaMigrations(entry.manifest, fromMajor, toMajor),
+      run: applyMetaMigrations(entry.manifest, from, toMajor),
     });
   }
   if (bodies.length === 0) return own;
@@ -356,7 +362,7 @@ interface ReplayedNothing {
  */
 function readReplayedNothing(
   stack: Record<string, unknown>,
-  result: Pick<MigrationChainResult, 'hops' | 'fromMajor' | 'toMajor'>,
+  result: Pick<MigrationChainResult, 'hops' | 'fromMajor' | 'fromVersion' | 'toMajor'>,
 ): ReplayedNothing | null {
   if (result.hops.length > 0) return null;
   const { fromMajor, toMajor } = result;
@@ -364,7 +370,7 @@ function readReplayedNothing(
   if (toMajor >= CHAIN_TERMINUS_MAJOR || fromMajor >= CHAIN_TERMINUS_MAJOR) {
     return { reason, widestRange: null };
   }
-  const wider = applyMetaMigrationsToPackages(stack, fromMajor, CHAIN_TERMINUS_MAJOR);
+  const wider = applyMetaMigrationsToPackages(stack, result.fromVersion ?? fromMajor, CHAIN_TERMINUS_MAJOR);
   return {
     reason,
     widestRange: {
@@ -1333,7 +1339,10 @@ export function printMigrationReport(report: MigrationReport): void {
   // Per-hop checkpoints.
   if (report.step) {
     for (const hop of result.hops) {
-      console.log(chalk.bold(`  ── protocol ${hop.toMajor} ──`));
+      // The from-major's own hop (`--from N.m`) carries only what first shipped after N.m.
+      const v = result.fromVersion;
+      const after = v && hop.toMajor === v.major ? ` (first shipped after ${v.major}.${v.minor}.${v.patch})` : '';
+      console.log(chalk.bold(`  ── protocol ${hop.toMajor}${after} ──`));
       console.log(chalk.dim(`     ${hop.rationale}`));
       const listed = listedTodos(hop.todos, hop.absentTodos).length;
       const absent = hop.absentTodos.length > 0 ? `, ${hop.absentTodos.length} not listed (surface absent)` : '';
@@ -1432,8 +1441,11 @@ export default class MigrateMeta extends Command {
   };
 
   static override flags = {
-    from: Flags.integer({
-      description: 'The protocol major the metadata was authored against (required without --stored).',
+    from: Flags.string({
+      description:
+        'The protocol version the metadata was authored against (required without --stored): a major (18), '
+        + 'or the release it is on (18.2, 18.2.1), which also replays the entries of that major first shipped '
+        + 'after it. A bare major reads as its latest release.',
       exclusive: ['stored'],
     }),
     to: Flags.integer({
@@ -1530,7 +1542,7 @@ export default class MigrateMeta extends Command {
     // rather than declared `required` — oclif would reject `--stored` runs.
     if (flags.from === undefined) {
       const message =
-        'Missing required flag --from (the protocol major your metadata was authored against). '
+        `Missing required flag --from (the protocol version your metadata was authored against: ${FROM_SPELLINGS}). `
         + 'To canonicalize a deployment\'s stored rows instead, run `os migrate meta --stored`.';
       if (flags.json) {
         await emitJson({ error: 'missing_from_major', message }, 0, { compact: true });
@@ -1541,7 +1553,23 @@ export default class MigrateMeta extends Command {
       this.exit(1);
       return;
     }
-    const fromMajor = flags.from;
+    // `N`, `N.m` or `N.m.p`; anything else is refused rather than read as its
+    // leading number, which would drop the minor the author meant to give.
+    const from = parseFromFlag(flags.from);
+    if (!from.ok) {
+      if (flags.json) {
+        await emitJson({ error: 'invalid_from', from: flags.from, message: from.message }, 0, { compact: true });
+        this.exit(1);
+        return;
+      }
+      printError(from.message);
+      this.exit(1);
+      return;
+    }
+    // Every helper below judges by major and keeps taking one; only the chain
+    // reads the from-version, which also replays step N filtered by minor.
+    const fromMajor = from.major;
+    const chainFrom = from.version ?? fromMajor;
     const toMajor = flags.to ?? CHAIN_TERMINUS_MAJOR;
 
     if (!flags.json) printHeader('Migrate · meta');
@@ -1579,8 +1607,8 @@ export default class MigrateMeta extends Command {
       // composed, so its package bodies are raw source too (#22256).
       const normalized = normalizeStackInput(config as Record<string, unknown>, { convert: false });
 
-      if (!flags.json) printStep(`Replaying chain: protocol ${fromMajor} → ${toMajor}…`);
-      const result = applyMetaMigrationsToPackages(normalized, fromMajor, toMajor);
+      if (!flags.json) printStep(`Replaying chain: protocol ${from.spelling} → ${toMajor}…`);
+      const result = applyMetaMigrationsToPackages(normalized, chainFrom, toMajor);
       // [ADR-0159, #37112] The per-site edits the protocol-19 form move leaves.
       const formSites = formMoveSites(normalized, fromMajor, toMajor);
       // The own field rows beside Modify All that protocol 19 narrows (named, never rewritten).
@@ -1627,6 +1655,10 @@ export default class MigrateMeta extends Command {
         const replayedNothing = readReplayedNothing(normalized, result);
         await emitJson({
               from: result.fromMajor,
+              // Only for `--from N.m`: the release the chain filtered step N by.
+              ...(result.fromVersion
+                ? { fromVersion: `${result.fromVersion.major}.${result.fromVersion.minor}.${result.fromVersion.patch}` }
+                : {}),
               to: result.toMajor,
               // The key names what the value IS. `PROTOCOL_VERSION` is the
               // protocol major padded to a semver ('17.0.0') and is never the
@@ -1693,7 +1725,12 @@ export default class MigrateMeta extends Command {
       // upgrade session. The fact itself is worth keeping: with `--to` below
       // this build's major it is the only line saying where the runtime
       // actually stands. So it is relabelled and de-padded, not dropped.
-      printInfo(`Chain:  protocol ${fromMajor} → ${toMajor} (this runtime implements protocol ${PROTOCOL_MAJOR})`);
+      printInfo(`Chain:  protocol ${from.spelling} → ${toMajor} (this runtime implements protocol ${PROTOCOL_MAJOR})`);
+      // A bare major skips step N whole: say what an earlier N release may have
+      // missed (ruling 7622193602). The human run's one added line; the JSON
+      // payload of a bare major is what it always was.
+      const minorHint = from.version ? undefined : bareMajorHint(normalized, fromMajor, toMajor);
+      if (minorHint) printWarning(minorHint.message);
       console.log('');
 
       // The verdict and the refusals lead, then the applied edits, then the
@@ -1785,7 +1822,7 @@ export default class MigrateMeta extends Command {
         ...(input.range ? { range: input.range } : {}),
         // The re-check, asked in memory per unit before anything is written:
         // a pair whose written half would not match the report is held whole.
-        rerun: (stack) => applyMetaMigrationsToPackages(stack, result.fromMajor, result.toMajor).applied,
+        rerun: (stack) => applyMetaMigrationsToPackages(stack, result.fromVersion ?? result.fromMajor, result.toMajor).applied,
         ...(hold.size > 0 ? { hold } : {}),
       });
       if (plan.rewrites.length === 0) return { plan, status: 'written' };
@@ -1805,7 +1842,7 @@ export default class MigrateMeta extends Command {
       try {
         const reloaded = await loadConfig(input.configArg, { authoredSource: true });
         const rerunInput = normalizeStackInput(reloaded.config as Record<string, unknown>, { convert: false });
-        const rerun = applyMetaMigrationsToPackages(rerunInput, result.fromMajor, result.toMajor);
+        const rerun = applyMetaMigrationsToPackages(rerunInput, result.fromVersion ?? result.fromMajor, result.toMajor);
         // The range the written sources still owe, judged as it was before the write.
         const rerunRange = planProtocolRange(rerunInput, result.fromMajor, result.toMajor);
         verification = verifyAuthoredSourceWrite(

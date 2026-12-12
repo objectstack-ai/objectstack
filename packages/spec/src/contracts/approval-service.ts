@@ -190,7 +190,59 @@ export interface ApprovalRequestRow {
   current_step?: string;
   current_step_index?: number;
   pending_approvers?: string[];
+  /**
+   * The request's record snapshot (`sys_approval_request.payload_json`): the
+   * run's own copy of the record, taken when the run started and the same on
+   * every request of the run. At a later step or a later round it is NOT what
+   * the record held as that request opened; {@link ApprovalRequestRow.opening_reading}
+   * is (ADR-0019 R3). Served under the reader's field-level redaction.
+   */
   payload?: unknown;
+  /**
+   * The prior values the request holds (ADR-0019 R3,
+   * `sys_approval_request.prior_values_json`): for each field the save that
+   * started the approval's run changed, the value it held before that save,
+   * grown by the fields a revision first changed (R8). Every request of the
+   * approval carries the same originals, and a value once held never changes.
+   *
+   * Three readings, kept apart:
+   *  - an object: the set; `{}` is an update that changed no field of the set's
+   *    kind;
+   *  - `null`: the request holds no prior values, a recorded fact. The run was
+   *    not started by an update of this record: a create, a manual submit, an
+   *    action, an API call or a schedule started it;
+   *  - absent: not recorded. The request was opened before requests recorded
+   *    them, or they could not be read as it opened.
+   *
+   * Served under the reader's field-level redaction, by the answer
+   * {@link ApprovalRequestRow.payload} is narrowed by: as served, `{}` is also
+   * a set every field of which is withheld from this reader. Withheld, absent
+   * as served, whenever the reader's field answer is unavailable; a system
+   * read is served it whole.
+   */
+  prior_values?: Record<string, unknown> | null;
+  /**
+   * The record as this request opened (ADR-0019 R3): a reading of the stored
+   * record taken at the opening, of the fields the prior values may hold.
+   * Kept on every request, also one that holds no prior values. At a later
+   * step or a later round it is what was submitted for this request, which
+   * {@link ApprovalRequestRow.payload} is not. Absent on a request opened
+   * before requests recorded it, and where the record could not be read as
+   * the request opened. Served under the reader's field-level redaction, by
+   * the answer {@link ApprovalRequestRow.payload} is narrowed by; withheld
+   * whenever the reader's field answer is unavailable; a system read is
+   * served it whole.
+   */
+  opening_reading?: Record<string, unknown>;
+  /**
+   * The record as this request was sent back for revision (ADR-0019 R8): the
+   * reading taken as the revise window opened. Present only on a request that
+   * was sent back. Served under the reader's field-level redaction, by the
+   * answer {@link ApprovalRequestRow.payload} is narrowed by; withheld
+   * whenever the reader's field answer is unavailable; a system read is
+   * served it whole.
+   */
+  send_back_reading?: Record<string, unknown>;
   /** ADR-0019 correlation: the suspended flow run this request belongs to. */
   flow_run_id?: string;
   flow_node_id?: string;

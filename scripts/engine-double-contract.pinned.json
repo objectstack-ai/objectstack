@@ -3452,6 +3452,16 @@
       "pinned": 1
     },
     {
+      "file": "packages/objectql/src/package-uninstall-lent-envelope-heal.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/objectql/src/package-uninstall-lent-envelope-heal.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/objectql/src/plugin-governance-scoped-metadata.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -4028,6 +4038,16 @@
     },
     {
       "file": "packages/plugins/plugin-approvals/src/ooo-delegation-organization.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/prior-values-store-40399.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/prior-values-store-40399.test.ts",
       "verb": "update",
       "pinned": 1
     },

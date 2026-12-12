@@ -623,8 +623,9 @@ export interface FieldFileDescription {
  *  - `VALIDATION_ERROR` / 400: a malformed input;
  *  - `PAYLOAD_TOO_LARGE` / 413: the bytes are over the upload size limit,
  *    refused before anything is stored;
- *  - `RESOURCE_CONFLICT` / 409: `claimFiles` named a file another slot owns —
- *    a field file has one owner, and it is never transferred;
+ *  - `RESOURCE_CONFLICT` / 409: `claimFiles` named a file another slot owns,
+ *    or a file an attachment holds — a file keeps the holder that took it
+ *    first, and it is never transferred;
  *  - `RECORD_NOT_FOUND` / 404: `claimFiles` named a file that does not exist
  *    in the organization;
  *  - `SERVICE_UNAVAILABLE` / 503: no data engine is wired into this kernel.

@@ -20,8 +20,8 @@ const allServed = (fields: string[]) => ({
 });
 
 describe('[#32442] activity rows do not serve the listed parent columns', () => {
-  it('names exactly the request snapshot column', () => {
-    expect([...SIDE_COPY_COLUMNS.entries()]).toEqual([['sys_approval_request', ['payload_json']]]);
+  it('names exactly the request snapshot column and the prior values column beside it (#40399)', () => {
+    expect([...SIDE_COPY_COLUMNS.entries()]).toEqual([['sys_approval_request', ['payload_json', 'prior_values_json']]]);
   });
 
   it('drops payload_json from both sides for a reader served every request field, keeping the rest', async () => {
