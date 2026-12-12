@@ -49,7 +49,11 @@
  *    membership. ADR-0151 D1 says an account has exactly one organization and
  *    never gains a second; a store that holds two cannot say which
  *    organization's grants the run carries, so it is refused rather than
- *    guessed.
+ *    guessed;
+ *  - `agent_is_account` — the host named the account's own id as the agent.
+ *    `performedBy.agentId` is the agent definition's name and never a
+ *    `sys_user` id (ADR-0165 D5), so a run whose performer would be its own
+ *    subject is refused before any store is read.
  *
  * A read of the stores that fails raises {@link AuthzStoreUnavailableError},
  * as every other admission does: an outage is never read as "no row".
@@ -89,7 +93,8 @@ export type AgentAccountRunRefusalReason =
   | 'not_an_agent_account'
   | 'suspended'
   | 'retired'
-  | 'organization_ambiguous';
+  | 'organization_ambiguous'
+  | 'agent_is_account';
 
 /** The ADR-0112 code a refusal carries: an existing `StandardErrorCode`, not a new one. */
 export const AGENT_ACCOUNT_RUN_REFUSAL_CODE = 'PERMISSION_DENIED' as const;
@@ -107,6 +112,9 @@ const REFUSAL_MESSAGES: Record<AgentAccountRunRefusalReason, string> = {
   organization_ambiguous:
     'This AI service account holds more than one organization membership, so the organization its run '
     + 'belongs to cannot be told; it runs nothing until it holds exactly one.',
+  agent_is_account:
+    'A background agent run names the agent definition as its performer, never the AI service account it runs as; '
+    + 'this run names the account for both.',
 };
 
 /**
@@ -197,6 +205,9 @@ export async function resolveAgentAccountRunContext(
   const accountId = nonBlank(input?.accountId, 'accountId');
   const agentId = nonBlank(input?.agentId, 'agentId');
   const runId = nonBlank(input?.runId, 'runId');
+  // [ADR-0165 D5] The performer is the agent, never the subject: an agent id
+  // equal to the account id is a host defect, refused before any read.
+  if (agentId === accountId) throw new AgentAccountRunRefusedError('agent_is_account', accountId);
   if (!ql || typeof ql.find !== 'function') {
     // No engine, no store to read the account from: nothing can be established.
     throw new AuthzStoreUnavailableError('sys_user');

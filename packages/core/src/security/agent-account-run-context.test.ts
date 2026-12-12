@@ -175,6 +175,17 @@ describe('[ADR-0165 D4] the entrance refuses, and answers no envelope', () => {
     await expectRefused(resolveAgentAccountRunContext(makeQl(t), { accountId: 'u_bot', ...RUN }), 'organization_ambiguous', 'u_bot');
   });
 
+  it('[ADR-0165 D5] a run naming the account as its own agent: the performer is never the subject', async () => {
+    const ql = makeQl();
+    await expectRefused(
+      resolveAgentAccountRunContext(ql, { ...RUN, accountId: 'u_bot', agentId: 'u_bot' }),
+      'agent_is_account',
+      'u_bot',
+    );
+    // Refused on the input alone: no store was read.
+    expect(ql.reads).toEqual([]);
+  });
+
   it('suspension stops a run in flight at its next call: the ban is read on every call', async () => {
     const t = tables();
     const ql = makeQl(t);
