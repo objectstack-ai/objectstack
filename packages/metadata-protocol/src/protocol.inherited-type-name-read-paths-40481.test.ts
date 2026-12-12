@@ -41,6 +41,7 @@
 // first load (`scripts/check-test-source-alias.mjs`, "The source reach").
 import '@objectstack/lint';
 import { describe, expect, it } from 'vitest';
+import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { normalizeFilterComparandTypes } from '@objectstack/spec/data';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
@@ -58,6 +59,7 @@ function makeProtocol() {
             return [];
         },
         async findOne(objectName: string, opts?: { where?: Record<string, unknown> }) {
+            assertEngineFindOnePredicate(objectName, opts);
             normalizeFilterComparandTypes(opts?.where ?? {}, `findOne('${objectName}')`);
             return null;
         },
