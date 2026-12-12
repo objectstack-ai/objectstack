@@ -48,6 +48,8 @@ const AGENT = {
   label: 'Support Triage',
   instructions: 'You triage support cases.',
   active: true,
+  // [#41064] The platform's own mark: agent_prompt serves only the platform's agents.
+  _provenance: 'platform',
 };
 
 interface ServiceShape {
@@ -249,6 +251,9 @@ describe('agent_prompt — one reader with GET /meta/agent/NAME (the protocol)',
     label: 'Package Helper',
     instructions: 'You help with what the package ships.',
     active: true,
+    // [#41064] Held by the protocol's registry only, and the platform's own
+    // (the mark, no package): the reader choice under test is unchanged.
+    _provenance: 'platform',
   };
 
   /** A protocol double: the merged listing and the by-name read, over `agents` and `skills`. */
@@ -462,6 +467,10 @@ describe('agent_prompt — one reader with GET /meta/agent/NAME (the protocol)',
  * its one item, by its package. A bare name keeps answering while one holder
  * has it; two holders are refused naming both, and a face two items derive is
  * refused naming both — never one picked, never one dropped.
+ *
+ * [#41064] A package's agent is a customer agent (ADR-0164 D1), which
+ * `agent_prompt` never serves: the agents here are not on its roster, so the
+ * prompt is not listed, and only the skill half of the faces is served.
  */
 describe('agent and skill faces on the long-lived server (ADR-0150 D6)', () => {
   const NAMESPACES: Record<string, string> = { 'com.acme.crm': 'crm', 'com.acme.hr': 'hr' };
@@ -504,55 +513,50 @@ describe('agent and skill faces on the long-lived server (ADR-0150 D6)', () => {
   );
   const textOf = (got: any) => got.messages[0].content.text;
 
-  it('lists each package skill under its face, and agent_prompt teaches agent faces', async () => {
+  it('lists each package skill under its face; a package\'s agents are customer agents and agent_prompt is not listed (#41064)', async () => {
     const session = await connectFaces(twoOfEach());
     try {
       const listed = await session.client.listPrompts();
-      expect(listed.prompts.map((p) => p.name)).toEqual(['agent_prompt', 'crm-qualify_lead', 'hr-qualify_lead']);
-      expect(agentNameDescription(listed.prompts)).toContain('"crm-helper", "hr-helper"');
+      expect(listed.prompts.map((p) => p.name)).toEqual(['crm-qualify_lead', 'hr-qualify_lead']);
     } finally {
       await session.close();
     }
   });
 
-  it('a skill face gets its one skill, and an agent face reads its one agent by its package', async () => {
+  it('a skill face gets its one skill; an agent face is not served, agent_prompt being unlisted (#41064)', async () => {
     const read = twoOfEach();
     const session = await connectFaces(read);
     try {
       expect(textOf(await session.client.getPrompt({ name: 'hr-qualify_lead' }))).toBe('HR skill.');
-      const got = await session.client.getPrompt({ name: 'agent_prompt', arguments: { agentName: 'hr-helper' } });
-      expect(textOf(got)).toBe('HR agent.');
-      expect(read.getMetaItem).toHaveBeenCalledWith({ type: 'agent', name: 'helper', packageId: 'com.acme.hr' });
+      const got = session.client.getPrompt({ name: 'agent_prompt', arguments: { agentName: 'hr-helper' } });
+      await expect(got).rejects.toMatchObject({ code: -32602 });
+      await expect(got).rejects.not.toThrow(/HR agent/);
     } finally {
       await session.close();
     }
   });
 
-  it('a bare skill name two packages hold is refused naming both faces; a bare agent name too', async () => {
+  it('a bare skill name two packages hold is refused naming both faces', async () => {
     const session = await connectFaces(twoOfEach());
     try {
       const skillGet = session.client.getPrompt({ name: 'qualify_lead' });
       await expect(skillGet).rejects.toThrow(/"crm-qualify_lead", "hr-qualify_lead"/);
       await expect(skillGet).rejects.not.toThrow(/CRM skill|HR skill/);
-      const agentGet = session.client.getPrompt({ name: 'agent_prompt', arguments: { agentName: 'helper' } });
-      await expect(agentGet).rejects.toThrow(/held by 2 packages/);
     } finally {
       await session.close();
     }
   });
 
-  it('CONTROL: a bare name one package holds gets that skill and that agent, as before', async () => {
+  it('CONTROL: a bare name one package holds gets that skill, as before; that package\'s agent is not served (#41064)', async () => {
     const session = await connectFaces(packagedProtocol(
       [agent('com.acme.crm', 'CRM agent.')],
       [skill('com.acme.crm', 'CRM skill.')],
     ));
     try {
       expect(textOf(await session.client.getPrompt({ name: 'qualify_lead' }))).toBe('CRM skill.');
-      const got = await session.client.getPrompt({ name: 'agent_prompt', arguments: { agentName: 'helper' } });
-      expect(textOf(got)).toBe('CRM agent.');
       // The list names the face only: the bare name is answered, never listed.
       const listed = await session.client.listPrompts();
-      expect(listed.prompts.map((p) => p.name)).toEqual(['agent_prompt', 'crm-qualify_lead']);
+      expect(listed.prompts.map((p) => p.name)).toEqual(['crm-qualify_lead']);
     } finally {
       await session.close();
     }
@@ -574,13 +578,106 @@ describe('agent and skill faces on the long-lived server (ADR-0150 D6)', () => {
       const listed = await client.listPrompts();
       expect(listed.prompts.filter((p) => p.name === 'base-x')).toHaveLength(1);
       await expect(client.getPrompt({ name: 'base-x' })).rejects.toThrow(/"com\.base\.a".*"com\.base\.b"/);
-      await expect(client.getPrompt({ name: 'agent_prompt', arguments: { agentName: 'base-x' } }))
-        .rejects.toThrow(/"com\.base\.a".*"com\.base\.b"/);
+      // [#41064] The two package agents are customer agents: never on the roster, so only the skill face warns.
       const warned = log.warn.mock.calls.map((c) => String(c[0]));
-      expect(warned.filter((w) => w.includes('"base-x"') && w.includes('com.base.a') && w.includes('com.base.b'))).toHaveLength(2);
+      expect(warned.filter((w) => w.includes('"base-x"') && w.includes('com.base.a') && w.includes('com.base.b'))).toHaveLength(1);
     } finally {
       await client.close();
       await runtime.stop().catch(() => {});
+    }
+  });
+});
+
+/**
+ * [#41064] `agent_prompt` serves the platform's own agents only (the
+ * maintainer's ruling, option B on the card). Platform is the platform's mark
+ * (`_provenance: 'platform'`, written only by the platform's own registration)
+ * on a record that names no package. A customer agent is not served and not
+ * advertised: one an administrator builds in a package of their own, one that
+ * arrives sealed in an installed package (it carries that package, whatever
+ * else it carries), and an environment's own record. A platform agent
+ * declared `active: false` is disabled and not served either.
+ */
+describe('agent_prompt — the platform\'s own enabled agents only (#41064)', () => {
+  const PLATFORM = { name: 'ask', instructions: 'Platform ask agent.', active: true, _provenance: 'platform' };
+  const CUSTOMER_BUILT = { name: 'quote_writer', instructions: 'Customer built agent.', active: true, _packageId: 'com.acme.custom' };
+  const SEALED = {
+    name: 'vendor_helper', instructions: 'Sealed vendor agent.', active: true, _packageId: 'com.vendor.suite', _provenance: 'platform',
+  };
+  const ENVIRONMENT = { name: 'env_helper', instructions: 'Environment agent.', active: true };
+  const DISABLED = { name: 'build', instructions: 'Disabled platform agent.', active: false, _provenance: 'platform' };
+  const REFUSED = [CUSTOMER_BUILT, SEALED, ENVIRONMENT, DISABLED];
+
+  function readOver(agents: Array<{ name: string }>) {
+    return {
+      getMetaItems: vi.fn(async ({ type }: { type: string }) => ({ type, items: type === 'agent' ? agents : [] })),
+      getMetaItem: vi.fn(async ({ type, name }: { type: string; name: string }) => ({
+        type, name, item: type === 'agent' ? agents.find((a) => a.name === name) : undefined,
+      })),
+    };
+  }
+
+  async function connectRead(read: unknown, service = metadataService({ agents: [], skills: [SKILL] })) {
+    const runtime = new MCPServerRuntime({ name: 'objectstack-test', version: '9.9.9', logger: logger() as never });
+    await runtime.bridgePrompts(service as never, read as never);
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'test-client', version: '0.0.0' });
+    await Promise.all([runtime.server.connect(serverTransport), client.connect(clientTransport)]);
+    return { client, close: async () => { await client.close(); await runtime.stop().catch(() => {}); } };
+  }
+
+  it('advertises only the platform agent: no customer-built, sealed, environment or disabled agent is named', async () => {
+    const session = await connectRead(readOver([PLATFORM, ...REFUSED]));
+    try {
+      const description = agentNameDescription((await session.client.listPrompts()).prompts) ?? '';
+      expect(description).toContain('"ask"');
+      for (const agent of REFUSED) expect(description).not.toContain(`"${agent.name}"`);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it('serves the platform agent, and serves no instructions for a customer-built, sealed, environment or disabled agent', async () => {
+    const session = await connectRead(readOver([PLATFORM, ...REFUSED]));
+    try {
+      const served = await session.client.getPrompt({ name: 'agent_prompt', arguments: { agentName: 'ask' } });
+      expect(served.messages).toEqual([{ role: 'assistant', content: { type: 'text', text: PLATFORM.instructions } }]);
+      for (const agent of REFUSED) {
+        const answer = await session.client.getPrompt({ name: 'agent_prompt', arguments: { agentName: agent.name } });
+        expect(answer.messages).toHaveLength(1);
+        expect(answer.messages[0].role).toBe('user');
+        const text = (answer.messages[0].content as { text: string }).text;
+        expect(text).not.toContain(agent.instructions);
+        // A refusal of a held agent, not the miss: the agent exists.
+        expect(text).not.toBe(`Error: Agent "${agent.name}" not found`);
+        expect(text.startsWith(`Error: Agent "${agent.name}" is not served`)).toBe(true);
+      }
+    } finally {
+      await session.close();
+    }
+  });
+
+  it('a boot whose agents are all customer or disabled agents does not list agent_prompt; a get is the protocol error', async () => {
+    const session = await connectRead(readOver(REFUSED));
+    try {
+      expect((await session.client.listPrompts()).prompts.map((p) => p.name)).not.toContain('agent_prompt');
+      const got = session.client.getPrompt({ name: 'agent_prompt', arguments: { agentName: CUSTOMER_BUILT.name } });
+      await expect(got).rejects.toMatchObject({ code: -32602 });
+    } finally {
+      await session.close();
+    }
+  });
+
+  it('the same rule holds where the host reads the metadata service (no protocol)', async () => {
+    const session = await connectRead(undefined, metadataService({ agents: [PLATFORM, ...REFUSED], skills: [SKILL] }));
+    try {
+      const description = agentNameDescription((await session.client.listPrompts()).prompts) ?? '';
+      expect(description).toContain('"ask"');
+      for (const agent of REFUSED) expect(description).not.toContain(`"${agent.name}"`);
+      const answer = await session.client.getPrompt({ name: 'agent_prompt', arguments: { agentName: CUSTOMER_BUILT.name } });
+      expect((answer.messages[0].content as { text: string }).text).not.toContain(CUSTOMER_BUILT.instructions);
+    } finally {
+      await session.close();
     }
   });
 });
