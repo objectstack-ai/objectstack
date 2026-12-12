@@ -1,0 +1,34 @@
+{
+  "number": 41104,
+  "kind": "pull_request",
+  "title": "fix(approvals): serve the request snapshot under the reader's field-level redaction whatever the read projects",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-12T14:44:29Z",
+  "updated_at": "2026-12-12T15:20:05Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41104",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsMvN7fSv5epcrkGjA6jssQT)_\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none — nothing a metadata author can write changes\n\n## 维护者速读\n\n- 审批申请的提交快照在通用数据接口上按读者的字段权限收窄，无论读取选了哪些列；有全部字段权限的读者与系统读取看到的不变。\n- 安全加固，由安全席派发。\n- 若出错，受限读者可能看不到快照中本应可见的字段；改动只在一个读取环节，可直接撤回。\n- 无。\n\n## What changes\n\n- **Rule restored:** an approval request's value-bearing snapshot columns are served under the reader's field-level redaction on every read of the generic data door, whatever the read projects. The prior values column beside it already followed this rule; the snapshot column of the submitted record now follows it too.\n- One file of `@objectstack/plugin-approvals` (`payload-redaction-middleware.ts`): the snapshot column is now governed by the same code as the prior values column, through one list of value-bearing columns. When the redaction fails on a read, neither column is served.\n- Unchanged on purpose: a reader served every field, and a system read, see the snapshot as before; the documented behaviour when no field answer can be had for the reader (`resolveReadableSnapshotFields`) is left as it is.\n- One `patch` changeset, rule-level.\n\n## Tests\n\n<details><summary>New pins, red before and green after (counts from on-disk reversion of the fix)</summary>\n\n- `src/snapshot-redacted-whatever-projection.test.ts` — through the registered middleware: the snapshot is served narrowed under a projection (`find` and `findOne`), a masked field is dropped under a projection, the column is not served where there is no subject to narrow it by, and when the redaction fails it is not served. Controls: a reader served every field gets it whole, a system read is unchanged, the prior values column behaves as before, both columns together, and a projection naming neither.\n- `src/snapshot-redacted-whatever-projection-data-door.integration.test.ts` — through the data door (`findData` / `getData`, the calls `GET /api/v1/data/sys_approval_request` and `GET …/:id` make), on a real `ObjectQL` + `SqlDriver` with a request opened by the real approval node. Controls: the unprojected read, a reader served every field, a system read.\n- Reverse verification at `1e195f8f0d9`: the middleware restored on disk from the base commit, the two new files plus the sibling column's `held-readings-40399.test.ts` → **8 failed / 40 passed**; restored to HEAD → **48 passed**. All 8 reds are the new rule pins; every control and every sibling-column pin is green both ways.\n\n</details>\n\n<details><summary>Package suite and typecheck</summary>\n\n- `pnpm --filter @objectstack/plugin-approvals test` → `Test Files 169 passed (169)`, `Tests 2984 passed (2984)` (at `1e195f8f0d9`; the later commit types one read's options in a new test file only, and that file re-ran green: 6 passed).\n- `pnpm --filter @objectstack/plugin-approvals typecheck` → exit 0; `check:test-typecheck: OK` (8 files / 321 errors / 27 pinned signatures, unchanged).\n\n</details>\n\n<details><summary>Gates</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --ran` at `2211f76addd`: 71 derived, 69 run (all exit 0), 2 NOT-MEASURED: `check:dual-build-cjs-loads` and `check:i18n` refused with PREREQUISITE NOT MET (they read built output of packages outside this change's build closure); CI's Lint & Repo Gates runs both.\n- Re-run at `2211f76addd`: `check:query-options-erasure`, `check:type-check-debt`, `check:cross-package-test-inputs`, `check:test-source-alias`, `check:nul-bytes`, `check:issue-citations`, `check:system-context-census`, `check:registry-log-declared`, `check:engine-double-contract` — all exit 0.\n- `node scripts/pm/overlap-check.mjs` → `VERDICT clean exit 0` (origin/main merges cleanly; no open PR shares a file).\n\n</details>\n\n## Acceptance notes\n\n- No exported symbol is added, renamed or removed; the package's public surface is byte-identical.\n- The fail-open when no field answer can be had for the reader is outside this change and untouched.\n\n## Verification\n\nFiles to read first: `packages/plugins/plugin-approvals/src/payload-redaction-middleware.ts` (the list of value-bearing columns and each place it is used), then the two new test files.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2 src/snapshot-redacted-whatever-projection.test.ts src/snapshot-redacted-whatever-projection-data-door.integration.test.ts` → expect `Tests 19 passed (19)`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTyKKhRmkBtJoRxuSs\n"
+}

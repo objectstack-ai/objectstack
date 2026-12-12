@@ -1,0 +1,32 @@
+{
+  "number": 41102,
+  "kind": "issue",
+  "title": "Messaging: a member is read as an outsider and their inbox message is dropped (0 recipients seen in CI, cause unproven)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-12T14:31:21Z",
+  "updated_at": "2026-12-12T15:16:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41102",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcTVWF9UDQcb6CXxvcp\n\nFiling gate: ② review follow-up with a named location — L1-a on PR #41101 (#41012), which fixed the dogfood timeout and left this cause open. Grade: `area:workflow` · Bug · p2 · evidence: CI job 150216552450 (log), code read at main 63416b13.\nDedupe: `recipients not members of the emitting organization` and `outsiders sys_member` in issues: no open card.\nIf-never-done: customer-visible if real — a member's inbox message from a scheduled flow is dropped with only a log line, no error to the author.\n\n## 维护者速读\n- 是什么：一次 CI 里，定时流程给本组织成员发站内消息时，系统没认出这个人是成员，消息被丢了，只在日志里留了一行。\n- 为什么：测试的超时问题已在 #41101 修掉，但这个丢消息的原因还没查清；如果线上也会发生，就是真实用户收不到通知。\n- 要你做什么：无。\n\n## Observed\nCI job 150216552450 (merge-queue run on PR #40931's group), dogfood `schedule-sweep-organization-scope`, sqlite-wasm leg, log line ~21684 at 18:57:33.399Z: the sweep launched exactly one run (selected=1 acted=1), then notify resolved 0 inbox recipients with `[recipients] 1 recipient(s) are not members of the emitting organization`. The recipient exists in `sys_user`; on that tick no org-A `sys_member` row was found. Twelve loaded local runs did not reproduce it.\n\n`packages/services/service-messaging/src/recipient-resolver.ts` `outsiders()` reads `sys_member` live under the system context, with no cache.\n\n## Leads (neither proven)\n1. Timing: the sweep fired ~0.4 s after \"Bootstrap complete\" and ~0.36 s after the sharing backfill, so a post-bootstrap pass may race the fixture's `beforeAll` membership inserts.\n2. The same job logs 4 sqlite-wasm \"storage seam accepted the query but returned no result set\" errors; `userIds()` would read a missing result set as \"no rows\", i.e. a driver error read as \"not a member\".\n\n## Asked\n- Find which lead (or another) explains the miss; if it is the second, an unreadable membership read must fail loudly, not resolve to \"outsider\".\n- Pin it: a resolver test where the membership read returns no result set refuses or retries, never silently drops a member.\n- The dogfood case added by PR #41101 (inbox delivery read once, prints memberships on a miss) is the regression signal; leave it as it is.\n\nRe-check: `git grep -n \"are not members of the emitting organization\" -- packages/services/service-messaging/src`\nResponsibility: platform code in objectstack (`service-messaging` recipient resolver) · no platform path covers it · any flow that notifies members right after boot, or on a driver that drops a result set"
+}

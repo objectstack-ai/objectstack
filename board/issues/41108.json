@@ -1,0 +1,31 @@
+{
+  "number": 41108,
+  "kind": "issue",
+  "title": "Approval timeline: show the `restore` action with its own label and colour (split from #40399)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-12T16:17:52Z",
+  "updated_at": "2026-12-12T17:14:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41108",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nBlocked-by: #40905\n\nSplit from #40399 (ADR-0019 amendment, \"restore pre-submission values\") on the ot-workflow zone's request: PR 2 (#41079, merged 1555f9ca) added the approval action kind `restore` to `APPROVAL_ACTION_KINDS`, and the server writes it at every reject, recall and abandonment that restores the record. The console's approval timeline has no arm for it yet.\n\n## What to do\n\n- `ui/packages/app-shell` `ApprovalActionTimeline.tsx`: an `actionText` arm for `restore` and its colour, beside the existing kinds.\n- One translation key for the label in each of the 11 ui locales.\n- A refused restore's entry carries `metadata.refused`; the label should read it (wording at the dev's call, matching the server's fixed sentence).\n\n## Why blocked\n\nos-bob's claim on #40905 holds `ui/packages/app-shell` whole, so this waits for that claim to release the directory. #40399 PR 3 does not cross it.\n\n## Acceptance\n\nThe timeline renders a `restore` entry with its own label and colour in every shipped locale, and a refused one reads as refused; a test pins both.\n\nRefs #40399"
+}

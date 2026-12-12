@@ -1,0 +1,36 @@
+{
+  "number": 41113,
+  "kind": "pull_request",
+  "title": "fix(fields): a lookup's \"+ New\" opens the nested create with its { $record } filter values",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "baozhoutao"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-12T17:56:31Z",
+  "updated_at": "2026-12-12T18:45:52Z",
+  "closed_at": "2026-12-12T18:45:50Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-12T18:45:50Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41113",
+  "body": "Fixes #41086. The nested create now opens with the plant filled in, so it can be saved, and the saved line is selected in the parent form. A real-browser repro (see Acceptance notes) showed that the card's \"does nothing\" at main is this defect: the nested dialog opens, but its required plant is empty and saving it is refused with \"Plant is required\".\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在新建认证的弹窗里选好工厂后，从「产线」下拉的「+ 新建」打开的产线表单会自动填好这个工厂，保存后新产线直接被选上。\n- 为什么做：解决新建弹窗里关联记录缺失时就地补建的问题；之前新表单的工厂是空的，用户得自己再选一遍。\n- 出错会怎样：最坏情况是新表单多带一个预填值，用户可以手动改掉；改动只在下拉框这一处，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`LookupField`'s \"+ New\" now seeds the record it creates with the values the picker filters by:\n\n- every `lookupFilters` entry with operator `eq` whose comparand is a `{ $record }` reference, at the value it resolved to on the record being edited (`plant: { $record: 'plant' }` seeds the new row's `plant`). An expanded row collapses to its id.\n- the `dependsOn` values, as before (objectstack#35050).\n\nBoth create paths carry the seed. The nested create form gets it as `initialValues` (the descriptor key the console's `useActionModal` already reads), and the one-field inline create gets it in its request body. An entry that resolves to nothing seeds nothing. A picker that no record form stamped, such as a bulk dialog, seeds nothing. Other operators seed nothing. The seed is held as JSON, so the create callback depends on values and not on a memo's identity (ui/AGENTS.md commandment 10).\n\nFiles to read first, ordered by risk:\n1. `ui/packages/fields/src/widgets/LookupField.tsx`: the `createSeedKey` block after `popoverFilter`, and the two uses of `createSeed` in `handleCreateNew`.\n2. `ui/packages/fields/src/widgets/LookupField.quickCreateFilters-36865.test.tsx`: the new top-level describe at the end.\n\n## Tests\n\nThe pins are a new top-level describe in the existing quick-create and filters harness, following ruling record 6583487846. It has seven rows: a multi-select lookup in a Radix create dialog with no matching rows, an expanded plant row, `dependsOn` alongside a `$record` entry, the inline create with no modal host, and three controls (operator `ne`, an unstamped picker, no plant chosen yet).\n\n<details><summary>Readings at c181d5182</summary>\n\n- `pnpm --dir ui exec vitest run packages/fields/src/widgets/LookupField.quickCreateFilters-36865.test.tsx`: `Tests  15 passed (15)` (8 existing, 7 new).\n- Ablation through `scripts/ablation-replace.mjs`: the anchor `if (resolved) seed[entry.field] = resolved.value;` was replaced (hit 1 to 0, blob `2bf1d5093577` to `f4e7bf3153e9`). The result was `Tests  4 failed | 11 passed (15)`. The four seeding rows went red and the three controls stayed green, as expected. Restored: the blob equals HEAD and `git diff HEAD` is empty.\n- `pnpm --dir ui exec vitest run --maxWorkers=2 packages/fields/`: `Test Files  357 passed | 1 skipped (358)`, `Tests  5485 passed | 7 skipped (5492)`.\n- `pnpm --filter @object-ui/fields type-check` (`tsc --noEmit && tsc -p tsconfig.test.json`): exit 0.\n\n</details>\n\n## Acceptance notes\n\n- **Real-browser repro, main `7fdd5e596` vs PR head `c181d5182`** (Playwright Chromium against a local console and `objectstack dev`, with throwaway metadata in the card's shape: a required `plant` lookup on the production line, and a multi-select `production_lines` filtered by `plant eq { $record: 'plant' }` on the certification). Steps follow the card: Company record → Certifications → Add → \"+ New\" → pick a plant with no lines → open Production Lines → Create new.\n  - At main, a second dialog \"Create Production Line\" opens, but its Plant shows `Select...`. Saving with a name shows \"Plant is required\"; both dialogs stay open, the parent field stays empty, and no request is sent. This is the card's \"does nothing\".\n  - At the PR head, the second dialog opens with Plant filled in. Saving closes it, sends `POST /api/v1/data/biz_production_line`, and the parent Production Lines field shows `1 selected` with the new line's chip.\n  - Neither leg logged a page error after the click. The full log is on the card (os-dev report comment 7657219439).\n- The widget-layer and console-composition probes from round 1 agree: \"+ New\" reaches the modal host and opens a second dialog at main. Before this fix it carried no `initialValues`.\n- **Out of scope here, for the record.** `handleCreateNew` has two other branches that return without a word.\n  - With no action host, or a host with no modal handler (the runner returns the schema back), the inline create needs a typed name. In the empty dropdown with nothing typed, \"+ New\" is offered and clicking it does nothing.\n  - Not fixed here: hiding the button needs a host-capability read that `@object-ui/core`'s runner does not expose. Many tests in other packages pin the button as offered with no host.\n  - The console mounts a modal host above every surface I traced.\n- `useActionModal`'s TSDoc on `initialValues` still says the key carries the `dependsOn` values. It now carries the `{ $record }` equalities too. That file is outside this PR's claimed file surface, and the TSDoc is not wrong about what it reads.\n\n## Verification\n\nTwo-minute check: run `pnpm --dir ui exec vitest run packages/fields/src/widgets/LookupField.quickCreateFilters-36865.test.tsx`. Expect `15 passed`, including `in a create dialog with no matching rows: the nested create opens with plant filled, and the saved line is selected`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01RKKVngFfp7HBk6JUUr5vfN)_\n\n<!-- signed: repo:objectstack@baozhoutao · baozhoutao · session_01RKKVngFfp7HBk6JUUr5vfN -->\n"
+}

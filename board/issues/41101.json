@@ -1,0 +1,36 @@
+{
+  "number": 41101,
+  "kind": "pull_request",
+  "title": "test(dogfood): read the sweep's launched count, not a 5 s inbox poll (#41012)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-12T14:28:48Z",
+  "updated_at": "2026-12-12T15:26:33Z",
+  "closed_at": "2026-12-12T15:26:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-12T15:26:31Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41101",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsS7FEAkSwJpQ5JKNs6VwkQX)_\nFixes #41012\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：没有。只改一个 dogfood 测试文件，产品代码一行没动；这条测试不会再以「超时 5000ms」的形式失败。注意：如果「通知解析出 0 个收件人」的情况再次发生，测试仍会失败（不会被掩盖），只是会立刻失败并打印出原因（收件人属于哪些组织），而不是超时。\n- 为什么做：这条测试原来用一个最长 5 秒的轮询去等收件箱消息，而 vitest 单条测试的默认上限也是 5 秒。失败那次（run 48850997197）定时扫描其实正确地只发起了 1 次运行，但通知那一步解析出 0 个收件人，于是轮询一直等到被 vitest 杀掉，真正的断言信息「投递了 0 条」从没打印出来。\n- 出错会怎样：最坏情况是这条测试本身判断失准；改法已做过反向验证（故意去掉扫描的组织范围，新断言如实读到 3 而失败），所以它仍能抓住原缺陷。\n- 要你做什么：批准并合并本 PR。\n\n## What changes\n\n`packages/qa/dogfood/test/schedule-sweep-organization-scope.dogfood.test.ts` only.\n\n- **DIFFERENTIAL: exactly ONE run is launched** now reads the launched-run count from the sweep's own end-of-tick summary (`TimeRelativeTrigger` writes `… N matched, N launched, N already dispatched, N failed` at `debug` once every launched run's callback has settled). The test's recording logger now keeps `debug` lines; `sweepSummary()` parses the line. The pin asserts `matched === 1` and `launched === 1`. No wall clock is involved: the line exists the moment `job.fire()` resolves.\n- **New case: the one launched run delivered exactly one inbox message.** Delivery is read once, with no poll. If it misses, the failure message lists the recipient's `sys_member` rows next to org A and org B.\n- Removed: the 5 s `do … while (Date.now() < deadline)` poll on `sys_inbox_message`.\n\n## Why\n\nThe poll's 5 s deadline equalled vitest's 5 s default test timeout. Whenever the inbox stayed empty, the case could only end as `Test timed out in 5000ms`, never as the assertion that would have said why.\n\nRun 48850997197 (job 150216552450) shows this happened. On the same tick the sweep logged `selected=1 acted=1`, and the two cases after it (the update landed on org A's row only, and the notification was stamped A) passed. The messaging service logged `[recipients] 1 recipient(s) are not members of the emitting organization …: 0 recipients for each`. So the launched-run count, which is the number this pin is about, was right, and only inbox delivery came back empty.\n\nA poll never helped here. The trigger awaits each run, and reliable delivery is off in this suite, so the inbox row is written before `fire()` resolves. I measured this: the first read after the fire already held the row on every local run.\n\nNot fixed here: **why** the recipient resolver once saw no org A membership for a recipient this fixture inserts into org A in `beforeAll`. I couldn't reproduce it in 12 local runs under CPU load (the fixture's memberships read back as `[default:owner, A:member, B:member]` before every fire). If it recurs, the new delivery case fails fast and prints the memberships, so the next occurrence names its cause instead of timing out.\n\n## Verification\n\nTiming for the DIFFERENTIAL case, `pnpm exec vitest run test/schedule-sweep-organization-scope.dogfood.test.ts` in `packages/qa/dogfood`:\n\n| | run 1 | run 2 | run 3 | failing CI tick |\n|---|---|---|---|---|\n| before (poll) | 24 ms | 28 ms | 32 ms | **5005 ms, timeout** |\n| after: DIFFERENTIAL | 31 ms | 32 ms | 28 ms | n/a: no wait left to time out |\n| after: delivery case | 7 ms | 7 ms | 6 ms | n/a: fails at once with memberships |\n\nAll 10 cases passed in each of the 3 runs (9 before this change, plus the new one).\n\nMutation check: dropping the sweep's `tenantId` scope in `time-relative-trigger.ts` (temporary, not committed) fails the new pin with `the sweep matched rows outside its declared organization — 3 is the unfixed reading: expected 3 to be 1`. The delivery case reads 3, and the disclosure pin fails too. So the pin still discriminates 1 from 3.\n\n`tsc --noEmit` for `@objectstack/dogfood` is clean. Of the `dispatch-gates.mjs --commands` set, two exit 3 (prerequisite not met) in this container: `check-plugin-teardown-shape --self-test` needs an unshallow clone, and `check:dual-build-cjs-loads` needs a full `pnpm build`. Neither touches this diff.\n\n## Acceptance notes\n\n- The unexplained membership miss (the recipient resolver once found no org A `sys_member` row for a recipient this fixture inserts in `beforeAll`) is not fixed here: filed #41102.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (n/a, no spec change)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset. (n/a: `@objectstack/dogfood` is private, `skip-changeset`)\n- [x] 6. `packages/spec` touched: n/a.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The 速读 section is the maintainer brief the repo asks for.)\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTurTSHAYLfHFsyRpj\n\n<!-- signed: repo:objectstack@sunhaolin · sunhaolin · session_017xRBcTurTSHAYLfHFsyRpj -->\n"
+}

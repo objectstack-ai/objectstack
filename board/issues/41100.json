@@ -1,0 +1,34 @@
+{
+  "number": 41100,
+  "kind": "pull_request",
+  "title": "feat(hono): createHonoApp takes a host-supplied transport peer reader",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-12T14:25:20Z",
+  "updated_at": "2026-12-12T14:56:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41100",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs515uzxGLcS15aBsCS4EzKJ)_\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:在 Node 上运行的部署行为不变;在 Bun、Deno、Cloudflare Workers、Vercel 等没有 Node 套接字的运行时上,宿主现在可以在代码里告诉框架\"连接方地址\"从哪里读。\n- 只新增一个由宿主在代码里声明的选项,不改变任何现有行为。\n- 出错时影响的是非 Node 运行时上的客户端地址判断(登录限流、IP 允许名单、审计记录);新选项不传就是原行为,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n- `@objectstack/hono`'s `createHonoApp` gains a `transportPeerAddress` option: a host-supplied, synchronous function that returns the connecting peer's address for a request. The rule it serves: a host on a runtime without a Node socket supplies the transport peer, in code, when it creates the app; stack metadata never names it.\n- Unset, the peer is the Node socket `@hono/node-server` exposes, read exactly as before. Additive; no behaviour change for Node hosts.\n- Supplied, it is the only source of the peer for every request this app hands on with one (today: the auth mount's `handleRequest` transport). An answer that is not a non-empty string, or a throw, is \"no peer\"; a value that is not a function makes `createHonoApp` throw at construction.\n- The reader lives in a new sibling module, `src/transport-peer.ts` (`index.ts` is over 1,000 lines; it only gains the call). The type `TransportPeerAddressReader` is exported.\n- README: a \"Transport peer\" section mapping each runtime to its Hono `getConnInfo` helper (Node, Bun, Deno, Cloudflare Workers, Vercel, Netlify, Lambda@Edge) and the rules for using it.\n\nFiles to read first, by risk:\n1. `packages/adapters/hono/src/index.ts`: the `readPeer` resolution at the top of `createHonoApp` and its one call site in the auth mount.\n2. `packages/adapters/hono/src/transport-peer.ts`: the guard and the construction-time refusal.\n3. `packages/adapters/hono/README.md`: the runtime table.\n\n## Tests\n\nNew top-level describe in the existing peer harness, `src/hono-auth-owned-404.test.ts`, named by the rule:\n- the auth service receives the peer the host reader reports, with no Node socket present (red-before pin);\n- once supplied, only the host reader is read, the Node socket included;\n- no peer when the reader reports none, answers a non-string, or throws;\n- control: no reader supplied keeps the Node socket as the peer;\n- a reader that is not a function is refused when the app is created.\n\n<details><summary>Package test + typecheck (head 31b4275e; the later commit touches README and changeset only)</summary>\n\n```\npnpm --filter @objectstack/hono test       Test Files 14 passed (14) · Tests 277 passed (277)\npnpm --filter @objectstack/hono typecheck  exit 0 (both programs: build and test config)\nos-verify-lock: VERDICT command-exit 0\n```\n</details>\n\n<details><summary>Ablation: the wiring reverted to the default socket read</summary>\n\nMutation through `scripts/ablation-replace.mjs`: `const remoteAddress = readPeer(c);` to `const remoteAddress = readTransportPeerAddress(c);` (anchor x1 to x0, blob 0780caf8 to 96d9783b). The suite imports `src/` directly, so no rebuild is involved.\n\n```\n× hands the auth service the peer the host reader reports, with no Node socket present\n× reads only the host reader once supplied, the Node socket included\n× passes no peer when the host reader reports none, answers a non-string or throws\nTests  3 failed | 12 passed (15)\nrestored: blob == HEAD (0780caf8) and git diff HEAD is empty\n```\nThe control and the construction-time refusal stay green under the mutation, as they should.\n</details>\n\n<details><summary>Derived gate families (head b3200d1e)</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 74 families; 73 ran and exited 0. `--ran` reconciliation: 74 accounted for, 73 run, 1 NOT-MEASURED, 0 UNRUN.\n\nNOT MEASURED: `pnpm check:dual-build-cjs-loads`, reason: PREREQUISITE NOT MET (exit 3), it reads the `dist/` of every dual-build package and only the hono dependency closure was built locally; CI runs it.\n\n`pnpm --filter @objectstack/hono build`: exit 0, `check-dts-emitted` 2/2, the option is in the emitted declaration.\n</details>\n\n## Acceptance notes\n\n- Scope is step (1) of the recorded ruling only. Inside `createHonoApp`, the auth mount is the one place that hands a peer on today. The dispatcher catch-all and the legacy `handleAuth` fallback pass none; that is not changed here and is tracked separately.\n- `@objectstack/plugin-hono-server`'s own peer read (`readRemoteAddress`) belongs to `HonoHttpServer`, which always listens through `@hono/node-server`, so its socket read is always present; it is not reachable from a `createHonoApp` app. The auth plugin's private route table reads only the transport `handleRequest` was handed, so on this door the option is honoured there too.\n- No assignee is set: this is a no-card order with no claim `Account:`.\n\n## Verification\n\n`pnpm --filter @objectstack/hono exec vitest run --maxWorkers=2 src/hono-auth-owned-404.test.ts`: expect 15 passed, including the five cases under \"a host on a runtime without a Node socket supplies the transport peer\".\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_017xRBcTWKMCHrDC8M1FKZte)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTWKMCHrDC8M1FKZte\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcTWKMCHrDC8M1FKZte -->\n"
+}
