@@ -368,3 +368,71 @@ describe('authoredBodyTableIds (objectstack#35597)', () => {
     expect(authoredBodyTableIds({ type: 'record', regions: [] }, relations).size).toBe(0);
   });
 });
+
+/**
+ * objectstack#40888 — a RECORD POINTER (a `text` field declaring
+ * `referenceVia`, as `sys_task.record_id` / `object_name`) is an inbound
+ * relationship of every object, listed only where the parent's `relatedLists`
+ * names it. Each row's control differs from it by the naming entry alone.
+ */
+describe('deriveRelatedLists — record pointer lists (objectstack#40888)', () => {
+  const sysTask = {
+    name: 'sys_task',
+    label: 'Task',
+    fields: {
+      title: { type: 'text' },
+      object_name: { type: 'text', label: 'Related Object' },
+      record_id: { type: 'text', label: 'Related To', referenceVia: 'object_name' },
+    },
+    list: { sort: [{ field: 'due_at', order: 'asc' as const }] },
+  };
+  const sysNote = {
+    name: 'sys_note',
+    label: 'Note',
+    fields: {
+      heading: { type: 'text' },
+      object_name: { type: 'text' },
+      record_id: { type: 'text', referenceVia: 'object_name' },
+    },
+  };
+  const lineItem = { name: 'line', label: 'Line', fields: { project: { type: 'lookup', reference: 'project' } } };
+
+  it('derives no pointer list where relatedLists is absent or leaves it out (control)', () => {
+    expect(deriveRelatedLists(project, [project, sysTask, sysNote, lineItem]).map((l) => l.childObject)).toEqual(['line']);
+    const leavesOut = { ...project, relatedLists: ['line'] };
+    expect(deriveRelatedLists(leavesOut, [leavesOut, sysTask, sysNote, lineItem]).map((l) => l.childObject)).toEqual(['line']);
+  });
+
+  it('derives the named pointer lists, in the declared order, scoped to this record by the pair', () => {
+    const parent = { ...project, relatedLists: ['sys_note', 'line', { list: 'sys_task.record_id', label: 'To-dos' }] };
+    const out = deriveRelatedLists(parent, [parent, sysTask, sysNote, lineItem]);
+    expect(out.map((l) => `${l.childObject}.${l.referenceField}`)).toEqual(['sys_note.record_id', 'line.project', 'sys_task.record_id']);
+    expect(out[2]).toEqual({
+      childObject: 'sys_task',
+      childLabel: 'Task',
+      referenceField: 'record_id',
+      isOwned: false,
+      isPrimary: false,
+      isPlaceable: false,
+      pointerVia: 'object_name',
+      filter: { object_name: 'project' },
+      sort: [{ field: 'due_at', order: 'asc' }],
+      title: 'To-dos',
+    });
+  });
+
+  it('drops a pointer list the reader cannot read, or whose sibling the child does not declare', () => {
+    const parent = { ...project, relatedLists: ['sys_task', 'sys_note'] };
+    expect(deriveRelatedLists(parent, [parent, sysTask, sysNote], { canRead: (n) => n !== 'sys_note' }).map((l) => l.childObject))
+      .toEqual(['sys_task']);
+    const noSibling = { ...sysNote, fields: { record_id: { type: 'text', referenceVia: 'object_name' } } };
+    expect(deriveRelatedLists(parent, [parent, sysTask, noSibling]).map((l) => l.childObject)).toEqual(['sys_task']);
+  });
+
+  it('never reads a built-in tab or an activity-stream part as a pointer list', () => {
+    const activity = { ...sysNote, name: 'sys_activity' };
+    const comment = { ...sysNote, name: 'sys_comment' };
+    const parent = { ...project, relatedLists: ['sys_activity', 'sys_comment'] };
+    expect(deriveRelatedLists(parent, [parent, activity, comment])).toEqual([]);
+  });
+});

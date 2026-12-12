@@ -92,7 +92,22 @@
  *     empty (the environment hid every tab of it), so a list no entry names
  *     follows the declared rule and a list the owner left out stays hidden.
  *     With no decoration, nothing in this derivation changes.
- *   - An entry's own TITLE and COLUMNS (objectstack#35899): the object form
+ *   - A RECORD POINTER (objectstack#40888): a child's `text` field declaring
+     `referenceVia` (`@objectstack/spec`'s `isRecordPointerRelationship`, the
+     id half of a pair whose sibling names the target object per row, as
+     `sys_task.record_id` / `object_name` do) is an inbound relationship of
+     every object. Its list is derived ONLY when the parent's `relatedLists`
+     names it (the bare child, or `child.field`): an object that names it
+     shows the tab, and no other does, with no per-object switch. The list is
+     the child's rows whose pair names this record: `referenceField` is the id
+     half, and `filter` carries the other half (`{ [referenceVia]: parent }`),
+     which `RelatedList` AND-composes with `{ [referenceField]: parentId }`
+     exactly as it does a declared scope, so its rows, its count and "View
+     all" read the one pair. Columns and sort are the child's own, as for any
+     list. Never a body table. `pointerVia` names the sibling, so "New" seeds
+     it beside the link. A child named like a built-in tab or an activity
+     stream part (`isPointerRelatedListChild`) gives none.
+   - An entry's own TITLE and COLUMNS (objectstack#35899): the object form
  *     `{ list, label, columns }` wins over the FK's `relatedListTitle` /
  *     `relatedListColumns`, for every list that entry names first, wherever
  *     the list is drawn (its tab, or the body table a field group places).
@@ -113,7 +128,9 @@ import {
   fieldGroupsPlaceRelationship,
   isBodyTableRelationship,
   isGroupPlaceableRelationship,
+  isPointerRelatedListChild,
   isRecordPageBuiltinTab,
+  isRecordPointerRelationship,
   readRelatedListsArrangement,
   relatedListEntryName,
 } from '@objectstack/spec/data';
@@ -159,6 +176,14 @@ export interface DerivedRelatedList {
   filter?: Record<string, any>;
   /** True when the child→parent link is a `master_detail` (owned) relationship. */
   isOwned: boolean;
+  /**
+   * Present on a RECORD POINTER list (objectstack#40888): the child's sibling
+   * field that names the target object (`referenceVia`, e.g. `object_name`),
+   * whose value on this list's rows is the parent's object name. `referenceField`
+   * is the pair's id half. A create from the list seeds this sibling with the
+   * parent's object name beside the link, and the form draws the pair locked.
+   */
+  pointerVia?: string;
   /**
    * True when the list is part of the record's MAIN CONTENT — a body table: the
    * FK declares `relatedList: 'primary'`, or it is a `master_detail` FK that
@@ -504,6 +529,13 @@ export function deriveRelatedLists(
 
   const canRead = options?.canRead;
   const listLabel = options?.listLabel;
+  // objectstack#40888 — the entry names the parent declares: a pointer list is
+  // derived only where one of them names it.
+  const declaredNames: string[] = Array.isArray(objectDef.relatedLists)
+    ? objectDef.relatedLists
+      .map((entry) => relatedListEntryName(entry))
+      .filter((name): name is string => typeof name === 'string' && name !== '' && !isRecordPageBuiltinTab(name))
+    : [];
 
   for (const child of objects) {
     if (!child?.name) continue;
@@ -526,9 +558,37 @@ export function deriveRelatedLists(
     // objectstack#35901 — a list another package brings is not the parent's to hide.
     const otherPackage = isOtherPackageChild(child, objectDef);
     const childListLabel = (listLabel && listLabel(child as MergedObjectLike & { name: string })) || childLabel;
-    for (const [fieldName, fieldDef] of fieldEntries(child.fields)) {
+    const childFields = fieldEntries(child.fields);
+    for (const [fieldName, fieldDef] of childFields) {
       if (!fieldDef) continue;
       const type = fieldDef.type;
+      if (isRecordPointerRelationship(fieldDef)) {
+        // objectstack#40888 — a record pointer: listed only where an entry
+        // names it, as the pair's rows that name this record.
+        const via = fieldDef.referenceVia as string;
+        const pointer = { childObject: child.name, referenceField: fieldName };
+        if (
+          !isPointerRelatedListChild(child.name)
+          || !childFields.some(([name]) => name === via)
+          || !declaredNames.some((name) => relatedListEntryNames(name, pointer))
+        ) continue;
+        referenced.push({
+          childObject: child.name,
+          childLabel,
+          referenceField: fieldName,
+          isOwned: false,
+          isPrimary: false,
+          isPlaceable: false,
+          pointerVia: via,
+          filter: { [via]: parentName },
+          ...(inheritedSort ? { sort: inheritedSort } : {}),
+          _fkLabel: (typeof fieldDef.label === 'string' && fieldDef.label) || fieldName,
+          _listLabel: childListLabel,
+          // Named by this parent's own list, so never "another package's" list.
+          _otherPackage: false,
+        });
+        continue;
+      }
       if (type !== 'lookup' && type !== 'master_detail') continue;
       // objectui#6837 half 2 — maintainer 2026-08-31: protocol normalization
       // belongs on the SERVER, the front end just executes the protocol.

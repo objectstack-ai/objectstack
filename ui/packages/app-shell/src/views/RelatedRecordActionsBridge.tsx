@@ -755,9 +755,15 @@ export function RelatedRecordActionsBridge({
             // The parent record is this mount's own; a custom page's lists
             // each name a parent of their own (`parentFromList`), which this
             // bridge does not hold, so they seed the link alone.
-            const seed = canLink && !parentFromList && parentRecord
+            // objectstack#40888 — a record pointer list (`referenceVia`) links
+            // through a PAIR: the id half is the relationship field, and the
+            // other half, the object name, is the value the list itself scopes
+            // its rows by (`filter[via]`, written by `deriveRelatedLists`), so
+            // the form opens with both, and draws them locked.
+            const pointerSeed = canLink ? recordPointerSeedOf(childDef.fields, relationshipField as string, filter) : undefined;
+            const seed = pointerSeed ?? (canLink && !parentFromList && parentRecord
               ? relatedCreateSeedOf(childDef.fields, relationshipField as string, parentRecord)
-              : undefined;
+              : undefined);
             openChildForm({
               objectName,
               link: canLink
@@ -836,4 +842,40 @@ export function RelatedRecordActionsBridge({
   return (
     <RelatedRecordActionsProvider value={serve ? serve(value) : value}>{children}</RelatedRecordActionsProvider>
   );
+}
+
+/**
+ * objectstack#40888 — the seed a create from a RECORD POINTER list carries
+ * beside its link: `{ [referenceVia]: <the object the list's rows name> }`,
+ * read from the list's own `filter` (the pair's object half, which
+ * `deriveRelatedLists` writes there), so the form saves the record pointing at
+ * the record the list belongs to. `undefined` for a relationship that is not a
+ * pointer (`referenceVia` on a `text` field), or a list whose filter does not
+ * pin the object half to one name.
+ */
+export function recordPointerSeedOf(
+  fields: unknown,
+  relationshipField: string,
+  filter: unknown,
+): Record<string, string> | undefined {
+  const def = fieldDefOf(fields, relationshipField);
+  if (!def || def.type !== 'text' || typeof def.referenceVia !== 'string' || def.referenceVia === '') return undefined;
+  const via = def.referenceVia;
+  const value = filter && typeof filter === 'object' && !Array.isArray(filter)
+    ? (filter as Record<string, unknown>)[via]
+    : undefined;
+  return typeof value === 'string' && value !== '' ? { [via]: value } : undefined;
+}
+
+/** One field's definition, in either `fields` shape (record or array). */
+function fieldDefOf(fields: unknown, name: string): { type?: unknown; referenceVia?: unknown } | undefined {
+  if (Array.isArray(fields)) {
+    const found = fields.find((f) => f && typeof f === 'object' && (f as { name?: unknown }).name === name);
+    return found && typeof found === 'object' ? (found as { type?: unknown; referenceVia?: unknown }) : undefined;
+  }
+  if (fields && typeof fields === 'object' && Object.prototype.hasOwnProperty.call(fields, name)) {
+    const def = (fields as Record<string, unknown>)[name];
+    return def && typeof def === 'object' ? (def as { type?: unknown; referenceVia?: unknown }) : undefined;
+  }
+  return undefined;
 }
