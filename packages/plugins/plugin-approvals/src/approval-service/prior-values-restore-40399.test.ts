@@ -12,6 +12,7 @@
 import { describe, it, expect } from 'vitest';
 import { restorePriorValues, type PriorValuesRestoreHost } from './prior-values-restore.js';
 import { noticeRefusedRestore } from './restore-refused-notice.js';
+import { assertEngineUpdateDispatch, type EngineUpdateDispatchInput } from '@objectstack/metadata-core';
 
 const OBJECT = 'fin_expense';
 const SYS = { isSystem: true } as any;
@@ -33,11 +34,14 @@ function makeHost(record: Record<string, any>, requests: any[], opts: { closed?:
       }
       return [];
     },
-    async update(_object: string, data: any, options: any) {
-      updates.push({ data: { ...data }, where: { ...options.where } });
+    async update(_object: string, data: any, options?: EngineUpdateDispatchInput) {
+      const dispatch = assertEngineUpdateDispatch(data, options);
+      if (dispatch.kind !== 'multi') throw new Error('the restore writes by a predicate update');
+      const where = (options as any).where as Record<string, unknown>;
+      updates.push({ data: { ...data }, where: { ...where } });
       const forced = opts.onUpdate?.(updates.length);
       if (forced !== undefined) return forced;
-      const matches = Object.entries(options.where).every(([k, v]) => record[k] === v);
+      const matches = Object.entries(where).every(([k, v]) => record[k] === v);
       if (!matches) return 0;
       Object.assign(record, data);
       return 1;
