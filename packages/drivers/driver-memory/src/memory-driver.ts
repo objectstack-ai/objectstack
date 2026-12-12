@@ -731,7 +731,7 @@ export class InMemoryDriver implements IDataDriver {
     assertCallNotTenantScoped('find', object, options);
     this.logger.debug('Find operation', { object, query });
     
-    const table = this.getTable(object);
+    const table = this.readTable(object);
     let results = [...table]; // Work on copy
 
     // 1. Filter using Mingo
@@ -968,7 +968,7 @@ export class InMemoryDriver implements IDataDriver {
     // [commit 555a89cbd] Seam 3: refuse a call the engine scoped — FIRST, before any
     // store access or delegation, so a refusal leaves no partial effect.
     assertCallNotTenantScoped('count', object, options);
-    let records = this.getTable(object);
+    let records = this.readTable(object);
     if (query?.where) {
         const mongoQuery = this.convertToMongoQuery(query.where, object);
         if (mongoQuery && Object.keys(mongoQuery).length > 0) {
@@ -1332,7 +1332,7 @@ export class InMemoryDriver implements IDataDriver {
    * Get distinct values for a field, optionally filtered.
    */
   async distinct(object: string, field: string, query?: DriverQuery): Promise<any[]> {
-    let records = this.getTable(object);
+    let records = this.readTable(object);
     if (query?.where) {
       const mongoQuery = this.convertToMongoQuery(query.where, object);
       if (mongoQuery && Object.keys(mongoQuery).length > 0) {
@@ -1395,7 +1395,7 @@ export class InMemoryDriver implements IDataDriver {
         groupBy: (query as any).groupBy,
         aggregations: (query as any).aggregations?.length ?? 0,
       });
-      let results = this.getTable(object).map((r) => ({ ...r }));
+      let results = this.readTable(object).map((r) => ({ ...r }));
       if (query.where) {
         const mongoQuery = this.convertToMongoQuery(query.where, object);
         if (mongoQuery && Object.keys(mongoQuery).length > 0) {
@@ -1407,7 +1407,7 @@ export class InMemoryDriver implements IDataDriver {
 
     this.logger.debug('Aggregate operation', { object, stageCount: pipeline.length });
 
-    const records = this.getTable(object).map(r => ({ ...r }));
+    const records = this.readTable(object).map(r => ({ ...r }));
     const aggregator = new Aggregator(pipeline);
     const results = aggregator.run(records);
 
@@ -1493,7 +1493,7 @@ export class InMemoryDriver implements IDataDriver {
    * (`memory-tenancy-guard.ts`), so a read that reaches here has none.
    */
   private readableParentIds(leaf: ComposedReadableIds): unknown[] {
-    let rows: Record<string, any>[] = this.getTable(leaf.object);
+    let rows: Record<string, any>[] = this.readTable(leaf.object);
     const mongoQuery = this.convertToMongoQuery(leaf.scope, leaf.object);
     if (mongoQuery && Object.keys(mongoQuery).length > 0) rows = new Query(mongoQuery).find(rows).all() as Record<string, any>[];
     // [#23679] Marked, so the `$in` arm lowers this list to the member test
@@ -2641,11 +2641,24 @@ export class InMemoryDriver implements IDataDriver {
     assertNoUniqueViolation(object, rows ?? this.getTable(object), candidate, constraints, exceptId);
   }
 
+  /** The table a WRITE lands in, made on first use. Never from a read path: use {@link readTable}. */
   private getTable(name: string) {
     if (!this.db[name]) {
       this.db[name] = [];
     }
     return this.db[name];
+  }
+
+  /**
+   * The rows a READ sees: the table, or no rows when none exists yet. A read
+   * never makes the table. A boot guard reads the ledger before the first
+   * schema sync, and a table a read had made would be one the sync FOUND, not
+   * one it created ({@link getSchemaSyncStats}), so a store born empty this
+   * boot would be taken for one an earlier release left. Callers treat the
+   * result as read-only; a fresh empty array keeps a stray mutation off the store.
+   */
+  private readTable(name: string): Record<string, any>[] {
+    return this.db[name] ?? [];
   }
 
   private generateId(objectName?: string) {
