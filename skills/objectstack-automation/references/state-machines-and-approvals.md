@@ -157,12 +157,10 @@ round N+1 with a fresh approver slate.
 { id: 'back', source: 'wait_revision',  target: 'manager_review', label: 'resubmit', type: 'back' },
 ```
 
-> Three mistakes the compile-time flow lint flags: a `revise` edge into anything
-> but an `approval_revise` node (an **error** — `sendBack` refuses that metadata,
-> so the branch cannot run; `flow-approval-revise-target-not-service-owned`), a
-> `revise` edge whose window never loops back (a dead end `registerFlow` accepts
-> but that leaves the submitter nowhere to resubmit), and a resubmit edge left
-> **without** `type: 'back'`. Resubmit is never a record-save.
+> The flow lint flags a `revise` edge into anything but `approval_revise`
+> (error `flow-approval-revise-target-not-service-owned`), a window that never
+> loops back (a dead end `registerFlow` accepts), and a resubmit edge without
+> `type: 'back'`. Resubmit is never a record-save.
 
 ### Recording a decision
 
@@ -339,6 +337,7 @@ Object-hook `ctx` is a different vocabulary — see **objectstack-data**
 | `behavior` | `first_response` (first approver decides), `unanimous` (all must approve), `quorum` (`minApprovals` of N), or `per_group` (EACH approver `group` must reach `minApprovals`). In every mode a single rejection finalizes the node as `rejected`. Default `first_response` |
 | `minApprovals` | Approvals required — total for `quorum`, per group for `per_group`. Omitted ⇒ ALL resolvable approvers under `quorum`, `1` per group; clamped at runtime so a misconfiguration can never deadlock |
 | `lockRecord` | Lock the record from edits while pending. Default `true` |
+| `restorePriorValues` | Restore the record when a request ends unapproved (*Branching* below). Default `true` |
 | `approvalStatusField` | Business-object field to mirror `pending`/`approved`/`rejected`/`returned`/`recalled` onto (should be readonly) |
 | `onEmptyApprovers` | What an EMPTY resolved slate does: `admin_rescue` (default — request opens on the organization's administrators; never waves through, never kills the run), `fail` (node fails — treat an empty slate as a config bug), `auto_approve` (skip the request, continue down `approve` with `output.autoApproved = true` — opt-in because it silently waves the record through), `fallback` (request opens on the sibling `fallbackApprovers` instead — same shape as `approvers`, required by this policy and refused under any other; a fallback that itself resolves to nobody degrades to `admin_rescue`). Declare it explicitly on any node with an `expression` approver (linted) |
 | `excludeSubmitter` | `true` drops the run's submitter (`submitter_id`) from the resolved slate, whatever approver type produced them — segregation of duties; a slate it empties takes the `onEmptyApprovers` route, never a silent pass. `onEmptyApprovers: 'auto_approve'` is **refused** beside it (it would approve exactly the request this exists to stop): use `admin_rescue`, `fail` or `fallback`. Default `false` |
@@ -361,8 +360,23 @@ These are wired on the **graph**, not in node config:
   `500 RESUME_FAILED`: the decision stands (`finalized: true`), the run is
   stranded, and the body may carry `innerRefusal` (`{ code, message }`) and
   `userMessage`, the hook's declared sentence for the approver.
-- **Roll back on reject** — route the `reject` edge as a **back-edge** to an
-  earlier node so the submitter can revise.
+- **What a reject leaves on the record.** When an update started the run, a
+  reject (any step, revision limit and `auto_reject` included), a recall
+  (revise window included) or a platform abandonment puts back the fields that
+  save changed, unless the node sets `restorePriorValues: false`. A field
+  changed since the request opened (`moved`) or a closed value
+  (`closed_value`) is skipped; the `restore` trail row and the answer's
+  `restore` name each. A rule or hook may refuse it: nothing goes back, the
+  reject stands. It starts no run of the approval's own flow; other flows and
+  hooks see an update. Approve and send-back restore nothing; a create-started
+  or manual approval has nothing to restore: undo with an `update_record` on
+  `reject`. ⛔ To let the submitter revise, send back (§ Send-back), never route
+  `reject` into the approval.
+- **A pending value reports must not count** — the submitter edits
+  `requested_discount` (start condition `record.requested_discount != null`);
+  an `update_record` on `approve` copies it to `discount` and clears it, and a
+  reject's restore clears it. Deny submitters edit on `discount`; the approve
+  branch writes as the decider.
 
 ### Approval Best Practices
 
@@ -377,9 +391,8 @@ These are wired on the **graph**, not in node config:
    hook — and cascading its `master_detail` rows; it is refused
    (`409 RECORD_LOCKED`) where the cascade lacks one transaction or the child
    declares a second cascading relation.
-3. **Notify the submitter from downstream nodes** wired to the `approve` /
-   `reject` edges. Opening already tells each resolved approver
-   (`approval.requested`): ⛔ a `notify` node there tells them twice.
+3. **⛔ No `notify` to approvers at opening**: it already tells each resolved
+   approver (`approval.requested`).
 4. **A flow reacting to the mirrored status runs as the person who acted.**
    The `approvalStatusField` write is elevated but attributed — submit carries
    the submitter, approve / reject / recall / send-back the decider — so a
