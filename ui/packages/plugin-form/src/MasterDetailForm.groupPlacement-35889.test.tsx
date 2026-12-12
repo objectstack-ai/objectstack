@@ -294,3 +294,57 @@ describe('MasterDetailForm — a refused save marks the tab of the placed lines 
     expect(screen.getByTestId('form-tab:lines').hasAttribute('data-error')).toBe(false);
   });
 });
+
+// objectstack#41075 — a collection with no authored title is headed with the
+// label of the parent group that places it, else the child's plural label;
+// "Line Items" is left for a collection nothing names.
+describe('MasterDetailForm — a collection\'s heading names the collection (objectstack#41075)', () => {
+  const childWith = (names: Record<string, unknown>) => ({
+    name: 'po_line',
+    ...names,
+    fields: { qty: { type: 'number', label: 'Qty' }, po: { type: 'master_detail', label: 'PO', reference: 'po' } },
+  });
+  const untitled = [{ childObject: 'po_line', relationshipField: 'po' }];
+  /** Draws the form once both schemas answered; resolves when the heading reads `expected`. */
+  async function expectHeading(parent: unknown, child: unknown, expected: string, entries: unknown[] = untitled) {
+    const ds = makeDataSource(parent, {
+      getObjectSchema: vi.fn(async (object: string) => (object === 'po_line' ? child : parent)),
+    });
+    const { container, unmount } = render(
+      <MasterDetailForm schema={{ objectName: 'po', mode: 'create', details: entries } as any} dataSource={ds} />,
+    );
+    await waitFor(() => {
+      if (!container.querySelector('[data-form-section="__section_header"]')) throw new Error('header not ready');
+    });
+    const section = await collection(container);
+    await waitFor(() => expect(section.querySelector('h3')!.textContent).toBe(expected));
+    unmount();
+  }
+
+  it('a group places it: the group\'s label, over the child\'s plural label', async () => {
+    const parent = parentWith([HEADER_GROUP, { key: 'lines', label: 'Product demand', relatedList: 'po_line' }, TOTALS_GROUP]);
+    await expectHeading(parent, childWith({ label: 'PO line', pluralLabel: 'PO lines' }), 'Product demand');
+  });
+
+  it('no group places it: the child\'s plural label, else its label', async () => {
+    const parent = parentWith([HEADER_GROUP, TOTALS_GROUP]);
+    await expectHeading(parent, childWith({ label: 'PO line', pluralLabel: 'PO lines' }), 'PO lines');
+    await expectHeading(parent, childWith({ label: 'PO line' }), 'PO line');
+  });
+
+  it('a placing group with no label: the child\'s plural label', async () => {
+    const parent = parentWith([HEADER_GROUP, { key: 'lines', relatedList: 'po_line' }, TOTALS_GROUP]);
+    await expectHeading(parent, childWith({ label: 'PO line', pluralLabel: 'PO lines' }), 'PO lines');
+  });
+
+  it('an authored title still wins over the group\'s label', async () => {
+    const parent = parentWith([HEADER_GROUP, { key: 'lines', label: 'Product demand', relatedList: 'po_line' }, TOTALS_GROUP]);
+    const titled = [{ childObject: 'po_line', relationshipField: 'po', title: 'Order lines' }];
+    await expectHeading(parent, childWith({ label: 'PO line', pluralLabel: 'PO lines' }), 'Order lines', titled);
+  });
+
+  it('CONTROL: nothing names it (no title, no group, an unlabelled child): "Line Items"', async () => {
+    const parent = parentWith([HEADER_GROUP, TOTALS_GROUP]);
+    await expectHeading(parent, childWith({}), 'Line Items');
+  });
+});

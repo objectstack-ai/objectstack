@@ -412,3 +412,68 @@ describe('attachInlineSubforms — a parent field group places the child (object
     });
   });
 });
+
+import { recordFormSubforms } from '../utils/recordFormNavigation';
+import { deriveRelatedLists } from '../utils/deriveRelatedLists';
+import { buildDefaultPageColumns, buildDefaultPageSchema, recordPagePinsDetails } from '@object-ui/plugin-detail';
+
+describe('a child entered on the parent form vs the record page layout (objectstack#41075)', () => {
+  // The measurement objectstack#41075 asked for, through the pipeline the
+  // console runs: `attachInlineSubforms` → `recordFormSubforms` is what the New
+  // and Edit forms are handed as `subforms`; `deriveRelatedLists` → the
+  // `related` the record page hands `buildDefaultPageSchema` (isBody from
+  // `isPrimary`, `keepsTab` as given) → `recordPagePinsDetails` on a 1184 px
+  // full page (a 1440 px window, sidebar expanded). ADR-0035's 2026-11-20 note
+  // (ruling B on objectstack#35889) ties the two sides to one declaration: a
+  // parent field group naming the child both inlines it in the form and makes
+  // it a body table in the overview, and `inlineEdit` alone inlines nothing.
+  const child = (fk: Record<string, unknown>) => ({
+    name: 'customer_demand',
+    label: 'Product demand',
+    fields: {
+      product: { type: 'text', label: 'Product' },
+      quantity: { type: 'number', label: 'Quantity' },
+      customer: { type: 'master_detail', reference: 'customer', inlineEdit: 'grid', ...fk },
+    },
+  });
+  const customer = (fieldGroups: unknown[]) => ({
+    name: 'customer',
+    label: 'Customer',
+    fields: { name: { type: 'text', label: 'Name', group: 'basic' } },
+    fieldGroups: [{ key: 'basic', label: 'Basic' }, ...fieldGroups],
+  });
+  const measure = (objects: any[]) => {
+    const composed = attachInlineSubforms(objects);
+    const parent = composed.find((o) => o.name === 'customer')!;
+    const formSubforms = recordFormSubforms(parent);
+    const related = deriveRelatedLists(parent, composed).map((rel) => ({
+      objectName: rel.childObject,
+      relationshipField: rel.referenceField,
+      title: rel.childLabel,
+      ...(rel.isPrimary ? { isPrimary: true, isBody: true } : {}),
+      ...(rel.keepsTab ? { keepsTab: true } : {}),
+    }));
+    const columns = buildDefaultPageColumns(buildDefaultPageSchema(parent as any, { related }))!;
+    const tabs = (buildDefaultPageSchema(parent as any, { related }) as any).regions[0].components
+      .find((n: any) => n.type === 'page:tabs').properties.items.map((i: any) => i.value);
+    return { formSubforms, pins: recordPagePinsDetails(1184, columns, true), tabs };
+  };
+
+  it("the triage recipe (inlineEdit: 'grid', relatedList: true, no group): the page pins with the child a tab, but the form inlines no grid", () => {
+    const { formSubforms, pins, tabs } = measure([customer([]), child({ relatedList: true })]);
+    expect(pins).toBe(true);
+    expect(tabs).toContain('related:customer_demand.customer');
+    expect(formSubforms).toBeUndefined();
+  });
+
+  it('a parent group placing the child: the form inlines the grid, but the page keeps one column', () => {
+    const { formSubforms, pins, tabs } = measure([
+      customer([{ key: 'demand', label: 'Product demand', relatedList: 'customer_demand' }]),
+      child({}),
+    ]);
+    expect(formSubforms?.map((s: any) => s.childObject)).toEqual(['customer_demand']);
+    expect(pins).toBe(false);
+    // The tab stays (relatedLists undeclared); the table is ALSO in the overview.
+    expect(tabs).toContain('related:customer_demand.customer');
+  });
+});
