@@ -2981,7 +2981,17 @@ export const CEILINGS = new Map([
   // change to this file left it at 14492 bytes: 14492 -> 14855 bytes -> 3714 tokens, pinned
   // AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14855 / 4)
-  ['skills/objectstack-data/references/examples-objects.md', 3714],
+  // 3714 -> 3747: § Object Extension Model says `os validate` / `os build` accept a child list
+  // on another app package's object only in one artifact (`composeStacks` under
+  // `manifest: 'preserve'`), not through `dependencies`; the `place` example above it showed
+  // that shape and named no route that builds. The two doors are named because the sentence
+  // is about the project build: the publish doors do not judge a lookup. Raise path the
+  // standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID
+  // DOWN FIRST, same section: "The suffix is reserved to the pair, so", which the refusal it
+  // introduced states. Measured after the merge of `main`, whose own change to this file
+  // left it at 14855 bytes: 14855 -> 14987 bytes -> 3747 tokens, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14987 / 4)
+  ['skills/objectstack-data/references/examples-objects.md', 3747],
   // 970 -> 934: one row for `relationship/inline-edit-needs-bulk`, and the closing "target a
   // lint-clean model" paragraph cut — it restated the table's rows one by one. 3829 -> 3735
   // bytes -> ceil(3735 / 4) = 934; the row follows the measurement down, zero headroom.

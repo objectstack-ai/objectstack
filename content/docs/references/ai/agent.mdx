@@ -46,11 +46,13 @@ const result = AIModelConfigSchema.parse(data);
 | **name** | `string` | ✅ | Agent unique identifier |
 | **label** | `string` | ✅ | Agent display name |
 | **avatar** | `string` | optional |  |
-| **role** | `string` | ✅ | The persona/role (e.g. "Senior Support Engineer") |
+| **role** | `string` | optional (default: `"A helpful assistant."`) | The persona/role (e.g. "Senior Support Engineer"). Optional; defaults to "A helpful assistant." |
+| **description** | `string` | optional | What this agent does, for the administrators who choose, review or switch it off (display text, not the prompt) |
 | **instructions** | `string` | ✅ | System Prompt / Prime Directives |
 | **model** | `{ model?: string; temperature?: number; maxTokens?: number; topP?: number }` | optional |  |
 | **lifecycle** | `never` | optional | [REMOVED] `agent.lifecycle` was removed in @objectstack/spec 17.7.0 (ADR-0049 enforce-or-remove) — no runtime ever read it: no agent moved through a declared state and no transition was ever refused. Delete the key. A phase of a conversation is a skill with its own `instructions` and `tools`, selected by its `triggerConditions` (ADR-0064); multi-step process orchestration is a Flow (ADR-0019); a record's status transitions are a `state_machine` validation rule on the object (ADR-0020). Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand. |
 | **surface** | `Enum<'ask' \| 'build'>` | optional (default: `"ask"`) | Product surface this agent binds ('ask' \| 'build') — ADR-0063 §1 |
+| **writeBack** | `{ object: string; field: string }` | optional | Write-back target of a run's answer: one text, textarea or markdown field of one object, checked at publish |
 | **skills** | `string[]` | optional | Skill names to attach (Agent→Skill→Tool architecture) |
 | **active** | `boolean` | optional (default: `true`) |  |
 | **access** | `string[]` | optional | Who can chat with this agent |
@@ -77,6 +79,13 @@ const result = AIModelConfigSchema.parse(data);
 | **temperature** | `number` | optional (default: `0.7`) |  |
 | **maxTokens** | `number` | optional |  |
 | **topP** | `number` | optional |  |
+
+### Nested Shape: `Agent.writeBack`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **object** | `string` | ✅ | The object whose records a run writes to |
+| **field** | `string` | ✅ | The text, textarea or markdown field of that object the answer is written into |
 
 ### Nested Shape: `Agent.planning`
 

@@ -5031,6 +5031,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "完了日時",
         help: "ステータスが「完了」になるとプラットフォームが記録し、「完了」でなくなると消去します。"
       },
+      object_name: {
+        label: "関連オブジェクト",
+        help: "このタスクが関連するレコードのオブジェクトの API 名。「関連レコード」と一緒に設定するか、どちらも空にします。"
+      },
+      record_id: {
+        label: "関連レコード",
+        help: "このタスクが関連するレコードの ID。「関連オブジェクト」で指定したオブジェクトのレコードです。"
+      },
       owner_id: {
         label: "所有者"
       }
@@ -5069,6 +5077,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "見出し",
         help: "タイトル。タイトルが空のときは本文の最初の行です。プラットフォームが管理します。"
+      },
+      object_name: {
+        label: "関連オブジェクト",
+        help: "このメモが関連するレコードのオブジェクトの API 名。「関連レコード」と一緒に設定するか、どちらも空にします。"
+      },
+      record_id: {
+        label: "関連レコード",
+        help: "このメモが関連するレコードの ID。「関連オブジェクト」で指定したオブジェクトのレコードです。"
       },
       owner_id: {
         label: "所有者"

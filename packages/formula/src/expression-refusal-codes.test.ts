@@ -999,6 +999,43 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
         'line saying it could not be evaluated. ' + DATE_NUMBER_ORDERING_USE,
     },
   ],
+  'day-offset-number-field': [
+    {
+      // [#40826] An `(int)` day offset handed a number field: no overload takes the double the run holds.
+      produce: () =>
+        onlyError('value', 'daysFromNow(record.amount)', {
+          scope: 'record', fields: ['amount'], fieldTypes: { amount: 'number' },
+        }),
+      params: {
+        call: 'daysFromNow(record.amount)',
+        function: 'daysFromNow',
+        reference: 'record.amount',
+        fieldType: 'number',
+        rewrite: 'daysFromNow(int(record.amount))',
+        alternative: 'addDays(today(), record.amount)',
+      },
+      message:
+        '`daysFromNow(record.amount)` — `daysFromNow` takes a whole number of days (an int), and `record.amount` is ' +
+        'a `number` field: the run hands a number-valued field over as a double, a whole value included, and no ' +
+        'overload of `daysFromNow` takes a double, so the call faults on every row it is evaluated for. Write ' +
+        '`daysFromNow(int(record.amount))`, or `addDays(today(), record.amount)`; both drop any fraction of a day.',
+    },
+  ],
+  'day-offset-field': [
+    {
+      // [#40826] The same call handed a field outside the number-valued class: no rewrite is offered.
+      produce: () =>
+        onlyError('value', 'daysAgo(record.title)', {
+          scope: 'record', fields: ['title'], fieldTypes: { title: 'text' },
+        }),
+      params: { call: 'daysAgo(record.title)', function: 'daysAgo', reference: 'record.title', fieldType: 'text' },
+      message:
+        '`daysAgo(record.title)` — `daysAgo` takes a whole number of days (an int), and `record.title` is a `text` ' +
+        'field: the run never hands a field over as an int, so no overload of `daysAgo` takes it and the call faults ' +
+        'on every row it is evaluated for. Hand it a whole number of days: an int literal (`daysAgo(30)`), or a ' +
+        'number read through `int(…)`.',
+    },
+  ],
   'field-near-miss': [
     {
       produce: () => onlyWarning('predicate', "stauts == 'x'", { fields: ['status'], objectName: 'deal' }),
@@ -1252,6 +1289,9 @@ const SWEEP_SOURCES: readonly string[] = [
   "label(record.name) + label(record.status)",
   // [#36167] A list-valued field compared with a scalar.
   "record.tags == 'frontend'",
+  // [#40826] An `(int)` day offset handed a number field.
+  'daysFromNow(record.amount)',
+  'daysAgo(record.close_date)',
 ];
 
 const SWEEP_INPUTS: readonly ExprInput[] = [
@@ -1324,6 +1364,8 @@ const SWEEP_SCHEMAS: readonly (ExprSchemaHint | undefined)[] = [
   // [#29959] A flattened (flow) condition with no declared outcome reaches
   // `type-mismatch-run-may-fail`, bare and through `record.`.
   { scope: 'flattened', objectName: 'deal', fields: ['amount', 'name', 'active'], fieldTypes: { name: 'text', active: 'boolean' } },
+  // [#40826] A number field typed, so a day offset handed it is refused.
+  { scope: 'record', objectName: 'deal', fields: ['amount'], fieldTypes: { amount: 'number' } },
   // [#34660] A flow value envelope with a date field reaches the date-text
   // verdicts' `-value-run-may-fail` codes.
   { fieldTypes: { close_date: 'date' }, flowValueEnvelope: true },

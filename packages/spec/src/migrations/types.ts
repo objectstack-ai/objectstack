@@ -236,9 +236,56 @@ export interface MigrationHopResult {
   absentTodos: MigrationTodo[];
 }
 
+/**
+ * A from-version that names a minor, `N.m` (or `N.m.p`): the release the
+ * source was last migrated to, or the app is on. (`os migrate meta --from`
+ * takes a bare major only, until the CLI half of this change lands.)
+ *
+ * A bare major (`--from N`, a plain `number` to the chain) means the line's
+ * latest minor: step N is not replayed at all and the chain starts at N+1. A
+ * from-version also replays step N, filtered to what an app on `N.m.p` could
+ * still owe (`composeMigrationChain`): the semantic entries first shipped after
+ * it (`SEMANTIC_FIRST_SHIPPED` in `registry.ts`, read off the published
+ * tarballs), and the retired conversions whose `retiredAfter` is at or above it
+ * (the release it was on still accepted their old shape). `patch` absent reads
+ * as `0`, so `N.m` replays everything first shipped after `N.m.0`.
+ */
+export interface MigrationFromVersion {
+  /** The protocol major — the same number a bare `--from N` names. */
+  readonly major: number;
+  /** The minor release of that major. */
+  readonly minor: number;
+  /** The patch release; absent reads as `0`. */
+  readonly patch?: number;
+}
+
+/**
+ * How much of the from-major's step a from-version replays: the semantic
+ * entries and the conversions a bare `--from N` leaves out. With `{ major: N,
+ * minor: 0 }` it is what a bare `--from N` may have missed — the count a
+ * bare-major hint can name.
+ */
+export interface MinorReplayCount {
+  /** Semantic entries of step N first shipped after the from-version. */
+  readonly semantic: number;
+  /**
+   * Conversions of step N kept by the same rule the chain filters by: those
+   * whose `retiredAfter` is at or above the from-version, and also those with
+   * no `retiredAfter` (still live on the load path) or that this build does not
+   * know — replaying a rewrite with nothing to rewrite emits nothing.
+   */
+  readonly conversions: number;
+}
+
 /** The full result of composing + applying a chain from `fromMajor` to `toMajor`. */
 export interface MigrationChainResult {
   fromMajor: number;
+  /**
+   * The from-version, normalised (`patch` filled in), when the chain was given
+   * one rather than a bare major. Absent for a bare major, whose result is
+   * unchanged by the minor-aware chain.
+   */
+  fromVersion?: Required<MigrationFromVersion>;
   toMajor: number;
   /** The migrated stack (mechanical transforms applied; semantic TODOs left for the agent). */
   stack: Record<string, unknown>;
