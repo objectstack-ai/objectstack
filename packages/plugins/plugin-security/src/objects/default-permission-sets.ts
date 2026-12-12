@@ -1006,10 +1006,14 @@ const baseDefaultPermissionSets: PermissionSet[] = [
       // private sharing, and ⛔ no row policy is added for either: a task is
       // read by its creator (`owner_id`, stamped on insert) and its assignee
       // (the declared `sys_task_assignee` rule, a `field` recipient on
-      // `assignee_id` with `edit` access); a note by its creator. Another
-      // member reads neither, by id or by list — the premise the ruling rests
-      // on, pinned with this grant in place by
-      // `task-note-objects-36942.test.ts`. The assignee's edit lands through
+      // `assignee_id` with `edit` access); a note by its creator. [ADR-0139
+      // D7] Each is also READ, never written, by a member who can read the
+      // record it points at (`object_name` + `record_id`): the sharing
+      // service's primary-record arm, pinned by
+      // `task-note-primary-record-read.test.ts`. Any other member reads
+      // neither, by id or by list — the premise the ruling rests on, pinned
+      // with this grant in place by `task-note-objects-36942.test.ts`. The
+      // assignee's edit lands through
       // that share: the `owner_only_writes` floor below defers to an `edit`
       // share, measured there too, so no per-object alternative is added.
       //

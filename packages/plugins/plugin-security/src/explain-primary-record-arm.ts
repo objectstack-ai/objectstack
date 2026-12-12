@@ -64,7 +64,9 @@ export function carriesReadableIdsLeaf(filter: unknown): boolean {
   const onPath = new Set<object>();
   const visit = (value: unknown): boolean => {
     if (isReadableIds(value)) return true;
-    if (isComposedReadableIds(value)) return true;
+    // A composed leaf is the engine's, built at its executor boundary: the
+    // sharing service places none, and the fixed-read-leaf pass judges it.
+    if (isComposedReadableIds(value)) return false;
     if (!isPlainContainer(value) || onPath.has(value)) return false;
     onPath.add(value);
     try {
@@ -125,7 +127,8 @@ export function resolvePrimaryRecordArmsAtRecord(
   const arms = new Set<object>();
   const onPath = new Set<object>();
   const find = (value: unknown, at: string): void => {
-    if (isReadableIds(value) || isComposedReadableIds(value)) {
+    if (isComposedReadableIds(value)) return;
+    if (isReadableIds(value)) {
       throw refusal(
         at, object,
         ', where the record pass resolves none: it resolves the leaf of a primary-record arm, ' +
