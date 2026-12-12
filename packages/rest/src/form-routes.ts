@@ -85,7 +85,7 @@ import {
     type FormIntakeLayer,
     type UnreadableFormBody,
 } from '@objectstack/spec/ui';
-import { answerVariesByLanguage, LOCALIZED_ANSWER_VARY, validationFailure } from '@objectstack/types';
+import { answerVariesByLanguage, LOCALIZED_ANSWER_VARY, sendError as sendEnvelopeError, validationFailure } from '@objectstack/types';
 import { FILE_REFERENCE_TYPES, RUNTIME_OWNED_FIELD_TYPES } from '@objectstack/spec/data';
 import type { ServerScopedDataRequest } from './data-action-routes.js';
 import { isExpectedRouteError, mapDataError } from './error-response.js';
@@ -191,7 +191,8 @@ function formBodyOf(item: unknown): any {
  * address — 20 requests per door per 60-second window
  * (`PUBLIC_FORM_RATE_LIMIT`) — counted against the server's one budget for
  * every base this is called for, and answered `429` with `Retry-After` past
- * it (`public-form-rate-limit.ts`).
+ * it, in the platform's error envelope with `details.retryAfterSeconds`
+ * (`public-form-rate-limit.ts`).
  */
 export function registerFormEndpoints(this: FormRouteHost, basePath: string): void {
     const isScoped = basePath.includes('/environments/:environmentId');
@@ -215,7 +216,12 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
         if (verdict.admitted) return false;
         const refusal = publicFormRateLimitRefusal(verdict.retryAfterSeconds);
         for (const [name, value] of Object.entries(refusal.headers)) res.header(name, value);
-        res.status(refusal.status).json(refusal.body);
+        // The platform's one 429: the nested envelope every other limiter
+        // answers, through the shared writer, not these doors' flat dialect.
+        sendEnvelopeError(res, refusal.status, refusal.code, refusal.message, {
+            httpStatus: refusal.status,
+            details: refusal.details,
+        });
         return true;
     };
 

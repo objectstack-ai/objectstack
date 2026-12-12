@@ -7,7 +7,8 @@
 // the auth service's client-address rule are stand-ins.
 //
 // Pinned, by rule:
-//   - over the limit a door answers 429 with `Retry-After`, on each door;
+//   - over the limit a door answers 429 with `Retry-After`, on each door, in
+//     the platform's error envelope with `details.retryAfterSeconds`;
 //   - a refused (invalid) submission spends the budget an accepted one does;
 //   - the counter is per form: exhausting one form leaves another open;
 //   - the counter is per client address, as the auth service's trust rule
@@ -18,6 +19,9 @@
 //   - a slug that names no open form spends nothing;
 //   - an address the server cannot establish counts under one shared key, and
 //     the server says so once;
+//   - a request counted under its transport peer while it carries a forwarded
+//     header the trust rule did not believe is said once, naming
+//     `server.trustProxy`;
 //   - under a kernel manager the environment's kernel answers the address and
 //     holds the counters (its `cache` service), each environment on its own.
 
@@ -131,14 +135,22 @@ function buildServer(opts: { trustProxy?: boolean } = {}) {
   };
 }
 
-/** The refusal envelope a door answers over the limit. */
+/**
+ * The refusal a door answers over the limit: status 429, the platform's error
+ * envelope with code `RATE_LIMIT_EXCEEDED`, and `Retry-After` in the same whole
+ * seconds as `details.retryAfterSeconds`.
+ */
 function expectRefusedOverLimit(res: any) {
   expect(res.statusCode).toBe(429);
-  expect(res.body?.code).toBe('RATE_LIMIT_EXCEEDED');
+  expect(res.body?.success).toBe(false);
+  expect(res.body?.error?.code).toBe('RATE_LIMIT_EXCEEDED');
+  expect(res.body?.error?.httpStatus).toBe(429);
+  expect(typeof res.body?.error?.message).toBe('string');
   const retryAfter = Number(res.headers['Retry-After']);
   expect(Number.isInteger(retryAfter)).toBe(true);
   expect(retryAfter).toBeGreaterThanOrEqual(1);
   expect(retryAfter).toBeLessThanOrEqual(PUBLIC_FORM_RATE_LIMIT.window);
+  expect(res.body?.error?.details).toEqual({ retryAfterSeconds: retryAfter });
 }
 
 describe('anonymous form doors — per-form, per-address limit', () => {
@@ -316,6 +328,38 @@ describe('anonymous form doors — an address the server cannot establish', () =
     // Another form keeps its own shared budget.
     expect((await callDoor(doors.resolve, { slug: 'beta', peer: '198.51.100.99' })).statusCode).toBe(200);
     expect(noticesSaid(warn).filter((n) => n === 'unestablished')).toHaveLength(1);
+  });
+});
+
+describe('anonymous form doors — a forwarded header the trust rule did not believe', () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    vi.stubEnv('OS_REST_LOG', 'warn');
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    warn.mockRestore();
+    vi.unstubAllEnvs();
+  });
+
+  const said = () => noticesSaid(warn).filter((n) => n === 'forwarded-unbelieved');
+
+  it('is said once, naming server.trustProxy, when the peer address is counted while a forwarded header rode along', async () => {
+    const s = buildServer({ trustProxy: false });
+    await s.resolve('alpha', '10.0.0.1', { 'x-forwarded-for': '198.51.100.7' });
+    await s.submit('alpha', '10.0.0.1', { subject: 'x' }, { forwarded: 'for=198.51.100.8' });
+    await s.resolve('beta', '10.0.0.2', { 'x-forwarded-for': '198.51.100.9' });
+    expect(said()).toHaveLength(1);
+    const call = warn.mock.calls.find((c: unknown[]) => (c[1] as { notice?: string } | undefined)?.notice === 'forwarded-unbelieved');
+    expect(String(call?.[0])).toContain('server.trustProxy');
+  });
+
+  it('is not said where the rule believed the header, nor where no forwarded header was sent', async () => {
+    const trusted = buildServer({ trustProxy: true });
+    await trusted.resolve('alpha', '10.0.0.1', { 'x-forwarded-for': '198.51.100.7' });
+    const direct = buildServer({ trustProxy: false });
+    await direct.resolve('alpha', '203.0.113.1');
+    expect(said()).toHaveLength(0);
   });
 });
 

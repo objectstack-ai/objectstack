@@ -120,11 +120,12 @@ describe('the anonymous form doors carry a per-form, per-address limit', () => {
         expect(await limiter.take(subject({ clientAddress: 'keep' }))).toEqual({ admitted: true });
     });
 
-    it('the refusal is a 429 carrying Retry-After in whole seconds', () => {
+    it('the refusal is a 429 carrying Retry-After and details.retryAfterSeconds in the same whole seconds', () => {
         const refusal = publicFormRateLimitRefusal(12.2);
         expect(refusal.status).toBe(429);
-        expect(refusal.body.code).toBe('RATE_LIMIT_EXCEEDED');
+        expect(refusal.code).toBe('RATE_LIMIT_EXCEEDED');
         expect(refusal.headers['Retry-After']).toBe('13');
+        expect(refusal.details).toEqual({ retryAfterSeconds: 13 });
     });
 });
 

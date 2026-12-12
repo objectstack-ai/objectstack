@@ -11,7 +11,10 @@
  * (ADR-0121 D6; ADR-0138 D7). The form doors carry it BUILT IN and ALWAYS ON,
  * with the fixed platform numbers below: no authorable key and no
  * configuration switch turns it off or moves it. Over the limit a door answers
- * `429` with `Retry-After` (whole seconds).
+ * `429` with `Retry-After` (whole seconds), in the platform's one error
+ * envelope, as every other `429` does: `{ success: false, error: { code:
+ * 'RATE_LIMIT_EXCEEDED', message, httpStatus: 429, details: { retryAfterSeconds } } }`
+ * (`publicFormRateLimitRefusal`).
  *
  * - **One budget per form and address, per door, per server.** The server
  *   owns ONE {@link PublicFormBudget}, shared by every base it mounts the
@@ -39,7 +42,11 @@
  *   fail open, the choice the inbound limiter makes — and the server says so
  *   once, at the first such request. A lookup of the auth service that fails
  *   (rather than finding none registered) is logged once and counts the same
- *   way.
+ *   way. A request counted under its transport peer's address while it
+ *   carries a forwarded-address header the rule did not believe is said once
+ *   too: that peer is likely a proxy the deployment has not declared, and the
+ *   notice names `server.trustProxy`, the declaration that makes each visitor
+ *   count under its own address.
  *
  * ## The numbers
  *
@@ -110,11 +117,17 @@ export type PublicFormRateLimitVerdict =
     | { admitted: true }
     | { admitted: false; retryAfterSeconds: number };
 
-/** The `429` a door answers when the verdict is not admitted. */
+/**
+ * The `429` a door answers when the verdict is not admitted: the members of
+ * the platform's error envelope (`{ success: false, error: { code, message,
+ * httpStatus, details } }`) that the door hands its one envelope writer.
+ */
 export interface PublicFormRateLimitRefusal {
     status: 429;
     headers: { 'Retry-After': string };
-    body: { code: 'RATE_LIMIT_EXCEEDED'; error: string };
+    code: 'RATE_LIMIT_EXCEEDED';
+    message: string;
+    details: { retryAfterSeconds: number };
 }
 
 /** The two members of the kernel `cache` service (`ICacheService`) the budget counts with. */
@@ -144,7 +157,8 @@ interface Window {
 /**
  * Say each notice once per instance. The meta carries the notice's id under
  * `notice` (`unestablished`, `per-process`, `store-failed`, `lookup:auth`,
- * `lookup:cache`), so a reader tells the notices apart without parsing prose.
+ * `lookup:cache`, `forwarded-unbelieved`), so a reader tells the notices apart
+ * without parsing prose.
  */
 class Notices {
     private readonly said = new Set<string>();
@@ -180,6 +194,40 @@ const STORE_FAILED_NOTICE =
 const AUTH_LOOKUP_FAILED_NOTICE =
     '[REST] anonymous form doors: the auth service could not be reached to establish a caller\'s address; such '
     + 'requests count under the one shared key for an unestablished address.';
+
+const FORWARDED_UNBELIEVED_NOTICE =
+    '[REST] anonymous form doors: a request carried a forwarded-address header (`X-Forwarded-For`, `X-Real-IP` or '
+    + '`Forwarded`) that the client-address trust rule did not believe, so the per-form, per-address limit counted '
+    + 'it under the address of the peer that sent it. Behind a reverse proxy that peer is the proxy, not the '
+    + 'visitor. If this server sits behind one, declare it in `server.trustProxy` (and have it set '
+    + '`X-Forwarded-For` or `X-Real-IP`) so each visitor counts under its own address.';
+
+/** The forwarded-address headers whose presence the notice above reads, lower-cased. */
+const FORWARDED_ADDRESS_HEADERS: readonly string[] = ['x-forwarded-for', 'x-real-ip', 'forwarded'];
+
+/** Whether a header value carries anything. */
+function hasValue(value: unknown): boolean {
+    if (typeof value === 'string') return value.trim() !== '';
+    return Array.isArray(value) && value.some((v) => String(v).trim() !== '');
+}
+
+/**
+ * Whether a request's headers carry a forwarded-address header, read as a
+ * `Headers` object or as a plain record. Presence only: the value is never
+ * read as an address here.
+ */
+function carriesForwardedAddress(headers: unknown): boolean {
+    if (!headers || typeof headers !== 'object') return false;
+    try {
+        const h = headers as { get?: (name: string) => unknown } & Record<string, unknown>;
+        if (typeof h.get === 'function' && !Array.isArray(headers)) {
+            return FORWARDED_ADDRESS_HEADERS.some((name) => hasValue(h.get!(name)));
+        }
+        return Object.entries(h).some(([name, value]) => FORWARDED_ADDRESS_HEADERS.includes(name.toLowerCase()) && hasValue(value));
+    } catch {
+        return false;
+    }
+}
 
 const CACHE_LOOKUP_FAILED_NOTICE =
     '[REST] anonymous form doors: the `cache` service could not be reached; the per-form, per-address limit '
@@ -303,15 +351,19 @@ export function publicFormRateLimitKey(subject: PublicFormRateLimitSubject): str
     ]);
 }
 
-/** The `429` answer for a refused verdict, in the form doors' own `{ code, error }` shape. */
+/**
+ * The `429` answer for a refused verdict, in the platform's error envelope:
+ * the code, status and `details.retryAfterSeconds` every other platform `429`
+ * answers, with `Retry-After` carrying the same whole seconds.
+ */
 export function publicFormRateLimitRefusal(retryAfterSeconds: number): PublicFormRateLimitRefusal {
+    const seconds = Math.max(1, Math.ceil(retryAfterSeconds));
     return {
         status: 429,
-        headers: { 'Retry-After': String(Math.max(1, Math.ceil(retryAfterSeconds))) },
-        body: {
-            code: 'RATE_LIMIT_EXCEEDED',
-            error: 'Too many requests for this form from this address. Try again after the interval in the Retry-After header.',
-        },
+        headers: { 'Retry-After': String(seconds) },
+        code: 'RATE_LIMIT_EXCEEDED',
+        message: 'Too many requests for this form from this address. Try again after the interval in the Retry-After header.',
+        details: { retryAfterSeconds: seconds },
     };
 }
 
@@ -402,11 +454,15 @@ export class PublicFormBudget {
             const own = kernel ? await this.kernelServiceOrUndefined(kernel, 'auth') : undefined;
             return own ?? await this.host.authService(envId);
         });
-        const client = credentialUseClientFor(authService as any, {
-            headers: req?.headers,
-            remoteAddress: typeof req?.remoteAddress === 'string' && req.remoteAddress ? req.remoteAddress : undefined,
-        });
+        const peer = typeof req?.remoteAddress === 'string' && req.remoteAddress ? req.remoteAddress : undefined;
+        const client = credentialUseClientFor(authService as any, { headers: req?.headers, remoteAddress: peer });
         const clientAddress = client.transport === 'http' ? client.address : undefined;
+        // Counted under the transport peer while a forwarded-address header
+        // rode along: the rule did not believe it, so the peer is likely a
+        // proxy the deployment has not declared. Said once.
+        if (clientAddress && clientAddress === peer && carriesForwardedAddress(req?.headers)) {
+            this.notices.once('forwarded-unbelieved', FORWARDED_UNBELIEVED_NOTICE);
+        }
 
         const cache = await this.lookUp('cache', CACHE_LOOKUP_FAILED_NOTICE, () => (kernel
             ? this.kernelServiceOrUndefined(kernel, 'cache')
