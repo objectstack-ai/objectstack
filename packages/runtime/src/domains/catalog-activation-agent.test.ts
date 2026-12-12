@@ -179,6 +179,8 @@ describe('the activation door — a customer agent', () => {
             const res = await flip(h, ADMIN(), SEALED, false);
 
             expect(statusOf(res)).toBe(403);
+            expect(codeOf(res)).toBe('PERMISSION_DENIED');
+            expect(messageOf(res)).toContain(posture);
             expect(h.writes).toEqual([]);
         });
     }
@@ -199,9 +201,13 @@ describe('the activation door — a customer agent', () => {
 
     it('an undeclared name is 404; an engine whose registry cannot list is 503 — never a write', async () => {
         const h = boot();
-        expect(statusOf(await flip(h, ADMIN(), 'nowhere', false))).toBe(404);
+        const missing = await flip(h, ADMIN(), 'nowhere', false);
+        expect(statusOf(missing)).toBe(404);
+        expect(codeOf(missing)).toBe('RESOURCE_NOT_FOUND');
         const bare = boot({ agents: null });
-        expect(statusOf(await flip(bare, ADMIN(), SEALED, false))).toBe(503);
+        const unavailable = await flip(bare, ADMIN(), SEALED, false);
+        expect(statusOf(unavailable)).toBe(503);
+        expect(codeOf(unavailable)).toBe('SERVICE_UNAVAILABLE');
         expect([...h.writes, ...bare.writes]).toEqual([]);
     });
 
@@ -216,6 +222,7 @@ describe('the activation door — a customer agent', () => {
         const res = await flip(h, ADMIN(), SEALED, false);
 
         expect(statusOf(res)).toBe(409);
+        expect(codeOf(res)).toBe('RESOURCE_CONFLICT');
         expect(messageOf(res)).toContain('vendor_helpdesk');
         expect(messageOf(res)).toContain('other_vendor');
         expect(h.writes).toEqual([]);

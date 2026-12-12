@@ -390,10 +390,17 @@ point at, and reach it through `@objectstack/mcp` (BYO-AI).
 
 Every customer agent has one switch, whether your organization wrote it or it
 arrived sealed inside an installed package: `POST /api/v1/security/_activation/agent/:name`
-with body `{ "enabled": false }` switches it off for the deployment, and
-`{ "enabled": true }` switches it back on. The switch is a row in the deployment's
+with body `{ "enabled": false }` records it as switched off for the deployment, and
+`{ "enabled": true }` records it as on again. The switch is a row in the deployment's
 activation ledger (`sys_metadata_activation`, `metadata_type: 'agent'`), never an
 edit of the agent: a packaged agent stays sealed. No row means on.
+
+<Callout type="warn">
+**Recording the switch does not yet stop the agent.** The agent run route reads the
+ledger at its consult point once that consult point is wired (the run route belongs to
+the ObjectOS AI service). Until then a switched-off agent is recorded as off and still
+runs.
+</Callout>
 
 - **Who may switch it.** A caller holding `manage_metadata`. Where one install serves
   several organizations (the `group` and `isolated` postures), only the platform
@@ -402,12 +409,12 @@ edit of the agent: a packaged agent stays sealed. No row means on.
   spellings `data_chat` and `metadata_assistant`) are refused with
   `400 PLATFORM_AGENT_NOT_SWITCHABLE`, in either direction.
 - **What else answers.** `404` for a name no published agent carries, `409` naming
-  every holder when two packages hold the name, `501` when the deployment has no
-  activation ledger.
-- **The definition's `active` key still counts.** An agent runs only when its
-  definition says `active` and the ledger has not switched it off. The run route's
-  consult point reads the ledger through `agentSwitchedOff` from `@objectstack/core`
-  (`readDisabledAgentNames` lists every agent switched off).
+  every holder when two packages hold the name, `503` when the published agents cannot
+  be read, `501` when the deployment has no activation ledger.
+- **The reader for the run route.** `agentSwitchedOff(engine, name)` from
+  `@objectstack/core` answers the ledger's half (`readDisabledAgentNames` lists every
+  agent switched off). The definition's own `active` key is the other half: a consult
+  point that reads both refuses an agent that either one switches off.
 
 ## Sales Assistant Agent
 

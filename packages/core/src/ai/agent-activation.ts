@@ -23,9 +23,10 @@
  *
  * The definition's own `active` key (`AgentSchema`, `@objectstack/spec/ai`)
  * stays an authoring key: an agent whose definition says `active: false` is
- * off whatever the ledger says. An agent RUNS only when both say on:
- * {@link agentSwitchedOff} answers the ledger's half, and the run route's
- * consult point (cloud's `service-ai`) reads both.
+ * off whatever the ledger says. {@link agentSwitchedOff} answers the ledger's
+ * half; the run route's consult point (cloud's `service-ai`) is to read both.
+ * ⛔ Until that consult point reads this reader, a row switches nothing at
+ * run time: the switch is recorded, and the agent still runs.
  *
  * ## The platform's own agents have no switch
  *

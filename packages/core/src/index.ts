@@ -236,8 +236,8 @@ export * from './utils/fixed-read-leaf-refusal.js';
 export * from './utils/metadata-activation-store.js';
 
 // [ADR-0164 point 4, #41034] The disable switch of a customer agent, read off
-// the same ledger: the consult point of the agent run route (cloud's
-// `service-ai`) reads it, and the activation door writes it.
+// the same ledger: the activation door writes it, and the consult point of
+// the agent run route (cloud's `service-ai`) is to read it.
 export * from './ai/agent-activation.js';
 
 // Export the shared single-record 404 (#4435/#5138, moved down here in #7867) —
