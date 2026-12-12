@@ -1,5 +1,6 @@
 ---
 '@objectstack/core': patch
+'@objectstack/spec': patch
 ---
 
 feat(core): the in-process entrance of a background agent run, as its AI service account
@@ -12,3 +13,5 @@ Metadata-protocol: none
 It refuses with `AgentAccountRunRefusedError` (`PERMISSION_DENIED`, `403`, recognised by `isAgentAccountRunRefusedError`) and returns no envelope when the id is not an AI service account (a person included), when the account's ban is in force, when it holds no current membership (retired), or when it holds more than one. A store read that fails raises `AuthzStoreUnavailableError`, as every admission does. Suspending or retiring an account stops a run at its next call.
 
 It is not an HTTP route, an MCP tool or a member of the api handed to hooks and flows. Nothing changes for any existing caller.
+
+`@objectstack/spec` changes descriptions only, no schema: `ExecutionContext.performedBy` with its `agentId` and `runId`, and `HookContext.provenance.performedByAgentId` and `performedByRunId`, now say that an agent run has two possible subjects in `userId`. A run is the signed-in person's in the test panel. In the background it is the agent's AI service account, which is then the subject the write is authorized as (ADR-0165 D5). Before, they said `userId` was always the person.
