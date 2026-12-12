@@ -283,6 +283,16 @@ them by hand:
 | You ran | Steps it replays |
 | :--- | :--- |
 | `os migrate meta --from 16` | 17, then every later major this build carries a step for |
+| `os migrate meta --from 18.2` | the entries of step 18 first shipped after 18.2, then 19 and every later major |
+
+**Give the minor when you know it.** A bare major reads as that major's latest
+release, so `--from 18` does not replay step 18 at all. Notes and rewrites land
+throughout a major's line, and an app on 18.2 has not met the ones first shipped
+in 18.3 to 18.6. Pass the release your app is on, such as `--from 18.2` (or
+`18.2.1`), and the command also replays those. When you pass a bare major and
+that step holds such entries, the run prints one line counting them and naming
+the rerun, with the minor your manifest's `engines.protocol` floor declares when
+it names one.
 
 The chain reaches back to **protocol 16** — that floor is a release-policy
 decision, not an accident of what still exists. Below it the command refuses
