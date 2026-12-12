@@ -99,10 +99,13 @@ function bind(
     getSchema: (name: string) => (name === OBJECT ? SCHEMA : undefined),
     find: async (object: string, query: any) => {
       if (object !== 'sys_approval_action') return [];
-      const ids: string[] = query.where.request_id.$in;
-      return trail
-        .filter((row) => ids.includes(row.request_id) && row.action === query.where.action)
-        .map(({ id, request_id }) => ({ id, request_id }));
+      const where: Record<string, any> = query?.where ?? {};
+      const rows = trail.filter((row: any) => Object.entries(where).every(([key, want]) => (
+        want && typeof want === 'object' && Array.isArray(want.$in) ? want.$in.includes(row[key]) : row[key] === want
+      )));
+      const page = typeof query?.limit === 'number' ? rows.slice(0, query.limit) : rows;
+      // `restore_outcome` is internal: no `find` serves it.
+      return page.map(({ restore_outcome: _internal, ...served }) => served);
     },
     resolveInternalField: async (_object: string, ids: readonly string[], field: string) => {
       if (internal) internal();
