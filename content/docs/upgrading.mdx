@@ -290,9 +290,9 @@ release, so `--from 18` does not replay step 18 at all. Notes and rewrites land
 throughout a major's line, and an app on 18.2 has not met the ones first shipped
 in 18.3 to 18.6. Pass the release your app is on, such as `--from 18.2` (or
 `18.2.1`), and the command also replays those. When you pass a bare major and
-that step holds such entries, the run prints one line counting them and naming
-the rerun, with the release your manifest's `engines.protocol` floor declares
-when it names one above `N.0.0`.
+that step holds such entries, the human run prints one line counting them and
+naming the rerun, with the release your manifest's `engines.protocol` floor
+declares when it names one above `N.0.0`. A `--json` run carries nothing of it.
 
 The chain reaches back to **protocol 16** — that floor is a release-policy
 decision, not an accident of what still exists. Below it the command refuses
