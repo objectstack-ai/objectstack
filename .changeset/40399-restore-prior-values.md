@@ -11,7 +11,7 @@
 feat(approvals): a request that ends without its approval puts the record back to its values before the save that started it (`restorePriorValues`, default on)
 
 Clause-②: yes
-Metadata-protocol: added — additive key with a default, no conversion.
+Metadata-protocol: semantic — the default of a new key changes what every published update-started approval does.
 
 **Behaviour change for update-started approvals:** with the default `restorePriorValues: true`, an approval started by an update of a record now puts back the fields that save changed when the approval ends without being approved. Set `restorePriorValues: false` on the approval node to keep the submitted values, as before.
 
