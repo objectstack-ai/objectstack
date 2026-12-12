@@ -301,7 +301,7 @@ export const NON_DISPATCH_MOUNT_PREFIXES = [
 /**
  * The ledger.
  *
- * CENSUS (generated): this list holds 157 rows.
+ * CENSUS (generated): this list holds 160 rows.
  *
  * ⛔ THAT NUMBER IS WRITTEN BY A TOOL — never by hand.
  * `pnpm check:route-ledger-census` counts the rows below and fails when the two
@@ -730,6 +730,9 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
   // ── webhooks redeliver (the hosted door) ──────────────────────────────────
   { route: 'POST /webhooks/redeliver', domain: '/webhooks/redeliver', disposition: 'server-only',
     note: 'the operator button that sends a finished webhook delivery again. Forwarded with its JSON body UNREAD to the webhooks slot\'s IWebhookService.handleRedeliver, resolved per request (plugin-webhooks registers the slot at kernel:ready, only once its redelivery veto is installed), and the member\'s Response returned as it is: the member judges the caller from the request\'s own credentials through the auth service (401 UNAUTHENTICATED with no signed-in user, exactly as the self-hosted mount answers it), scopes the row to the caller\'s active organization and answers every refusal itself. No preamble-gate exemption: unlike /approvals/act the credential is the session, so the ADR-0069 auth gate and the project-membership gate both apply, which makes this door stricter than the self-hosted mount, never looser. An absent slot or member answers 501 NOT_IMPLEMENTED, never ROUTE_NOT_FOUND; a body consumed before it got here is a transport fault, answered 500 and logged. POST only: the member does not match the method, so no other method is claimed and the member never runs for one. This is the door for a kernel with no raw app; a self-hosted kernel serves the same path from plugin-webhooks\' raw-app mount, which never passes through the dispatcher. NOT JS-SDK surface: the self-hosted route it bridges has never been, and this door declares no client method. Pinned in `domains/webhooks-redeliver.test.ts`' },
+  // ── webhooks test send (the hosted door, #40711) ─────────────────────────
+  { route: 'POST /webhooks/test', domain: '/webhooks/test', disposition: 'server-only',
+    note: 'the Setup button that sends one test delivery to a webhook\'s URL. Forwarded with its JSON body UNREAD to the webhooks slot\'s optional IWebhookService.handleTest, resolved per request, and the member\'s Response returned as it is: the member admits the same caller as redeliver (signed-in, ADR-0069 auth gate, update on sys_webhook), scopes the webhook to the caller\'s active organization and enqueues the test on the HTTP outbox, so the egress guard, signing and retry ledger all apply. Same gates as /webhooks/redeliver (no preamble-gate exemption). An absent slot or member answers 501 NOT_IMPLEMENTED, never ROUTE_NOT_FOUND; a body consumed before it got here is answered 500 and logged. POST only. A self-hosted kernel serves the same path from plugin-webhooks\' raw-app mount. NOT JS-SDK surface. Pinned in `domains/webhooks-test.test.ts`' },
 
   // ── comment doors (the hosted door) ───────────────────────────────────────
   { route: 'DELETE /comments/reactions/:id', domain: '/comments', disposition: 'server-only',
@@ -749,6 +752,11 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
     note: 'the uploader\'s removal door: a member removes an attachment they uploaded, and only theirs, with no object delete grant. Forwarded with its body UNREAD to the REQUEST kernel\'s file-attachments service (IAttachmentDoorsService.handleAttachmentDoor; service-storage builds it in init), read per request and never from the host kernel\'s scoped fallback, and the member\'s Response returned as it is: the member runs the very mount the self-hosted kernel runs, so the caller, every refusal and every answer are the mount\'s. Same credential, preamble-gate, absence and body notes as the personal-view row. This is the door for a kernel with no http.server; a self-hosted kernel serves the same path from service-storage\'s own mount on its http.server, and a hosted host\'s storage bridge covers /api/v1/storage only. NOT JS-SDK surface here: the mount\'s own ledger rows (service-storage attachment-removal-route-ledger.ts) carry the disposition. Pinned in `domains/own-door-bridge.test.ts`' },
   { route: 'PATCH /attachments/:id', domain: '/attachments', disposition: 'server-only',
     note: 'the rename door: rename an attachment from the Attachments panel, body exactly { file_name }. Same forwarding, credential, absence and door notes as the removal row' },
+  // [#40893] The task and note delete doors (plugin-auth's task-note-routes.ts).
+  { route: 'DELETE /work/tasks/:id', domain: '/work', disposition: 'server-only',
+    note: 'the task delete door: a member removes a task they own (owner_id), and only theirs, with no object delete grant; the assignee is refused 403. Forwarded with its body UNREAD to the REQUEST kernel\'s task-notes slot (ITaskNoteDoorsService.handleTaskNoteDoor; plugin-auth registers it in init). Same credential, preamble-gate, absence and body notes as the personal-view row. NOT JS-SDK surface here: the mount\'s own ledger rows (plugin-auth task-note-route-ledger.ts) carry the disposition. Pinned in `domains/own-door-bridge.test.ts`' },
+  { route: 'DELETE /work/notes/:id', domain: '/work', disposition: 'server-only',
+    note: 'the note delete door: a member removes a note they own (owner_id), and only theirs, with no object delete grant. Same forwarding, credential, absence and door notes as the task row' },
 
   // ── print door (the hosted door) ──────────────────────────────────────────
   { route: 'POST /print/records', domain: '/print', disposition: 'server-only',

@@ -205,10 +205,11 @@ it is traced.
 
 `visible` and `disabled` on an action decide what the console shows, and the
 server does not read them. An action that must not run on a closed document
-checks the state in its body:
+checks the state in its body. The body never starts on a row the caller cannot
+read ([Authorization inside an action](/docs/ui/actions#authorization-inside-an-action)),
+so `ctx.record` is the row and needs no load guard:
 
 ```js
-if (ctx.recordLoadDenied === true) throw new Error('Record not available');
 if (ctx.record.status === 'paid') throw new Error('A paid invoice cannot be re-sent.');
 ```
 
@@ -241,7 +242,6 @@ export const ReopenInvoiceAction = defineAction({
   body: {
     language: 'js',
     source:
-      "if (ctx.recordLoadDenied === true) throw new Error('Record not available');" +
       "await ctx.api.object('showcase_invoice').update({ id: ctx.record.id, status: 'sent' });" +
       "return { ok: true };",
     capabilities: ['api.write'],

@@ -24,9 +24,10 @@ const KEYS = PLATFORM_LOCALE_TAGS.map((tag) => KEY_OF_TAG[tag]);
 const SAMPLE_ARGS: Record<string, unknown[]> = {
   objects: [2, 'Invoice, Order'],
   rates: [14],
-  refusal: ['USD', '2 objects'],
+  refusal: ['USD', '2 objects', '(lifts)'],
   lockedLabel: ['USD'],
-  lockedText: ['2 objects'],
+  lockedText: ['2 objects', '(lifts)'],
+  pinnedText: ['2 objects'],
   unsetText: ['2 objects'],
   resetCleared: [3],
   resetStillPinned: [2],

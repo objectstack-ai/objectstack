@@ -22,7 +22,7 @@ import { checkFieldCompleteness } from '@objectstack/spec/kernel';
 import type { ObjectStackManifest } from '@objectstack/spec/kernel';
 import { DEFAULT_FLOW_FUNCTION_EFFECT } from '@objectstack/spec/automation';
 import { ActionSchema } from '@objectstack/spec/ui';
-import type { SecurityCatalogType } from '@objectstack/core';
+import type { CallerlessPermissionSetUse, SecurityCatalogType } from '@objectstack/core';
 import { describeSecurityCatalogHolder, securityCatalogTypeLabel } from './security-catalog-namespace.js';
 import type { SecurityCatalogHolder } from './security-catalog-namespace.js';
 import { bareNameReason, bareNameTypeLabel, describeBareNameHolder } from './bare-name-one-holder.js';
@@ -1716,6 +1716,12 @@ export interface SecurityCatalogNameConflict {
   readonly incomingPackageId: string;
   /** Who already holds the name. */
   readonly existingHolder: SecurityCatalogHolder;
+  /**
+   * [ADR-0150 D3, maintainer ruling 2026-12-11] For a permission set: the uses
+   * that resolve its name with no caller, so it keeps one holder whatever the
+   * namespaces (`callerless-permission-set-names.ts`) — absent when none was read.
+   */
+  readonly callerless?: readonly CallerlessPermissionSetUse[];
 }
 
 /**
@@ -1731,7 +1737,8 @@ const SECURITY_CATALOG_NAME_RULE =
   'Positions and capabilities each hold one name per deployment. A permission set holds one name per ' +
   'namespace: packages of two namespaces may each hold a set of one name, while two packages of one ' +
   'namespace, a package with no namespace, a platform package (`base`, `system`, `sys`), the environment ' +
-  'and the platform-requested `guest_portal` share one set of it.';
+  'and the platform-requested `guest_portal` share one set of it. A permission set every member receives by ' +
+  'default, and a name grants carry with no package, keep one holder.';
 
 /**
  * The cold-boot wording of {@link SecurityCatalogNameConflictError}: every
@@ -1790,15 +1797,60 @@ function bareNameConflictLine(c: BareNameConflict): string {
 const bareNameReasonFor = (conflicts: readonly BareNameConflict[]): string =>
   bareNameReason(conflicts.map((c) => c.type));
 
+/**
+ * The packaged definition a stored row just registered from `sys_metadata`
+ * shadows (`SchemaRegistry#registerItem`, the cold-boot order of the ADR-0005
+ * Collision warning): [#32692] the definition at `ownKey` when the row took
+ * its package's overlay slot and that package ships the name, else the first
+ * composite entry under `bareKey` that is a code artifact. `undefined` when
+ * no packaged definition is shadowed.
+ */
+export function shadowedCodeArtifact(collection: ReadonlyMap<string, unknown>, bareKey: string, ownKey?: string): any {
+  const own = ownKey !== undefined ? collection.get(ownKey) : undefined;
+  if (isCodeArtifactBody(own)) return own;
+  for (const [key, existing] of collection) {
+    if (key !== bareKey && key.endsWith(`:${bareKey}`) && isCodeArtifactBody(existing)) return existing;
+  }
+  return undefined;
+}
+
+/**
+ * The cold-boot Collision warning for a stored row that shadows `shadowed`
+ * ({@link shadowedCodeArtifact}). [#32692] With `rowPackage` (the row took
+ * that package's overlay slot and shadows that package's own definition),
+ * only the reads of the name in that package serve the row: another package
+ * shipping the name keeps its own, so the line names the row's package and
+ * never says every read serves it.
+ */
+export function storedRowCollisionWarning(type: string, baseName: string, shadowed: { _packageId?: unknown }, rowPackage?: string): string {
+  if (rowPackage !== undefined) {
+    return `[Registry] Collision: ${type}/${baseName} is shipped by package ` +
+      `'${rowPackage}' and a runtime-authored row bound to that package has ` +
+      `just been registered from sys_metadata into its slot. The runtime row now ` +
+      `shadows the package value (ADR-0005 overlay precedence): a read of ` +
+      `${type}/${baseName} in package '${rowPackage}' serves the stored row, not ` +
+      `the packaged definition; another package shipping the name keeps serving ` +
+      `its own. That is the sanctioned path when the row is a deliberate ` +
+      `customization of that package's item.`;
+  }
+  return `[Registry] Collision: ${type}/${baseName} is shipped by package ` +
+    `'${shadowed._packageId}' and a runtime-authored row with the same name has ` +
+    `just been registered from sys_metadata. The runtime row now shadows the ` +
+    `package value (ADR-0005 overlay precedence): every read of ${type}/${baseName} ` +
+    `serves the stored row, not the packaged definition. That is the sanctioned ` +
+    `path when the row is a deliberate customization — if it is not one, delete ` +
+    `the sys_metadata row (or rename one of the two) so the package value serves.`;
+}
+
 /** The cold-boot warning for the names two installed packages already hold (`bare-name-one-holder.ts`). */
 export function bareNameColdBootWarning(conflicts: readonly BareNameConflict[]): string {
   // No install door judges a function: its clash fails the bind of the owner
   // group's functions and hooks instead, so the install is not what refuses it.
-  const bindFails = 'binding its owner group\'s functions and hooks fails and they stay unbound';
+  const bindFails = 'binding its owner group\'s functions and hooks fails and they stay unbound in this process';
   const furtherPackage = conflicts.length > 0 && conflicts.every((c) => c.type === 'function')
     ? `a further package declaring the name installs, but ${bindFails}`
     : conflicts.some((c) => c.type === 'function')
-      ? `a further package declaring the name is refused at install (a function is the exception: it installs, but ${bindFails})`
+      ? `a further package declaring the name is refused at install (a function is the exception: the package installs, but ${bindFails})`
       : 'a further package declaring the name is refused at install';
   return (
     `Bare-name conflict at boot: ${conflicts.length === 1 ? 'a second holder' : `${conflicts.length} second holders`} ` +

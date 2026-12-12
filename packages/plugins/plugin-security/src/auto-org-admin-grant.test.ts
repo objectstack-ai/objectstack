@@ -145,8 +145,13 @@ function makeStub(
    */
   const findCalls: Array<{ object: string; where: any; limit: any; context: any }> = [];
 
-  const matches = (row: any, where: any) => {
+  const matches = (row: any, where: any): boolean => {
     for (const [k, v] of Object.entries(where ?? {})) {
+      // `$and` — the shared keyset walk ANDs its seek onto a filtered page's `where`.
+      if (k === '$and' && Array.isArray(v)) {
+        if (!v.every((part) => matches(row, part))) return false;
+        continue;
+      }
       if (k.startsWith('$')) throw new Error(`fake driver: unsupported operator ${k}`);
       // `$in` — the ADR-0105 D4 backfill sweeps BOTH org-admin variants in one read.
       if (v && typeof v === 'object' && Array.isArray((v as any).$in)) {
@@ -462,7 +467,9 @@ describe('backfillOrgAdminGrants walks every row in keyset pages', () => {
     const memberPages = pageReads.filter((c) => c.object === 'sys_member');
     expect(memberPages.map((c) => c.where?.id?.$gt ?? null)).toEqual([null, 'm00002', 'm00004', 'm00006']);
     const grantPages = pageReads.filter((c) => c.object === 'sys_user_permission_set');
-    expect(grantPages.map((c) => [c.where?.permission_set, c.where?.id?.$gt ?? null])).toEqual([
+    // A filtered walk's later pages AND the seek onto the filter: `{ $and: [filter, { id: { $gt } }] }`.
+    const flat = (where: any) => Object.assign({}, ...(where?.$and ?? [where]));
+    expect(grantPages.map((c) => [flat(c.where).permission_set, flat(c.where).id?.$gt ?? null])).toEqual([
       ['organization_admin', null],
       ['organization_admin', 'g2'],
       ['organization_admin', 'g4'],

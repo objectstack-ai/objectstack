@@ -1267,6 +1267,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.inherited-type-name-read-paths-40481.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.injected-system-columns.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -3442,6 +3447,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/objectql/src/package-scoped-heal-on-install.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/objectql/src/plugin-governance-scoped-metadata.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -4238,6 +4248,11 @@
     },
     {
       "file": "packages/plugins/plugin-auth/src/api-key-policy-anchor-40808.pin.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-auth/src/api-key-policy-anchor-real-driver-40923.pin.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -5162,6 +5177,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-security/src/share-link-public-answer-field-security.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/share-link-public-answer-field-security.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/share-link-public-answer-field-security.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-security/src/share-link-tenant-wall.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -5437,6 +5467,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-webhooks/src/webhook-test-member.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/qa/dogfood/test/datasource-meta-door-reaches-admin-door.dogfood.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -5458,6 +5493,11 @@
     },
     {
       "file": "packages/qa/http-conformance/src/hono-webhooks-redeliver.conformance.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/qa/http-conformance/src/hono-webhooks-test.conformance.test.ts",
       "verb": "findOne",
       "pinned": 1
     },
@@ -6008,6 +6048,21 @@
     },
     {
       "file": "packages/runtime/src/domains/share-links-enforcement-context.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/runtime/src/domains/share-links-public-answer-field-shape.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/runtime/src/domains/share-links-public-answer-field-shape.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/runtime/src/domains/share-links-public-answer-field-shape.test.ts",
       "verb": "update",
       "pinned": 1
     },

@@ -135,6 +135,12 @@ export * from './share-password-header.js';
 // the display projection of exactly the fields that record carries — built once
 // for the same two mounts, from this home for the same reason.
 export * from './share-link-resolve-answer.js';
+// The public share-link answer's field shape (capped to the link owner, shaped
+// for a reader who holds nothing), read and applied once for the same two
+// mounts, and the masking rule's value transform the security plugin's result
+// masker applies too.
+export * from './share-link-field-shape.js';
+export * from './field-mask-value.js';
 // [ADR-0015 D7] The borrowed connector credential: the contract the
 // automation service lends a connector instance's credential through, the
 // datasource connection path borrows it by, and a plugin driver presents it

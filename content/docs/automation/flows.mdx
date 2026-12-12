@@ -448,15 +448,18 @@ that is not `email`-typed, another channel, and a flow with no triggering
 record.
 
 In a node whose `channels` include `email`, an address a **value expression
-computes** must belong to a user, written bare or as `user:ADDRESS`: an
-envelope that evaluates to a user's address reaches that user, and one that
-evaluates to an address no user holds
+computes** must belong to a member of the notification's organization (to a
+user, when the notification has none), written bare or as `user:ADDRESS`: an
+envelope that evaluates to a member's address reaches that member, and one
+that evaluates to any other address
 fails the node, pointing to `{ emailField }` — an expression over record text
 would otherwise let whoever typed that text choose who the flow mails. A node
 that does not name `email` (`inbox` alone, the default) mails nobody, so its
 computed recipients resolve as before. An address **written out** in the flow
 (`recipients: ['ops@example.com']`) is the author's constant and is sent as
-written.
+written: on the `email` channel to the address itself, and on any other
+channel to the member of the notification's organization who holds it, the
+node failing when no member does.
 
 **A CRUD node's filter: each operand computes before the query, and the query
 placeholders stay.** In a `get_record`, `update_record` or `delete_record`
@@ -2050,11 +2053,16 @@ A paused run reports its trigger attribution and its variable snapshot exactly
 as it did before the restart; it carries no `durationMs`, because a suspension
 records when the run started, not when it parked.
 
-While a process resumes a parked run, `getRun` in that process reports it
-`running`, from the moment the resume takes the run's pause until the run parks
-again or ends. The mark is held in this process only, so another process
-reading the same run sees what the stored rows say by then: no pause, and no
-newer row yet.
+While a process resumes a parked run, `getRun` reports it `running`, from the
+moment the resume takes the run's pause until the run parks again or ends. On a
+multi-node deployment (a cluster driver whose state every process shares, such
+as Redis), the resuming process also keeps a mark for the run in the cluster's
+key-value store, with a 30-second time-to-live that it renews every ten seconds
+while the resume runs, so `getRun` in every other process reports the run
+`running` too. If the resuming process dies, its mark lapses on its own within
+that time-to-live, and other processes read the stored rows again; nothing is
+written to the run for it. With the in-process cluster driver, or no cluster
+service, the mark is held in the resuming process only.
 
 ### Run summaries
 
@@ -2467,7 +2475,7 @@ variables: [
 | `isInput` | `boolean` | Available as input parameter |
 | `isOutput` | `boolean` | Available as output parameter |
 | `defaultValue` | `unknown` | Bound at run start when no parameter supplies one — this is what makes the declaration a guarantee. Optional |
-| `objectName` | `string` | **Planned.** On an input only (refused at parse on any other variable): the input is the id of a record of this object. No start door reads it yet. See [a start input that is a record id](#a-start-input-that-is-a-record-id). Optional |
+| `objectName` | `string` | On an input only (refused at parse on any other variable): the input is the id of a record of this object. Every door that starts the flow by name loads the value from that object in the caller's own scope before the run exists, and refuses an id the caller cannot read there `404` `RECORD_NOT_FOUND`. See [a start input that is a record id](#a-start-input-that-is-a-record-id). Optional |
 
 A variable key — a node's `id` (it heads every key the node's output is stored
 under), a declared `name`, an `assignment` target, a node's `outputVariable` /

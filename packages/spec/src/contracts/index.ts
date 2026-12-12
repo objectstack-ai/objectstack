@@ -73,6 +73,8 @@ export * from './comment-doors-service.js';
 // [#36506] The personal-view door's slot (`personal-views`) and the attachment
 // doors served off `file-attachments`, for the dispatcher's hosted doors.
 export * from './personal-view-doors-service.js';
+// [#40893] The task and note doors' slot (`task-notes`), for the dispatcher's hosted doors.
+export * from './task-note-doors-service.js';
 export * from './attachment-doors-service.js';
 export * from './print-door-service.js';
 export * from './package-service.js';

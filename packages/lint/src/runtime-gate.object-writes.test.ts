@@ -143,6 +143,12 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       'validateStackExpressions',
       'validateFunctionalCompleteness',
       'validateManagedApiMethods',
+      // [#36083] A ruled join (L2 N4, filing gate 7627703965): an object write
+      // that makes a field a stored dataset totals ungrouped `record`-mode
+      // newly breaks that dataset's compile, so it is refused naming it. A
+      // dataset already ungrouped before the write is cancelled by the stored
+      // pass. Door cases in `validate-dataset-record-mode-measures.test.ts`.
+      'validateDatasetRecordModeMeasures',
       'validatePresetComparands', // #8793 — at this door before #4716
       // [#15254] The reference-integrity suite, dispatched here so its
       // object-judging members run. The entry arrives; the suite's per-member
@@ -587,6 +593,7 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       'validateStackExpressions', // [#22019] — see the roster pin above
       'validateFunctionalCompleteness',
       'validateManagedApiMethods',
+      'validateDatasetRecordModeMeasures', // [#36083] — see the roster pin above
       'validatePresetComparands',
       'validateReferenceIntegrity', // [#15254]
       'validateTitleFormatRetired', // [#29007] — see the roster pin above
