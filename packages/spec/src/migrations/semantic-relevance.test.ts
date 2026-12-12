@@ -87,6 +87,8 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:dashboard-compare-date-key-undeclared-refused': ['dashboards'],
   '19:dashboard-global-filter-default-placeholder-refused': ['dashboards'],
   '19:dataset-record-mode-measure-ungrouped-refused': ['datasets'],
+  '19:day-offset-field-refused':
+    ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'permissions', 'flows'],
   '19:display-rule-option-label-refused': ['objects', 'objectExtensions'],
   '19:field-group-shadowed-six-highlights': ['objects', 'objectExtensions'],
   '19:field-inline-edit-boolean-retired': ['objects', 'objectExtensions'],
