@@ -37,6 +37,7 @@ import { CBP_MAX_CHAIN_DEPTH, SecurityPlugin } from './security-plugin.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 
 const ORG = 'org_prr';
+/** Another organization: its records are behind the tenant wall for every member of ORG. */
 const CREATOR = 'usr_prr_creator';
 const READER = 'usr_prr_reader';
 const STRANGER = 'usr_prr_stranger';
@@ -69,6 +70,8 @@ const CHAIN = Array.from({ length: 6 }, (_, i) => `qa_prr_a_chain_${6 - i}`);
 
 /** The legacy `namespace__name` form: its table is `legacy`, not its name. */
 const LEGACY = 'qa_prr__legacy';
+/** An object no permission set opens: a member has no object-level read of it. */
+const CLOSED = 'qa_prr_closed';
 
 const text = (name: string) => ({ name, type: 'text' });
 const detailOf = (name: string, master: string) => ({
@@ -85,6 +88,7 @@ const APP_OBJECTS = [
   { name: GATED, label: 'Gated', sharingModel: 'public_read', fields: { name: text('name') } },
   detailOf(GATED_DETAIL, GATED),
   { name: LEGACY, label: 'Legacy', sharingModel: 'public_read', fields: { name: text('name') } },
+  { name: CLOSED, label: 'Closed', sharingModel: 'public_read', fields: { name: text('name') } },
   ...CHAIN.map((name, i) => detailOf(name, i === 0 ? ACCOUNT : CHAIN[i - 1]!)),
 ];
 
@@ -96,7 +100,7 @@ const permissionSets = defaultPermissionSets.map((set) =>
         ...set,
         objects: {
           ...set.objects,
-          ...Object.fromEntries(APP_OBJECTS.map((o) => [o.name, { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true }])),
+          ...Object.fromEntries(APP_OBJECTS.filter((o) => o.name !== CLOSED).map((o) => [o.name, { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true }])),
         },
       },
 );
@@ -338,12 +342,14 @@ describe('ADR-0139 D7: a reader of the primary record reads the task or note, an
   });
 
   it('a derived reader cannot edit or delete the row, and cannot change or clear its pointer', async () => {
+    // The envelope, not only the fact of a refusal: a write that failed for another reason is not this pin.
+    const REFUSED = { kind: 'refused', code: 'PERMISSION_DENIED', status: 403 };
     const before = await stored('sys_task', 't_acc_readable');
     for (const patch of [{ title: 'renamed' }, { object_name: PROJECT, record_id: 'prj_1' }, { object_name: null, record_id: null }, { record_id: 'acc_other' }]) {
       const outcome = await outcomeOf(ql.update('sys_task', patch, { where: { id: 't_acc_readable' }, context: as(READER) } as never));
-      expect(outcome.kind, JSON.stringify(patch)).toBe('refused');
+      expect(outcome, JSON.stringify(patch)).toEqual(REFUSED);
     }
-    expect((await outcomeOf(ql.delete('sys_task', { where: { id: 't_acc_readable' }, context: as(READER) } as never))).kind).toBe('refused');
+    expect(await outcomeOf(ql.delete('sys_task', { where: { id: 't_acc_readable' }, context: as(READER) } as never))).toEqual(REFUSED);
     expect(await stored('sys_task', 't_acc_readable')).toEqual(before);
   });
 
@@ -375,6 +381,25 @@ describe('ADR-0139 D7: a reader of the primary record reads the task or note, an
     }
     expect((await security.explain({ object: 'sys_task', operation: 'read', recordId: 't_acc_readable' }, as(READER))).record.visible).toBe(true);
     expect((await security.explain({ object: 'sys_task', operation: 'update', recordId: 't_acc_readable' }, as(READER))).record.visible).toBe(false);
+  });
+
+  it('a creator with no read of the pointed-at object still reads the row, and security/explain says so', async () => {
+    // The read composes the arm to the empty set for this principal (ADR-0139
+    // D2 step 1) and serves the row by its creator disjunct. Explain must not
+    // read the refused parent read as a fault of the row's own read.
+    await sys(CLOSED, { id: 'cls_1', name: 'Closed', owner_id: STRANGER, organization_id: ORG });
+    await point('sys_task', 't_closed', CLOSED, 'cls_1');
+    await point('sys_note', 'n_closed', CLOSED, 'cls_1');
+    await expect(ql.find(CLOSED, { context: as(CREATOR) } as never)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+    const security = kernel!.getService<{ explain: (input: unknown, context: unknown) => Promise<any> }>('security');
+    for (const [object, id] of [['sys_task', 't_closed'], ['sys_note', 'n_closed']] as const) {
+      expect(await ql.findOne(object, { where: { id }, context: as(CREATOR) } as never), id).toMatchObject({ id });
+      const mine = await security.explain({ object, operation: 'read', recordId: id }, as(CREATOR));
+      expect(mine?.record?.visible, id).toBe(true);
+      expect(JSON.stringify(mine)).not.toContain('DEPENDENCY_FAULT');
+      expect(await ql.findOne(object, { where: { id }, context: as(READER) } as never), id).toBeNull();
+      expect((await security.explain({ object, operation: 'read', recordId: id }, as(READER)))?.record?.visible, id).toBe(false);
+    }
   });
 
   it('an external principal derives nothing', async () => {

@@ -106,6 +106,20 @@ describe('[ADR-0139 D7] the primary-record arm of a task or note read scope', ()
     expect(log.warn.mock.calls[0]![1]).toEqual({ object: 'sys_task', driver: 'memory' });
   });
 
+  it('boot warns once per work object on an engine without the member, and names no withheld object', () => {
+    const log = { info: vi.fn(), warn: vi.fn() };
+    const engine = engineOf({ leaf: undefined, middleware: ['crm_gated'] });
+    const reports = reportPrimaryRecordArmAtBoot(engine, log);
+    expect(reports).toEqual([
+      { object: 'sys_task', engineWithoutMember: true, withheld: [] },
+      { object: 'sys_note', engineWithoutMember: true, withheld: [] },
+    ]);
+    expect(log.info).not.toHaveBeenCalled();
+    expect(log.warn).toHaveBeenCalledTimes(2);
+    expect(log.warn.mock.calls[0]![0]).toContain('this engine has no compilesReadableIdsLeafFor()');
+    expect(log.warn.mock.calls[0]![1]).toEqual({ object: 'sys_task' });
+  });
+
   it('boot says nothing when the work objects are not registered, or there is no engine', () => {
     const log = { info: vi.fn(), warn: vi.fn() };
     expect(reportPrimaryRecordArmAtBoot(engineOf({ objects: [plain('crm_account')] }), log)).toEqual([]);

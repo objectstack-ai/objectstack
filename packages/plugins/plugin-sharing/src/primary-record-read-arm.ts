@@ -73,8 +73,7 @@ export type PrimaryRecordArmEngine = ParentReadPlanEngine & {
  * the `(object_name, record_id)` index both objects declare. Never cut at a
  * bound, and complete for the rows stored when it runs (ADR-0139 O6: a name
  * set the pointer's writer keeps would have to be stored to hold across
- * nodes; the read is an index scan, about 2 ms per hundred thousand pointed
- * rows on SQLite). It reads across
+ * nodes; the read is answered by that index alone). It reads across
  * organizations: a superset is correct, because an arm for a name no row of
  * the caller's holds selects nothing.
  *
@@ -94,8 +93,8 @@ export async function heldPrimaryRecordObjects(engine: PrimaryRecordArmEngine, o
       where: { [POINTER_OBJECT_COLUMN]: { $ne: null } },
       groupBy: [POINTER_OBJECT_COLUMN],
       // Counted over the pointer column itself, so the index alone answers:
-      // counting `id` reads every pointed row's table page (measured on
-      // SQLite at one million rows: 180 ms against 22 ms).
+      // counting `id` reads every pointed row's table page as well (about
+      // eight times the cost on SQLite; PostgreSQL and MySQL not measured).
       aggregations: [{ function: 'count', field: POINTER_OBJECT_COLUMN, alias: HELD_COUNT_ALIAS }],
     },
     { context: SYSTEM_CTX },
@@ -139,6 +138,8 @@ export interface PrimaryRecordArmReport {
   object: string;
   /** Set when the object's driver compiles no leaf: no arm is written at all (D7.4). */
   driverWithoutLeaf?: string;
+  /** The engine has no `compilesReadableIdsLeafFor` to ask: no arm is written for this object. */
+  engineWithoutMember?: true;
   /** Registered, served by the data door, and never a parent (D7.2, D7.3). */
   withheld: PrimaryRecordParentRefusal[];
 }
@@ -155,7 +156,14 @@ export function primaryRecordArmReport(engine: PrimaryRecordArmEngine): PrimaryR
   );
   for (const object of PRIMARY_RECORD_READ_OBJECTS) {
     if (!registered.has(object)) continue;
-    if (typeof engine.compilesReadableIdsLeafFor === 'function' && engine.compilesReadableIdsLeafFor(object) !== true) {
+    // An engine without the member writes no arm either (`primaryRecordReadArms`
+    // asks for the function first), so boot says that too: the withheld-objects
+    // line below would read as if every other object derived.
+    if (typeof engine.compilesReadableIdsLeafFor !== 'function') {
+      reports.push({ object, engineWithoutMember: true, withheld: [] });
+      continue;
+    }
+    if (engine.compilesReadableIdsLeafFor(object) !== true) {
       let driver: { readonly name?: unknown } | undefined;
       try {
         driver = engine.getDriverForObject?.(object);
@@ -205,6 +213,15 @@ export function reportPrimaryRecordArmAtBoot(
   if (!engine) return [];
   const reports = primaryRecordArmReport(engine);
   for (const report of reports) {
+    if (report.engineWithoutMember === true) {
+      log?.warn?.(
+        `SharingServicePlugin: this engine has no compilesReadableIdsLeafFor(), so whether the driver that stores ` +
+          `'${report.object}' compiles a readable-ids subquery cannot be asked, and a row there is not read through ` +
+          'its primary record: it is read by its creator, its assignee and a share, as before (ADR-0139 D7.4).',
+        { object: report.object },
+      );
+      continue;
+    }
     if (report.driverWithoutLeaf !== undefined) {
       log?.warn?.(
         `SharingServicePlugin: '${report.object}' is stored by driver '${report.driverWithoutLeaf}', which compiles no ` +

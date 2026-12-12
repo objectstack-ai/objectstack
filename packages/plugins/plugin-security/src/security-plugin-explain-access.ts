@@ -106,6 +106,7 @@ export interface ExplainAccessHost {
   readonly ql: SecurityPlugin['ql'];
   readonly resolveKernelService: SecurityPlugin['resolveKernelService'];
   readonly tenancyPosture: SecurityPlugin['tenancyPosture'];
+  canReadObject: SecurityPlugin['canReadObject'];
   checkControlledByParentWrite: SecurityPlugin['checkControlledByParentWrite'];
   collectRLSPolicies: SecurityPlugin['collectRLSPolicies'];
   computeLayeredRlsFilter: SecurityPlugin['computeLayeredRlsFilter'];
@@ -172,7 +173,7 @@ export async function mayDescribeAnotherUser(
 
 /** The body of `SecurityPlugin#explainAccessForCaller`; the method's docblock there is its contract. */
 export async function explainAccessForCaller(
-  this: Pick<ExplainAccessHost, 'baselinePermissionSets' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
+  this: Pick<ExplainAccessHost, 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
   request: { object: string; operation: string; userId?: string; recordId?: string; recordIds?: readonly string[] },
   callerContext?: any,
 ): Promise<ExplainDecision> {
@@ -533,12 +534,29 @@ export async function explainAccessForCaller(
       // record: one read of the parent object by id under the EXPLAINED
       // context, so the parent's own sharing, RLS and object permissions
       // decide, as the engine composes them into the read. ⛔ No scope restated.
+      //
+      // The object-level admission is asked first, as the engine asks it
+      // before it composes the leaf (ADR-0139 D2 step 1): a principal with no
+      // read of the parent object gets the EMPTY set there, not a refusal, and
+      // the row is still served to its creator, its assignee or a share
+      // holder. The find below would be refused at the object gate instead,
+      // and explain would report a fault on a read that does not fail. An
+      // admission that throws is the empty set too, as the engine answers it
+      // (`$in: []`, fail-closed); a fault of the find stays the fault it is.
       resolveReadableParentRecord: async (parentObject, ids, c) => {
+        const context = withoutOperationPrivateKeys((c ?? {}) as Record<string, unknown>);
+        let admitted = false;
+        try {
+          admitted = (await this.canReadObject(parentObject, context)) === true;
+        } catch {
+          admitted = false;
+        }
+        if (!admitted) return new Set<string>();
         const rows = await this.ql.find(parentObject, {
           where: { id: { $in: [...ids] } },
           fields: ['id'],
           limit: ids.length,
-          context: withoutOperationPrivateKeys((c ?? {}) as Record<string, unknown>),
+          context,
         });
         return new Set((Array.isArray(rows) ? rows : []).map((row: Record<string, unknown>) => String(row.id)));
       },

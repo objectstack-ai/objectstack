@@ -808,7 +808,6 @@ export {
 // primary-record arm.
 export {
   PARENT_OBJECT_NAME_RE,
-  doorServesParentObject,
   doorServedParentObjects,
   namedParentObjects,
   enumerateParentObjects,
