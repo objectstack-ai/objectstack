@@ -82,7 +82,7 @@ import {
 import { uid } from './ids.js';
 import type { ApprovalEngine, ApprovalServiceOptions } from './options.js';
 import { parseJson } from './parse-json.js';
-import { fieldTypesOf, sameFieldValue } from './stored-value-equality.js';
+import { fieldTypesOf, sameFieldValue, type FieldValueDef } from './stored-value-equality.js';
 
 /** The `sys_approval_action` column a `restore` row records its fields in. */
 export const RESTORE_OUTCOME_COLUMN = 'restore_outcome';
@@ -186,7 +186,7 @@ function decide(
   live: Record<string, any>,
   opening: Record<string, unknown> | undefined,
   movedTest: boolean,
-  types: Record<string, string>,
+  types: Record<string, FieldValueDef>,
   closed: (field: string) => string[],
 ): { write: Record<string, unknown>; fields: RestoreFieldOutcomes } {
   const write: Record<string, unknown> = {};
@@ -230,9 +230,34 @@ function guardOf(live: Record<string, any>, write: Record<string, unknown>): Rec
   return guard;
 }
 
-/** The refusal of a write {@link guardOf} cannot condition. */
-const UNGUARDED_WRITE_REFUSAL =
-  'the record has no updated_at stamp and a field to put back holds a value no condition can name, so it was not written unguarded';
+/**
+ * [N1] Why a restore was refused: `app`, a rule or a hook of the app refused
+ * the write; or one of the platform's three causes, none of which a rule or a
+ * hook of the app has any part in: `unreadable`, the record could not be
+ * read; `kept_changing`, it kept changing through every attempt; `unguarded`,
+ * a write {@link guardOf} cannot condition, which is not issued.
+ */
+export type RestoreRefusalCause = 'app' | 'unreadable' | 'kept_changing' | 'unguarded';
+
+/**
+ * The outcome's `refusal` for each platform cause: the platform's own
+ * sentence, as the answer and the administrators' notice carry it. A refusal
+ * by a rule or a hook of the app carries that refusal's own message instead.
+ */
+export const RESTORE_PLATFORM_REFUSALS: Readonly<Record<Exclude<RestoreRefusalCause, 'app'>, string>> = Object.freeze({
+  unreadable: 'the record could not be read',
+  kept_changing: 'the record kept changing while it was being put back',
+  unguarded:
+    'the record has no updated_at stamp and a field to put back holds a value no condition can name, so it was not written unguarded',
+});
+
+/** The cause of a refused outcome, read off its `refusal` ({@link RESTORE_PLATFORM_REFUSALS}); `app` for any other. */
+export function restoreRefusalCause(refusal: string | undefined): RestoreRefusalCause {
+  for (const [cause, sentence] of Object.entries(RESTORE_PLATFORM_REFUSALS)) {
+    if (refusal === sentence) return cause as RestoreRefusalCause;
+  }
+  return 'app';
+}
 
 /**
  * The outcome a written trail row and the answer carry, from the field record
@@ -248,10 +273,38 @@ function outcomeOf(fields: RestoreFieldOutcomes, refusal?: string): ApprovalRest
   return { status: restored.length > 0 ? 'restored' : 'unchanged', restored, skipped };
 }
 
-/** A refused `restore` row's English `comment`: a fixed sentence, never the refusal's message; the rule's name only where the refusal names one (`constraint.rule`). */
-export function restoreRefusedNoteText(err?: any): string {
+/** [N1] A refused `restore` row's fixed `comment` for each platform cause. */
+const RESTORE_PLATFORM_REFUSED_NOTES: Readonly<Record<Exclude<RestoreRefusalCause, 'app'>, string>> = Object.freeze({
+  unreadable: 'The values before submission were not put back: the record could not be read.',
+  kept_changing: 'The values before submission were not put back: the record kept changing through three attempts.',
+  unguarded:
+    'The values before submission were not put back: the record has no updated_at stamp and a value to put back '
+    + 'is one no condition can name, so it was not written unguarded.',
+});
+
+/**
+ * A refused `restore` row's English `comment`: a fixed sentence for its
+ * cause, never the refusal's message. For a refusal by the app, the rule's
+ * name only where the refusal names one (`constraint.rule`); [N1] each
+ * platform cause has its own sentence, which names no rule.
+ */
+export function restoreRefusedNoteText(err?: any, cause: RestoreRefusalCause = 'app'): string {
+  if (cause !== 'app') return RESTORE_PLATFORM_REFUSED_NOTES[cause];
   const rule = [err?.constraint, ...(Array.isArray(err?.fields) ? err.fields : []).map((f: any) => f?.constraint)].find((c) => typeof c?.rule === 'string' && c.rule)?.rule;
   return `The values before submission were not put back: the write was refused${rule ? ` by rule '${rule}'` : ''}.`;
+}
+
+/**
+ * [N1] The cause of a refused `restore` row, read off its stored `comment`
+ * ({@link restoreRefusedNoteText}); `undefined` for a row that carries none
+ * (a restore that was not refused).
+ */
+export function restoreRefusalCauseOfNote(comment: unknown): RestoreRefusalCause | undefined {
+  if (typeof comment !== 'string' || !comment.trim()) return undefined;
+  for (const [cause, note] of Object.entries(RESTORE_PLATFORM_REFUSED_NOTES)) {
+    if (comment === note) return cause as RestoreRefusalCause;
+  }
+  return 'app';
 }
 
 /**
@@ -338,6 +391,11 @@ export async function restorePriorValues(
   if (!isPlainObject(prior)) return undefined;
 
   const held = storedHeldReadings(request) ?? {};
+  // [N7] Only a request that ends in its revise window can grow its set (R8
+  // ▲9). Any other request with an empty set restores nothing, known before
+  // the record is read: no row, no outcome, no notice.
+  const inWindow = request.status === 'returned' && !!held.send_back_reading;
+  if (!inWindow && Object.keys(prior).length === 0) return undefined;
   const config = parseJson<Record<string, unknown>>(request.node_config_json, {});
   const statusField = typeof config?.approvalStatusField === 'string' ? config.approvalStatusField : null;
   const types = fieldTypesOf(host.engine, object);
@@ -352,6 +410,7 @@ export async function restorePriorValues(
   let set: Record<string, unknown> = prior;
   let wrote = false;
   let refusal: string | undefined;
+  let refusalCause: RestoreRefusalCause = 'app';
   let refusedBy: unknown;
   try {
     const context = markedAsOwnWrite(
@@ -360,15 +419,18 @@ export async function restorePriorValues(
       await ownFlowOf(host, request, log),
     );
     for (let attempt = 1; ; attempt++) {
-      const live = await readRecord(host, object, recordId);
+      // A read that throws is the platform's cause too: no rule or hook of
+      // the app refused a write that was never issued.
+      const live = await readRecord(host, object, recordId).catch(() => undefined);
       if (!live) {
-        refusal = 'the record could not be read';
+        refusalCause = 'unreadable';
+        refusal = RESTORE_PLATFORM_REFUSALS.unreadable;
         break;
       }
       set = prior;
       // [R8 ▲9] A request that ends in its revise window grows the set by the
       // window's first changes, as a recall from the window grew it.
-      if (request.status === 'returned' && held.send_back_reading) {
+      if (inWindow && held.send_back_reading) {
         const kind = heldFieldKindOf(host.engine, object, statusField) ?? Object.keys(live);
         set = (grownPriorValues(prior, held.send_back_reading, live, kind) as Record<string, unknown>) ?? prior;
       }
@@ -380,7 +442,8 @@ export async function restorePriorValues(
       if (Object.keys(decided.write).length === 0) break;
       const guard = guardOf(live, decided.write);
       if (!guard) {
-        refusal = UNGUARDED_WRITE_REFUSAL;
+        refusalCause = 'unguarded';
+        refusal = RESTORE_PLATFORM_REFUSALS.unguarded;
         break;
       }
       const changed = await host.engine.update(object, decided.write, {
@@ -391,11 +454,13 @@ export async function restorePriorValues(
         break;
       }
       if (attempt >= RESTORE_ATTEMPTS) {
-        refusal = 'the record kept changing while it was being put back';
+        refusalCause = 'kept_changing';
+        refusal = RESTORE_PLATFORM_REFUSALS.kept_changing;
         break;
       }
     }
   } catch (err: any) {
+    refusalCause = 'app';
     refusal = String(err?.message ?? err);
     refusedBy = err;
   }
@@ -428,7 +493,7 @@ export async function restorePriorValues(
       action: RESTORE_ACTION_KIND,
       // The platform wrote it: the row above carries who rejected or recalled.
       actor_id: null,
-      comment: refusal !== undefined ? restoreRefusedNoteText(refusedBy) : null,
+      comment: refusal !== undefined ? restoreRefusedNoteText(refusedBy, refusalCause) : null,
       [RESTORE_OUTCOME_COLUMN]: JSON.stringify(fields),
       created_at: host.now(),
     }), { context: host.systemContext });

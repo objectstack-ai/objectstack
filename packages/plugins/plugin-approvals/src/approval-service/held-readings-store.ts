@@ -15,6 +15,8 @@
  *    fields of R2's kind. Kept on every request (▲4).
  *  - `send_back_reading` — the stored record as the request was sent back, as
  *    the revise window opened (R8). Only on a request that was sent back.
+ *    [N4] Beside it, `send_back_read_at`: when that reading was taken (ISO
+ *    text). It names no field and no value.
  *
  * This module computes and stores them; `rows.ts` serves them, and the
  * redaction seams narrow them per reader as they narrow the snapshot
@@ -38,6 +40,8 @@ export interface HeldReadings {
   prior_values?: Record<string, unknown> | null;
   opening_reading?: Record<string, unknown>;
   send_back_reading?: Record<string, unknown>;
+  /** [N4] When {@link send_back_reading} was taken (ISO text); read by {@link carriedPriorValues}. */
+  send_back_read_at?: string;
   /**
    * [N8] Why `prior_values` is absent (not recorded), as the opening knew it:
    * an earlier request of the approval was opened before requests recorded
@@ -237,6 +241,7 @@ export function carriedPriorValues(
   const rows = earlier.filter(isPlainObject);
   if (rows.length === 0) return undefined;
   let merged: Record<string, unknown> | null | undefined = null;
+  const candidates = new Map<string, HeldValueCandidate[]>();
   for (const row of rows) {
     const held = storedHeldReadings(row);
     const unrecorded = unrecordedReasonOf(row);
@@ -244,9 +249,45 @@ export function carriedPriorValues(
     const set = held.prior_values;
     if (!isPlainObject(set)) continue;
     merged = isPlainObject(merged) ? merged : {};
-    for (const [f, v] of Object.entries(set)) if (!(f in merged)) merged[f] = v;
+    const readAt = typeof held.send_back_read_at === 'string' ? Date.parse(held.send_back_read_at) : NaN;
+    for (const [f, v] of Object.entries(set)) {
+      if (!(f in merged)) merged[f] = v;
+      const key = JSON.stringify(canonical(v ?? null));
+      const list = candidates.get(f) ?? [];
+      let candidate = list.find((c) => c.key === key);
+      if (!candidate) {
+        candidate = { value: v, key, readAt: undefined };
+        list.push(candidate);
+        candidates.set(f, list);
+      }
+      // This request READ the value itself where its own send-back reading
+      // holds it: the field joined the set here, at the window's close.
+      const own = held.send_back_reading;
+      if (Number.isFinite(readAt) && isPlainObject(own) && f in own && sameValue(own[f], v)) {
+        candidate.readAt = Math.min(candidate.readAt ?? Infinity, readAt);
+      }
+    }
+  }
+  if (isPlainObject(merged)) {
+    for (const [f, list] of candidates) {
+      // [N4] Two requests hold different values of one field only where each
+      // joined it from its own revise window (side-by-side steps whose
+      // windows overlap). The reading taken EARLIEST in time is the value
+      // before every later change; the order the requests opened in can say
+      // the opposite. Where a reading's time is not recorded, the value of the
+      // request that opened first is kept.
+      if (list.length < 2 || list.some((c) => c.readAt === undefined)) continue;
+      merged[f] = list.reduce((a, b) => (b.readAt! < a.readAt! ? b : a)).value;
+    }
   }
   return { carried: merged };
+}
+
+/** One distinct value of a field across the approval's requests, and the earliest time a request read it itself. */
+interface HeldValueCandidate {
+  value: unknown;
+  key: string;
+  readAt: number | undefined;
 }
 
 /**
@@ -332,6 +373,7 @@ export async function heldReadingsAtSendBack(
     const fields = heldFieldKindOf(engine, String(raw.object_name), statusField) ?? fieldsOfRows([stored], statusField);
     const held: HeldReadings = { ...(storedHeldReadings(raw) ?? {}) };
     held.send_back_reading = readingOf(stored, fields);
+    held.send_back_read_at = new Date().toISOString();
     return JSON.stringify(held);
   } catch (err: any) {
     logger?.warn?.('[approvals] the request was sent back without a reading of its record: it could not be read', {

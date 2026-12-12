@@ -18,8 +18,10 @@
  * row of a kind in {@link APPROVAL_ACTIVITY_STEPS} — `submit`, `approve`,
  * `reject`, `recall`, `revise` (sent back for revision), `resubmit`,
  * `cancel` and [ADR-0019 amendment R5, #40399] `restore` (the record put
- * back to its values before submission, 「已恢复为提交前的值」, or, where a rule
- * or a hook of the app refused that write, that it was not) — the hook
+ * back to its values before submission, 「已恢复为提交前的值」; where it put back
+ * no field, that none was; where the write was refused, that the values were
+ * not put back, with the platform's cause in its own line where the cause
+ * was the platform's and not a rule or a hook of the app) — the hook
  * appends one `sys_activity` row about that record. Reading the decision log rather than calling in from each decision
  * method keeps `approval-service.ts` untouched, and a step the service learns
  * to record in a new place reaches the stream with no second call site.
@@ -66,6 +68,22 @@
  * a read with no locale or no `i18n` service, a key the locale's pack misses,
  * or a row whose `summary` the read was not served — the stored line stands.
  *
+ * ## The fields a restore put back
+ *
+ * [ADR-0019 amendment R5, #40399] A `restore` entry that put fields back keeps
+ * their NAMES (never a value) in `metadata.restored_fields`; the stored line
+ * names none, since it is served to every reader. On a non-system read the
+ * same middleware narrows that list to the fields the reader may read — the
+ * approvals door's field-visibility answer (`resolveReadableSnapshotFields`,
+ * failing closed: no source, no answer or a throw names no field), the rule
+ * the door's own `restore` member is narrowed by — in the served metadata,
+ * and for a reader with a locale draws the kept fields by their labels in its
+ * line (`approvalActivityRestoredFields`): each field's label as
+ * `GET /meta/object` serves it (`translateObject`, {@link restoredFieldLabelsFor}).
+ * A reader who may read none of them reads the plain line, and metadata with
+ * no `restored_fields`: a field withheld and a field never recorded are the
+ * same absent member. A refused entry and an `unchanged` one store no list.
+ *
  * ## Who reads it
  *
  * The card's rule: an approval entry is read by the same users who can read
@@ -103,12 +121,22 @@
 
 import { createFieldPresenceProbe } from '@objectstack/metadata-core';
 import type { ApprovalActionKind } from '@objectstack/spec/contracts';
+import { translateObject, type ObjectLike, type ResolveOptions, type TranslationBundle } from '@objectstack/spec/system';
 import { pinnedEquality } from './payload-predicate-guard.js';
 import { APPROVAL_REQUEST_OBJECT, type MiddlewareEngine } from './payload-redaction-middleware.js';
 import { REQUEST_READ_OPS, type RequestVisibilitySource } from './request-read-gate.js';
+import { resolveReadableSnapshotFields, type FieldVisibilitySource } from './payload-redaction.js';
 import { approvalMessageKey, interpolate } from './approval-notification-text.js';
-import { flowNameOfProcess, readerLabelsFor, type ReaderLabelI18n, type ReaderLabels } from './reader-locale-labels.js';
+import {
+  flowNameOfProcess,
+  negotiatedReaderLocale,
+  readerLabelsFor,
+  type ReaderLabelI18n,
+  type ReaderLabels,
+  type ReaderObjectSource,
+} from './reader-locale-labels.js';
 import { enMessages, type ApprovalMessageId } from './translations/messages.js';
+import { restoreRefusalCauseOfNote, storedRestoreFields, RESTORE_OUTCOME_COLUMN } from './approval-service/prior-values-restore.js';
 
 /** The activity stream's table (plugin-audit's). */
 export const ACTIVITY_OBJECT = 'sys_activity';
@@ -128,12 +156,36 @@ export const APPROVAL_ACTIVITY_SOURCE_OBJECT = APPROVAL_REQUEST_OBJECT;
 /** The hook package the producer binds under, so a second `start()` replaces it. */
 export const APPROVAL_ACTIVITY_HOOK_PACKAGE = 'plugin-approvals:activity';
 
+/**
+ * [ADR-0019 amendment R5, #40399] How a `restore` entry ended, when not as
+ * its line says: `unchanged`, no field was put back; `refused`, a rule or a
+ * hook of the app refused the write; `refused_*`, the platform's three causes
+ * (`RestoreRefusalCause` in `prior-values-restore.ts`).
+ */
+export type ApprovalActivityVariant =
+  | 'unchanged'
+  | 'refused'
+  | 'refused_unreadable'
+  | 'refused_kept_changing'
+  | 'refused_unguarded';
+
+const ACTIVITY_VARIANTS: ReadonlySet<string> = new Set<ApprovalActivityVariant>([
+  'unchanged', 'refused', 'refused_unreadable', 'refused_kept_changing', 'refused_unguarded',
+]);
+
 /** The catalog sentences of one step kind: its line, and for a decision at a step the twin naming the step. */
 export interface ApprovalActivityStep {
   line: ApprovalMessageId;
   stepped?: ApprovalMessageId;
   /** The line of a step whose write a rule or a hook of the app refused (a `restore` row that carries its refusal). */
   refused?: ApprovalMessageId;
+  /** [#40399] The line of each other way a `restore` entry ended ({@link ApprovalActivityVariant}). */
+  variants?: Readonly<Partial<Record<ApprovalActivityVariant, ApprovalMessageId>>>;
+  /**
+   * [#40399] The line naming the fields the step put back (`{{fields}}`), and
+   * the separator their labels are joined by: drawn per reader, never stored.
+   */
+  named?: { line: ApprovalMessageId; separator: ApprovalMessageId };
 }
 
 /**
@@ -149,10 +201,31 @@ export const APPROVAL_ACTIVITY_STEPS: Readonly<Partial<Record<ApprovalActionKind
   revise: { line: 'approvalActivitySentBack', stepped: 'approvalActivitySentBackStep' },
   resubmit: { line: 'approvalActivityResubmitted' },
   cancel: { line: 'approvalActivityCancelled' },
-  // [ADR-0019 amendment R5] The entry names no field: a reader is named only
-  // the fields they may read, and the stored line is served to every reader.
-  restore: { line: 'approvalActivityRestored', refused: 'approvalActivityRestoreRefused' },
+  // [ADR-0019 amendment R5] The STORED line names no field: it is served to
+  // every reader, and a reader is named only the fields they may read. The
+  // fields put back ride in the entry's metadata (`restored_fields`), and a
+  // read draws them by label, narrowed to that reader (`named`).
+  // [#40399] An outcome that put back no field is not drawn as restored, and
+  // each platform cause of a refusal has its own line.
+  restore: {
+    line: 'approvalActivityRestored',
+    named: { line: 'approvalActivityRestoredFields', separator: 'approvalActivityRestoredFieldSeparator' },
+    refused: 'approvalActivityRestoreRefused',
+    variants: {
+      unchanged: 'approvalActivityRestoreUnchanged',
+      refused_unreadable: 'approvalActivityRestoreRefusedUnreadable',
+      refused_kept_changing: 'approvalActivityRestoreRefusedKeptChanging',
+      refused_unguarded: 'approvalActivityRestoreRefusedUnguarded',
+    },
+  },
 });
+
+/**
+ * [ADR-0019 amendment R5, #40399] The member of a `restore` entry's metadata
+ * that names the fields put back (field names, never values). Served only
+ * narrowed to the reader ({@link narrowRestoredFields}).
+ */
+export const RESTORED_FIELDS_MEMBER = 'restored_fields';
 
 /** `sys_activity.summary` holds at most this many characters. */
 const SUMMARY_MAX = 500;
@@ -184,20 +257,31 @@ const text = (value: unknown): string | null =>
 export function approvalActivityMessage(
   kind: string,
   stepLabel: unknown,
-  refused = false,
+  variant: boolean | ApprovalActivityVariant = false,
+  fields?: string,
 ): { id: ApprovalMessageId; params: Record<string, string> } | null {
   const step = Object.prototype.hasOwnProperty.call(APPROVAL_ACTIVITY_STEPS, kind)
     ? APPROVAL_ACTIVITY_STEPS[kind as ApprovalActionKind]
     : undefined;
   if (!step) return null;
-  if (refused && step.refused) return { id: step.refused, params: {} };
+  const which = variant === true ? 'refused' : variant === false ? undefined : variant;
+  const own = which ? step.variants?.[which] : undefined;
+  if (own) return { id: own, params: {} };
+  if (which && which !== 'unchanged' && step.refused) return { id: step.refused, params: {} };
+  // [#40399] Only a step that ended as its line says names the fields it put back.
+  const named = !which && step.named ? text(fields) : null;
+  if (named && step.named) return { id: step.named.line, params: { fields: named } };
   const label = step.stepped ? text(stepLabel) : null;
   return label && step.stepped ? { id: step.stepped, params: { step: label } } : { id: step.line, params: {} };
 }
 
 /** The summary an approval entry is written with: its catalog sentence in English ({@link approvalActivityMessage}). */
-export function approvalActivitySummary(kind: string, stepLabel: unknown, refused = false): string | null {
-  const message = approvalActivityMessage(kind, stepLabel, refused);
+export function approvalActivitySummary(
+  kind: string,
+  stepLabel: unknown,
+  variant: boolean | ApprovalActivityVariant = false,
+): string | null {
+  const message = approvalActivityMessage(kind, stepLabel, variant);
   return message ? interpolate(enMessages[message.id], message.params).slice(0, SUMMARY_MAX) : null;
 }
 
@@ -221,9 +305,10 @@ export function approvalActivityRow(
   const recordId = action.record_id == null ? null : String(action.record_id);
   const requestId = action.request_id == null ? null : String(action.request_id);
   if (!kind || !object || !recordId || !requestId) return null;
-  // A `restore` row carries a `comment` only where its write was refused.
-  const refused = kind === 'restore' && text(action.comment) !== null;
-  const summary = approvalActivitySummary(kind, action.step_label, refused);
+  const variant = kind === 'restore' ? restoreActivityVariant(action) : undefined;
+  const refused = variant !== undefined && variant !== 'unchanged';
+  const restored = kind === 'restore' && variant === undefined ? restoredFieldNames(action) : [];
+  const summary = approvalActivitySummary(kind, action.step_label, variant ?? false);
   if (!summary) return null;
   const actorId = text(action.actor_id);
   const stepLabel = text(action.step_label);
@@ -244,10 +329,38 @@ export function approvalActivityRow(
       kind: APPROVAL_ACTIVITY_KIND,
       action: kind,
       ...(refused ? { refused: true } : {}),
+      ...(variant ? { variant } : {}),
+      ...(restored.length > 0 ? { [RESTORED_FIELDS_MEMBER]: restored } : {}),
       ...(stepLabel ? { step_label: stepLabel } : {}),
       ...(flow && stepName ? { flow_name: flow, step_name: stepName } : {}),
     }),
   };
+}
+
+/**
+ * [ADR-0019 amendment R5, #40399] How a `restore` row ended, read off the row
+ * as written (the hook is handed the whole stored row): a `comment` is written
+ * only on a refusal, and names its cause (`restoreRefusalCauseOfNote`); a
+ * `restore_outcome` that names no field as `restored` put back nothing.
+ * `undefined` for a restore that put a field back.
+ */
+function restoreActivityVariant(action: Record<string, unknown>): ApprovalActivityVariant | undefined {
+  const cause = restoreRefusalCauseOfNote(action.comment);
+  if (cause) return cause === 'app' ? 'refused' : `refused_${cause}`;
+  const fields = storedRestoreFields(action[RESTORE_OUTCOME_COLUMN]);
+  if (fields && !Object.values(fields).includes('restored')) return 'unchanged';
+  return undefined;
+}
+
+/**
+ * [ADR-0019 amendment R5, #40399] The fields a `restore` row put back, by
+ * name, in the order its outcome holds them: the members of
+ * `restore_outcome` whose outcome is `restored`. Names only, never a value;
+ * a skipped field is not one of them.
+ */
+function restoredFieldNames(action: Record<string, unknown>): string[] {
+  const fields = storedRestoreFields(action[RESTORE_OUTCOME_COLUMN]);
+  return fields ? Object.keys(fields).filter((field) => fields[field] === 'restored') : [];
 }
 
 /**
@@ -404,8 +517,12 @@ export function bindApprovalActivityReadGate(
   }, { object: ACTIVITY_OBJECT });
 }
 
-/** The columns {@link localizeApprovalActivityRow} recognises an approval entry by. */
-const RECOGNITION_COLUMNS = ['type', 'source_object', 'metadata'] as const;
+/**
+ * The columns {@link bindApprovalActivityLocale} recognises an approval entry
+ * by, and [#40399] the column a `restore` entry's fields are narrowed by (the
+ * governed object), borrowed for a read that projects without them.
+ */
+const RECOGNITION_COLUMNS = ['type', 'source_object', 'metadata', 'object_name'] as const;
 
 /** A stored `metadata` value: a JSON object, or `null` for anything else. */
 function metadataOf(raw: unknown): Record<string, unknown> | null {
@@ -419,69 +536,248 @@ function metadataOf(raw: unknown): Record<string, unknown> | null {
   }
 }
 
+/** An approval entry's metadata, or `null` for any other row. */
+function approvalMetadataOf(row: Record<string, unknown>): Record<string, unknown> | null {
+  if (row.type !== APPROVAL_ACTIVITY_TYPE || row.source_object !== APPROVAL_ACTIVITY_SOURCE_OBJECT) return null;
+  const metadata = metadataOf(row.metadata);
+  return metadata && metadata.kind === APPROVAL_ACTIVITY_KIND ? metadata : null;
+}
+
+/** The field names a `restore` entry's metadata holds, each once, in stored order. */
+function restoredFieldsOf(metadata: Record<string, unknown>): string[] {
+  const named = metadata[RESTORED_FIELDS_MEMBER];
+  if (!Array.isArray(named)) return [];
+  return [...new Set(named.filter((field): field is string => typeof field === 'string' && field.length > 0))];
+}
+
+/**
+ * [ADR-0019 amendment R5, #40399] Narrow, in place, the fields a `restore`
+ * entry names to `readable` (the reader's answer for the governed object,
+ * {@link resolveReadableSnapshotFields}), and answer the names kept. The
+ * approvals door's rule for the same fields (`servedRestoreFields`): a
+ * reader whose answer is `undefined` is named no field. A field withheld and
+ * a field not recorded are the same absent member: where none is kept, the
+ * member leaves the served metadata, which otherwise keeps its stored form
+ * (a JSON string, or an object). Any other row is left as it is.
+ */
+export function narrowRestoredFields(row: Record<string, unknown>, readable: readonly string[] | undefined): string[] {
+  const metadata = approvalMetadataOf(row);
+  if (!metadata || !(RESTORED_FIELDS_MEMBER in metadata)) return [];
+  const allowed = new Set(readable ?? []);
+  const kept = restoredFieldsOf(metadata).filter((field) => allowed.has(field));
+  const { [RESTORED_FIELDS_MEMBER]: _stored, ...rest } = metadata;
+  const served = kept.length > 0 ? { ...rest, [RESTORED_FIELDS_MEMBER]: kept } : rest;
+  row.metadata = typeof row.metadata === 'string' ? JSON.stringify(served) : served;
+  return kept;
+}
+
 /**
  * Overlay an approval entry's served `summary` with its line in the reader's
  * language, in place: the step's catalog sentence through `labels`, its
  * `{{step}}` the step's label as the approvals door reads it, else the stored
- * label. Any other row, a row served without a `summary`, and a sentence the
- * reader's pack does not hold keep what they carry.
+ * label. [#40399] `fields` are the labels of the fields a `restore` entry
+ * names to THIS reader ({@link narrowRestoredFields}, then
+ * {@link restoredFieldLabelsFor}), joined by the pack's separator; none, the
+ * line names no field. Any other row, a row served without a `summary`, and a
+ * sentence the reader's pack does not hold keep what they carry.
  */
-export function localizeApprovalActivityRow(row: Record<string, unknown>, labels: ReaderLabels): void {
+export function localizeApprovalActivityRow(
+  row: Record<string, unknown>,
+  labels: ReaderLabels,
+  fields: readonly string[] = [],
+): void {
   if (typeof row.summary !== 'string' || !row.summary) return;
-  if (row.type !== APPROVAL_ACTIVITY_TYPE || row.source_object !== APPROVAL_ACTIVITY_SOURCE_OBJECT) return;
-  const metadata = metadataOf(row.metadata);
-  if (!metadata || metadata.kind !== APPROVAL_ACTIVITY_KIND) return;
+  const metadata = approvalMetadataOf(row);
+  if (!metadata) return;
   const flow = text(metadata.flow_name);
   const node = text(metadata.step_name);
   const step = (flow && node ? labels.stepLabel(flow, node) : undefined) ?? text(metadata.step_label);
-  const message = approvalActivityMessage(text(metadata.action) ?? '', step, metadata.refused === true);
+  const variant = typeof metadata.variant === 'string' && ACTIVITY_VARIANTS.has(metadata.variant)
+    ? (metadata.variant as ApprovalActivityVariant)
+    : metadata.refused === true;
+  const kind = text(metadata.action) ?? '';
+  const named = APPROVAL_ACTIVITY_STEPS[kind as ApprovalActionKind]?.named;
+  const separator = named && fields.length > 1
+    ? labels.sentence(approvalMessageKey(named.separator), {}) ?? enMessages[named.separator]
+    : '';
+  const message = approvalActivityMessage(kind, step, variant, fields.join(separator));
   if (!message) return;
   const line = labels.sentence(approvalMessageKey(message.id), message.params);
   if (line) row.summary = line.slice(0, SUMMARY_MAX);
+}
+
+/** What a field's label is translated with: the bundle and the metadata route's `ResolveOptions`. */
+interface FieldLabelTranslation {
+  bundle: TranslationBundle | undefined;
+  options: ResolveOptions;
+}
+
+/**
+ * [#40399] The bundle and options `GET /meta/object` translates an object's
+ * fields with, for a reader in `locale` (already negotiated): the glue
+ * `reader-locale-labels.ts` builds around `translateObject` for the object's
+ * own label, restated here for the field's (that module exposes the object's
+ * label only). `undefined` for a service that cannot hand its translations
+ * over.
+ */
+function fieldLabelTranslation(service: ReaderLabelI18n, locale: string): FieldLabelTranslation | undefined {
+  if (typeof service.getLocales !== 'function' || typeof service.getTranslations !== 'function') return undefined;
+  const bundle: Record<string, unknown> = {};
+  for (const code of service.getLocales()) {
+    const data = service.getTranslations(code);
+    if (data && typeof data === 'object') bundle[code] = data;
+  }
+  const fallback = typeof service.getFallbackLocale === 'function' ? service.getFallbackLocale() : undefined;
+  const source = typeof service.getSourceLocale === 'function' ? service.getSourceLocale() : undefined;
+  const authored = typeof source === 'string' && source.length > 0
+    ? source
+    : typeof service.getDefaultLocale === 'function' ? service.getDefaultLocale() : undefined;
+  const options: ResolveOptions = {
+    locale,
+    ...(typeof fallback === 'string' && fallback.length > 0 ? { fallbackChain: [fallback] } : {}),
+    ...(typeof authored === 'string' && authored.length > 0 ? { defaultLocale: authored } : {}),
+  };
+  return { bundle: Object.keys(bundle).length > 0 ? (bundle as TranslationBundle) : undefined, options };
+}
+
+/** One field of an object's served definition, `undefined` when it serves none by that name. */
+function servedFieldDef(objects: ReaderObjectSource | undefined, object: string, field: string): Record<string, unknown> | undefined {
+  try {
+    const fields = (objects?.getSchema?.(object) as { fields?: unknown } | undefined)?.fields;
+    const def = Array.isArray(fields)
+      ? fields.find((f: any) => f && typeof f === 'object' && f.name === field)
+      : fields && typeof fields === 'object' ? (fields as Record<string, unknown>)[field] : undefined;
+    return def && typeof def === 'object' ? (def as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The object's packaged base (`ReaderObjectSource.registry`), `undefined` when none is known. */
+function packagedBaseOf(objects: ReaderObjectSource | undefined, object: string): unknown {
+  const registry = objects?.registry as { getPackagedObjectBase?: (name: string) => unknown } | undefined;
+  if (!registry || typeof registry.getPackagedObjectBase !== 'function') return undefined;
+  try {
+    const base = registry.getPackagedObjectBase(object);
+    return base && typeof base === 'object' ? base : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * [ADR-0019 amendment R5, #40399] The label a reader whose locale is
+ * `requested` reads a field by, as `GET /meta/object` serves the object's
+ * fields: `translateObject` over the field's served definition, with the
+ * object's packaged base, the negotiated locale ({@link negotiatedReaderLocale})
+ * and the declared fallback and authored locales. Where nothing translates
+ * it, its authored label; where the object serves no such field, its name.
+ * Memoised for the life of the returned function, which is one read; a
+ * misbehaving service or registry never fails the read.
+ */
+export function restoredFieldLabelsFor(
+  service: ReaderLabelI18n | undefined,
+  requested: string | undefined,
+  objects: ReaderObjectSource | undefined,
+): (object: string, field: string) => string {
+  let translation: { value: FieldLabelTranslation | undefined } | undefined;
+  const seen = new Map<string, string>();
+  return (object, field) => {
+    const key = `${object}.${field}`;
+    const known = seen.get(key);
+    if (known !== undefined) return known;
+    const def = servedFieldDef(objects, object, field);
+    let label = text(def?.label) ?? field;
+    if (def && service && typeof requested === 'string' && requested.length > 0) {
+      try {
+        translation ??= { value: fieldLabelTranslation(service, negotiatedReaderLocale(service, requested)) };
+        if (translation.value) {
+          const { bundle, options } = translation.value;
+          const packagedBase = packagedBaseOf(objects, object);
+          const doc: ObjectLike = { name: object, fields: { [field]: def } };
+          const out = translateObject(doc, bundle, { ...options, ...(packagedBase !== undefined ? { packagedBase } : {}) });
+          label = text((out.fields as Record<string, { label?: unknown }> | undefined)?.[field]?.label) ?? label;
+        }
+      } catch {
+        // The authored label stands.
+      }
+    }
+    seen.set(key, label);
+    return label;
+  };
 }
 
 /**
  * Bind the middleware that serves an approval entry's line in the reader's
  * language (see the header). `getI18n` is resolved on each read: the `i18n`
  * service is another plugin's and may start after this one. A read that
- * projects `summary` without the columns an entry is recognised by borrows
- * them for the read and takes them off every row before the rows go back.
+ * projects `summary` or `metadata` without the columns an entry is recognised
+ * by borrows them for the read and takes them off every row before the rows
+ * go back.
+ *
+ * [ADR-0019 amendment R5, #40399] A `restore` entry's fields are served to a
+ * non-system reader narrowed to the fields that reader may read
+ * (`fieldVisibility`, the approvals door's field-visibility source, asked
+ * once per governed object per read, failing closed), in its metadata and,
+ * for a reader with a locale, by label in its line. With no source, no field
+ * is named.
  */
 export function bindApprovalActivityLocale(
-  engine: MiddlewareEngine,
+  engine: MiddlewareEngine & ReaderObjectSource,
   getI18n: () => ReaderLabelI18n | undefined,
   logger?: Logger,
+  fieldVisibility?: () => FieldVisibilitySource | undefined,
 ): void {
   engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
     if (opCtx?.operation !== 'find' && opCtx?.operation !== 'findOne') return next();
     const context = opCtx?.context;
     if (!context || context.isSystem) return next();
+    let i18n: ReaderLabelI18n | undefined;
     let labels: ReaderLabels | undefined;
     try {
-      labels = readerLabelsFor(getI18n(), context.locale);
+      i18n = getI18n();
+      labels = readerLabelsFor(i18n, context.locale);
     } catch {
       // The i18n service is optional and late-bound: the stored line stands.
       labels = undefined;
     }
-    if (!labels) return next();
     const fields: unknown = opCtx.ast?.fields;
-    const borrowed = Array.isArray(fields) && fields.length > 0 && fields.includes('summary')
-      ? RECOGNITION_COLUMNS.filter((column) => !fields.includes(column))
-      : [];
-    if (borrowed.length > 0) opCtx.ast.fields = [...(fields as unknown[]), ...borrowed];
+    const projected = Array.isArray(fields) && fields.length > 0 ? (fields as unknown[]) : undefined;
+    // A projection that serves neither the metadata nor (to a reader with a locale) the line is left alone.
+    if (projected && !projected.includes('metadata') && !(labels && projected.includes('summary'))) return next();
+    const borrowed = projected ? RECOGNITION_COLUMNS.filter((column) => !projected.includes(column)) : [];
+    if (projected && borrowed.length > 0) opCtx.ast.fields = [...projected, ...borrowed];
     await next();
     const result = opCtx.result;
     const rows: unknown[] = Array.isArray(result) ? result : result ? [result] : [];
+    // [#40399] The reader's field answer, once per governed object of this read.
+    const readable = new Map<string, string[] | undefined>();
+    const fieldLabel = labels ? restoredFieldLabelsFor(i18n, context.locale, engine) : undefined;
     for (const row of rows) {
       if (!row || typeof row !== 'object') continue;
+      const entry = row as Record<string, unknown>;
       try {
-        localizeApprovalActivityRow(row as Record<string, unknown>, labels);
+        const metadata = approvalMetadataOf(entry);
+        let named: string[] = [];
+        if (metadata && RESTORED_FIELDS_MEMBER in metadata) {
+          const object = text(entry.object_name) ?? '';
+          if (!readable.has(object)) {
+            readable.set(object, await resolveReadableSnapshotFields(
+              fieldVisibility?.(), object, context, logger, { failClosedOnThrow: true },
+            ));
+          }
+          named = narrowRestoredFields(entry, readable.get(object));
+          if (fieldLabel) named = named.map((field) => fieldLabel(object, field));
+        }
+        if (labels) localizeApprovalActivityRow(entry, labels, named);
       } catch (err: any) {
+        // Fail closed: a row whose fields could not be narrowed names none.
+        try { narrowRestoredFields(entry, []); } catch { /* metadata unreadable: nothing is named from it */ }
         logger?.warn('[approvals] activity entry locale middleware failed — the stored line is served', {
           error: err?.message ?? String(err),
         });
       }
-      for (const column of borrowed) delete (row as Record<string, unknown>)[column];
+      for (const column of borrowed) delete entry[column];
     }
   }, { object: ACTIVITY_OBJECT });
 }
