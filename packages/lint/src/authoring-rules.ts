@@ -145,6 +145,7 @@ import { validateAiContext } from './validate-ai-context.js';
 import { validateKnowledgeSource } from './validate-knowledge-source.js';
 import { validateAiToolRecords } from './validate-ai-tool-records.js';
 import { validateAgentWriteBack } from './validate-agent-write-back.js';
+import { validateAgentDeclarations, type AgentSkillCatalog } from './validate-ai-agent-authoring.js';
 import { validateSeedStateMachine } from './validate-seed-state-machine.js';
 import { validateVisibilityPredicates } from './validate-visibility-predicates.js';
 import { validatePredicatePathRefs } from './validate-predicate-path-refs.js';
@@ -422,6 +423,15 @@ export interface AuthoringRuleContext {
    * nothing there; absent on the CLI, the stack itself is the reach.
    */
   toolRecordReach?: AiToolRecordDoorReach;
+  /**
+   * [ADR-0164 D1, point 1] Set by the runtime gate on an `agent` write only:
+   * every skill the deployment holds, as the host read them (registry and
+   * stored rows folded, the batch's own skill drafts on top), `complete` when
+   * the host could list. Read by `validateAgentDeclarations`, which then
+   * refuses a skill name none of them carries. Absent (the CLI, or a host that
+   * cannot list), the stack's own skills are judged and an unknown name is not.
+   */
+  agentSkills?: AgentSkillCatalog;
   /**
    * [#32666] Set by the runtime gate on its SUBJECT pass only, which judges
    * the subject collections it withholds from every other pass
@@ -2266,6 +2276,25 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
       if (ctx.runtimeWriteType === undefined) return validateAiToolRecords(stack);
       return ctx.toolRecordReach !== undefined ? validateAiToolRecords(stack, ctx.toolRecordReach) : [];
     },
+  },
+  // [ADR-0164 D1, point 1 「三处都拦」] What a customer agent may declare:
+  // no platform-reserved name, no `surface: 'build'`, no `access` /
+  // `permissions`, `ask`-surface skills only. GATING on all three commands
+  // (the package build) and on the runtime `agent` door (publish); the same
+  // judgement is exported for the install door as
+  // `customerAgentBoundViolations` (`@objectstack/lint/runtime`). A platform package's stack (manifest
+  // scope `system` / `cloud`) is not judged. The `app.defaultAgent` limb of
+  // the same module stays in the reference-integrity suite at `warning`.
+  {
+    name: 'validateAgentDeclarations',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-ai-agent-authoring.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['agent'],
+    run: (stack, ctx) =>
+      validateAgentDeclarations(stack, ctx.agentSkills !== undefined ? { agentSkills: ctx.agentSkills } : {}),
   },
   // [cloud#5023 slice 1] An agent's `writeBack` target: an object the stack
   // has, a field it declares, of type text / textarea / markdown. GATING on

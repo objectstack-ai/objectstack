@@ -298,6 +298,16 @@ function isPlatformPackage(body: AnyRec | undefined): boolean {
   return typeof body?.scope === 'string' && PLATFORM_PACKAGE_SCOPES.includes(body.scope);
 }
 
+/**
+ * Whether a manifest is a platform package's (`scope` `system` or `cloud`),
+ * for a rule outside this module that tells a platform package from a
+ * customer one by the same reading: the agent declaration limb of
+ * `validate-ai-agent-authoring.ts` (ADR-0164 point 1).
+ */
+export function isPlatformPackageManifest(manifest: unknown): boolean {
+  return isRec(manifest) && isPlatformPackage(manifest);
+}
+
 function reachOf(stack: AnyRec): Reach {
   const manifest = isRec(stack.manifest) ? stack.manifest : undefined;
   const ownId = strName(manifest?.id);

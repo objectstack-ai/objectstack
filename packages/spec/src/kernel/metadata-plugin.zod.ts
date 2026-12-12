@@ -1080,16 +1080,16 @@ export const DEFAULT_METADATA_TYPE_REGISTRY: MetadataTypeRegistryEntryParsed[] =
   // handler-binding design.
   //
   // Hence allowRuntimeCreate:false (no "create job" in Studio / PUT /meta) and
-  // allowEnvironmentOverlay:false (no environment fork of a packaged job). Unlike `agent`, which is
-  // closed to third-party AUTHORING entirely (ADR-0063 §2), `job` stays a
-  // first-class authorable type: `*.job.ts` and `defineStack({ jobs })` are the
-  // supported doors, and they work — the file loader is genuinely consumed, so
-  // the kind still passes the ADR-0088 admission test and stays registered.
+  // allowEnvironmentOverlay:false (no environment fork of a packaged job).
+  // `job` stays a first-class authorable type in code: `*.job.ts` and
+  // `defineStack({ jobs })` are the supported doors, and they work — the file
+  // loader is genuinely consumed, so the kind still passes the ADR-0088
+  // admission test and stays registered.
   //
   // Consequence that looks like a bug and is not: `migrateStoredMetadata`
-  // reports runtime-authored `job` rows `skipped` (no governed write path), the
-  // same way it does for `agent`. Rows already in `sys_metadata` are left
-  // alone; they were never scheduled, so nothing changes behaviorally.
+  // reports runtime-authored `job` rows `skipped` (no governed write path).
+  // Rows already in `sys_metadata` are left alone; they were never scheduled,
+  // so nothing changes behaviorally.
   //
   // Re-opening this type means designing a handler a runtime writer can
   // actually name — e.g. constraining `handler` to an already-registered flow
@@ -1206,7 +1206,7 @@ export const DEFAULT_METADATA_TYPE_REGISTRY: MetadataTypeRegistryEntryParsed[] =
   //     servable destination to be judged toward.
   //
   // `allowRuntimeCreate: false` + `allowEnvironmentOverlay: false` therefore makes
-  // `api` CODE-ONLY (the `job` / `agent` shape): the #5086 inlet
+  // `api` CODE-ONLY (the `job` shape): the #5086 inlet
   // refuses `PUT /api/v1/meta/api/:name` before persistence, on every kernel,
   // in draft mode as well as active, with `code: 'NOT_CREATABLE'`, `status: 403`
   // and a prescription naming this entry's own `filePatterns[0]`
@@ -1381,51 +1381,40 @@ export const DEFAULT_METADATA_TYPE_REGISTRY: MetadataTypeRegistryEntryParsed[] =
   // agent version (prompt template + tool set) they started under.
   // (Mirrors OpenAI Assistants v2 / Anthropic Messages assistant pinning.)
   //
-  // ADR-0063 §2 — `*.agent.ts` is CLOSED to third parties. The kernel ships
-  // exactly two platform-owned agents (`ask`/`build`); tenants extend the
-  // platform by authoring skills + tools, never agents. Hence
-  // allowRuntimeCreate:false (no runtime "create agent") and
-  // allowEnvironmentOverlay:false (no environment fork of a packaged agent). The runtime catalog
-  // additionally filters out any non-platform agent record (see service-ai).
+  // [ADR-0164 D1/D2] A customer's administrator AUTHORS agents in a package
+  // the customer writes, so `allowRuntimeCreate: true`: an agent is saved as a
+  // draft and published through the metadata door (ADR-0033), behind the
+  // authoring capability every type asks for (D3). It is still NEVER
+  // overridden: `allowEnvironmentOverlay: false` and `supportsOverlay: false`
+  // (ADR-0126 §6 wall 1 — no environment fork of a behavioural type), and the
+  // override classification keeps it `excluded` (`customization-package.ts`).
+  // A packaged agent, the platform's `ask` / `build` included, is read-only
+  // where it is installed; a customer who wants another builds a new one
+  // under a new name.
   //
-  // FOR AGENTS, THE CODE IS THE RECORD — and that is the whole answer to
-  // "where is this type's change log?" (#4507). Because the two flags above
-  // are false, `agent` is code-only, and `saveMetaItem` REFUSES it outright
-  // on every kernel with a 403 (#5086): `NOT_OVERRIDABLE` when the name is
-  // already artifact-backed, `NOT_CREATABLE` otherwise. So the type has no
-  // governed write path at all — not a dormant one. (Until #5264 the refusal
-  // was followed by a legacy raw-engine branch that nothing reached; it has
-  // since been deleted, so there is no second door to describe.) The rows,
-  // being unwritable through the metadata API, are written by the shipping
-  // plugin at boot — `AIStudioPlugin.registerMeta` → `metadataService
-  // .register()` → `MetadataManager.register` → `DatabaseLoader.save` —
-  // which writes `sys_metadata` directly with a fresh checksum and appends
-  // NO `sys_metadata_history` row. So an agent definition that changes
-  // between releases leaves no metadata-side change log, and there is no
-  // metadata-side rollback.
+  // ADR-0063 §1 stands: a customer agent is not a chat agent. It is not in the
+  // chat catalog and is not what `app.defaultAgent` names. What a customer
+  // agent may declare is narrower than `AgentSchema`, and the same bounds are
+  // refused at publish (`@objectstack/metadata-protocol`) and at package build
+  // (`@objectstack/lint`, `agent-authoring-withdrawn`): no platform-reserved
+  // name, no `surface: 'build'`, no `access` / `permissions`, and every skill
+  // an `ask`-surface skill that exists. ADR-0164 point 1 (「三处都拦」) holds
+  // the same bounds at install too; the install-local door does not ask them
+  // yet.
   //
-  // That is accepted, not overlooked. These definitions live in version
-  // control (`@objectstack/service-ai-studio`, `cloud` repo:
-  // `agents/ask-agent.ts`, `agents/metadata-assistant-agent.ts`), so git
-  // already holds the full, reviewable history of every change. A second
-  // history in `sys_metadata` would be a WORSE record, not a better one: it
-  // would capture only the boots where a given deployment happened to see
-  // the checksum move, so two deployments on the same release would carry
-  // different "histories" of an identical, code-fixed definition. Do not add
-  // one to close a perceived gap.
-  //
-  // Two consequences that look like bugs and are not:
-  //  - `migrateStoredMetadata` reports `agent` rows `skipped` ("no repository
-  //    write path"). That is CORRECT AND PERMANENT for this type, not a
-  //    to-do — the pass declines rather than performing a historyless
-  //    rewrite that could also promote a draft.
-  //  - Studio surfaces no History tab for an agent. There is nothing to show;
-  //    the answer to "what changed" is the `cloud` commit log.
-  //
-  // If `agent` is ever OPENED to tenant authoring, this note stops applying:
-  // an author-owned definition has no git to fall back on, so opening the
-  // type and giving it a real history path are the same piece of work.
-  { type: 'agent', label: 'AI Agent', filePatterns: ['**/*.agent.ts', '**/*.agent.yml'], supportsOverlay: false, allowEnvironmentOverlay: false, allowRuntimeCreate: false, supportsVersioning: true, executionPinned: true, loadOrder: 90, domain: 'ai' },
+  // OPENING THE TYPE AND GIVING IT A HISTORY ARE ONE PIECE OF WORK (#4507).
+  // Until ADR-0164 this note said the code is the record for agents: the type
+  // had no write channel, so `sys_metadata_history` held nothing and git was
+  // the change log. That stays true of the PLATFORM'S agents — they are
+  // registered by the shipping plugin at boot (`AIStudioPlugin.registerMeta`
+  // → `metadataService.register()`), which writes `sys_metadata` directly and
+  // appends no history row, and their change log is the `cloud` commit log.
+  // It stops being true of a CUSTOMER'S agent, which has no git to fall back
+  // on: its save and publish take the ordinary metadata write path, which
+  // writes `sys_metadata_history` like every runtime-creatable type, so the
+  // History page lists its versions and can roll one back (`supportsVersioning`
+  // was already `true`).
+  { type: 'agent', label: 'AI Agent', filePatterns: ['**/*.agent.ts', '**/*.agent.yml'], supportsOverlay: false, allowEnvironmentOverlay: false, allowRuntimeCreate: true, supportsVersioning: true, executionPinned: true, loadOrder: 90, domain: 'ai' },
   // `tool` / `skill`: `allowEnvironmentOverlay: false` — ROLLED BACK from an
   // unratified `true` (commit ee58392e1, 2026-08-08 maintainer ruling). ADR-0005's ai
   // row says ❌: "Behavioural contracts with model providers; treat like

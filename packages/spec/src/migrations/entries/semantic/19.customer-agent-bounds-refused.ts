@@ -1,0 +1,32 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+import type { SemanticMigration } from '../../types.js';
+
+// ADR-0164 D1 and point 1 — a customer package's agent is bounded, and the
+// build refuses what it used to warn on. A structured TODO, not a D2
+// conversion: each fix is the author's choice of a new name or a skill.
+export const entry: SemanticMigration = {
+  id: 'customer-agent-bounds-refused',
+  surface:
+    'agents[] of a package whose manifest scope is not system or cloud: an agent named ask, build, data_chat or '
+    + 'metadata_assistant; surface: \'build\'; access or permissions set; skills[] naming a skill whose surface is '
+    + 'build. Judged by os validate, os build and os lint, and by the metadata publish door for agent writes, which '
+    + 'also refuses a skill name the environment does not hold',
+  replacement:
+    'Rename the agent (for example name: \'case_triage\') and update what names it; remove surface or write '
+    + 'surface: \'ask\'; remove access and permissions; name an ask-surface skill, or set the skill\'s surface to '
+    + '\'ask\' or \'both\'',
+  reason:
+    'ADR-0164 D1 opens the agent type to customer authoring within bounds, and its point 1 holds the bounds at '
+    + 'publish, at package build and at install. The rule agent-authoring-withdrawn used to warn on every agent a '
+    + 'stack declared; it now refuses, at error, the agents outside the bounds and accepts the rest. A platform '
+    + 'agent name would shadow a platform agent, surface build is the platform\'s authoring product, access and '
+    + 'permissions grant nothing on a run that acts as the person who started it, and a build-surface skill never '
+    + 'binds to an ask agent. No conversion is registered: a new name and a replacement skill are the author\'s '
+    + 'choice.',
+  acceptanceCriteria:
+    'os validate and os build report no agent-authoring-withdrawn finding. Every agent a customer package declares '
+    + 'has a name other than ask, build, data_chat and metadata_assistant, no surface: \'build\', no access or '
+    + 'permissions, and only ask-surface skills.',
+  relevantWhen: { kind: 'stack-declares', keys: ['agents'] },
+};

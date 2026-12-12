@@ -1,0 +1,232 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0164 D1, point 1] An agent saved in an environment is judged at
+ * publish against the customer-agent bounds `os validate` judges at build.
+ *
+ * Through the real save, publish and batch doors over a stub engine whose
+ * registry lists the platform's skills. What is pinned: the four bounds
+ * refuse with the rule `os validate` names (`agent-authoring-withdrawn`); the
+ * skill read is the host's whole skill universe (registry and stored rows
+ * folded), so a platform skill registered at runtime resolves where a build
+ * cannot see it; a skill drafted in the same batch resolves too; a host whose
+ * registry cannot list judges skill existence not at all rather than refusing
+ * every skill it cannot see.
+ */
+// Pays the lint root's first load at collection, never inside a clocked case.
+import './lint-root-preload.testkit.js';
+import { describe, expect, it } from 'vitest';
+import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
+import { ObjectStackProtocolImplementation } from './protocol.js';
+
+type Rec = Record<string, any>;
+
+/** A customer's app package: writable, takes runtime writes. */
+const APP = 'com.acme.ops';
+const PLATFORM = 'com.objectstack.ai';
+const MANIFESTS: Record<string, Rec> = {
+    [APP]: { type: 'app', dependencies: {}, version: '1.0.0', namespace: 'ops' },
+    [PLATFORM]: { type: 'plugin', dependencies: {}, version: '1.0.0', namespace: 'ai', scope: 'system' },
+};
+
+/** The platform's skills as the registry lists them: registered at runtime, never in a package body a build reads. */
+const PLATFORM_SKILLS: Rec[] = [
+    { name: 'record_summary', label: 'Summarize', surface: 'ask', tools: ['get_record'], _packageId: PLATFORM, _provenance: 'package' },
+    { name: 'metadata_authoring', label: 'Author', surface: 'build', tools: ['save_metadata_draft'], _packageId: PLATFORM, _provenance: 'package' },
+];
+
+interface Row { type: string; name: string; package_id: string | null; state: string; metadata: string; id?: string }
+
+function harness(options: { canList?: boolean } = {}) {
+    const rows = new Map<string, Row>();
+    /** Every other table's rows, appended as written (history, commits, audit). */
+    const side = new Map<string, Rec[]>();
+    const sideOf = (table: string) => side.get(table) ?? (side.set(table, []), side.get(table)!);
+    let nextId = 0;
+    const keyOf = (w: Rec) => `${w.type}|${w.name}|${w.state ?? 'active'}|${w.package_id ?? '__nopkg__'}`;
+    const matches = (r: Row, where: Rec): boolean => Object.entries(where).every(([k, v]) => {
+        if (v === undefined) return true;
+        if (k === '$or') return (v as Rec[]).some((c) => matches(r, c));
+        if (v !== null && typeof v === 'object' && Array.isArray(v.$in)) return v.$in.includes((r as Rec)[k]);
+        return (r as Rec)[k] === v;
+    });
+    const findRow = (w: Rec) => {
+        if (w.id !== undefined) {
+            for (const [k, r] of rows) if (r.id === w.id) return { key: k, row: r };
+            return null;
+        }
+        for (const [k, r] of rows) if (matches(r, w)) return { key: k, row: r };
+        return null;
+    };
+    const packageRecord = (id: string) => (MANIFESTS[id] ? { manifest: { id, ...MANIFESTS[id] } } : undefined);
+    const registry: Rec = {
+        registerItem: () => {},
+        registerObject: () => {},
+        unregisterItem: () => {},
+        getItem: () => undefined,
+        getObject: () => undefined,
+        getPackage: packageRecord,
+        getAllPackages: () => Object.keys(MANIFESTS).map(packageRecord),
+        isPackageDisabled: () => false,
+        getArtifactItem: () => undefined,
+    };
+    if (options.canList !== false) {
+        registry.listItems = (type: string) => (type === 'skill' ? PLATFORM_SKILLS : []);
+    }
+    const engine: Rec = {
+        manifests: new Map([[PLATFORM, {}]]),
+        async findOne(table: string, opts: { where: Rec }) {
+            assertEngineFindOnePredicate(table, opts);
+            if (table !== 'sys_metadata') return sideOf(table).find((r) => matches(r as Row, opts.where)) ?? null;
+            return findRow(opts.where)?.row ?? null;
+        },
+        async find(table: string, opts?: { where?: Rec; limit?: number }) {
+            if (table !== 'sys_metadata') {
+                const hits = sideOf(table).filter((r) => matches(r as Row, opts?.where ?? {}));
+                return typeof opts?.limit === 'number' ? hits.slice(0, opts.limit) : hits;
+            }
+            const hits = Array.from(rows.values()).filter((r) => matches(r, opts?.where ?? {}));
+            return typeof opts?.limit === 'number' ? hits.slice(0, opts.limit) : hits;
+        },
+        async insert(table: string, data: Rec) {
+            nextId += 1;
+            if (table !== 'sys_metadata') {
+                sideOf(table).push({ ...data, id: `s_${nextId}` });
+                return { id: `s_${nextId}` };
+            }
+            const row = { ...(data as Row), id: `r_${nextId}` };
+            rows.set(keyOf(data), row);
+            return { id: row.id };
+        },
+        async update(_t: string, data: Rec, opts: { where: Rec }) {
+            assertEngineUpdateDispatch(data, opts);
+            const found = findRow(opts.where);
+            if (!found) return { id: null };
+            const merged = { ...found.row, ...(data as Row) };
+            rows.delete(found.key);
+            rows.set(keyOf(merged), merged);
+            return { id: found.row.id };
+        },
+        async delete(_t: string, opts: { where: Rec }) {
+            assertEngineDeleteDispatch(opts);
+            const found = findRow(opts.where);
+            if (!found) return { deleted: 0 };
+            rows.delete(found.key);
+            return { deleted: 1 };
+        },
+        async transaction<T>(cb: (ctx: unknown, info: { owned: boolean }) => Promise<T>): Promise<T> {
+            return cb(undefined, { owned: true });
+        },
+        async syncObjectSchema() { return true; },
+        registry,
+    };
+    const protocol = new ObjectStackProtocolImplementation(engine as any, () => new Map(), 'env_1') as any;
+    const stored = () => Array.from(rows.values()).map((r) => ({ type: r.type, name: r.name, state: r.state }));
+    const history = () => sideOf('sys_metadata_history').map((r) => ({ type: r.type, name: r.name, version: r.version }));
+    /** The active row's stored body of an item. */
+    const activeBody = (type: string, name: string): Rec | undefined => {
+        const row = Array.from(rows.values()).find((r) => r.type === type && r.name === name && r.state === 'active');
+        return row ? JSON.parse(row.metadata) : undefined;
+    };
+    return { protocol, stored, history, activeBody };
+}
+
+const agent = (extra: Rec = {}): Rec => ({
+    name: 'triage_helper',
+    label: 'Triage helper',
+    instructions: 'Sort incoming cases by urgency.',
+    ...extra,
+});
+const thrown = (run: Promise<unknown>) => run.then(() => undefined, (e: any) => e);
+const REFUSED = { code: 'INVALID_METADATA', status: 422 };
+const shape = (e: any) => (e ? { code: e.code, status: e.status } : null);
+const RULE = 'agent-authoring-withdrawn';
+const errorsOf = (e: any) => ((e?.issues ?? []) as Rec[]).filter((i) => i.severity === 'error' || i.severity === undefined);
+
+describe('[ADR-0164 D1] a customer agent is judged at publish against the bounds', () => {
+    for (const [what, item, fragment] of [
+        ['a platform agent name', agent({ name: 'ask' }), 'platform agent name'],
+        ["`surface: 'build'`", agent({ surface: 'build' }), "`surface: 'build'`"],
+        ['`access`', agent({ access: ['everyone'] }), '`access` grants nothing'],
+        ['`permissions`', agent({ permissions: ['modify_all_data'] }), '`permissions` grants nothing'],
+        ['a skill that exists nowhere', agent({ skills: ['no_such_skill'] }), 'skill "no_such_skill" does not exist here'],
+        ['a build-surface platform skill', agent({ skills: ['metadata_authoring'] }), 'skill "metadata_authoring" is a `build`-surface skill'],
+    ] as const) {
+        it(`${what} is refused, and nothing is stored`, async () => {
+            const { protocol, stored } = harness();
+            const e = await thrown(protocol.saveMetaItem({ type: 'agent', name: item.name, packageId: APP, item }));
+            expect(shape(e), String(e?.message)).toEqual(REFUSED);
+            const errors = errorsOf(e);
+            expect(errors.map((i) => i.rule)).toEqual([RULE]);
+            expect(errors[0]!.message).toContain(fragment);
+            expect(stored()).toEqual([]);
+        });
+    }
+
+    it('an ask agent naming a platform skill the registry lists publishes, with a history row per version, and rolls back', async () => {
+        const { protocol, stored, history, activeBody } = harness();
+        const item = agent({ skills: ['record_summary'] });
+        const result = await protocol.saveMetaItem({ type: 'agent', name: item.name, packageId: APP, item });
+        expect(result.success).toBe(true);
+        expect(stored()).toEqual([{ type: 'agent', name: 'triage_helper', state: 'active' }]);
+        await protocol.saveMetaItem({ type: 'agent', name: item.name, packageId: APP, item: { ...item, label: 'Triage v2' } });
+        expect(history()).toEqual([
+            { type: 'agent', name: 'triage_helper', version: 1 },
+            { type: 'agent', name: 'triage_helper', version: 2 },
+        ]);
+        expect(activeBody('agent', item.name)?.label).toBe('Triage v2');
+        // Rollback is the generic door, and an agent now has the history it reads.
+        const rolled = await protocol.rollbackMetaItem({ type: 'agent', name: item.name, packageId: APP, toVersion: 1 });
+        expect(rolled).toMatchObject({ success: true, restoredFromVersion: 1 });
+        expect(activeBody('agent', item.name)?.label).toBe('Triage helper');
+        expect(history().map((h) => h.version)).toEqual([1, 2, 3]);
+    });
+
+    it('saved as a draft it lands, and its publish is refused the same way', async () => {
+        const { protocol, stored } = harness();
+        const item = agent({ skills: ['no_such_skill'] });
+        await protocol.saveMetaItem({ type: 'agent', name: item.name, packageId: APP, item, mode: 'draft' });
+        const e = await thrown(protocol.publishMetaItem({ type: 'agent', name: item.name, packageId: APP }));
+        expect(shape(e)).toEqual(REFUSED);
+        expect(errorsOf(e).map((i) => i.rule)).toEqual([RULE]);
+        expect(stored()).toEqual([{ type: 'agent', name: 'triage_helper', state: 'draft' }]);
+    });
+
+    it('a skill drafted in the same batch resolves for the agent that names it', async () => {
+        const { protocol } = harness();
+        const skill = { name: 'case_triage', label: 'Case triage', instructions: 'Rank by SLA.', tools: ['get_record'] };
+        await protocol.saveMetaItem({ type: 'skill', name: skill.name, packageId: APP, item: skill, mode: 'draft' });
+        const item = agent({ skills: ['case_triage'] });
+        await protocol.saveMetaItem({ type: 'agent', name: item.name, packageId: APP, item, mode: 'draft' });
+        const result = await protocol.publishPackageDrafts({ packageId: APP });
+        expect(result.failed, JSON.stringify(result.failed)).toEqual([]);
+        expect(result.publishedCount).toBe(2);
+    });
+
+    it('without the skill draft the same batch refuses the agent, naming the skill', async () => {
+        const { protocol } = harness();
+        const item = agent({ skills: ['case_triage'] });
+        await protocol.saveMetaItem({ type: 'agent', name: item.name, packageId: APP, item, mode: 'draft' });
+        const result = await protocol.publishPackageDrafts({ packageId: APP });
+        expect(result.outcome).toBe('refused');
+        expect(result.failed.map((f: Rec) => [f.name, f.code, f.issues.map((i: Rec) => i.rule)])).toEqual([
+            ['triage_helper', 'INVALID_METADATA', [RULE]],
+        ]);
+        expect(result.failed[0].issues[0].message).toContain('skill "case_triage" does not exist here');
+    });
+
+    it('a host whose registry cannot list does not refuse a skill it cannot see', async () => {
+        const { protocol } = harness({ canList: false });
+        const item = agent({ skills: ['record_summary'] });
+        const result = await protocol.saveMetaItem({ type: 'agent', name: item.name, packageId: APP, item });
+        expect(result.success).toBe(true);
+    });
+
+    it('the bounds still hold on a host whose registry cannot list', async () => {
+        const { protocol } = harness({ canList: false });
+        const item = agent({ surface: 'build' });
+        const e = await thrown(protocol.saveMetaItem({ type: 'agent', name: item.name, packageId: APP, item }));
+        expect(shape(e)).toEqual(REFUSED);
+        expect(errorsOf(e).map((i) => i.rule)).toEqual([RULE]);
+    });
+});

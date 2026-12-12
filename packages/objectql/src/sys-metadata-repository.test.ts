@@ -372,15 +372,15 @@ describe('SysMetadataRepository', () => {
         ).rejects.toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403 });
     });
 
-    it('put refuses statically-registered type with allowRuntimeCreate:false (agent)', async () => {
-        // `agent` IS in the static registry with both flags false
-        // (platform-owned, ADR-0063; ADR-0088 retired the former `function`
-        // placeholder this test used to lean on).
+    it('put refuses statically-registered type with allowRuntimeCreate:false (job)', async () => {
+        // `job` IS in the static registry with both flags false (a code
+        // artifact, #4509). The specimen was `agent` until ADR-0164 D1 made it
+        // runtime-creatable; ADR-0088 retired the `function` placeholder before that.
         // The new "unknown type ⇒ permissive" branch must NOT relax it.
         await expect(
             repo.put(
-                { org: 'org_alpha', type: 'agent', name: 'my_agent' },
-                { name: 'my_agent', label: 'My Agent' },
+                { org: 'org_alpha', type: 'job', name: 'my_job' },
+                { name: 'my_job', label: 'My Job', schedule: { type: 'cron', expression: '0 0 * * *' }, handler: 'nope' },
                 { parentVersion: null, actor: 'studio', intent: 'runtime-only' },
             ),
         ).rejects.toMatchObject({ code: 'NOT_CREATABLE', status: 403 });

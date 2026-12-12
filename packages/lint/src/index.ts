@@ -1176,13 +1176,18 @@ export type {
 
 export {
   validateAiAgentAuthoring,
+  validateAgentDeclarations,
+  customerAgentBoundViolations,
   AGENT_AUTHORING_WITHDRAWN,
   DEFAULT_AGENT_OUTSIDE_ROSTER,
   DEFAULT_AGENT_LEGACY_ALIAS,
 } from './validate-ai-agent-authoring.js';
 export type {
+  AgentDeclarationOptions,
+  AgentSkillCatalog,
   AiAgentAuthoringFinding,
   AiAgentAuthoringSeverity,
+  CustomerAgentBoundViolation,
 } from './validate-ai-agent-authoring.js';
 
 export {

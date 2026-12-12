@@ -857,6 +857,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.customer-agent-publish-bounds.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.customer-agent-publish-bounds.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.customer-agent-publish-bounds.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.dashboard-dataset-publish-gate.test.ts",
       "verb": "delete",
       "pinned": 1

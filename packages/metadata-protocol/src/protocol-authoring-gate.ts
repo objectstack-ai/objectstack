@@ -615,7 +615,14 @@ export async function judgeRuntimeAuthoringRules(
     // indexed reads in this same batch, on a tool write only; every other write
     // type pays nothing for them.
     const readsToolTargets = singular === 'tool';
-    const [restoredCredentialPaths, objects, permissions, books, datasets, flows, servedApps, toolActions, toolFlows] = await Promise.all([
+    // [ADR-0164 D1, point 1] On an AGENT write, every skill the deployment
+    // holds (registry and stored rows folded: the platform's skills are
+    // registered into the stored half at boot): the catalog the agent's
+    // `skills[]` is judged against. One more indexed read, on an agent write
+    // only. `complete` only when the registry could list, so a host that
+    // cannot states nothing and an unknown name is not judged.
+    const readsAgentSkills = singular === 'agent';
+    const [restoredCredentialPaths, objects, permissions, books, datasets, flows, servedApps, toolActions, toolFlows, agentSkillRows] = await Promise.all([
         // [#20611] The host's half of the redaction context — positions
         // only, read from the row at rest; see the evt field.
         evt.restoredCredentialPaths?.(),
@@ -648,7 +655,12 @@ export async function judgeRuntimeAuthoringRules(
         // [ADR-0109 M2 publish half] The packages' actions and flows, on a tool write only.
         readsToolTargets ? listCollection('action', 'actions') : undefined,
         readsToolTargets ? listCollection('flow', 'flows') : undefined,
+        // [ADR-0164 D1] The deployment's skills, on an agent write only.
+        readsAgentSkills ? listCollection('skill', 'skills') : undefined,
     ]);
+    const agentSkills = agentSkillRows !== undefined
+        ? { skills: agentSkillRows, complete: typeof registry?.listItems === 'function' }
+        : undefined;
     // [#38649] The batch's own app drafts get the same fold, so a translation
     // published beside them judges them as they will be served.
     const pending = servedApps !== undefined && evt.pending?.apps !== undefined
@@ -804,6 +816,8 @@ export async function judgeRuntimeAuthoringRules(
         ...(ownObjectExtensionFields !== undefined ? { ownObjectExtensionFields } : {}),
         // [ADR-0109 M2 publish half] With it the gate judges a tool record's binding against its target.
         ...(toolRecordReach !== undefined ? { toolRecordReach } : {}),
+        // [ADR-0164 D1] With it the gate refuses an agent naming a skill that does not exist.
+        ...(agentSkills !== undefined ? { agentSkills } : {}),
     });
     // [ADR-0109 A9 G-f] A tool write's verdict lists what the publish opens to
     // AI, from the same read; and says so when the binding was not judged.

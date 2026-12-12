@@ -174,9 +174,9 @@ describe('ObjectStackProtocolImplementation - getMetaTypes rich response', () =>
         const scoped = new ObjectStackProtocolImplementation(mockEngine, undefined, 'env_alpha');
         mockEngine.findOne.mockResolvedValue(null);
 
-        // Without env var: `agent` writes blocked — one of the two
-        // `allowRuntimeCreate: false` kinds (platform-owned, ADR-0063; the
-        // other is `job`, a code artifact — #4509). Since
+        // Without env var: `job` writes blocked — an `allowRuntimeCreate:
+        // false` kind (a code artifact — #4509; `agent` was the specimen
+        // until ADR-0164 D1 made it runtime-creatable). Since
         // the test registry has no artifact at this name, the protocol
         // returns `not_creatable` (the precise reason); for artifact-backed
         // names the code would be `not_overridable`. Both indicate the gate
@@ -188,17 +188,17 @@ describe('ObjectStackProtocolImplementation - getMetaTypes rich response', () =>
         // message is human language and the code is the machine axis, so a
         // regex over the sentence is not what pins this gate.
         await expect(
-            scoped.saveMetaItem({ type: 'agent', name: 'my_agent', item: { name: 'my_agent' } })
+            scoped.saveMetaItem({ type: 'job', name: 'my_job', item: { name: 'my_job' } })
         ).rejects.toMatchObject({ code: expect.stringMatching(/^NOT_(OVERRIDABLE|CREATABLE)$/), status: 403 });
 
-        // With env var: `agent` writes allowed.
-        process.env.OS_METADATA_WRITABLE = 'agent';
+        // With env var: `job` writes allowed.
+        process.env.OS_METADATA_WRITABLE = 'job';
         ObjectStackProtocolImplementation.resetEnvWritableCache();
         resetEnvWritableMetadataTypes();
         // Should no longer throw "not_overridable" / "not_creatable". (May still hit
         // unrelated persistence errors from the mock engine — we only assert the gate.)
         try {
-            await scoped.saveMetaItem({ type: 'agent', name: 'my_agent', item: { name: 'my_agent' } });
+            await scoped.saveMetaItem({ type: 'job', name: 'my_job', item: { name: 'my_job' } });
         } catch (err: any) {
             expect(err.code).not.toBe('NOT_OVERRIDABLE');
             expect(err.code).not.toBe('NOT_CREATABLE');

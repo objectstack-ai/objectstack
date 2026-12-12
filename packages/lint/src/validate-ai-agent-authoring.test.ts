@@ -3,84 +3,138 @@
 import { describe, it, expect } from 'vitest';
 import {
   validateAiAgentAuthoring as validateAiAgentAuthoringUnrecorded,
+  validateAgentDeclarations as validateAgentDeclarationsUnrecorded,
+  customerAgentBoundViolations,
   AGENT_AUTHORING_WITHDRAWN,
   DEFAULT_AGENT_OUTSIDE_ROSTER,
   DEFAULT_AGENT_LEGACY_ALIAS,
 } from './validate-ai-agent-authoring.js';
 import { explainRule } from './rule-explanations.js';
+import { runAuthoringRules } from './authoring-rules.js';
+import { runRuntimeAuthoringRules, runtimeAuthoringRulesFor } from './runtime-gate.js';
 
 // [#22161] Each finding is one verdict sentence; the reasoning it used to carry
 // is the id's `os explain` entry. Every call below records what it fired, and
 // the last cases in this file hold each recorded verdict to one line of at most
 // 200 characters — every firing variant this suite exercises, not a chosen few.
 // Run the whole file: those cases read what the cases above fired.
-const fired: Array<{ rule: string; message: string; hint: string }> = [];
+const fired: Array<{ rule: string; path: string; message: string; hint: string }> = [];
 const validateAiAgentAuthoring: typeof validateAiAgentAuthoringUnrecorded = (...args) => {
   const findings = validateAiAgentAuthoringUnrecorded(...args);
   fired.push(...findings);
   return findings;
 };
+const validateAgentDeclarations: typeof validateAgentDeclarationsUnrecorded = (...args) => {
+  const findings = validateAgentDeclarationsUnrecorded(...args);
+  fired.push(...findings);
+  return findings;
+};
 
-describe('validate-ai-agent-authoring', () => {
-  it('is silent for the stack every app package should be — no agents at all', () => {
-    expect(validateAiAgentAuthoring({ skills: [{ name: 's', tools: [] }] })).toEqual([]);
-    expect(validateAiAgentAuthoring({ agents: [] })).toEqual([]);
-    expect(validateAiAgentAuthoring({})).toEqual([]);
+describe('[ADR-0164 point 1] the declaration limb — a customer agent within its bounds', () => {
+  it('is silent for a stack with no agents, and for an agent within the bounds', () => {
+    expect(validateAgentDeclarations({ skills: [{ name: 's', tools: [] }] })).toEqual([]);
+    expect(validateAgentDeclarations({ agents: [] })).toEqual([]);
+    expect(validateAgentDeclarations({})).toEqual([]);
+    // The card's example: a fixed instruction over a record, `ask` skills only.
+    expect(
+      validateAgentDeclarations({
+        skills: [{ name: 'triage_rules', surface: 'ask' }, { name: 'shared_kb', surface: 'both' }],
+        agents: [{ name: 'ticket_triage', surface: 'ask', skills: ['triage_rules', 'shared_kb', 'schema_reader'] }],
+      }),
+    ).toEqual([]);
   });
 
-  it('flags a custom agent and points at the skills that already carry it', () => {
-    // The HotCRM shape: a persona referencing skills that do the actual work.
-    const stack = {
-      agents: [
-        {
-          name: 'sales_copilot',
-          label: 'Sales Copilot',
-          skills: ['live_data', 'lead_qualification', 'email_drafting'],
-        },
-      ],
-    };
-    const findings = validateAiAgentAuthoring(stack);
-    expect(findings).toHaveLength(1);
-    expect(findings[0]).toMatchObject({
-      severity: 'warning',
-      rule: AGENT_AUTHORING_WITHDRAWN,
-      where: 'agent "sales_copilot"',
-      path: 'agents[0]',
+  it('no longer warns on every declared agent (the #6041 / #14461 warning tier is overturned for this limb)', () => {
+    expect(validateAgentDeclarations({ agents: [{ name: 'sales_copilot', skills: ['live_data'] }] })).toEqual([]);
+    // …and the value limb no longer reads `agents` at all.
+    expect(validateAiAgentAuthoring({ agents: [{ name: 'sales_copilot' }] })).toEqual([]);
+  });
+
+  it('refuses each bound at `error`, one finding per bound, pathed at the key', () => {
+    const findings = validateAgentDeclarations({
+      skills: [{ name: 'designer', surface: 'build' }],
+      agents: [{
+        name: 'build',
+        surface: 'build',
+        access: ['everyone'],
+        permissions: ['crm_admin'],
+        skills: ['designer'],
+      }],
     });
-    expect(findings[0].message).toContain('ADR-0063 §2');
-    expect(findings[0].hint).toContain('3 skills');
+    expect(findings.map((f) => [f.severity, f.rule, f.path])).toEqual([
+      ['error', AGENT_AUTHORING_WITHDRAWN, 'agents[0].name'],
+      ['error', AGENT_AUTHORING_WITHDRAWN, 'agents[0].surface'],
+      ['error', AGENT_AUTHORING_WITHDRAWN, 'agents[0].access'],
+      ['error', AGENT_AUTHORING_WITHDRAWN, 'agents[0].permissions'],
+      ['error', AGENT_AUTHORING_WITHDRAWN, 'agents[0].skills[0]'],
+    ]);
+    for (const f of findings) expect(f.where).toBe('agent "build"');
   });
 
-  it('omits the skill sentence when the agent references none', () => {
-    const findings = validateAiAgentAuthoring({ agents: [{ name: 'lonely' }] });
-    expect(findings).toHaveLength(1);
-    expect(findings[0].hint).not.toContain('it references');
-  });
-
-  it('uses distinct wording when a stack shadows a platform agent id', () => {
+  it('reserves all four platform names, the retired aliases included', () => {
     for (const name of ['ask', 'build', 'data_chat', 'metadata_assistant']) {
-      const findings = validateAiAgentAuthoring({ agents: [{ name }] });
+      const findings = validateAgentDeclarations({ agents: [{ name }] });
       expect(findings, name).toHaveLength(1);
-      expect(findings[0].message).toContain('PLATFORM agent id');
-      expect(findings[0].hint).toContain('the platform owns');
+      expect(findings[0]!.path).toBe('agents[0].name');
+      expect(findings[0]!.message).toContain('platform agent name');
     }
   });
 
-  it('reports every declared agent with stable paths', () => {
-    const stack = { agents: [{ name: 'a' }, { name: 'b' }, { name: 'c' }] };
-    expect(validateAiAgentAuthoring(stack).map((f) => f.path)).toEqual([
-      'agents[0]',
-      'agents[1]',
-      'agents[2]',
+  it('refuses an empty `access` list too: the key is declared, and it decides nothing', () => {
+    expect(validateAgentDeclarations({ agents: [{ name: 'a', access: [] }] }).map((f) => f.path)).toEqual([
+      'agents[0].access',
     ]);
   });
 
-  it('tolerates junk shapes without throwing', () => {
-    expect(validateAiAgentAuthoring({ agents: 'nope' } as never)).toEqual([]);
-    expect(validateAiAgentAuthoring({ agents: [null, 7] } as never)).toEqual([]);
-    expect(validateAiAgentAuthoring({ agents: [{ skills: 'nope' }] } as never)).toHaveLength(1);
+  it("a build judges only the skills the stack declares: an unknown name may be the platform's", () => {
+    expect(validateAgentDeclarations({ agents: [{ name: 'a', skills: ['nowhere'] }] })).toEqual([]);
   });
 
+  it('a runtime door with a complete catalog refuses a skill that does not exist', () => {
+    const agentSkills = { skills: [{ name: 'triage_rules' }], complete: true };
+    const findings = validateAgentDeclarations(
+      { agents: [{ name: 'a', skills: ['triage_rules', 'nowhere'] }] },
+      { agentSkills },
+    );
+    expect(findings.map((f) => f.path)).toEqual(['agents[0].skills[1]']);
+    expect(findings[0]!.message).toContain('"nowhere" does not exist');
+    // An incomplete catalog (a host that could not list) states nothing about absence.
+    expect(
+      validateAgentDeclarations({ agents: [{ name: 'a', skills: ['nowhere'] }] }, {
+        agentSkills: { skills: [], complete: false },
+      }),
+    ).toEqual([]);
+  });
+
+  it("an absent skill surface is `ask`, as the runtime reads it", () => {
+    expect(
+      validateAgentDeclarations({ skills: [{ name: 'plain' }], agents: [{ name: 'a', skills: ['plain'] }] }),
+    ).toEqual([]);
+  });
+
+  it("does not judge a platform package's stack (manifest scope `system` / `cloud`)", () => {
+    const bad = { name: 'build', surface: 'build', access: ['x'] };
+    for (const scope of ['system', 'cloud']) {
+      expect(validateAgentDeclarations({ manifest: { id: 'com.objectstack.ai', scope }, agents: [bad] }), scope)
+        .toEqual([]);
+    }
+    // A customer package's manifest — `project`, or no scope at all — is judged.
+    for (const manifest of [{ id: 'com.acme.crm', scope: 'project' }, { id: 'com.acme.crm' }]) {
+      expect(validateAgentDeclarations({ manifest, agents: [bad] })).toHaveLength(3);
+    }
+  });
+
+  it('reports every agent with stable paths and tolerates junk shapes', () => {
+    const stack = { agents: [{ name: 'a', surface: 'build' }, { name: 'b' }, { name: 'c', access: ['x'] }] };
+    expect(validateAgentDeclarations(stack).map((f) => f.path)).toEqual(['agents[0].surface', 'agents[2].access']);
+    expect(validateAgentDeclarations({ agents: 'nope' } as never)).toEqual([]);
+    expect(validateAgentDeclarations({ agents: [null, 7] } as never)).toEqual([]);
+    expect(validateAgentDeclarations({ agents: [{ skills: 'nope' }] } as never)).toEqual([]);
+    expect(customerAgentBoundViolations(null, { skills: [], complete: true })).toEqual([]);
+  });
+});
+
+describe('validate-ai-agent-authoring — the value limb', () => {
   describe('app.defaultAgent value (issue #6041)', () => {
     it('flags a defaultAgent value outside the platform agent roster', () => {
       // The #5985 corpus shape: a plausible-looking custom agent name pinned
@@ -160,16 +214,14 @@ describe('validate-ai-agent-authoring', () => {
         expect(unknown.message).toContain('has no effect');
       });
 
-      it('leaves the DECLARATION limb reading all four names', () => {
+      it('leaves the DECLARATION limb reserving all four names', () => {
         // The two limbs ask different questions, so they keep different
         // rosters: declaring `metadata_assistant` shadows the `build` record
-        // through the alias exactly as declaring `build` does, and that
-        // judgement is unchanged by #14461.
+        // through the alias exactly as declaring `build` does.
         for (const name of ['ask', 'build', 'data_chat', 'metadata_assistant']) {
-          const findings = validateAiAgentAuthoring({ agents: [{ name }] });
+          const findings = validateAgentDeclarations({ agents: [{ name }] });
           expect(findings, name).toHaveLength(1);
           expect(findings[0].rule, name).toBe(AGENT_AUTHORING_WITHDRAWN);
-          expect(findings[0].message, name).toContain('PLATFORM agent id');
         }
       });
     });
@@ -184,9 +236,9 @@ describe('validate-ai-agent-authoring', () => {
       expect(validateAiAgentAuthoring({})).toEqual([]);
     });
 
-    it('reports every offending app with stable paths, alongside the agents-array limb', () => {
+    it('reports every offending app with stable paths, and nothing about the agents array', () => {
       const stack = {
-        agents: [{ name: 'legacy_bot' }],
+        agents: [{ name: 'legacy_bot', surface: 'build' }],
         apps: [
           { name: 'a', defaultAgent: 'ask' },
           { name: 'b', defaultAgent: 'rogue_one' },
@@ -195,14 +247,15 @@ describe('validate-ai-agent-authoring', () => {
       };
       const findings = validateAiAgentAuthoring(stack);
       expect(findings.map((f) => f.rule)).toEqual([
-        AGENT_AUTHORING_WITHDRAWN,
         DEFAULT_AGENT_OUTSIDE_ROSTER,
         DEFAULT_AGENT_OUTSIDE_ROSTER,
       ]);
-      expect(findings.slice(1).map((f) => f.path)).toEqual([
+      expect(findings.map((f) => f.path)).toEqual([
         'apps[1].defaultAgent',
         'apps[2].defaultAgent',
       ]);
+      // The pin is a warning; the declaration beside it is refused by the other limb.
+      expect(findings.every((f) => f.severity === 'warning')).toBe(true);
     });
 
     it('tolerates junk app shapes without throwing', () => {
@@ -218,32 +271,44 @@ describe('validate-ai-agent-authoring', () => {
 describe('[#22161] one-line verdicts — the three agent-authoring ids', () => {
   const IDS = [AGENT_AUTHORING_WITHDRAWN, DEFAULT_AGENT_OUTSIDE_ROSTER, DEFAULT_AGENT_LEGACY_ALIAS];
 
-  it('every verdict the cases above fired is one line of at most 200 characters', () => {
-    // The coverage control first: all three ids fired, and both arms of the
+  it('every verdict and `fix:` line the cases above fired is one line of at most 200 characters', () => {
+    // The coverage control first: all three ids fired, and every bound of the
     // declaration id, so the shape assertion cannot pass over a partial record.
     expect([...new Set(fired.map((f) => f.rule))].sort()).toEqual([...IDS].sort());
     const declared = fired.filter((f) => f.rule === AGENT_AUTHORING_WITHDRAWN);
-    expect(declared.some((f) => f.message.includes('PLATFORM agent id'))).toBe(true);
-    expect(declared.some((f) => f.message.includes('were withdrawn'))).toBe(true);
+    for (const key of ['.name', '.surface', '.access', '.permissions', '.skills[']) {
+      expect(declared.some((f) => f.path.includes(key)), key).toBe(true);
+    }
+    expect(declared.some((f) => f.message.includes('does not exist'))).toBe(true);
+    expect(declared.some((f) => f.message.includes('`build`-surface skill'))).toBe(true);
     for (const f of fired) {
       expect(f.message, f.rule).not.toContain('\n');
       expect(f.message.length, `${f.rule}: ${f.message}`).toBeLessThanOrEqual(200);
+      expect(f.hint, f.rule).not.toContain('\n');
+      expect(f.hint.length, `${f.rule}: ${f.hint}`).toBeLessThanOrEqual(200);
     }
   });
 
   it('reads as one sentence per arm', () => {
+    const declared = validateAgentDeclarations({
+      skills: [{ name: 'designer', surface: 'build' }],
+      agents: [{ name: 'build', surface: 'build', access: ['x'], permissions: ['y'], skills: ['designer', 'gone'] }],
+    }, { agentSkills: { skills: [{ name: 'designer', surface: 'build' }], complete: true } });
+    expect(declared.map((f) => f.message)).toEqual([
+      'agent "build": "build" is a platform agent name, which no package\'s agent may take',
+      'agent "build": `surface: \'build\'` is the platform\'s authoring product; a package\'s agent is an `ask` agent',
+      'agent "build": `access` grants nothing on a package\'s agent: a run acts as the person who started it',
+      'agent "build": `permissions` grants nothing on a package\'s agent: a run acts as the person who started it',
+      'agent "build": skill "designer" is a `build`-surface skill; a package\'s agent takes `ask`-surface skills only',
+      'agent "build": skill "gone" does not exist here, so the agent would run without it',
+    ]);
     const findings = validateAiAgentAuthoring({
-      agents: [{ name: 'sales_copilot' }, { name: 'build' }],
       apps: [
         { name: 'studio', defaultAgent: 'metadata_assistant' },
         { name: 'crm', defaultAgent: 'sales_copilot' },
       ],
     });
     expect(findings.map((f) => f.message)).toEqual([
-      'This stack declares the agent "sales_copilot", but app-package agents were withdrawn (ADR-0063 §2): ' +
-        'the runtime filters it out of the agent catalog and refuses to load it, so it never runs',
-      'This stack declares an agent named "build", which is a PLATFORM agent id, so the runtime serves ' +
-        'its own record for that name and this declaration has no effect',
       'app "studio" pins `defaultAgent` to "metadata_assistant", the RETIRED alias of platform agent ' +
         '"build": it still resolves, but only through the alias registry',
       'app "crm" pins `defaultAgent` to "sales_copilot", which is not a platform agent (ask, build), so ' +
@@ -253,8 +318,11 @@ describe('[#22161] one-line verdicts — the three agent-authoring ids', () => {
 
   it('`os explain` carries what the verdicts no longer say', () => {
     const facts: Record<string, string[]> = {
-      [AGENT_AUTHORING_WITHDRAWN]: ['`listAgents()`', '`loadAgent()`', '404s on chat', 'inert metadata', 'ADR-0078'],
-      [DEFAULT_AGENT_OUTSIDE_ROSTER]: ['ADR-0063 §1', 'snake_case identifier', 'walked back once'],
+      [AGENT_AUTHORING_WITHDRAWN]: ['ADR-0164 D1', 'at publish, at package build and at install', 'kept this rule a warning',
+        "`scope: 'system'`", 'ADR-0164 D5', 'leaves an unknown name to publish',
+        'the install door does not judge them yet'],
+      [DEFAULT_AGENT_OUTSIDE_ROSTER]: ['ADR-0063 §1', 'snake_case identifier', 'walked back once',
+        'by `surface` affinity', 'not through a custom agent or a custom `defaultAgent` value'],
       [DEFAULT_AGENT_LEGACY_ALIAS]: ['persisted `agent_id`s', 'the weaker pin', 'in-process alias registration'],
     };
     for (const [rule, list] of Object.entries(facts)) {
@@ -274,6 +342,8 @@ describe('[#22161] one-line verdicts — the three agent-authoring ids', () => {
       const [finding] = validateAiAgentAuthoringUnrecorded({ apps: [{ name: 'a', defaultAgent: alias }] });
       expect(finding).toMatchObject({ rule: DEFAULT_AGENT_LEGACY_ALIAS });
       expect(finding!.message).toContain(`platform agent "${canonical}"`);
+      // …and the declaration limb reserves the alias the paragraph names.
+      expect(validateAgentDeclarationsUnrecorded({ agents: [{ name: alias }] })).toHaveLength(1);
     }
     // One paragraph, printed under all three ids it explains.
     expect(explainRule(DEFAULT_AGENT_OUTSIDE_ROSTER)!.paragraphs[0]).toBe(roster);
@@ -281,45 +351,37 @@ describe('[#22161] one-line verdicts — the three agent-authoring ids', () => {
   });
 });
 
-// [#22161] Slice 15: the `fix:` line of the two ids whose line ran long. Each
-// names its remedy in one line; that skills attach to the platform agents by
-// `surface` affinity, and that dropping the persona loses nothing a skill
-// carries, are the explanations'.
-describe('[#22161] one-line fixes — agent-authoring-withdrawn and default-agent-outside-roster', () => {
-  const SHORTENED = [AGENT_AUTHORING_WITHDRAWN, DEFAULT_AGENT_OUTSIDE_ROSTER];
+// [ADR-0164 point 1 「三处都拦」] The same judgement at the build commands and
+// at the runtime publish door — one registry entry, gating on both.
+describe('[ADR-0164 point 1] the build and the publish door refuse the same agent', () => {
+  const refused = { name: 'ticket_triage', label: 'Triage', surface: 'build', permissions: ['crm_admin'] };
+  const within = { name: 'ticket_triage', label: 'Triage', skills: ['triage_rules'] };
 
-  it('counts one referenced skill in the singular', () => {
-    const [finding] = validateAiAgentAuthoring({ agents: [{ name: 'solo', skills: ['live_data'] }] });
-    expect(finding!.hint).toBe(
-      'Delete the agent and express its capability as skills, moving the useful parts of its `instructions` ' +
-        'into theirs; the 1 skill it references already carries it',
-    );
+  it.each(['validate', 'build', 'lint'] as const)('`os %s` fails on a refused agent and passes one within the bounds', (command) => {
+    const ids = (stack: Record<string, unknown>) =>
+      runAuthoringRules(command, { parsed: stack, normalized: stack })
+        .filter((f) => f.rule === AGENT_AUTHORING_WITHDRAWN)
+        .map((f) => [f.severity, f.path]);
+    expect(ids({ agents: [refused] })).toEqual([
+      ['error', 'agents[0].surface'],
+      ['error', 'agents[0].permissions'],
+    ]);
+    expect(ids({ agents: [within] })).toEqual([]);
+    expect(ids({ manifest: { id: 'com.objectstack.ai', scope: 'system' }, agents: [refused] })).toEqual([]);
   });
 
-  it('every `fix:` line the cases above fired is one line of at most 200 characters', () => {
-    // Coverage control: both ids fired, the declaration id on both arms and
-    // with and without referenced skills.
-    expect([...new Set(fired.map((f) => f.rule).filter((r) => SHORTENED.includes(r)))].sort()).toEqual(
-      [...SHORTENED].sort(),
-    );
-    const declared = fired.filter((f) => f.rule === AGENT_AUTHORING_WITHDRAWN);
-    expect(declared.some((f) => f.hint.startsWith('Remove the declaration'))).toBe(true);
-    expect(declared.some((f) => f.hint.endsWith('already carry it'))).toBe(true);
-    expect(declared.some((f) => f.hint.endsWith('into theirs'))).toBe(true);
-    for (const f of fired.filter((x) => SHORTENED.includes(x.rule))) {
-      expect(f.hint, f.rule).not.toContain('\n');
-      expect(f.hint.length, `${f.rule}: ${f.hint}`).toBeLessThanOrEqual(200);
-    }
-  });
-
-  it('`os explain` carries what the `fix:` lines no longer say', () => {
-    const facts: Record<string, string[]> = {
-      [AGENT_AUTHORING_WITHDRAWN]: ['by `surface` affinity', 'persona text', 'nothing is lost by dropping the persona'],
-      [DEFAULT_AGENT_OUTSIDE_ROSTER]: ['by `surface` affinity', 'not through a custom agent or a custom `defaultAgent` value'],
-    };
-    for (const [rule, list] of Object.entries(facts)) {
-      const text = explainRule(rule)?.paragraphs.join('\n') ?? '';
-      for (const fact of list) expect(text, `${rule} explanation names ${fact}`).toContain(fact);
-    }
+  it('the agent door runs the entry and refuses with the skills the host states', () => {
+    expect(runtimeAuthoringRulesFor('agent').map((r) => r.name)).toContain('validateAgentDeclarations');
+    const atPublish = (item: Record<string, unknown>, agentSkills?: { skills: unknown[]; complete: boolean }) =>
+      runRuntimeAuthoringRules({ type: 'agent', item, context: {}, ...(agentSkills ? { agentSkills } : {}) })
+        .errors.filter((f) => f.rule === AGENT_AUTHORING_WITHDRAWN).map((f) => f.path);
+    expect(atPublish(refused)).toEqual(['agents[0].surface', 'agents[0].permissions']);
+    expect(atPublish(within)).toEqual([]);
+    // With the environment's skills stated, a name none of them carries is refused…
+    expect(atPublish(within, { skills: [{ name: 'other' }], complete: true })).toEqual(['agents[0].skills[0]']);
+    // …and a `build`-surface skill is refused whoever declares it.
+    expect(atPublish(within, { skills: [{ name: 'triage_rules', surface: 'build' }], complete: true }))
+      .toEqual(['agents[0].skills[0]']);
+    expect(atPublish(within, { skills: [{ name: 'triage_rules', surface: 'ask' }], complete: true })).toEqual([]);
   });
 });
