@@ -107,8 +107,9 @@ describe('recordPointerPair rules', () => {
   };
 
   it('folds any declared pair, and locks the control when either half is locked', () => {
+    const drawn: Array<Record<string, unknown>> = [{ name: 'source_object', disabled: true }, { name: 'source_id' }, { name: 'note' }];
     const out = foldRecordPointerPairs(
-      [{ name: 'source_object', disabled: true }, { name: 'source_id' }, { name: 'note' }],
+      drawn,
       ACTIVITY_FIELDS,
       { source_object: 'opportunity', source_id: 'o9' },
     )!;
