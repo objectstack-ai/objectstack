@@ -9,7 +9,9 @@
  *  - **the generic door's query guard** (`payload-predicate-guard.ts`): a
  *    reader withheld a subject field who filters, sorts or groups by the
  *    column is refused, with the same `code` and `status` as a query over the
- *    snapshot, and a reader served every field is let through;
+ *    snapshot, and a reader served every field is let through; a query over
+ *    the prior values follows the same withholding rule as their serving: a
+ *    non-system reader with no field answer is refused it;
  *  - **the service door's narrowing** (`ApprovalDisplay.redactPayloads`, which
  *    `listRequests` and `getRequest` call): the readings on a served row are
  *    narrowed by the same answer the snapshot on that row is narrowed by.
@@ -54,14 +56,14 @@ const security = {
 };
 
 /** The guard as `ApprovalsServicePlugin.start` mounts it, on a stand-in engine. */
-function mountGuard() {
+function mountGuard(source: () => unknown = () => security) {
   const registered: Array<(opCtx: any, next: () => Promise<void>) => Promise<void>> = [];
   bindSnapshotPredicateGuard(
     {
       registerMiddleware: (fn: any) => { registered.push(fn); },
       registry: { getAllObjects: () => [{ name: SUBJECT }] },
     } as any,
-    () => security,
+    source as any,
   );
   expect(registered).toHaveLength(1);
   return async (operation: string, ast: Record<string, unknown>, context: unknown) => {
@@ -125,6 +127,72 @@ describe('#40399 the generic door\'s query guard covers the prior values column 
     const out = await guard('find', { where: { prior_values_json: { $contains: 'L7' } } }, { isSystem: true });
     expect(out.passed).toBe(true);
   });
+});
+
+describe('#40399 queries over the prior values follow the same withholding rule when no field answer can be had', () => {
+  const noAnswer: Array<[string, () => unknown]> = [
+    ['no field-visibility source is wired', () => undefined],
+    ['the field-visibility source has no read answer', () => ({})],
+    ['the field answer is undefined', () => ({
+      async getReadableFields() { return undefined; },
+      async getQueryableFields() { return undefined; },
+    })],
+    ['the field answer throws', () => ({
+      async getReadableFields() { throw new Error('field visibility unavailable'); },
+      async getQueryableFields() { throw new Error('field visibility unavailable'); },
+    })],
+  ];
+  const probes: Array<[string, string, (column: string) => Record<string, unknown>]> = [
+    ['where', 'find', (column) => ({ where: { object_name: SUBJECT, [column]: { $contains: 'L7' } } })],
+    ['where, no subject pinned', 'find', (column) => ({ where: { [column]: { $contains: 'L7' } } })],
+    ['count', 'count', (column) => ({ where: { [column]: { $contains: 'L7' } } })],
+    ['sort', 'find', (column) => ({ where: { object_name: SUBJECT }, orderBy: [{ field: column, order: 'asc' }] })],
+    ['group key', 'aggregate', (column) => ({
+      where: { object_name: SUBJECT }, groupBy: [column], aggregations: [{ function: 'count', alias: 'n' }],
+    })],
+    ['group key, no subject pinned', 'aggregate', (column) => ({
+      groupBy: [column], aggregations: [{ function: 'count', alias: 'n' }],
+    })],
+  ];
+
+  for (const [tier, source] of noAnswer) {
+    for (const [role, operation, ast] of probes) {
+      it(`${tier}: a non-system ${role} on the prior values column is refused`, async () => {
+        const guard = mountGuard(source);
+        const out = await guard(operation, ast(HELD_READINGS_COLUMN), RESTRICTED);
+        expect(out.passed, 'the query over the prior values column was answered').toBe(false);
+        expect(out.thrown).not.toBeNull();
+        expect(out.thrown.code).toBe('PERMISSION_DENIED');
+        expect(out.thrown.status).toBe(403);
+        expect(out.thrown.fields).toEqual([HELD_READINGS_COLUMN]);
+      });
+
+      it(`${tier}: the same ${role} on the snapshot column alone is judged as before`, async () => {
+        const guard = mountGuard(source);
+        const out = await guard(operation, ast('payload_json'), RESTRICTED);
+        expect(out.thrown).toBeNull();
+        expect(out.passed).toBe(true);
+      });
+
+      it(`${tier}: a system reader's ${role} on the prior values column is admitted`, async () => {
+        const guard = mountGuard(source);
+        const out = await guard(operation, ast(HELD_READINGS_COLUMN), { isSystem: true });
+        expect(out.thrown).toBeNull();
+        expect(out.passed).toBe(true);
+      });
+    }
+
+    it(`${tier}: a query naming both columns is refused, naming both`, async () => {
+      const guard = mountGuard(source);
+      const out = await guard('find', {
+        where: { payload_json: { $contains: 'L7' } }, orderBy: [{ field: HELD_READINGS_COLUMN, order: 'asc' }],
+      }, RESTRICTED);
+      expect(out.passed).toBe(false);
+      expect(out.thrown.code).toBe('PERMISSION_DENIED');
+      expect(out.thrown.status).toBe(403);
+      expect(out.thrown.fields).toEqual(['payload_json', HELD_READINGS_COLUMN]);
+    });
+  }
 });
 
 /** The service door's narrowing, as `listRequests` / `getRequest` run it. */
