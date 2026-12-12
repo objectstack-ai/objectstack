@@ -236,3 +236,72 @@ describe('[#35901] an object extension\'s list placement: its columns are judged
     expect(findings(placing([{ list: 'rlo_elsewhere', columns: ['nope'] }]))).toEqual([]);
   });
 });
+
+/**
+ * [#40888] A child's record pointer (a `text` field declaring `referenceVia`)
+ * is an inbound relationship of every object, at the publish door as at
+ * `defineStack`. Each finding row's control differs from it by the pointer.
+ */
+describe('validateRelatedListRefs — a child that points here through a record pointer', () => {
+  const memo = (pointer: Record<string, unknown> = { referenceVia: 'object_name' }) => ({
+    name: 'rlo_memo',
+    label: 'Memo',
+    fields: {
+      heading: { type: 'text', label: 'Heading' },
+      object_name: { type: 'text', label: 'Related Object' },
+      record_id: { type: 'text', label: 'Related To', ...pointer },
+    },
+  });
+  const pointerStack = (parent: Record<string, unknown>, child: Record<string, unknown> = memo()) => ({
+    objects: [parent, task, child],
+  });
+
+  it('accepts the bare child, child.field and an object entry with child columns, on the whole collection too (control)', () => {
+    const stack = pointerStack(lead({ relatedLists: ['rlo_task', 'rlo_memo', 'rlo_memo.record_id', { list: 'rlo_memo', columns: ['heading'] }] }));
+    expect(rules(stack)).toEqual([]);
+    expect(rules(stack, true)).toEqual([]);
+  });
+
+  it('refuses the same child once its text field declares no referenceVia', () => {
+    expect(rules(pointerStack(lead({ relatedLists: ['rlo_memo'] }), memo({})), true)).toEqual([
+      [RELATED_LIST_REF_UNKNOWN, 'objects[0].relatedLists[0]'],
+    ]);
+  });
+
+  it('refuses a pointer list placed by a field group: it is never a body table', () => {
+    expect(rules(pointerStack(lead({ fieldGroups: [{ key: 'memos', label: 'Memos', relatedList: 'rlo_memo' }] })))).toEqual([
+      [RELATED_LIST_GROUP_NOT_BODY, 'objects[0].fieldGroups[0].relatedList'],
+    ]);
+  });
+
+  it('judges an object entry\'s columns against the pointer child', () => {
+    expect(rules(pointerStack(lead({ relatedLists: [{ list: 'rlo_memo', columns: ['nope'] }] })))).toEqual([
+      [RELATED_LIST_COLUMN_UNKNOWN, 'objects[0].relatedLists[0].columns[0]'],
+    ]);
+  });
+
+  it("keeps the activity-stream part's warning: a stream part carrying a pointer names no list", () => {
+    const streamPart = { ...memo(), name: 'sys_comment' };
+    expect(rules(pointerStack(lead({ relatedLists: ['sys_comment'] }), streamPart), true)).toEqual([
+      [RELATED_LIST_STREAM_PART, 'objects[0].relatedLists[0]'],
+    ]);
+  });
+
+  it('writes the sentence defineStack writes, naming the pointer among the relationships', () => {
+    const manifest = { id: 'com.example.rlo', namespace: 'rlo', name: 'rlo', version: '1.0.0', type: 'module' as const };
+    const stack = pointerStack(lead({
+      relatedLists: ['rlo_memo.heading'],
+      fieldGroups: [{ key: 'memos', label: 'Memos', relatedList: 'rlo_memo' }],
+    }));
+    let issues: readonly string[] = [];
+    try {
+      defineStack({ manifest, ...stack } as never);
+    } catch (e) {
+      issues = (e as { issues?: readonly string[] }).issues ?? [];
+    }
+    const messages = validateRelatedListRefs(stack).map((f) => f.message);
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toContain("'rlo_task', 'rlo_memo'");
+    expect(issues).toEqual(messages);
+  });
+});

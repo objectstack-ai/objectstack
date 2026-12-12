@@ -5107,6 +5107,17 @@ const ObjectSchemaBase = strictObject(
    * that list its own title and columns on the parent; the two forms mix. A
    * built-in takes only the bare name.
    *
+   * [#40888] A child's record pointer (a `text` field declaring `referenceVia`,
+   * `isRecordPointerRelationship`) names a record of any object, so it is an
+   * inbound relationship of every object: `'sys_task'` and `'sys_note'` (or
+   * `'child.field'` when a child holds more than one pointer) list that
+   * child's rows whose pair names this record, read through the ordinary data
+   * path, with the child's derived columns and its default list view's sort.
+   * Such a list is drawn ONLY where an entry names it: an absent
+   * `relatedLists` shows none, and leaving it out hides it. "New" from it opens
+   * the child's form with the pair prefilled to this record. It is never a
+   * body table. The built-in names keep their meaning.
+   *
    * [#35901] A child list another package brings is the exception: this
    * list does not hide it. That package places it with its object
    * extension's `place` (`{ list, after | before }`), which the registry merge
@@ -5127,7 +5138,7 @@ const ObjectSchemaBase = strictObject(
    * that exist:
    *
    *  - a child that IS in the stack but has no inbound `lookup` /
-   *    `master_detail` field to this object is refused everywhere: at
+   *    `master_detail` field to this object and no record pointer is refused everywhere: at
    *    `defineStack` (`os validate`, `os build`) and at the runtime metadata
    *    write door;
    *  - a child that exists nowhere is refused at `defineStack` and by a
@@ -5147,7 +5158,7 @@ const ObjectSchemaBase = strictObject(
    * (`ui/packages/app-shell/src/utils/deriveRelatedLists.ts`) and the
    * synthesized page's tab list (`buildDefaultTabs`).
    */
-  relatedLists: z.array(RelatedListEntrySchema).optional().describe('The record page\'s tabs beside the overview, in order. Absent: every related list shows (owned master_detail children, then lookup children), then attachments, approvals and the activity stream, as before. Declared: only the lists named here show, in this order; leaving one out hides its tab. A child list another package brings is not hidden by it: that package places the list with its object extension\'s place entry (an { list, after | before } entry), and an unplaced one shows at the end of the tabs, before approvals and the activity stream; this object may also name it, which a build accepts only when that package is in the stack, and then its own position wins. Each entry is a child object name (e.g. "task"), object.field when that child has more than one relationship to this object (e.g. "event.related_to"), or a built-in tab: "sys_attachment" (attachments, still only when enable.files is on; not shown when unlisted), "sys_approval_request" (approvals, still only when the record has requests; when unlisted it follows the listed tabs), "sys_activity" (the activity stream of activities, discussion and changes; when unlisted it comes last). An entry may instead be { list, label?, columns? } to give that list its own title and child-field columns (wins over the child FK\'s relatedListTitle / relatedListColumns, used wherever the list is drawn); a built-in tab is written only as its bare name. relatedList: false on the FK still hides a list; body tables placed by fieldGroups are not hidden by this list. A name whose child is in the stack but has no inbound lookup / master_detail field to this object is refused everywhere; one whose child exists nowhere is refused by os validate / os build (which leave a sys_ / cloud_ / ai_ name to the runtime) and by a metadata write that names no package; a write into a package stores it and the record page places nothing for it. A columns name that resolves to no field of the child (a dotted name is walked through the child\'s relationships, as relatedListColumns is) is refused.'),
+  relatedLists: z.array(RelatedListEntrySchema).optional().describe('The record page\'s tabs beside the overview, in order. Absent: every related list shows (owned master_detail children, then lookup children), then attachments, approvals and the activity stream, as before. Declared: only the lists named here show, in this order; leaving one out hides its tab. A child list another package brings is not hidden by it: that package places the list with its object extension\'s place entry (an { list, after | before } entry), and an unplaced one shows at the end of the tabs, before approvals and the activity stream; this object may also name it, which a build accepts only when that package is in the stack, and then its own position wins. Each entry is a child object name (e.g. "task"), object.field when that child has more than one relationship to this object (e.g. "event.related_to"), or a built-in tab: "sys_attachment" (attachments, still only when enable.files is on; not shown when unlisted), "sys_approval_request" (approvals, still only when the record has requests; when unlisted it follows the listed tabs), "sys_activity" (the activity stream of activities, discussion and changes; when unlisted it comes last). An entry may instead be { list, label?, columns? } to give that list its own title and child-field columns (wins over the child FK\'s relatedListTitle / relatedListColumns, used wherever the list is drawn); a built-in tab is written only as its bare name. A child\'s record pointer (a text field declaring referenceVia, as on sys_task and sys_note) is an inbound relationship of every object: naming the child (or child.field) lists its rows whose pointer names this record, with the child\'s own columns and default sort, and New prefills the pointer to this record; such a list shows only where an entry names it, never when relatedLists is absent. relatedList: false on the FK still hides a list; body tables placed by fieldGroups are not hidden by this list. A name whose child is in the stack but has no inbound lookup / master_detail field to this object and no record pointer is refused everywhere; one whose child exists nowhere is refused by os validate / os build (which leave a sys_ / cloud_ / ai_ name to the runtime) and by a metadata write that names no package; a write into a package stores it and the record page places nothing for it. A columns name that resolves to no field of the child (a dotted name is walked through the child\'s relationships, as relatedListColumns is) is refused.'),
   /**
    * [ADR-0085, Note of 2026-11-27, a ruled exception] Whether the desktop
    * full standard record page pins the overview (the 概览 tab: the record's

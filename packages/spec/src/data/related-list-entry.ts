@@ -54,6 +54,45 @@ export const RELATED_LIST_BUILTIN_PART_OF: Readonly<Record<string, RecordPageBui
   sys_audit_log: 'sys_activity',
 });
 
+/**
+ * [#40888] Is this child field the id half of a RECORD POINTER pair — a
+ * `text` field declaring `referenceVia` (ADR-0052 §5: the sibling column
+ * names the target object per row, as `sys_task.record_id` with
+ * `referenceVia: 'object_name'` does)?
+ *
+ * Such a field points at a record of ANY object its sibling can name, so it is
+ * an inbound relationship of every object: a `relatedLists` entry may name its
+ * child (bare, or `child.field` when the child holds more than one pointer),
+ * and the list is that child's rows whose pair names this record —
+ * `<field> = <this id>` and `<referenceVia> = <this object>`. Unlike a
+ * `lookup` / `master_detail` child, a pointer list is drawn only where an
+ * entry names it: an object with no `relatedLists`, or one that leaves it
+ * out, shows none (there is no per-object switch). It is never a body table,
+ * so a field group's `relatedList` naming one is refused as one that is not.
+ *
+ * The built-in tabs and the parts of the activity stream
+ * ({@link isRecordPageBuiltinTab}, {@link RELATED_LIST_BUILTIN_PART_OF}) keep
+ * their own meaning: a child carrying one of those names is never read as a
+ * pointer list ({@link isPointerRelatedListChild}).
+ *
+ * Readers: `defineStack`'s name check and `@objectstack/lint`
+ * `validate-related-list-refs` (the inbound relationships an entry may name),
+ * and objectui `deriveRelatedLists` (the list it draws).
+ */
+export function isRecordPointerRelationship(field: { readonly type?: unknown; readonly referenceVia?: unknown } | null | undefined): boolean {
+  return !!field && field.type === 'text' && typeof field.referenceVia === 'string' && field.referenceVia !== '';
+}
+
+/**
+ * [#40888] May the child object `name` give a pointer list
+ * ({@link isRecordPointerRelationship})? Every child but the built-in tabs and
+ * the parts of the activity stream, whose names an entry already spends on
+ * the record page's own tabs.
+ */
+export function isPointerRelatedListChild(name: string): boolean {
+  return !isRecordPageBuiltinTab(name) && !Object.prototype.hasOwnProperty.call(RELATED_LIST_BUILTIN_PART_OF, name);
+}
+
 /** One `relatedLists` entry in its object form: the relationship named, with its own title and columns. */
 export interface RelatedListEntryObject {
   readonly list: string;

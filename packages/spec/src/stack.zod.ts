@@ -15,7 +15,12 @@ import { findNamespaceObjectNameClashes, namespacedHoldersMeet, validateObjectNa
 import { validateNamespaceNotAddressLiteral } from './kernel/address-grammar';
 import { PLATFORM_CAPABILITY_TOKENS, RETIRED_PLATFORM_CAPABILITY_GUIDANCE } from './kernel/platform-capabilities';
 import { DatasourceSchema } from './data/datasource.zod';
-import { isRecordPageBuiltinTab, relatedListEntryName } from './data/related-list-entry';
+import {
+  isPointerRelatedListChild,
+  isRecordPageBuiltinTab,
+  isRecordPointerRelationship,
+  relatedListEntryName,
+} from './data/related-list-entry';
 import { TranslationBundleSchema, TranslationConfigSchema } from './system/translation.zod';
 import { StackServerConfigSchema } from './system/stack-server.zod';
 import { StackEmailConfigSchema } from './system/email-config.zod';
@@ -4780,6 +4785,15 @@ const RELATED_LIST_AUDIT_FKS: ReadonlySet<string> = new Set(['created_by', 'upda
  * whose `reference` is this object. An entry is a child object name (every
  * relationship of that child), or `object.field` (that one FK).
  *
+ * [#40888] A child's record pointer (a `text` field declaring `referenceVia`,
+ * `isRecordPointerRelationship`) is an inbound relationship of EVERY object,
+ * since its sibling column can name any of them: `sys_task` and `sys_note`
+ * declare one, so an object's `relatedLists` may name them. A field group
+ * naming one is refused by the body-table sentence below (a pointer list is
+ * never a body table). The built-in tab names keep their branch, which runs
+ * first, and a child carrying a built-in or activity-stream part name gives no
+ * pointer list (`isPointerRelatedListChild`).
+ *
  * A cross-object question, so it is judged here, where every child's fields
  * are known, and not in the object's own parse. The children are the stack's
  * `objects`, every `packages[].manifest.objects`, and the fields their
@@ -4842,9 +4856,15 @@ function collectRelatedListNameErrors(
 
   // Parent name → its inbound relationships, in child then field order.
   const inbound = new Map<string, NamedInboundRelationship[]>();
+  // [#40888] The record pointers: inbound relationships of every parent.
+  const pointers: NamedInboundRelationship[] = [];
   for (const [child, fields] of fieldsByObject) {
     for (const [field, def] of Object.entries(fields)) {
       const fieldDef = asRecord(def);
+      if (fieldDef && isRecordPointerRelationship(fieldDef) && isPointerRelatedListChild(child)) {
+        pointers.push({ child, field, def: fieldDef });
+        continue;
+      }
       if (!fieldDef || (fieldDef.type !== 'lookup' && fieldDef.type !== 'master_detail')) continue;
       if (typeof fieldDef.reference !== 'string' || RELATED_LIST_AUDIT_FKS.has(field)) continue;
       const list = inbound.get(fieldDef.reference) ?? [];
@@ -4869,7 +4889,7 @@ function collectRelatedListNameErrors(
     const parentName = parent.name as string;
     if (seen.has(parentName)) continue;
     seen.add(parentName);
-    const relationships = inbound.get(parentName) ?? [];
+    const relationships = [...(inbound.get(parentName) ?? []), ...pointers];
     // The inbound relationships an entry names: every FK of a bare child, or the one `object.field`.
     const namedBy = (entry: string): NamedInboundRelationship[] => {
       const dot = entry.indexOf('.');
@@ -4884,7 +4904,8 @@ function collectRelatedListNameErrors(
       if (!fieldsByObject.has(child) && (artifactScope.has(child) || isPlatformObjectName(child))) return;
       errors.push(
         `Object '${parentName}' ${where} '${entry}' matches no inbound relationship of '${parentName}' ` +
-          `(a lookup / master_detail field of a child object whose reference is '${parentName}'); ` +
+          `(a lookup / master_detail field of a child object whose reference is '${parentName}', ` +
+          `or a child's record pointer, a text field declaring referenceVia); ` +
           `${spell(relationships)}. Name the child object, or object.field when that child has more than one.`,
       );
     };
