@@ -230,6 +230,18 @@ export const ASSIGNMENT_RULE_ACTIVATION_SUBJECT: ActivationSubject = {
 };
 
 /**
+ * [ADR-0164 point 4, ADR-0126 §4] The customer-agent door's wording. One switch
+ * serves every customer agent, a sealed packaged one and one the customer
+ * authored alike; under a wall it is the operator's like every ledger row, and
+ * authoring an agent there is environment authoring, so the remedy names the
+ * operator and nothing an organization's caller would be refused.
+ */
+export const AGENT_ACTIVATION_SUBJECT: ActivationSubject = {
+    subject: 'an agent',
+    remedy: 'To switch an agent on or off for this installation, ask your platform operator.',
+};
+
+/**
  * [#40504] The human sentence for a non-boolean `enabled`: it names the
  * expected type (boolean) and the received one, whatever the value is (a
  * number, a string, an array, `null`) — the refusal itself is unchanged.

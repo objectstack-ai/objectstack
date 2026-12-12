@@ -10,8 +10,8 @@ import { lazySchema } from '../shared/lazy-schema';
  * - `POST /api/v1/actions/_activation/:object/:action` switches one packaged
  *   action (`:object` is `global` for an action that belongs to no object);
  * - `POST /api/v1/security/_activation/:type/:name` switches one position,
- *   permission set, declared sharing rule, declared webhook, declared queue or
- *   declared assignment rule (and its addressed forms,
+ *   permission set, declared sharing rule, declared webhook, declared queue,
+ *   declared assignment rule or customer agent (and its addressed forms,
  *   `.../webhook/:ns/:name` and `?package=`).
  *
  * The flow toggle (`POST /api/v1/automation/:name/toggle`,

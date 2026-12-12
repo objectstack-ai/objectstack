@@ -554,6 +554,13 @@ export const ERROR_CODE_LEDGER = {
     // dependent. PACKAGE and DISABLE are tokens no standard member carries, so
     // it needs no waiver.
     'PACKAGE_DISABLE_RESTRICTED_BY_VALIDATION_RULE',
+    // [ADR-0164 point 4] 400 on `POST /security/_activation/agent/:name`
+    // (`domains/catalog-activation-agent.ts`): the name is one of the
+    // platform's own agents (`ask`, `build`, or a retired spelling of one), and
+    // the disable switch covers customer agents only. Refused in either
+    // direction before the body is read; nothing is written. The constant is
+    // `PLATFORM_AGENT_NOT_SWITCHABLE` in `@objectstack/core`.
+    'PLATFORM_AGENT_NOT_SWITCHABLE',
     'PROJECT_MEMBERSHIP_REQUIRED',
     'RECORD_GONE',                // share link resolves but the record was deleted
     'ROUTE_NOT_FOUND',
