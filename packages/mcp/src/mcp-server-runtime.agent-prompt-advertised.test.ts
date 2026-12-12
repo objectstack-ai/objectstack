@@ -653,9 +653,9 @@ describe('agent_prompt — the platform\'s own enabled agents only (#41064)', ()
     try {
       const served = await session.client.getPrompt({ name: 'agent_prompt', arguments: { agentName: 'ask' } });
       expect(served.messages).toEqual([{ role: 'assistant', content: { type: 'text', text: PLATFORM.instructions } }]);
-      // The answer for a name no layer holds: the refusal must be this, so a
-      // caller cannot tell that a customer agent of the name exists (the skill
-      // door's rule: a withheld skill is answered as an unknown prompt name).
+      // The answer for a name no layer holds: the refusal must be this, where a
+      // single holder has the name (the skill door's rule: a withheld skill is
+      // answered as an unknown prompt name).
       const unknownName = 'no_such_agent_anywhere';
       const unknown = await answerFor(session.client, unknownName);
       for (const agent of REFUSED) {

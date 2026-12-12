@@ -803,8 +803,8 @@ export interface McpMergedMetadataRead {
    * the registry this read consults, so the prompt finds them the way the REST
    * read does. [#41064] Finding is not serving: the prompt serves only the
    * platform's own enabled agents ({@link isServedAgentRecord}), and an agent
-   * a package or an environment holds is answered as an unknown name (a bare
-   * name two or more packages hold still gets the read's conflict refusal).
+   * a package or an environment holds is refused with no instructions (answered
+   * as an unknown name where a single holder has the name).
    */
   getMetaItem?(request: { type: string; name: string; packageId?: string }): Promise<unknown>;
 }
@@ -1154,12 +1154,9 @@ export async function buildAgentPromptResult(
   // [#41064] The platform's own enabled agents only ({@link isServedAgentRecord}):
   // a customer agent, sealed or not, and a disabled one are refused here, at
   // the by-name read, and no instructions are served. The refusal is the
-  // unknown-name answer above, word for word, so a caller cannot tell that a
-  // single-holder customer agent of that name exists: the sibling skill door's
-  // rule (`prompts/get` answers a withheld skill as it answers an unknown
-  // name). A bare name two or more packages hold never reaches here: the read
-  // above rethrows its 409 RESOURCE_CONFLICT naming the holders (existing
-  // behaviour, not changed by this narrowing).
+  // unknown-name answer above, word for word, where a single holder has the
+  // name: the sibling skill door's rule (`prompts/get` answers a withheld skill
+  // as it answers an unknown name).
   if (!isServedAgentRecord(read.data)) {
     return promptError(`Error: Agent "${agentName}" not found`);
   }
@@ -1209,8 +1206,8 @@ type AgentRoster =
  * The prompt serves only the platform's own agents, which name no package, so
  * every face the roster carries is the bare name; the `NS-NAME` face a
  * package's agent would derive is never named, and a `prompts/get` naming one
- * is answered as an unknown name (single holder; see the by-name read's
- * conflict refusal for a bare name several packages hold).
+ * is refused with no instructions (answered as an unknown name where a
+ * single holder has the name).
  */
 export interface AgentFace {
   face: string;

@@ -20,6 +20,6 @@ The MCP `agent_prompt` prompt returned the full instructions of any agent it cou
 - an environment's own agent record;
 - a platform agent declared `active: false`.
 
-A `prompts/get` naming one of these, when a single holder has the name, gets exactly the answer an unknown agent name gets, `Error: Agent "NAME" not found`, and no instructions, so that caller cannot tell the agent exists. A bare name that two or more packages hold still gets the by-name read's existing conflict refusal (409 `RESOURCE_CONFLICT`) naming the holders; that behaviour is unchanged here. The prompt's `agentName` argument names only the agents it serves, and a server whose agents are all of the kinds above does not list `agent_prompt` at all.
+A `prompts/get` naming one of these is refused with no instructions; where a single holder has the name, the answer is the one an unknown agent name gets, `Error: Agent "NAME" not found`. The prompt's `agentName` argument names only the agents it serves, and a server whose agents are all of the kinds above does not list `agent_prompt` at all.
 
 Nothing an author writes changes.

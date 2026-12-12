@@ -282,9 +282,9 @@ Two prompt families are bridged — there is no per-item prompt registration cal
    the platform registers, naming no package and not declared `active: false`.
    An agent an administrator builds in a package, one an installed package
    ships, an environment's own agent record and a disabled platform agent are
-   never served, and a `prompts/get` naming one gets the answer an unknown
-   name gets when a single holder has the name; a bare name two or more
-   packages hold still gets the read's conflict refusal naming the holders. It is listed only when the boot registers at least one agent it
+   never served, and a `prompts/get` naming one is refused with no instructions;
+   where a single holder has the name, the answer is the one an unknown name
+   gets. It is listed only when the boot registers at least one agent it
    serves, and its `agentName` argument names only those; the open framework
    registers none, so there it is not listed.
 2. **One prompt per authored skill** that carries `instructions` (#3905). Write
