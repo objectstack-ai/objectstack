@@ -3302,6 +3302,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Funktionen",
         description: "Fähigkeiten und Wissensquellen, die der Agent nutzen kann."
       },
+      write_back: {
+        label: "Write-back",
+        description: "Where a run writes its answer on the record it ran against."
+      },
       access: {
         label: "Zugriff und Sicherheit",
         description: "Wer diesen Agenten nutzen kann und welche Schutzmaßnahmen gelten."
@@ -3320,6 +3324,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Rolle",
         helpText: "Persona des Agenten (z. B. „Kundensupport-Spezialist“)"
       },
+      description: {
+        label: "Description",
+        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+      },
       avatar: {
         label: "Avatar",
         helpText: "URL des Avatar-Bilds"
@@ -3327,14 +3335,6 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       active: {
         label: "Aktiv",
         helpText: "Diesen Agenten aktivieren/deaktivieren"
-      },
-      surface: {
-        label: "Oberfläche",
-        helpText: "Produktoberfläche, an die dieser Agent gebunden ist (ADR-0063 §1). Nur Fähigkeiten, deren eigene Oberfläche übereinstimmt – oder 'both' ist –, werden angehängt, und der Werkzeugsatz des Agenten ist die Vereinigung der Werkzeuge dieser Fähigkeiten. Standard 'ask'.",
-        options: {
-          ask: "Ask (Konversationsoberflächen)",
-          build: "Build (Erstellungsoberflächen)"
-        }
       },
       instructions: {
         label: "Anweisungen",
@@ -3360,13 +3360,9 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Fähigkeiten",
         helpText: "Namen der Fähigkeiten (Architektur Agent→Fähigkeit→Werkzeug)"
       },
-      access: {
-        label: "Zugriff",
-        helpText: "Benutzer-IDs oder Rollennamen, die mit diesem Agenten chatten dürfen"
-      },
-      permissions: {
-        label: "Berechtigungen",
-        helpText: "Zur Nutzung dieses Agenten erforderliche Berechtigungen"
+      writeBack: {
+        label: "Write Back",
+        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
       },
       guardrails: {
         label: "Schutzmaßnahmen",
@@ -3463,7 +3459,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       surface: {
         label: "Oberfläche",
-        helpText: "Agentenoberfläche, an die diese Fähigkeit gebunden ist (ADR-0063 §3). Sie an einen Agenten mit abweichender Oberfläche zu binden, ist beim Auflösen ein harter Fehler, kein stilles Überspringen. Standard 'ask'.",
+        helpText: "Welcher Agent diese Fähigkeit nutzen kann: Ask beantwortet Fragen im Gespräch, Build erstellt und ändert die App, oder wählen Sie Beide. Standard: Ask.",
         options: {
           ask: "Ask (Konversationsoberflächen)",
           build: "Build (Erstellungsoberflächen)",

@@ -1267,6 +1267,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.inherited-type-name-read-paths-40481.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.injected-system-columns.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -3443,6 +3448,16 @@
     },
     {
       "file": "packages/objectql/src/package-scoped-heal-on-install.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/objectql/src/package-uninstall-lent-envelope-heal.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/objectql/src/package-uninstall-lent-envelope-heal.test.ts",
       "verb": "findOne",
       "pinned": 1
     },

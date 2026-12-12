@@ -346,6 +346,13 @@ describe('the cold-boot warning says what a further package meets, per type', ()
     const mixed = bareNameColdBootWarning([clash('picklist'), clash('function')]);
     expect(mixed).toContain('is refused at install (a function is the exception');
   });
+
+  it('it is the package that installs, and the owner group is said to stay unbound in this process', () => {
+    expect(bareNameColdBootWarning([clash('function')])).toContain('they stay unbound in this process.');
+    const mixed = bareNameColdBootWarning([clash('picklist'), clash('function')]);
+    expect(mixed).toContain('(a function is the exception: the package installs, but ');
+    expect(mixed).not.toContain('exception: it installs');
+  });
 });
 
 describe('the refusal reports, and only refuses, what the ruling covers', () => {

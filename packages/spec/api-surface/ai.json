@@ -4,6 +4,8 @@
   "exports": [
     "ACTION_TOOL_OBJECT_SEPARATOR (const)",
     "ACTION_TOOL_PREFIX (const)",
+    "AGENT_DEFAULT_ROLE (const)",
+    "AGENT_WRITE_BACK_FIELD_TYPES (const)",
     "AIModelConfigSchema (const)",
     "AIUsageRecord (type)",
     "AIUsageRecordSchema (const)",

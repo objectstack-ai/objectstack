@@ -30,6 +30,31 @@
       "evidence": "cloud @cb8ee7ff: packages/service-ai/src/agent-runtime.ts#listAgents — projected into AgentSummary for the picker, and that is the ONLY production read. NOT the system prompt: buildSystemMessages pushes instructions, the date block, UI context and the skills block, never role.",
       "note": "persona → the AgentSummary the agent picker renders. ⚠ 2026-09-15 (#13272): the previous wording of this note — \"persona → system prompt.\" — is FALSIFIED. Read at cloud @cb8ee7ff: `listAgents` projects `role` onto AgentSummary and that is its ONLY production read, while `buildSystemMessages` pushes `instructions`, the date block, the UI context and the skills block, and never `role`. The verdict is unmoved — the key is live on that projection — but nothing about it reaches the model."
     },
+    "description": {
+      "status": "planned",
+      "verifiedAt": "2026-12-11",
+      "note": "PLANNED RECORD (cloud#5023 slice 1): display text for the administrators who choose, review or switch an agent off — offered by the Studio agent form (packages/spec/src/ai/agent.metadata-form.ts#agentForm) and never part of the prompt. No runtime reads it yet; the AI employee list and the test panel of the slice's runtime cards are its readers. Re-grade to live with a consumer pointer when one lands."
+    },
+    "writeBack": {
+      "status": "planned",
+      "verifiedAt": "2026-12-11",
+      "evidence": "packages/lint/src/validate-agent-write-back.ts#validateAgentWriteBack (the publish-time half, gating on os validate / build / lint and the runtime agent door: the object exists, the field is declared, its type is text / textarea / markdown)",
+      "note": "PLANNED RECORD (cloud#5023 slice 1): where a run writes its final answer on the record it ran against. The target is JUDGED at publish today; no runtime writes an answer into it yet — the synchronous run of the slice's runtime card is the reader. Re-grade to live with a consumer pointer when it lands.",
+      "children": {
+        "object": {
+          "status": "planned",
+          "verifiedAt": "2026-12-11",
+          "evidence": "packages/lint/src/validate-agent-write-back.ts#validateAgentWriteBack",
+          "note": "Planned with its container `writeBack` (see that row): the object whose record a run writes its answer to. Judged at publish (it must be an object the stack or host has); no runtime writes to it yet."
+        },
+        "field": {
+          "status": "planned",
+          "verifiedAt": "2026-12-11",
+          "evidence": "packages/lint/src/validate-agent-write-back.ts#validateAgentWriteBack",
+          "note": "Planned with its container `writeBack` (see that row): the field the answer is written into. Judged at publish (declared on the object, type text / textarea / markdown); no runtime writes to it yet."
+        }
+      }
+    },
     "instructions": {
       "status": "live",
       "verifiedAt": "2026-09-15",

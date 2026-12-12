@@ -3302,6 +3302,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "機能",
         description: "エージェントが使用できるスキルとナレッジソース。"
       },
+      write_back: {
+        label: "書き戻し",
+        description: "実行結果を、実行対象のレコードのどこに書き込むか。"
+      },
       access: {
         label: "アクセスとセキュリティ",
         description: "このエージェントを使用できるユーザーと適用する安全対策。"
@@ -3318,7 +3322,11 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       role: {
         label: "ペルソナロール",
-        helpText: "エージェントペルソナ（例: \"Customer Support Specialist\"）"
+        helpText: "エージェント選択画面に表示されるペルソナ（例：\"カスタマーサポート担当\"）。省略可。既定値は \"A helpful assistant.\""
+      },
+      description: {
+        label: "説明",
+        helpText: "このエージェントの役割。選択・確認・停止を行う管理者向けの説明です"
       },
       avatar: {
         label: "アバター",
@@ -3327,14 +3335,6 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       active: {
         label: "有効",
         helpText: "このエージェントの有効/無効"
-      },
-      surface: {
-        label: "バインドする製品サーフェス",
-        helpText: "このエージェントがバインドする製品サーフェス（ADR-0063 §1）。自身のサーフェスが一致するか 'both' のスキルだけがアタッチされ、エージェントのツールセットはそれらのスキルのツールの和集合になります。既定は 'ask' です。",
-        options: {
-          ask: "Ask（対話型サーフェス）",
-          build: "Build（作成サーフェス）"
-        }
       },
       instructions: {
         label: "指示",
@@ -3360,13 +3360,9 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "スキル",
         helpText: "スキル名（Agent→Skill→Tool アーキテクチャ）"
       },
-      access: {
-        label: "アクセス",
-        helpText: "このエージェントとチャット可能なユーザー ID またはロール名"
-      },
-      permissions: {
-        label: "権限",
-        helpText: "このエージェントの使用に必要な権限"
+      writeBack: {
+        label: "書き戻し先",
+        helpText: "実行結果を書き込むオブジェクトと、そのテキスト・テキストエリア・Markdown 項目。存在しないオブジェクトや項目、他の型の項目を指定すると公開は拒否されます。"
       },
       guardrails: {
         label: "ガードレール",
@@ -3463,7 +3459,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       surface: {
         label: "バインドするエージェントサーフェス",
-        helpText: "このスキルがバインドするエージェントのサーフェス（ADR-0063 §3）。サーフェスが食い違うエージェントにバインドすると、黙ってスキップされるのではなく解決時にエラーになります。既定は 'ask' です。",
+        helpText: "このスキルを使えるエージェント：Ask は会話で質問に答え、Build はアプリを作成・変更します。「両方」も選べます。既定は Ask です。",
         options: {
           ask: "Ask（対話型サーフェス）",
           build: "Build（作成サーフェス）",
