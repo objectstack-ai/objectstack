@@ -210,10 +210,11 @@ function renderConsoleAt(url: string) {
 
 describe("the agent preview's chat link through the console's root route table (objectui#10640)", () => {
   it("reaches the agent's chat page as /ai/:agent, not the root catch-all", async () => {
-    renderConsoleAt(agentPreviewHref('sales_copilot'));
+    // The link is drawn for a platform agent only (#40905: chat offers no customer agent).
+    renderConsoleAt(agentPreviewHref('ask'));
 
     const chat = await screen.findByTestId('ai-chat-page');
-    expect(chat).toHaveAttribute('data-agent', 'sales_copilot');
+    expect(chat).toHaveAttribute('data-agent', 'ask');
     // `/ai/:agent`, not `/ai/:agent/:conversationId`: the preview has no
     // conversation to resume, and asks for a new one.
     expect(chat).toHaveAttribute('data-conversation-id', '');
@@ -221,13 +222,11 @@ describe("the agent preview's chat link through the console's root route table (
     expect(screen.queryByTestId('redirect-with-splash')).not.toBeInTheDocument();
   });
 
-  it('delivers an agent name that needs escaping as the :agent param exactly', async () => {
-    const odd = 'odd name/x?y#z';
-    renderConsoleAt(agentPreviewHref(odd));
+  it('routes a retired alias by its friendly segment, as the :agent param exactly', async () => {
+    renderConsoleAt(agentPreviewHref('metadata_assistant'));
 
     const chat = await screen.findByTestId('ai-chat-page');
-    expect(chat).toHaveAttribute('data-agent', odd);
-    // An unescaped slash would have split the name across `:conversationId`.
+    expect(chat).toHaveAttribute('data-agent', 'build');
     expect(chat).toHaveAttribute('data-conversation-id', '');
     expect(screen.queryByTestId('redirect-with-splash')).not.toBeInTheDocument();
   });
