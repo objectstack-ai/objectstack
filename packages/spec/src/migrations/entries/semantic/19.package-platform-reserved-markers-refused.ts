@@ -21,7 +21,7 @@ export const entry: SemanticMigration = {
     + 'base that is not a kernel package (com.objectstack.workbench.custom, ADR-0146 D3), whose id the ensure door '
     + 'derives from the base; the install doors exempt it, the publish doors do not. ADR-0146 D3 also fixes '
     + 'com.objectstack.organization-customization, the organization customization package; it is refused until '
-    + 'its own ensure door (card #40333) admits it',
+    + 'its own ensure door admits it',
   replacement:
     'Give the package a namespace, scope and id of its own: scope: \'project\', an id under your own reverse '
     + 'domain (com.acme.helpdesk), a namespace that is not base, system or sys; rebuild it, then install or '
