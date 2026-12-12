@@ -386,6 +386,29 @@ express the same capability as Actions / Flows plus the skills/tools its referen
 point at, and reach it through `@objectstack/mcp` (BYO-AI).
 </Callout>
 
+## Switching an agent off
+
+Every customer agent has one switch, whether your organization wrote it or it
+arrived sealed inside an installed package: `POST /api/v1/security/_activation/agent/:name`
+with body `{ "enabled": false }` switches it off for the deployment, and
+`{ "enabled": true }` switches it back on. The switch is a row in the deployment's
+activation ledger (`sys_metadata_activation`, `metadata_type: 'agent'`), never an
+edit of the agent: a packaged agent stays sealed. No row means on.
+
+- **Who may switch it.** A caller holding `manage_metadata`. Where one install serves
+  several organizations (the `group` and `isolated` postures), only the platform
+  operator may, because the row covers the whole deployment.
+- **The platform's own agents have no switch.** `ask` and `build` (and their retired
+  spellings `data_chat` and `metadata_assistant`) are refused with
+  `400 PLATFORM_AGENT_NOT_SWITCHABLE`, in either direction.
+- **What else answers.** `404` for a name no published agent carries, `409` naming
+  every holder when two packages hold the name, `501` when the deployment has no
+  activation ledger.
+- **The definition's `active` key still counts.** An agent runs only when its
+  definition says `active` and the ledger has not switched it off. The run route's
+  consult point reads the ledger through `agentSwitchedOff` from `@objectstack/core`
+  (`readDisabledAgentNames` lists every agent switched off).
+
 ## Sales Assistant Agent
 
 {/* os:check */}
