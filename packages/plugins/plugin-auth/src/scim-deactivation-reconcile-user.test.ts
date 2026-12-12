@@ -1879,7 +1879,7 @@ describe('an AI service account\'s stop is lifted only through resume, whichever
   }, 60_000);
 });
 
-describe('an AI service account stored with a timed ban is re-judged once per deployment, at boot', () => {
+describe('an AI service account stored with a timed ban is re-judged at boot until the pass is recorded', () => {
   /** Disable `userId` the way a row from before the stop guard was: a direct write, no door suspending anything. */
   const disableDirectly = (h: Harness, userId: string, reason: string) =>
     h.engine.update('sys_user', { id: userId, banned: true, ban_reason: reason, ban_expires: null }, SYSTEM);
@@ -2094,6 +2094,31 @@ describe('an AI service account stored with a timed ban is re-judged once per de
       expect([await keyDoor(h, rawTimed), await keyDoor(h, rawLapsed)]).toEqual(['refused:owner_banned', 'refused:owner_banned']);
     }, 60_000);
   }
+
+  it('(k) with the ledger unavailable, a repeat of the pass changes nothing it already judged', async () => {
+    const h = await boot();
+    const lea = await member(h, 'lea_heal');
+    const max = await member(h, 'max_heal');
+    await agentAccount(h, lea.userId, 'usr_agent_heal_l_timed', AGENT_ORG, { banReason: 'Cooling off', banExpires: new Date(Date.now() + 60_000) });
+    await agentAccount(h, max.userId, 'usr_agent_heal_m_lapsed', AGENT_ORG, { banReason: 'Cooling off', banExpires: new Date(Date.now() - 60_000) });
+    await disableDirectly(h, max.userId, 'Policy violation');
+
+    const first = await runOneTimeServiceAccountTimedBanHeal(withLedger(h, 'unavailable'), quietLogger());
+    expect(first.status).toBe('ran-unrecorded');
+    expect(first.summary).toMatchObject({ madeLasting: ['usr_agent_heal_l_timed'], suspended: ['usr_agent_heal_m_lapsed'], failed: [] });
+
+    // The owner is enabled again, and the suspended account is resumed through the resume door.
+    await h.engine.update('sys_user', { id: max.userId, banned: false, ban_reason: null, ban_expires: null }, SYSTEM);
+    expect(await platformResume(h, 'usr_agent_heal_m_lapsed')).toEqual({ status: 200 });
+
+    const second = await runOneTimeServiceAccountTimedBanHeal(withLedger(h, 'unavailable'), quietLogger());
+    expect(second.status).toBe('ran-unrecorded');
+    expect(second.summary).toMatchObject({ madeLasting: [], suspended: [], leftLapsed: [], retired: [], failed: [] });
+    expect(await accountBan(h, 'usr_agent_heal_m_lapsed')).toEqual({ banned: false, ban_reason: null });
+    expect(await accountBanExpiry(h, 'usr_agent_heal_m_lapsed')).toBeNull();
+    expect(await accountBan(h, 'usr_agent_heal_l_timed')).toEqual({ banned: true, ban_reason: 'Cooling off' });
+    expect(await accountBanExpiry(h, 'usr_agent_heal_l_timed')).toBeNull();
+  }, 60_000);
 
   it('(k) with the ledger unreadable, a pass with a failed write records nothing and logs it at error', async () => {
     const h = await boot();

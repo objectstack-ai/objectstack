@@ -315,7 +315,7 @@ function reportJudged(logger: LedgerLogger | undefined, summary: TimedBanHealSum
 function reportIncomplete(logger: LedgerLogger | undefined, what: string, failed?: TimedBanHealSummary['failed']): void {
   const message =
     `[auth] the AI service account timed-ban re-judgement did not finish: ${what}. An AI service account stored `
-      + 'with a timed ban may still carry its expiry, while everything reads as normal. It runs again on the next '
+      + 'with a timed ban may still carry its expiry. It runs again on the next '
       + 'boot; to stop such an account now, suspend it (POST /api/v1/auth/service-account/suspend).';
   if (logger?.error) logger.error(message, failed ? { failed } : undefined);
   else logger?.warn(message, failed ? { failed } : undefined);
