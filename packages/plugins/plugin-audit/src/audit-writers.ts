@@ -557,8 +557,11 @@ const PERFORMED_UNDER_CONFIRMATION_KEY = 'confirmation_id';
  * mark that tells an agent run's write from a chat's. Copied from
  * `ExecutionContext.performedBy.runId` (for a record write, through
  * `HookContext.provenance.performedByRunId`), never from the request.
+ * Deliberately NOT `run_id`: the action-invocation row already writes
+ * `run_id` as the paused flow run a `resume_run` continued, and an agent run
+ * that resumes a flow carries both ids on one row.
  */
-const PERFORMED_IN_RUN_KEY = 'run_id';
+const PERFORMED_IN_RUN_KEY = 'agent_run_id';
 
 /**
  * One server-stamped attribution mark, read only as a non-blank string
@@ -589,7 +592,7 @@ export interface AuditPerformerMetadata {
   on_behalf_of: string | null;
   conversation_id?: string;
   confirmation_id?: string;
-  run_id?: string;
+  agent_run_id?: string;
 }
 
 /**
@@ -614,8 +617,8 @@ export interface AuditPerformerMetadata {
  * agent is the performer the row records — never beside an OAuth client id.
  * That is what the spec promises a reader of `performed_by`, which holds
  * either kind. Each is present only when the producer stamped it: no
- * confirmation key ⇒ the operation needed none; a `run_id` ⇒ the agent wrote
- * in an agent run, not in a chat.
+ * confirmation key ⇒ the operation needed none; an `agent_run_id` ⇒ the
+ * agent wrote in an agent run, not in a chat.
  *
  * `onBehalfOf` is the row's own `user_id` value, so the two sides of rule 4
  * come from one source and never disagree. Answers `undefined` when no
@@ -2650,7 +2653,7 @@ export function installAuditWriters(
     // is read from and a `user_id` that stays null. No key ⇒ no SCIM
     // connection acted.
     //
-    // `conversation_id` / `confirmation_id` (#33694) and `run_id` (#40904)
+    // `conversation_id` / `confirmation_id` (#33694) and `agent_run_id` (#40904)
     // ride ONLY beside a `performed_by` naming the in-product agent: the
     // conversation it performed the write in, the pending item the person's
     // approval decided for it, and the agent run it wrote in. Each is present only when the producer stamped it — no

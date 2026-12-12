@@ -43,7 +43,8 @@
  *    `filter` summary, `search` (whether a term was applied), `search_fields`,
  *    `outcome`, and on a failure the HTTP `status` and the error's machine code;
  *    `performed_by` / `on_behalf_of` when an agent performed the call (with
- *    `conversation_id` / `confirmation_id` beside an in-product AI agent) and
+ *    `conversation_id` / `confirmation_id` / `agent_run_id` beside an
+ *    in-product AI agent) and
  *    `impersonated_by` under an impersonation session, the keys the CRUD
  *    mirror and the action-invocation row write, by the same rule
  *    (`auditPerformerMetadata`).

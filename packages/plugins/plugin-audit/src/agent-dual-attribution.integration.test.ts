@@ -581,15 +581,15 @@ describe('[#33694] an in-product AI write names the agent, the conversation and 
     expect(JSON.parse(String(run.metadata))).toEqual({
       performed_by: AGENT,
       on_behalf_of: HUMAN,
-      run_id: RUN,
+      agent_run_id: RUN,
     });
     // CONTROL — the same agent in a chat carries a conversation and no run.
     const chat = JSON.parse(String((await ledgerRow(UNCONFIRMED_RECORD, 'create')).metadata));
     expect(chat).toHaveProperty('conversation_id', CONVERSATION);
-    expect(chat).not.toHaveProperty('run_id');
+    expect(chat).not.toHaveProperty('agent_run_id');
   });
 
-  it('conversation_id / confirmation_id / run_id never ride beside an OAuth client id, so a client row carries only the pair', async () => {
+  it('conversation_id / confirmation_id / agent_run_id never ride beside an OAuth client id, so a client row carries only the pair', async () => {
     const row = await ledgerRow(CLIENT_MARKS_RECORD, 'create');
     expect(JSON.parse(String(row.metadata))).toEqual({ performed_by: CLIENT, on_behalf_of: HUMAN });
   });
