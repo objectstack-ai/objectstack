@@ -17,16 +17,16 @@
     "priority:p2"
   ],
   "assignees": [
-    "os-elon-musk"
+    "os-tesla"
   ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-11T14:50:08Z",
-  "updated_at": "2026-12-12T05:18:02Z",
+  "updated_at": "2026-12-12T14:02:25Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 5,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40895",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjPQeypjbtkCCsLNdRY\n\nFiling gate: ③ maintainer direct order · Source: topic #35947 — the maintainer, 2026-12-11, on the review that listed this gap among the items to file: 「同意 fable」.\n\nDedupe: `user-assigned-work sys_` 7 hits (one open, #35947); none counts platform tasks.\nGrading: `area:data` · Feature · p2 (the topic's grade) · evidence: read from code at `256e4107`.\nParent: #35947.\n\n## Today\nThe banned user's work count and bulk hand-over skip every `sys_*` object (`userAssignedWorkFields`, `packages/core/src/security/user-assigned-work.ts:154`), so tasks assigned to or owned by a departing person in `sys_task` are neither counted nor handed over. The cloud data-subject scan already treats `sys_task` as the person's (cloud `apps/cloud/test/data-subject-request.test.ts:268`), so the two disagree.\n\n## Asked\n- `sys_task.assignee_id` and `sys_task.owner_id` count in the hand-over and move with it; `sys_note.owner_id` counts too. Other `sys_*` tables stay out (a grant is not work).\n- Prefer a declaration on the object (it is work, not infrastructure) over a second name list in core.\n\n## Business reason\nWhen someone leaves, their open tasks must reach a person; today they silently stay with a banned account.\n\nReader: the `domain:server` lane seat (core security)."

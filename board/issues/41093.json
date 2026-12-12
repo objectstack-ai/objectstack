@@ -1,0 +1,32 @@
+{
+  "number": 41093,
+  "kind": "pull_request",
+  "title": "docs(skills): an approval's reject restores the record; the requested-value recipe (#40400 item 2)",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-12T13:54:51Z",
+  "updated_at": "2026-12-12T14:03:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41093",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsALrcj3PXsQ4L6REgax5ymv)_\nPart of #40400\nBlocked-by: #41079\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：照着自动化技能写审批流程的 AI，会知道驳回或撤回后平台会自动把记录改回提交前的值、哪些情况仍要自己处理，还多了一个「申请值」写法，让待审批的折扣在批准前不进报表；终端用户无感。\n- 为什么做：原来那句「驳回就画回头线让提交人修改」是错的教法（修改应走「退回修改」），这是审批页「看清改了什么」那张卡的文档部分，替审批人和流程作者解决。\n- 出错会怎样：只改对外发布的技能文字，不改任何运行代码；写错了 AI 会教错流程，撤回本次合并即可恢复。\n- 要你做什么：等「驳回后恢复提交前的值」那项功能合并后，批准并合并本 PR。\n\n## What changes\n\n`skills/objectstack-automation/references/state-machines-and-approvals.md` (card #40400 item 2; ADR-0019 amendment, Execution item 4 \"the words\", which os-tesla's claim 7645471923 on the restore card routes here):\n\n- **§ Branching, side-effects & rejection — `Roll back on reject` is replaced.** It taught routing `reject` as a back-edge so the submitter can revise. That is send-back (`revise` → `approval_revise` → `type: 'back'` resubmit, ADR-0044, the same file's § Send-back). The new bullet says what the platform puts back as the restore card ships it in #41079: on an approval started by an update, a reject (any step, revision limit and `auto_reject` included), a recall (revise window included) or a platform abandonment writes the fields that save changed back, unless `restorePriorValues: false`; `moved` and `closed_value` are skipped; the `restore` trail row and the answer's `restore` carry the outcome; a refusal puts nothing back and the reject stands; the write starts no run of the approval's own flow. What stays the author's: approve, send-back, and create-started or manual approvals (an `update_record` on `reject`).\n- **The requested-value recipe** the card asks for: `requested_discount` edited by the submitter, the start condition gated on it, an `update_record` on `approve` copying it to `discount` and clearing it, the reject's restore clearing it, submitters denied edit on `discount` (the approve branch writes as the decider, `runAs: 'user'`).\n- **§ Node Config** gains the `restorePriorValues` row.\n- **Paid down first** (two restatements cut): the send-back lint note no longer restates the two refusals steps 1 and 2 already explain (the lint id stays), and Best Practice 3 no longer restates the downstream-node bullet (the ⛔ on a `notify` at opening stays).\n- **Token ceiling.** `scripts/check-skills-token-ratchet.mjs` row 5927 → 6153. Raise path: the standing ruling, verbatim and untranslated, 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). 23705 → 24610 bytes; main carried 3 bytes of headroom; pinned at the measurement.\n- `.changeset/40400-automation-skill-reject-restore.md`: `@objectstack/skills` patch.\n\n**Why blocked.** `restorePriorValues`, the restore and its `restore` trail row exist only on #41079's head. On `main` today `check:skill-identifier-liveness` refuses the row (`leg1-phantom`, measured below), which is the ADR-0078 guard doing its job. This PR merges only after #41079; then `main` is merged in, every name is re-checked against it, and the gates are re-run.\n\n### Skills readings\n\n| Reading | Before (`main` 63416b13) | After |\n|:--|--:|--:|\n| `state-machines-and-approvals.md` lines | 390 | 403 |\n| `state-machines-and-approvals.md` tokens (`ceil(bytes/4)`) | 5927 | 6153 |\n| Whole pack, all `skills/*/SKILL.md` lines | 2122 | 2122 |\n\n## Tests\n\nText only; no behaviour changed, so no test or ablation is owed. Gate readings at head `123acd92`:\n\n<details><summary>Local gates</summary>\n\n- `node scripts/check-skills-token-ratchet.mjs`: exit 0 (the row at 6153, headroom 0)\n- `node scripts/check-skills-token-ratchet.mjs --self-test`: exit 0, 111 cases pass\n- `pnpm check:skill-links`, `check:role-word`, `check:nul-bytes`, `check:doc-authoring`, `check:ratchet-remedy-authority`, `check:skill-compatibility`, `check:skill-frame-sync`, `check:pm-skill-id-lint`, `check:corpus-claim-drift`, `check:adr-anchors`: exit 0 each\n- `pnpm check:skill-identifier-liveness`: exit 1, `[leg1-phantom] … cites restorePriorValues … ZERO hits`. Expected until #41079 merges; this is the blocker above, not a defect of the text.\n\n</details>\n\nThe full derived gate set (`dispatch-gates.mjs --commands`, 59 commands) is owed after #41079 merges and `main` is merged in.\n\n## Acceptance notes\n\n- The R6 lint findings (a reject edge that reaches more approval; the key written on a flow not started by an update) ship in #40399's PR 3, so this text does not name their ids. When they land, the `⛔ … never route reject into the approval` line can point at them.\n- File surface: the claim names only the skill file. The ratchet row in `scripts/check-skills-token-ratchet.mjs` and the changeset are the two files a raise and a published-surface edit always carry.\n\n## Verification\n\nRead first: the new § Branching bullets (`state-machines-and-approvals.md`, the two bullets after the `fault` edge bullet). Two-minute check after #41079 merges: `pnpm check:skill-identifier-liveness` exits 0.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTtgWMPLTB51F8oh6z\n"
+}

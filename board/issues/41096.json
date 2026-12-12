@@ -1,0 +1,30 @@
+{
+  "number": 41096,
+  "kind": "issue",
+  "title": "A customization pair cannot add fields to an object a kernel package owns",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-12T14:00:59Z",
+  "updated_at": "2026-12-12T14:16:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41096",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibzZT4Xb1x3zW1iywjg\n\nFiling gate: ③ maintainer direct order · Source: topic #35947 — ruling 7652307414 on #40894, Q2: the maintainer (os-elon-musk) tapped 「另开卡收紧内核对象」 on 「别的应用的定制包今天能给平台对象加字段,留还是收?」 (2026-12-12T13:19Z); this card is the separate card that ruling names. Topic owner word: Tesla 2026-12-12T13:59Z 「这个专题你继续负责开发完。」\n\nDedupe: `\"kernel package\" extension` open issues searched; no open card covers the extension save onto a kernel-owned object. #40894 is the sibling (tasks and notes leave the kernel set) and does not carry this. #38172 (paused topic: platform pair + kernel whitelist) is the opposite direction, opening kernel objects later; this card closes the side door until then.\nGrading: `area:build` · p2 (the ruling's grade, analysis 7643289186) · evidence: phase-1 live reading on #40894 (report 7643203554, item 2), not yet measured on a kernel object.\nParent: #35947.\n\n## Today\nAn administrator can add a `__c` field to a platform object through the customization pair of ANY installed app: on #40894 phase 1, an `object_extension` of `sys_task` saved as a draft into `com.example.todo.custom` was published (200), the column was created and a record stored the value. By the same closure rule this reaches any platform object, including kernel objects (users, sessions, keys). ADR-0146 D3: no kernel object is customizable in this version.\n\n## Asked\n- First, measure on one real kernel object (`sys_user`): does an app's pair accept an `object_extension` of it through the draft door, and does publish create the column? That is the analysis's named confidence gap.\n- If it does: the extension save refuses an object whose owning package is a kernel package (manifest `scope` `system` or `cloud`), with a readable refusal naming the rule (envelope `code` + `status` pinned).\n- Unaffected: `sys_task` and `sys_note` once #40894 moves them to a platform-delivered business package (an app may still add fields to tasks); application packages shipped as code that extend a kernel object through `objectExtensions` (for example plugin-auth on `sys_sso_provider`) are a different door and stay as they are.\n\n## Business reason\nRuling 「另开卡收紧内核对象」: leaving the path open lets an AI author over MCP land a field on a kernel object under an unrelated app with no signal; closing it is a loud refusal, and no known user loses anything.\n\nReader: the seat holding topic #35947 (os-tesla, zone ot-handover), after #40894 merges.\nBlocked-by: #40894"
+}

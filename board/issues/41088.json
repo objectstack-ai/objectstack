@@ -1,0 +1,32 @@
+{
+  "number": 41088,
+  "kind": "pull_request",
+  "title": "test(cli): run the nightly scaffold-gate legs three at a time, re-reading validate only after a change",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/m",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-12T13:38:04Z",
+  "updated_at": "2026-12-12T14:15:29Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41088",
+  "body": "Fixes #41074\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只改夜间测试本身,脚手架生成命令的行为不变,夜间这一组测试从超时变为约五分钟跑完。\n- 为什么做:夜间端到端测试连续变红,这次是脚手架门禁测试的准备阶段超出二十分钟上限,替开发者守住生成后即可通过校验的承诺。\n- 出错会怎样:若并行跑法有问题,只会让这一个夜间测试文件变红,不影响任何产品功能,可直接撤回这一个提交。\n- 要你做什么:无。\n\n## What changes\n\n`packages/cli/test/generate-scaffold-gates.e2e.test.ts` only (test-only, publishes nothing: `@objectstack/cli` ships `dist`, `README.md`, `CHANGELOG.md`).\n\n- The legs' `beforeAll` now runs `LEG_CONCURRENCY = 3` legs at once (a small worker pool over `LEG_NAMES`); each leg's own steps stay in order, and results are stored in roster order. A failing leg stops new legs from starting and lets the running ones finish before the hook throws, so `afterAll` never deletes a project a child is still writing.\n- `answerAppShell` re-runs `os validate --json` only after it changed the project (an app-file edit, an `os g view`). Before, it ran validate three times per leg whatever happened; on legs that generate no object those three runs read the same tree. The `wake` run (permission leg) is `os validate` on exactly the tree the answer starts from, so it seeds the first read.\n- The three gate runs (`os validate`, `os build`, `os lint`) are untouched: every gate is still a fresh run on the final project, and every assertion is unchanged.\n- `RUN_TIMEOUT_MS` stays at 1,200,000: the budget is not raised. Its comment and the header now carry the measurement instead of the stale \"about forty cold starts\".\n\n### Root cause, measured\n\nThe legs' hook is a sum of sequential CLI cold starts, and the sum outgrew the 20-minute hook budget on the nightly runner.\n\n- Count (instrumented run, roster at 63416b130): 11 legs, 90 `os` runs plus 11 on-ramp scaffolds, of which 45 were `os validate --json`. Each `os` run costs a full CLI boot: `os --version` alone is 5.7 s on an idle 4-core box, `os validate --json` 6.1 s, so the work itself is a fraction of a second and the boot is the cost.\n- Local, sequential (before): the legs' hook took 541 s (two measured slices, 249 s + 292 s), the `os init` describe 64 s.\n- Nightly runner, the same file: 963 s on 12-09, 885 s on 12-10, 853 s on 12-11 (71% of the budget), then past 1200 s on 12-12. Between 12-11 and 12-12 the test file and the roster did not change; every cli e2e file in shard 1/4 took 1.34x to 1.77x its 12-11 time (sum 1.50x), so the per-boot cost on the runner moved and the margin was gone. No hang, no install, no network wait: the per-call timings are flat (min 5.4 s, max 9.1 s).\n- Each new generator adds a leg of about 8 cold starts, so the sum only grows.\n\n## Tests\n\n<details><summary>After, committed head 37acd3305: the whole file, nightly tier</summary>\n\n```\nOS_TEST_TIERS=nightly bash scripts/pm/os-verify-lock.sh -c \"pnpm --filter @objectstack/cli exec vitest run --maxWorkers=2 test/generate-scaffold-gates.e2e.test.ts\"\n Test Files  1 passed (1)\n      Tests  64 passed (64)\n   Duration  296.13s\nos-verify-lock: VERDICT command-exit 0\n```\n\nInstrumented run of the same tree: legs hook 216 s (was 541 s), 80 `os` runs (was 90), 35 `os validate` (was 45); `os init` describe 66 s. Per-call median 7.2 s with three at once (was 6.0 s one at a time).\n</details>\n\n<details><summary>Before: per-call timings, measured in two leg slices (a full sequential run exceeds the 10-minute foreground limit)</summary>\n\n```\nslice 0:5   46 runs  249 s   validate --json avg 6.1 s, build 6.0 s, lint 5.9 s\nslice 5:11  55 runs  292 s\nconcurrency on the 4-core box, `os validate --json`: 1 at once 5.8 s wall, 2: 6.5 s, 3: 7.3 s, 4: 8.8 s\n```\n</details>\n\n<details><summary>The earlier nights' cli files, on this branch (main 63416b130 plus this test-only change)</summary>\n\n```\nOS_TEST_TIERS=nightly ... vitest run --maxWorkers=2 test/invocation-loudness.e2e.test.ts test/starter-field-consumers.e2e.test.ts\n Test Files  2 passed (2)\n      Tests  30 passed (30)\nVERDICT command-exit 0\n```\n\n12-11 `invocation-loudness.e2e` failed because `--no-ui` became a real `dev` flag; #40828 moved the probe to an undeclared flag. 12-09 `starter-field-consumers.e2e` CONTROL was fixed by #40570. Both passed in the 12-12 nightly too.\n</details>\n\n`pnpm --filter @objectstack/cli typecheck` (tsc plus `check:test-typecheck`): exit 0. `eslint --no-inline-config` on the file: exit 0.\n\n## Acceptance notes\n\n- The per-boot cost of the source CLI (about 5.7 s for `--version`, because oclif's command table imports every command module from `src/`) is the multiplier behind every cli e2e file's time. It is product code, outside this card, and noted here only.\n- The showcase `console-live-specs.live.test.ts` red of 12-10 is not in this surface and was not re-run.\n\n## Verification\n\nRead first: the `beforeAll` worker pool (the failure path that drains running legs before throwing), then `answerAppShell`'s `current` re-read rule.\n\nTwo-minute check: `OS_TEST_TIERS=nightly pnpm --filter @objectstack/cli exec vitest run --maxWorkers=2 test/generate-scaffold-gates.e2e.test.ts` prints 64 passed in about five minutes on a 4-core box.\n\nLocal gates: the 56 families `dispatch-gates --commands` derives were run; 54 exit 0, 2 NOT MEASURED (exit 3 PREREQUISITE NOT MET: `check:dual-build-cjs-loads` needs unbuilt packages' dist, `check-plugin-teardown-shape --self-test` needs a deeper clone). `--ran` reconciliation: 56 derived, 54 run, 2 NOT-MEASURED, 0 UNRUN. Everything else is CI's.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cxFj4rX5dYLkZz16Vj)_\n"
+}

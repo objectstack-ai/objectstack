@@ -1,0 +1,30 @@
+{
+  "number": 41095,
+  "kind": "issue",
+  "title": "First package built in the UI (zh-Hans): Studio and 已安装应用 show raw values, English names, Latin-spaced Chinese and a description that does not carry over",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-12T14:00:23Z",
+  "updated_at": "2026-12-12T14:16:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41095",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (same walkthrough as the card filed with it: main 63416b1309, fresh `create-objectstack` project and database, Console in zh-Hans, 新建空白应用 → package 设备报修 with an app → object 报修工单 with four fields → one record).\nDedupe: `installed apps title case package name`, `暂无 条目 empty state spacing`, `Studio new package` — #39472 (open) covers installed-package customization polish (read-only wording, English source labels in a zh-CN Studio) but not the self-built package path below; #39802 is Setup first-run copy. No card for these items.\n\nIf-never-done: shipped-text — a Chinese-speaking admin's first app-building session shows `app` as a package type, \"Acme Crm\" and \"Workbench\" as app names, 「暂无 对象 条目」 with Latin spacing, and an app whose description is blank although they typed one.\n\nGrading: area:ux · Bug · p3 · reach: every admin who builds a package in the Console in a non-English UI · evidence: measured on main 63416b1309 from packed tarballs.\n\n## Items (each seen on screen; one PR)\n\n1. **Package type shows its raw value.** 新建软件包 · 高级 · 类型 reads `app` (the enum value), not a translated label.\n2. **已安装应用 names.** The code-shipped project package is listed as \"Acme Crm\" (the package id title-cased) while its app is 「入门应用」; the platform's workbench is listed as \"Workbench\" in a zh-Hans Console (`packages/platform-objects/src/apps/workbench.app.ts:37`, zh translation not applied on this list).\n3. **Latin spacing in Chinese empty states.** Studio resource lists read 「暂无 对象 条目」 and 「点击上方\"新建\"创建第一个 对象。」 (also 权限集): the type name is interpolated with the spaces English needs (`ui/packages/app-shell/src/views/metadata-admin/ResourceListPage.tsx`, empty-state copy).\n4. **Description does not carry over.** The package was created with 描述 「办公设备报修与维修跟踪」 and 「同时创建应用」; Studio · 应用 lists the app with 描述 「—」 and the app editor's 描述 is empty.\n5. **App editor shows two answers for one menu.** Studio · 应用 · 设备报修: the design pane lists 导航 「1 项」 (报修工单) while the 属性 panel's 导航 field is empty.\n6. **Studio tab title.** Every Studio page's browser tab reads only \"ObjectOS\"; Console pages read 「<app> — ObjectOS」.\n\n## Acceptance\n\n- In a zh-Hans Console, the six places above show translated labels, the app names the user sees elsewhere, Chinese without Latin spacing, the package description on the app, one consistent 导航 count, and a tab title naming the Studio page."
+}

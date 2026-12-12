@@ -1,0 +1,30 @@
+{
+  "number": 41094,
+  "kind": "issue",
+  "title": "New package with 「同时创建应用」: the first screen of Studio shows an untranslated `[app-navigation-empty]` lint warning, with a code snippet, about the app the admin created one second ago",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-12T14:00:19Z",
+  "updated_at": "2026-12-12T14:16:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41094",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (UI package-building walkthrough on the maintainer's order of 2026-12-12 「你应该重新测试在界面上创建软件包和开发的完整过程」/「先更新最新的代码，再重新用新数据库测试」: main 63416b1309 packed into tarballs → fresh `create-objectstack` project, fresh database → Console in zh-Hans as the dev admin → 工作台 · 开始向导 · 新建空白应用 → 新建软件包 dialog, display name 设备报修, 「同时创建应用」 ticked (the default) → 创建软件包).\nDedupe: `app-navigation-empty toast`, `publish lint suggestion toast`, `Studio new package toast warning` — no open card. #39427 (closed 2026-12-07) fixed the same class for 新建仪表盘 (`NEW_ITEM_SEED_FINDING`, `withExpectedAdvisory` in `ui/packages/app-shell/src/layout/designModeMenuCreate.ts:139-160`); the package dialog's app step was not covered.\n\nIf-never-done: shipped-text — every admin who builds their first app in the UI is greeted, on Studio's first screen, by an English warning that tells them to add `navigation: [{ id: 'nav_home', type: 'object', … }]` \"or remove the app\", for an app the default checkbox just created and that has no object yet to put in a menu.\n\nGrading: area:ux · Bug · p2 · reach: every package created from the Console with 「同时创建应用」 ticked (the default, and the entry the workbench's 开始向导 and Setup's 新建软件包 both open) · evidence: measured on main 63416b1309 from packed tarballs.\n\n## What happens\n\n- 创建软件包 lands on `/_console/studio/<package>/overview` with two toasts: green 「已创建软件包『设备报修』及其应用。」 and amber 「已发布 — 编辑检查提出了 1 条建议」 followed by the rule text, untranslated:\n  `[app-navigation-empty] app \"shebei_bao_xiu\" has no navigation entry (none in navigation or in any areas[].navigation), so it opens on the \"no access\" empty state for every member; its author included Add an entry that opens something, e.g. navigation: [{ id: 'nav_home', type: 'object', label: '...', objectName: '<object>' }], or remove the app`.\n- The state is the expected one: the package is empty. Creating the first object right after adds it to the app's navigation by itself (measured: the app's 导航 then lists 报修工单, home \"打开第一个导航项\"), so the warning describes a moment, not a defect, and asks for code the UI user never writes.\n- The dialog lives in `ui/packages/app-shell/src/views/metadata-admin/PackageFormDialog.tsx` (the 「同时创建应用」 step, :295, :408); the toast is `ui/packages/app-shell/src/providers/saveAdvisoryToast.ts:147`; the rule is `packages/lint/src/authoring-rules.ts:3768`.\n\n## Fix\n\n- Declare the app step's publish with `withExpectedAdvisory({ door: 'publish', type: 'app', name, rule: 'app-navigation-empty' }, …)`, as #39427 did for the empty dashboard; a later publish of a still-empty app (API, CLI, AI) keeps reporting it.\n- Wherever an advisory is still shown to an admin in the Console, show it in the UI language (the rule's explanation, not its raw English message with code); #39427's acceptance asked for this and the toast here still prints the raw message.\n\n## Acceptance\n\n- Creating a package with 「同时创建应用」 from the Console shows the green success toast only.\n- An advisory toast shown in a zh-Hans Console reads in Chinese, without code snippets."
+}
