@@ -268,9 +268,11 @@ A `'public'` book reaches only the docs it owns, or names. Its rules (a name glo
 `...` rest) and a doc's own `group` placement reach only a doc owned as the book is owned: a
 doc of the book's own package, or, for a book bound to no package, a doc bound to none. A
 group's `package` scope does not widen that. Any other doc enters a public book only where a
-group pins its exact name in `pages`. A doc a public book's rule or placement names but does
-not reach keeps the audience its other books give it (`'org'` when none claims it), and the
-book-tree read names it in the server log with that fix. A public book claims its pages by
+group pins its exact name in `pages`; keep `'...'` in that group's `pages` (add it when the
+group first gains `pages`) to keep the group's rule members and the docs placed in it by their
+own `group`, since a group with `pages` keeps them only through `'...'`. A doc a public book's
+rule or placement names but does not reach keeps the audience its other books give it (`'org'`
+when none claims it), and the book-tree read names it in the server log with that fix. A public book claims its pages by
 name too: `include: '*'` on one is refused (`book-public-catch-all-include`) by the same
 commands and doors.
 
