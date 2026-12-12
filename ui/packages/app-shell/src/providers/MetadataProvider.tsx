@@ -20,7 +20,7 @@ import {
 import { isActionSwitchedOff, markSwitchedOffActions, markSwitchedOffActionsByObject, normalizeSchemaReferenceKeys } from '@object-ui/core';
 import { errorCodeIs } from '@object-ui/types';
 import { resolveInlineMode } from '@object-ui/plugin-form/core';
-import { fieldGroupsPlaceRelationship, isGroupPlaceableRelationship } from '@objectstack/spec/data';
+import { fieldGroupsPlaceRelationship, isGroupPlaceableRelationship, isPointerRelatedListChild, relatedListEntryName } from '@objectstack/spec/data';
 import {
   MetadataCtx,
   MetadataStoreCtx,
@@ -868,9 +868,16 @@ function navigationReachesObject(app: unknown, objectName: string): boolean {
  * "points at" the server's `inboundRelationObjects` and the record page's
  * `deriveRelatedLists` both make. One array per (bundle answer, object), so a
  * reader's memo on it holds.
+ *
+ * objectstack#40888 — plus each child the object's own `relatedLists` names
+ * (a bare child, or the child of a `child.field` entry; never a built-in
+ * tab): a record pointer (a text field declaring `referenceVia`) points at
+ * every object, so the bundle cannot see it pointing at this one, and a
+ * platform child (`sys_task`, `sys_note`) is not in the bundle at all. Each
+ * is read by name; `deriveRelatedLists` decides whether it draws a list.
  */
 const BUNDLED_REFERENCING = new WeakMap<AppBundleItems, Map<string, BundledRead<readonly string[]>>>();
-function bundledReferencing(items: AppBundleItems, objectName: string): BundledRead<readonly string[]> {
+export function bundledReferencing(items: AppBundleItems, objectName: string): BundledRead<readonly string[]> {
   let byObject = BUNDLED_REFERENCING.get(items);
   if (!byObject) BUNDLED_REFERENCING.set(items, (byObject = new Map()));
   let hit = byObject.get(objectName);
@@ -887,6 +894,11 @@ function bundledReferencing(items: AppBundleItems, objectName: string): BundledR
       if (defs.some((f) => (f?.type === 'lookup' || f?.type === 'master_detail') && f.reference === objectName)) {
         names.push(name);
       }
+    }
+    const declared = (items.get('object')?.get(objectName)?.item as { relatedLists?: unknown } | null)?.relatedLists;
+    for (const entry of Array.isArray(declared) ? declared : []) {
+      const child = relatedListEntryName(entry)?.split('.')[0];
+      if (child && child !== objectName && isPointerRelatedListChild(child) && !names.includes(child)) names.push(child);
     }
     hit = Object.freeze({ state: 'hit' as const, value: Object.freeze(names) });
     byObject.set(objectName, hit);
