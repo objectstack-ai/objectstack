@@ -65,6 +65,7 @@ import {
   legacyRecordDrawerWidthKey,
   recordOverlayWidthStorageKey,
   cn,
+  WithheldFieldsNotice,
 } from '@object-ui/components';
 import {
   extractRecords,
@@ -85,6 +86,13 @@ import {
   toDisplayDate,
   toDisplayEndDate,
   toInclusiveEndDay,
+  readWithheldFieldNames,
+  refersToWithheldField,
+  withoutWithheldFilterFields,
+  withoutWithheldSort,
+  withheldNamesLeftOut,
+  NO_WITHHELD_NAMES_LEFT_OUT,
+  viewBindingFieldRefs,
 } from '@object-ui/core';
 import {
   getSemanticHex,
@@ -928,6 +936,22 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
   // does not re-query.
   const filterScope = useFilterScope();
   const queryFilter = useResolvedFilter(schema.filter, filterScope);
+  // objectstack#40991 — the withheld names this chart's own read leaves out
+  // (its filter's comparisons, its sort entries), drawn as the list view's
+  // notice line.
+  const withheldLeftOut = useMemo(
+    () => (dataProvider === 'object'
+      ? withheldNamesLeftOut(readWithheldFieldNames(objectSchema), {
+          filter: queryFilter,
+          sort: schema.sort,
+          // objectstack#41020 — and its own `gantt` block bindings and the
+          // `searchableFields` its search leaves out, as the list view names
+          // them (always, term or not).
+          refs: [...viewBindingFieldRefs(ganttConfig), ...(Array.isArray(schema.searchableFields) ? schema.searchableFields : [])],
+        })
+      : NO_WITHHELD_NAMES_LEFT_OUT),
+    [dataProvider, objectSchema, queryFilter, schema.sort, ganttConfig, schema.searchableFields],
+  );
   const reloadSeqRef = useRef(0);
   /**
    * Has any reload committed rows yet? (objectui#7237, ruling A′)
@@ -1089,16 +1113,23 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
       // in `GANTT_FETCH_STEP` steps, because a host with a maximum page size
       // (hosted: 5,000) refuses one `$top` of 10,001 outright, empty object
       // or not. See `./ganttRowWalk`.
+      // objectstack#34989 — a comparison, sort entry or search field on a field
+      // a disabled package withholds is left out: the data door refuses the
+      // name (`400 INVALID_FIELD` / `INVALID_SORT`) and with it the chart.
+      const withheld = readWithheldFieldNames(objectSchema);
+      const servedSearchFields = searchFields && withheld.size > 0
+        ? searchFields.filter((f: unknown) => !refersToWithheldField(f, withheld))
+        : searchFields;
       const result = await fetchGanttRows((params) => adapter.find(resource, params), {
-        $filter: queryFilter,
-        $orderby: convertSortToQueryParams(schema.sort),
+        $filter: withoutWithheldFilterFields(queryFilter, withheld),
+        $orderby: convertSortToQueryParams(withoutWithheldSort(schema.sort, withheld)),
         ...(expand.length > 0 ? { $expand: expand } : {}),
         // objectui#10250 — the term and its field narrowing, sent together
         // or not at all. See `searchTerm` above.
         ...(searchTerm
           ? {
               $search: searchTerm,
-              ...(searchFields ? { $searchFields: searchFields } : {}),
+              ...(servedSearchFields && servedSearchFields.length > 0 ? { $searchFields: servedSearchFields } : {}),
             }
           : {}),
       }, isCurrent);
@@ -2534,6 +2565,7 @@ export const ObjectGantt: React.FC<ObjectGanttProps> = ({
 
   const ganttView = (
     <div className={cn('flex h-full min-h-0 flex-col', className)}>
+      <WithheldFieldsNotice fields={withheldLeftOut} className="shrink-0" />
       {resolvedQuickFilters.length > 0 && (
         <QuickFilterBar
           filters={resolvedQuickFilters}

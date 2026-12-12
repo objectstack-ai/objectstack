@@ -114,7 +114,7 @@ describe('ObjectNavItemSchema', () => {
     expect(() => ObjectNavItemSchema.parse(navItem)).toThrow();
   });
 
-  // Deep-link auto-run (#4848) — the declared form of `?runAction=<name>`.
+  // Deep-link open (#4848) — the declared form of `?runAction=<name>`.
   it('should accept runAction composed with the list-surface landings', () => {
     const bare = {
       id: 'nav_envs',
@@ -380,7 +380,7 @@ describe('NavigationItemSchema (Recursive)', () => {
     expect(() => NavigationItemSchema.parse(item)).toThrow();
   });
 
-  it('rejects runAction combined with recordId (no list surface to auto-run on)', () => {
+  it('rejects runAction combined with recordId (no list surface to open it on)', () => {
     const item = {
       id: 'nav_bad3',
       label: 'Bad',

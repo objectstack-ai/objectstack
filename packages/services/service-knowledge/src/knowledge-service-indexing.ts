@@ -1283,8 +1283,9 @@ export function stopBuilds(
 ): void {
   this.buildsStopped = true;
   // [#38479] A record sync still waiting for the boot's enablement reading
-  // (a boot that failed before it) completes without a sync, so the queue's
-  // worker is not left waiting while it is unsubscribed.
+  // (a boot that failed before it) stops waiting, so the queue's worker is not
+  // left waiting while it is unsubscribed. [#39421] Its message is released to
+  // the queue's retry, not completed (`enablementSettled`).
   for (const wake of this.enablementWaiters.splice(0)) wake(false);
   for (const key of [...this.pendingReconciles.keys()]) this.cancelPendingReconcile(key);
 }

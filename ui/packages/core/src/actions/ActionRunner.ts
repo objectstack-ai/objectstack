@@ -1319,6 +1319,30 @@ function opensParamDialog(action: ActionDef): boolean {
   return Array.isArray(defs) && defs.length > 0;
 }
 
+/**
+ * Whether `execute` asks for a confirmation before it runs: a truthy
+ * `confirmText` (see `ActionRunner.confirmMessage`). Judged on the action as
+ * it reaches `execute`, i.e. after localization: a locale map that resolved
+ * to empty text asks nothing.
+ */
+function asksForConfirmation(action: ActionDef): boolean {
+  return Boolean(action.confirmText);
+}
+
+/**
+ * Whether `execute` puts something in front of the person before the action
+ * runs: a confirmation ({@link asksForConfirmation}) or the param dialog (a
+ * non-empty `actionParams`, or `params` as an array). The same two tests
+ * `execute` applies, so a caller that must never run an action unasked (a
+ * page address, objectstack#40228) asks this of the action it hands to
+ * `execute`, localized. The param half assumes a `ParamCollectionHandler` is
+ * wired: without one `execute` cannot collect, and the caller's surface must
+ * provide it (the console's page route does, through its action runtime).
+ */
+export function asksBeforeRunning(action: ActionDef): boolean {
+  return asksForConfirmation(action) || opensParamDialog(action);
+}
+
 function dispatchRow(action: ActionDef): Record<string, unknown> | undefined {
   const params = action.params;
   const row = params && typeof params === 'object' && !Array.isArray(params)
@@ -1671,6 +1695,16 @@ export class ActionRunner {
   }
 
   /**
+   * Whether a param collection handler is set. Without one, `execute` cannot
+   * put the param dialog in front of the person: it dispatches the action
+   * with what it carries. A caller that opens an action only when it asks
+   * first (the list deep link) counts the param dialog only when this is true.
+   */
+  hasParamCollectionHandler(): boolean {
+    return this.paramCollectionHandler !== null;
+  }
+
+  /**
    * Set a result dialog handler — shows a one-shot reveal dialog after
    * a successful action whose spec declares `resultDialog`. Used for
    * values the user must copy now (2FA codes, OAuth client_secret).
@@ -1844,7 +1878,7 @@ export class ActionRunner {
       const paramDefs: ActionParamDef[] | undefined =
         action.actionParams && Array.isArray(action.actionParams) ? action.actionParams
           : (Array.isArray(action.params) ? (action.params as unknown as ActionParamDef[]) : undefined);
-      if (paramDefs && paramDefs.length > 0) {
+      if (paramDefs && opensParamDialog(action)) {
         if (this.paramCollectionHandler) {
           // Merge collected params into action.params as a values map for downstream consumers.
           // Preserve any pre-attached row context (`_rowRecord`) used by record_row
@@ -2198,8 +2232,8 @@ export class ActionRunner {
    * page. Every answer is a string for the same reason.
    */
   private confirmMessage(action: ActionDef): string | undefined {
+    if (!asksForConfirmation(action)) return undefined;
     const declared: unknown = action.confirmText;
-    if (!declared) return undefined;
     const text = actionCopySource(declared);
     if (text === undefined) return '';
     if (!hasTemplateHoles(text)) return text;

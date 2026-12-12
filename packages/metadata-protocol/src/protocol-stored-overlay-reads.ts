@@ -35,7 +35,7 @@
  * surface does not move.
  */
 
-import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
+import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { StoredOverlayRow } from './item-lock.js';
 import {
     metaOverlayCacheTtlMs,
@@ -77,7 +77,7 @@ export async function readActiveOverlayRows(
         // see {@link findEnvironmentRows}.
         let rs = await this.findEnvironmentRows('sys_metadata', { where: whereClause, context: { isSystem: true } });
         if ((!rs || rs.length === 0)) {
-            const alt = PLURAL_TO_SINGULAR[request.type] ?? SINGULAR_TO_PLURAL[request.type];
+            const alt = otherCollectionSpelling(request.type);
             if (alt) {
                 const altWhere: Record<string, unknown> = { type: alt, state: 'active' };
                 if (packageId) altWhere.package_id = packageId;
@@ -205,7 +205,7 @@ export async function readItemActiveRows(
     this: Pick<StoredOverlayReadHost, 'engine' | 'findEnvironmentRows'>,
     type: string, name: string, cached = false,
 ): Promise<StoredOverlayRow[]> {
-    const other = PLURAL_TO_SINGULAR[type] ?? SINGULAR_TO_PLURAL[type];
+    const other = otherCollectionSpelling(type);
     const read = async (): Promise<StoredOverlayRow[]> => {
         // [#21911] The explicit system opt-in — see findServedOverlayRow.
         const rows: StoredOverlayRow[] | null | undefined = await this.findEnvironmentRows('sys_metadata', {

@@ -239,8 +239,9 @@ function artifactProvidedObjectNames(stack: AnyRec): string[] {
  *   the context collections already hold.
  * @param options.wholeCollection [#35143] `true` when `stack.objects` is the
  *   whole collection a runtime host serves (a gated write that names no
- *   package), as the list-view member reads it (#24668). It decides only the
- *   flow-node site's severity: with neither it nor a closure — the CLI — a
+ *   package), as the list-view member reads it (#24668). It decides the
+ *   relationship site's fix line (the one-artifact route is named on a build
+ *   only) and the flow-node site's severity: with neither it nor a closure — the CLI — a
  *   flow node bound to a name this stack does not define is advised, not
  *   refused, because a dependency package may define it and a build cannot
  *   see that package (`flow-trigger-unknown-object`'s split, #24669).
@@ -398,6 +399,20 @@ export function validateObjectReferences(
   // refuse the legitimate cross-ARTIFACT case by the rule that exists to catch
   // the typo. That case's declared escape (resolution against declared manifest
   // dependencies) is its own card; ⛔ not an authored marker on the field.
+  //
+  // A relationship target is the one site here where another package's object
+  // is a design, not a typo: a child object of an extension package points at
+  // the object it extends. A build resolves that name only when the owning
+  // package is in the same artifact (ADR-0130 D4), and reads no manifest
+  // `dependencies` (ADR-0141 D1), so on a build the remedy names that route
+  // beside the generic one, inside the one-line ceiling. Under a closure, or against the whole served
+  // collection, the generic line and the closure prescription stay as they
+  // are, and so does the platform-shaped rung's own hint.
+  const relationshipRemedy =
+    !closure && options.wholeCollection !== true
+      ? 'Point it at an object of this stack or the platform ("sys_user", not "user"), or build the packages as ' +
+        'one artifact: composeStacks(stacks, { manifest: \'preserve\' }); `dependencies` does not resolve it'
+      : '';
   for (let oi = 0; oi < objects.length; oi++) {
     const obj = objects[oi];
     if (!obj || typeof obj !== 'object') continue;
@@ -431,11 +446,13 @@ export function validateObjectReferences(
       // `isPlatformProvidedObjectName` admits at rung ③. ⛔ No new finding is
       // produced for either spelling; what ends is the latent misread waiting
       // for the day absence stops returning early.
+      const target = referenceTargetOf(field);
       check(
-        referenceTargetOf(field),
+        target,
         `object "${objName}" · field "${fieldName}"`,
         `objects[${oi}].fields.${fieldName}.reference`,
         `${type} target`,
+        hasPlatformObjectPrefix(strName(target) ?? '') ? '' : relationshipRemedy,
       );
     }
   }

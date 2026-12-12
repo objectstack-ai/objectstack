@@ -191,16 +191,19 @@ export interface NavigationEntryItem {
   filters?: SpecObjectNavItem['filters'];
 
   /**
-   * Auto-run deep link (for type: 'object') — the name of an action on the
-   * target object that the list surface runs ONCE on arrival, through the same
-   * execute path as a click (so param dialogs, confirms and entitlement gates
-   * all still apply). Use for "take me straight into create" entries: a
+   * Deep link that opens an action (for type: 'object') — the name of an
+   * action on the target object whose own dialog (params or a declared
+   * confirmation) the list surface opens on arrival, through the same execute
+   * path as a click (so param dialogs, confirms and entitlement gates all
+   * still apply). An address opens an action's dialog, never runs it: an
+   * action with no dialog of its own is neither opened nor run. Use for "take
+   * me straight into create" entries: a
    * welcome-page CTA that should land the user IN the create dialog rather than
    * on the list, hunting for a second button.
    *
    * Landing surface only: `runAction` describes the LIST surface, so combining
    * it with `recordId` is REFUSED by `NavigationItemSchema` (objectui#8563) — a
-   * record detail page has no list toolbar for the action to run on. It composes
+   * record detail page has no list toolbar for the action to open on. It composes
    * with `viewName` or `filters`. `NavigationRenderer.resolveHref` encodes it
    * as the reserved `?runAction=` search param — {@link NAV_RUN_ACTION_PARAM}
    * in `@object-ui/layout` is that param name's ONE definition, and the list
@@ -209,7 +212,7 @@ export interface NavigationEntryItem {
    * The reference is validated at AUTHORING time, not here: `defineStack`'s
    * cross-reference walk rejects a name no action declares ("deep-link
    * references action '…' (via runAction)"). A client that arrives holding a
-   * name no action on the toolbar answers to runs nothing and — deliberately —
+   * name no action on the toolbar answers to opens nothing and — deliberately —
    * does not consume the param, so a reload with fresher metadata can still
    * honour it (the #4123 "arming is destructive" rule).
    *

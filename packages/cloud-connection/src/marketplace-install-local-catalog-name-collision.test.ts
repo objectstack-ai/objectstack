@@ -397,3 +397,46 @@ describe('install-local cloud branch refuses a package whose catalog name anothe
         expectHolderItemKept(ql);
     });
 });
+
+/**
+ * [ADR-0150 D3, maintainer ruling 2026-12-11] A permission set every member
+ * receives by default has one holder. Two packages of two namespaces may each
+ * hold an ordinary set of one name (ADR-0150 D9), but a set declared
+ * `isDefault` is resolved with no caller, so install-local refuses a second
+ * package declaring it, before anything is registered or ledgered.
+ */
+describe('install-local refuses a second holder of a permission set every member receives by default', () => {
+    const NAME = 'acme_member_default';
+    const holding = (isDefault: boolean): Bag => ({
+        id: HOLDER_ID, name: 'acme_dispatch_roles', type: 'app', version: '1.0.0', namespace: 'crm',
+        permissions: [{ name: NAME, label: 'Member', objects: {}, ...(isDefault ? { isDefault: true } : {}) }],
+    });
+    const arriving: Bag = {
+        id: APP_ID, name: 'acme_field_service', type: 'app', version: '1.0.0', namespace: 'hr',
+        permissions: [{ name: NAME, label: 'Member', objects: {} }],
+    };
+    const ledgerOf = (id: string) => new LocalManifestSource(dir).read(id).entry;
+
+    it('the holder declares it isDefault: 422 naming the set and its holder, nothing registered or ledgered', async () => {
+        const { ql, install } = await bootPlugin('off');
+        expect((await install({ manifest: holding(true) })).status).toBe(200);
+
+        const res = await install({ manifest: arriving });
+
+        expectHeldElsewhereRefusal(res, NAME, `package "${HOLDER_ID}"`);
+        expect(ql.registry.getPackage(APP_ID)).toBeUndefined();
+        expect(ledgerOf(APP_ID)).toBeNull();
+    });
+
+    it('CONTROL — an ordinary set of that name in two namespaces installs: 200, hot-loaded, ledgered', async () => {
+        const { ql, install } = await bootPlugin('off');
+        expect((await install({ manifest: holding(false) })).status).toBe(200);
+
+        const res = await install({ manifest: arriving });
+
+        expect(res.status, JSON.stringify(res.payload)).toBe(200);
+        expect(res.payload.data.hotLoaded).toBe(true);
+        expect(ql.registry.getPackage(APP_ID)?.manifest?.version).toBe('1.0.0');
+        expect(ledgerOf(APP_ID)?.version).toBe('1.0.0');
+    });
+});

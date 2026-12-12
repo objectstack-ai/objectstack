@@ -366,7 +366,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           "data.record.deleted": "레코드 삭제",
           "data.record.restored": "레코드 복원",
           "data.records.updated": "레코드 일괄 수정",
-          "data.records.deleted": "레코드 일괄 삭제"
+          "data.records.deleted": "레코드 일괄 삭제",
+          "webhook.test": "테스트 전송"
         }
       },
       url: {

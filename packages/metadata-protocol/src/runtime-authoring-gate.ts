@@ -93,6 +93,7 @@ import {
     // function the engine's registration calls.
     findUndeclaredFlowCycle,
 } from '@objectstack/metadata-core';
+import { objectBodyAsJudged } from './object-write-own-extensions.js';
 
 /**
  * The structured issue shape a 422 carries — D3's "reuse the Zod envelope".
@@ -1544,6 +1545,17 @@ export function evaluateRuntimeAuthoringGate(args: {
      * or a host whose registry cannot list), the binding is not judged.
      */
     toolRecordReach?: NonNullable<Parameters<typeof runRuntimeAuthoringRules>[0]['toolRecordReach']>;
+    /**
+     * [#33378] On an `object` write: the fields the WRITTEN package's
+     * published extension of the written object adds, as the registry holds
+     * them. A fact only the host holds, of the #6285 kind, read by the impure
+     * caller (`ownPackageExtensionFieldsOf`). The shared rules judge the body
+     * with them folded on, as `os build` judges the package
+     * ({@link objectBodyAsJudged}); the persisted body is unchanged. Ignored on
+     * every other write type. Absent, the body is judged as written, bar the
+     * batch's own extension draft of it (`pending.objectExtensions`).
+     */
+    ownObjectExtensionFields?: Readonly<Record<string, unknown>>;
 }): RuntimeAuthoringVerdict {
     const toIssue = issueOf(args.userTextLocales ?? []);
     // [#26188] The one finding a draft hears: a hierarchy scope this runtime
@@ -1593,7 +1605,16 @@ export function evaluateRuntimeAuthoringGate(args: {
 
     const result = runRuntimeAuthoringRules({
         type: args.type,
-        item: args.body,
+        // [#33378] An object write is judged with its own package's extension
+        // of it folded on (published, or this batch's draft), as the build
+        // judges it; the stored body is the body as written.
+        item: objectBodyAsJudged(
+            args.type,
+            args.name,
+            args.body,
+            args.ownObjectExtensionFields,
+            args.pending?.objectExtensions,
+        ),
         ...(args.packageScope !== undefined ? { packageScope: args.packageScope } : {}),
         // [#10377] Live universe + this batch's own pending drafts, folded per
         // collection. Uniform across all five on purpose: the closure ruling

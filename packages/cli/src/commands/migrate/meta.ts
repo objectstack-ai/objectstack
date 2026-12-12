@@ -58,6 +58,7 @@ import {
   type WritePair,
   type WriteVerification,
 } from '../../utils/authored-source-codemod.js';
+import { droppedComments, printDroppedComments, type DroppedCommentBlock } from '../../utils/migrate-meta-dropped-comments.js';
 import {
   accessMatrixDrift,
   accessMatrixDriftJson,
@@ -611,6 +612,8 @@ export interface WriteOutcome {
   verification?: WriteVerification;
   /** Why the write was refused or undone. */
   error?: string;
+  /** On a `written` outcome: the comments the write took away, by the site they sat in. */
+  droppedComments?: DroppedCommentBlock[];
 }
 
 /**
@@ -688,6 +691,8 @@ export function writeOutcomeJson(outcome: WriteOutcome) {
     // The pairs left whole (#38922), only when the plan held one. Each site is
     // also on `manual`; here they are grouped as the one change they are.
     ...(plan.pairs ? { pairs: plan.pairs.map((p) => ({ sites: p.sites.map(pairSiteJson), files: pairFiles(plan, p) })) } : {}),
+    // The comments the write dropped, only when it dropped one.
+    ...(outcome.droppedComments?.length ? { droppedComments: outcome.droppedComments } : {}),
   };
 }
 
@@ -865,6 +870,7 @@ function printWriteOutcome(outcome: WriteOutcome, appliedCount: number): void {
     }
     console.log('');
   }
+  printDroppedComments(outcome.droppedComments ?? []);
   if (plan.range) printRangeOutcome(plan.range);
   printPairs(plan);
   if (plan.manual.length > 0) {
@@ -1813,7 +1819,7 @@ export default class MigrateMeta extends Command {
       } finally {
         console.warn = warn;
       }
-      if (verification.ok) return { plan, status: 'written', verification };
+      if (verification.ok) return { plan, status: 'written', verification, droppedComments: await droppedComments(plan) };
 
       // Put back only what the re-run disagreed with, and write the rest again.
       // A disagreement no written unit can be tied to puts back every file.

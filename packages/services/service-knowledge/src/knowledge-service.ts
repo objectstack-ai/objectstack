@@ -204,7 +204,8 @@ export class KnowledgeService implements IKnowledgeService {
    * each waits here, calling no store, until {@link settleEnablement} reads
    * the boot. Held ⇒ each then completes without a sync; enabled ⇒ each runs.
    * Woken `true` by the reading, `false` by {@link stopBuilds} (the service
-   * stopped first): then each completes without a sync.
+   * stopped first): then a queued message is released to the queue's retry
+   * (`503 SERVICE_UNAVAILABLE`, not completed) and an inline sync is dropped.
    */
   private readonly enablementWaiters: Array<(proceed: boolean) => void> = [];
 
@@ -874,9 +875,8 @@ export class KnowledgeService implements IKnowledgeService {
   /**
    * Stop the boot pass and the reconcile from starting another build, and
    * drop every reconcile a predicate write asked for that has not started. A
-   * build already walking runs to its end. A record sync still waiting for the
-   * boot's enablement reading ({@link settleEnablement}) completes without a
-   * sync.
+   * build already walking runs to its end. A queued record sync still waiting
+   * for the boot's reading ({@link settleEnablement}) is released to its retry.
    */
   stopBuilds(): void {
     return KnowledgeIndexingFacet.stopBuilds.call(knowledgeServiceHost.of(this));

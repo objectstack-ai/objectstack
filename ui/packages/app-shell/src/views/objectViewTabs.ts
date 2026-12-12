@@ -221,7 +221,7 @@ export function buildAddViewSpec(config: Record<string, any>, objectDef: any): R
 export function sanitizeViewOverride(override: any): any {
     if (!override || typeof override !== 'object') return override;
     // objectui#5233 — a PERSONALIZATION overlay contributes only the keys it
-    // owns (density / sort / hiddenFields / columnState / inlineEdit). Every
+    // owns (density / sort / hiddenFields / inlineEdit). Every
     // other key on such a row is a copy of the source view taken when the
     // user last dragged a column, and the merge below hands it authority over
     // the source declaration it was copied from. Narrowed FIRST and returned:
@@ -490,11 +490,11 @@ export function setDefaultViewPatches(
  * Item-level keys a switcher tab carries that belong to the ROW, not to the
  * view body — the ones this surface's own handlers write through `updateView`
  * (`isDefault`, `isPinned`, `sortOrder`; the adapter merges them at the row's
- * top level), the tab's `visibility`, and `columnState`, the runtime-only key
- * the spec declares on the ViewItem wire face rather than on the list-view
- * body (objectstack `d5552ca13`). A view-config save is a whole-document PUT, so
- * these are carried forward at the envelope's top level; dropping them would
- * erase the default flag, the pin and the column widths the row held.
+ * top level) and the tab's `visibility`. A view-config save is a
+ * whole-document PUT, so these are carried forward at the envelope's top
+ * level; dropping them would erase the default flag and the pin the row held.
+ * (The column layout is no longer one of them: objectstack#36403 retired it from
+ * the stored view row.)
  *
  * objectui#11013 — read off the spec, not retyped: the keys of
  * `VIEW_CONSOLE_ROUND_TRIP_KEYS` (objectstack#20456) declared on the `viewItem`
