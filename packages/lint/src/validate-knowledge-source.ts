@@ -113,6 +113,20 @@
  *   know is reported here, not passed. The save door refuses the same field
  *   with the same words.
  *
+ * - `knowledge-source-follow-brings-nothing` (`error`): a `source.expand.follow`
+ *   member (ADR-0161, the dated note of 2026-11-29 under K1, "Refused when it
+ *   is written") the hop could bring nothing through (ADR-0078): a field that
+ *   is not a `lookup` or `master_detail` field (a `user` field names a person),
+ *   one whose target `referenceTargetOf` cannot read, or one whose target the
+ *   record tools serve to no caller — an object the API does not serve for
+ *   `get`, or a system object (a `sys_` name) without `enable.aiReadable`
+ *   (`isAiReadExposed`). The rule and its sentence are the save door's
+ *   (`followMemberRefusalText` in `@objectstack/service-knowledge`'s
+ *   `knowledge-source-admission.ts`), composed here from the same spec
+ *   predicates. Like the door, it judges only a member `metadataFields` lists
+ *   (otherwise the parse refuses it) and the object declares; the target
+ *   gates are judged only on a target whose definition is in hand.
+ *
  * Not judged here, because they need an environment or a principal: the
  * disabled-package gate and the field-queryable gate. Both are asked at save,
  * as the authoring principal (`authoredKnowledgeSourceRefusal` in
@@ -160,6 +174,7 @@ export const KNOWLEDGE_SOURCE_FIELD_NEVER_INDEXED = 'knowledge-source-field-neve
 export const KNOWLEDGE_SOURCE_DOCUMENT_BY_NOT_PARENT_LINK = 'knowledge-source-document-by-not-parent-link';
 export const KNOWLEDGE_SOURCE_AFFINITY_FIELD_NOT_CALLER_TARGET = 'knowledge-source-affinity-field-not-caller-target';
 export const KNOWLEDGE_SOURCE_WHERE_FIELD_UNKNOWN = 'knowledge-source-where-field-unknown';
+export const KNOWLEDGE_SOURCE_FOLLOW_BRINGS_NOTHING = 'knowledge-source-follow-brings-nothing';
 
 /** The operation a knowledge search is judged as — the admission module's `KNOWLEDGE_SEARCH_OPERATION`. */
 const SEARCH_OPERATION = 'search';
@@ -332,6 +347,79 @@ function affinityTargetRefusal(
             '(`nearest` orders by business unit only)'
           : "write `caller: 'user'` for a field that points at 'sys_user'"}`,
   };
+}
+
+/** The field types a follow member may name (the save door's `FOLLOWED_FIELD_TYPES`). */
+const FOLLOWED_FIELD_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail']);
+
+/**
+ * Why `source.expand.follow[index]`, naming `field` of `object`, would bring
+ * nothing, or `undefined` when the hop can bring its record. The same answer
+ * and the same words as the save door's `followMemberRefusalText`, split into
+ * the finding's sentence and its fix. `def` is the field's declared
+ * definition ({@link declaredFieldsOf}); `targetOf` answers the target's
+ * definition when the stack holds it (otherwise the target gates are not
+ * judged).
+ */
+function followMemberRefusal(
+  object: string,
+  field: string,
+  def: AnyRec,
+  index: number,
+  targetOf: (name: string) => AnyRec | undefined,
+): { message: string; hint: string } | undefined {
+  const named = `\`source.expand.follow[${index}]\` names '${field}'`;
+  const drop = `remove '${field}' from \`expand.follow\``;
+  const type = typeof def.type === 'string' ? def.type : undefined;
+  if (type === undefined || !FOLLOWED_FIELD_TYPES.has(type)) {
+    return {
+      message:
+        `${named}, ${type === undefined ? 'a field' : `a \`${type}\` field`} of object '${object}': a hop brings the ` +
+        'record a lookup or master_detail field points at, so the member would bring nothing' +
+        (type === 'user' ? ' (a `user` field names a person, and is not followed)' : '') +
+        '.',
+      hint: `Name a lookup or master_detail field of '${object}', also listed in \`metadataFields\`, or ${drop}`,
+    };
+  }
+  let target: string | undefined;
+  try {
+    target = referenceTargetOf(def);
+  } catch {
+    target = undefined;
+  }
+  if (target === undefined || target === '') {
+    return {
+      message:
+        `${named}, a \`${type}\` field of object '${object}' whose target object cannot be read (it declares no ` +
+        '`reference`), so the record it holds is not known and the member would bring nothing.',
+      hint: `Declare the field's \`reference\`, or ${drop}`,
+    };
+  }
+  const targetDef = targetOf(target);
+  if (!targetDef) return undefined;
+  const enable = (isRec(targetDef.enable) ? targetDef.enable : undefined) as EnableLike | undefined;
+  if (!canServeApiOperation(enable, 'get')) {
+    return {
+      message:
+        `${named}, a field that points at '${target}', which the API does not serve for \`get\` ` +
+        '(`enable.apiEnabled` is false, or its `enable.apiMethods` list does not grant `get`), so the record tools ' +
+        'serve its records to no caller and the member would bring nothing.',
+      hint: `Serve '${target}' for \`get\`, or ${drop}`,
+    };
+  }
+  const declaredName = str(targetDef.name);
+  if ((isSystemObjectName(target) || isSystemObjectName(declaredName)) && !isAiReadExposed(targetDef)) {
+    return {
+      message:
+        `${named}, a field that points at '${target}', a system object that does not opt into AI reads ` +
+        '(`enable.aiReadable: true`), so the record tools serve its records to no caller and the member would ' +
+        'bring nothing.',
+      hint:
+        'Follow a lookup to a business object, or to a system object whose definition declares ' +
+        `\`enable.aiReadable: true\`; or ${drop}`,
+    };
+  }
+  return undefined;
 }
 
 /** Logical keys of the filter grammar: never field names (the save door's `WHERE_LOGICAL_KEYS`). */
@@ -689,6 +777,30 @@ export function validateKnowledgeSource(
             rule: KNOWLEDGE_SOURCE_AFFINITY_FIELD_NOT_CALLER_TARGET,
             where,
             path: `${path}.source.affinity[${i}].field`,
+            ...refusal,
+          });
+        }
+      });
+    }
+
+    // [ADR-0161, the dated note of 2026-11-29 under K1] Each follow member
+    // can bring a record: a lookup or master_detail field whose target the
+    // record tools serve. Judged, as at the save door, only on a member
+    // `metadataFields` lists and the object declares.
+    const expand = isRec(source.expand) ? source.expand : undefined;
+    if (expand && Array.isArray(expand.follow)) {
+      const metadataFields = Array.isArray(source.metadataFields) ? source.metadataFields : [];
+      expand.follow.forEach((member, i) => {
+        if (typeof member !== 'string' || !metadataFields.includes(member)) return;
+        const fieldDef = fields.get(member);
+        if (!fieldDef) return;
+        const refusal = followMemberRefusal(objectName, member, fieldDef, i, (name) => objects.get(name));
+        if (refusal) {
+          out.push({
+            severity: 'error',
+            rule: KNOWLEDGE_SOURCE_FOLLOW_BRINGS_NOTHING,
+            where,
+            path: `${path}.source.expand.follow[${i}]`,
             ...refusal,
           });
         }

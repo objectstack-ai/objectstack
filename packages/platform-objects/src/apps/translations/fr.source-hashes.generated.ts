@@ -126,6 +126,8 @@ export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.knowledge_source.fields.source.content.label": "fb33868fefbf74b3",
   "metadataForms.knowledge_source.fields.source.documentBy.helpText": "e389b429286eb1a8",
   "metadataForms.knowledge_source.fields.source.documentBy.label": "b28af31bc5593158",
+  "metadataForms.knowledge_source.fields.source.expand.follow.helpText": "7a560c123bfc8a99",
+  "metadataForms.knowledge_source.fields.source.expand.follow.label": "355d340c8ad28cf1",
   "metadataForms.knowledge_source.fields.source.expand.helpText": "af2ba5bc25507655",
   "metadataForms.knowledge_source.fields.source.expand.label": "882dde35b6bea80b",
   "metadataForms.knowledge_source.fields.source.expand.window.helpText": "08b1e01e242b6163",

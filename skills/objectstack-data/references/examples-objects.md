@@ -175,7 +175,6 @@ A type excerpt, so `check:skill-examples` skips it:
 
 ```ts
 protection?: {
-  /** What Studio can do to this item. */
   lock: 'none' | 'no-overlay' | 'no-delete' | 'full';
   /** REQUIRED: shown in the Studio lock banner (1–500 chars). */
   reason: string;
@@ -304,3 +303,9 @@ field shows after the last group, an unnamed tab after the listed ones, and
 refused at those doors: use `place`, or for an action its own `locations` and `order`.
 Studio's **Add field** on a base object writes the same extension, as an
 `object_extension` item of the pair.
+
+**A shared list (`picklist`) an installed package ships** gains values as a
+`picklist_extension` item of the pair, stored under the list's name:
+`{ extend: 'industry', options: [{ label: 'Aerospace', value: 'aerospace__c' }] }`.
+It only adds, and every value (not its label) ends in `__c`: `aerospace` is refused
+`400 VALIDATION_ERROR` at `options.0.value`. Studio's **Add option** writes the same item.

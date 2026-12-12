@@ -3639,6 +3639,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Pasajes contiguos",
         helpText: "Opcional. Cuántos pasajes a cada lado del pasaje de un resultado, en el mismo documento, trae ese resultado (de 1 a 9). No cuentan en el número de resultados, y un pasaje que ya está en la respuesta no se trae dos veces. No se admite con la división whole, en la que un documento es un único pasaje."
       },
+      "source.expand.follow": {
+        label: "Registros relacionados",
+        helpText: "Opcional. Campos de búsqueda (lookup) o maestro-detalle, cada uno incluido también en Campos de filtro: cada resultado trae el registro al que apunta cada campo, con su objeto, su id y su nombre visible, leído con los permisos de quien pregunta. Un registro que no puede leer no se trae. Una búsqueda de varios valores trae sus primeros 10 registros. Un solo paso."
+      },
       "source.where": {
         label: "Registros que indexar",
         helpText: "Un filtro ObjectQL sobre el objeto, por ejemplo {\"status\": {\"$ne\": \"done\"}}. Solo se indexan los registros que coinciden. En blanco: todos los registros."

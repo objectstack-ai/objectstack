@@ -33,6 +33,7 @@
 import { z } from 'zod';
 
 import { lazySchema } from '../shared/lazy-schema';
+import { retiredKey } from '../shared/retired-key';
 import { strictObject } from '../shared/strict-object';
 
 /**
@@ -42,12 +43,51 @@ const SHARING_HISTORY =
   'Until this shape was closed these were dropped silently — the form still published, '
   + 'without whatever the key was meant to open up, gate or expire.';
 
+// `sharing.password` and `sharing.allowedDomains` (ADR-0049 enforce-or-remove;
+// maintainer ruling 2026-12-11: remove both). A public form is served to an
+// anonymous caller, so the form doors judge no password and no email domain:
+// the address, the two switches and `expiresAt` are the whole of a form's
+// public access. Each key is a `retiredKey()` tombstone below, so authoring it
+// is a tsc error and a parse error carrying the prescription, and the
+// `form-sharing-password-domains-removed` conversion (ADR-0087 D2) strips both
+// from stored rows and sources. A password on a shared record is a share
+// link's, which takes one. Declared with `//` on purpose: these sentences are
+// not the schema's description.
+const SHARING_PASSWORD_RETIRED =
+  '`sharing.password` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — a public form '
+  + 'has no password gate: while it is enabled, anonymous and before its `expiresAt`, anyone holding its '
+  + 'address reaches it. Delete the key. To stop serving a form, set `sharing.enabled: false` or an '
+  + '`expiresAt`; to put a record behind a password, share it through a share link, which takes one. '
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+
+const SHARING_ALLOWED_DOMAINS_RETIRED =
+  '`sharing.allowedDomains` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — a public '
+  + 'form has no email-domain gate: its visitors are anonymous, so there is no domain to judge. Delete the '
+  + 'key. A form only signed-in people may open is not shared anonymously: leave `allowAnonymous` false. '
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+
+/**
+ * The spellings that used to be aliases of `allowedDomains`. They were never
+ * accepted (the shape refused them with a rename suggestion), so no source
+ * carries them; with their target gone, each is answered with the
+ * retirement instead of a rename onto a refused key.
+ */
+const SHARING_ALLOWED_DOMAINS_ALIAS_RETIRED = (alias: string): string =>
+  `\`sharing.allowedDomains\` (which \`${alias}\` aliased) was removed in @objectstack/spec 19.1.0 — a public `
+  + 'form has no email-domain gate. Delete the key.';
+
+const SHARING_RETIRED_KEY_GUIDANCE: Readonly<Record<string, string>> = {
+  domains: SHARING_ALLOWED_DOMAINS_ALIAS_RETIRED('domains'),
+  allowedDomain: SHARING_ALLOWED_DOMAINS_ALIAS_RETIRED('allowedDomain'),
+  emailDomains: SHARING_ALLOWED_DOMAINS_ALIAS_RETIRED('emailDomains'),
+};
+
 /**
  * Sharing Config Schema
  *
- * Public sharing of a form view: a public link, optional password, domain
- * allow-list, expiry, and the anonymous-access switch the REST layer gates the
- * public form routes on.
+ * Public sharing of a form view: a public link, expiry, and the two switches
+ * the REST layer gates the public form routes on. A form whose `expiresAt` has
+ * passed is closed on both form doors.
  *
  * The aliases are semantic near-misses, not typos, and they matter more here
  * than the edit-distance fallback suggests: every declared key on this shape is
@@ -84,15 +124,13 @@ export const SharingConfigSchema = lazySchema(() => strictObject({
     allowGuest: 'allowAnonymous',
     allowGuests: 'allowAnonymous',
     publicAccess: 'allowAnonymous',
-    // Domain allow-list / expiry.
-    domains: 'allowedDomains',
-    allowedDomain: 'allowedDomains',
-    emailDomains: 'allowedDomains',
+    // Expiry. (The domain allow-list's spellings are retirement guidance now.)
     expires: 'expiresAt',
     expiry: 'expiresAt',
     expiration: 'expiresAt',
     validUntil: 'expiresAt',
   },
+  guidance: SHARING_RETIRED_KEY_GUIDANCE,
 }, {
   enabled: z.boolean().default(false).describe('Enable public sharing'),
   publicLink: z.string().optional().describe(
@@ -102,11 +140,13 @@ export const SharingConfigSchema = lazySchema(() => strictObject({
     + '(default API base), and a host that serves the console shows the form at `/_console/f/:slug` and '
     + 'redirects `/forms/:slug` there, query string carried.',
   ),
-  password: z.string().optional().describe('Password required to access shared link'),
-  allowedDomains: z.array(z.string()).optional()
-    .describe('Restrict access to specific email domains (e.g. ["example.com"])'),
+  password: retiredKey(SHARING_PASSWORD_RETIRED),
+  allowedDomains: retiredKey(SHARING_ALLOWED_DOMAINS_RETIRED),
   expiresAt: z.string().optional()
-    .describe('Expiration date/time in ISO 8601 format'),
+    .describe(
+      'Expiration date/time in ISO 8601 format. From that moment the form is closed on both public form '
+      + 'doors, answered as a form that is not public; a value that is not a readable date closes it too.',
+    ),
   allowAnonymous: z.boolean().optional().default(false)
     .describe('Allow access without authentication'),
 }));

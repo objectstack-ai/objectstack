@@ -22,7 +22,7 @@ import { checkFieldCompleteness } from '@objectstack/spec/kernel';
 import type { ObjectStackManifest } from '@objectstack/spec/kernel';
 import { DEFAULT_FLOW_FUNCTION_EFFECT } from '@objectstack/spec/automation';
 import { ActionSchema } from '@objectstack/spec/ui';
-import type { SecurityCatalogType } from '@objectstack/core';
+import type { CallerlessPermissionSetUse, SecurityCatalogType } from '@objectstack/core';
 import { describeSecurityCatalogHolder, securityCatalogTypeLabel } from './security-catalog-namespace.js';
 import type { SecurityCatalogHolder } from './security-catalog-namespace.js';
 import { bareNameReason, bareNameTypeLabel, describeBareNameHolder } from './bare-name-one-holder.js';
@@ -1716,6 +1716,12 @@ export interface SecurityCatalogNameConflict {
   readonly incomingPackageId: string;
   /** Who already holds the name. */
   readonly existingHolder: SecurityCatalogHolder;
+  /**
+   * [ADR-0150 D3, maintainer ruling 2026-12-11] For a permission set: the uses
+   * that resolve its name with no caller, so it keeps one holder whatever the
+   * namespaces (`callerless-permission-set-names.ts`) — absent when none was read.
+   */
+  readonly callerless?: readonly CallerlessPermissionSetUse[];
 }
 
 /**
@@ -1731,7 +1737,8 @@ const SECURITY_CATALOG_NAME_RULE =
   'Positions and capabilities each hold one name per deployment. A permission set holds one name per ' +
   'namespace: packages of two namespaces may each hold a set of one name, while two packages of one ' +
   'namespace, a package with no namespace, a platform package (`base`, `system`, `sys`), the environment ' +
-  'and the platform-requested `guest_portal` share one set of it.';
+  'and the platform-requested `guest_portal` share one set of it. A permission set every member receives by ' +
+  'default, and a name grants carry with no package, keep one holder.';
 
 /**
  * The cold-boot wording of {@link SecurityCatalogNameConflictError}: every

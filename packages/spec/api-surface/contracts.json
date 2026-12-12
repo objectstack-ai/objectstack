@@ -246,6 +246,7 @@
     "ISmsService (interface)",
     "ISmsTransport (interface)",
     "IStorageService (interface)",
+    "ITaskNoteDoorsService (interface)",
     "ITeamGraphService (interface)",
     "ITriggerApiService (interface)",
     "IWebhookService (interface)",
