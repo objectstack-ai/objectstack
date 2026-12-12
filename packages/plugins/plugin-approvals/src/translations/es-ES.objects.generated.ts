@@ -314,7 +314,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           revise: "Devolución",
           resubmit: "Reenvío",
           ooo_substitute: "Sustitución por ausencia",
-          cancel: "Anulación"
+          cancel: "Anulación",
+          restore: "Restablecer"
         }
       },
       actor_id: {
@@ -343,6 +344,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       reassign_to: {
         label: "Reasignado a",
         help: "La dirección de aprobación pendiente a la que se traspasó el turno, con su grafía almacenada: un ID de usuario, un correo electrónico o una dirección de puesto (solo acciones de reasignación)."
+      },
+      restore_outcome: {
+        label: "Resultado del restablecimiento",
+        help: "En una fila de restablecimiento: cada campo del que la solicitud guardaba un valor anterior al envío, y si se restableció o por qué se omitió (modificado, valor cerrado, no se aplicó)."
       },
       attachments: {
         label: "Adjuntos",
