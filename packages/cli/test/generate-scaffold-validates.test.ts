@@ -348,15 +348,17 @@ describe('[#21325] a binding scaffold binds what it was handed, never what its o
   });
 
   it.each(binding)('`os g $type probe_thing` writes the bound object and nowhere names `probe_thing` as one', async (t) => {
-    const { artifact } = await projectWith(t.type);
+    const { stack, artifact } = await projectWith(t.type);
     // The scaffold's own `name` carries the namespace (ruling C on #30798), so
     // an action's, a permission set's or a dataset's IS `${NS}_${ITEM}`. It is
     // pinned on its own, and only the rest of the artifact is searched for an
-    // object reference.
-    const { name: ownName, ...references } = artifact;
-    expect(ownName).toBe(t.itemName(ITEM, NS));
-    const text = JSON.stringify(references);
+    // object reference. A form's own name is `OBJECT.KEY` (ADR-0159 D3), so
+    // `itemName` reads it with the object the scaffold was handed.
     const bound = target('object').itemName(PREREQUISITE_STEM.object, NS);
+    const object = stackBindingCandidates(stack).objects.find((o) => o.name === bound);
+    const { name: ownName, ...references } = artifact;
+    expect(ownName).toBe(t.itemName(ITEM, NS, { object }));
+    const text = JSON.stringify(references);
     expect(text).toContain(`"${bound}"`);
     // The object the removed derivation would have bound: the item's own
     // name, namespace-prefixed.
