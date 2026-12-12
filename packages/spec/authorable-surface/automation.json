@@ -55,6 +55,7 @@
     "automation/ApprovalNodeConfig:maxRevisions",
     "automation/ApprovalNodeConfig:minApprovals",
     "automation/ApprovalNodeConfig:onEmptyApprovers",
+    "automation/ApprovalNodeConfig:restorePriorValues",
     "automation/AssignmentConfig:assignments",
     "automation/AssignmentExpressionValue:ast",
     "automation/AssignmentExpressionValue:dialect",

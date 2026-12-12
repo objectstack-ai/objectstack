@@ -16,8 +16,11 @@
  * step, written by `ApprovalService` with the record it governs copied onto
  * the row (`object_name` + `record_id`, the request's pointer pair). For each
  * row of a kind in {@link APPROVAL_ACTIVITY_STEPS} — `submit`, `approve`,
- * `reject`, `recall`, `revise` (sent back for revision), `resubmit` and
- * `cancel` — the hook appends one `sys_activity` row about that record. Reading the decision log rather than calling in from each decision
+ * `reject`, `recall`, `revise` (sent back for revision), `resubmit`,
+ * `cancel` and [ADR-0019 amendment R5, #40399] `restore` (the record put
+ * back to its values before submission, 「已恢复为提交前的值」, or, where a rule
+ * or a hook of the app refused that write, that it was not) — the hook
+ * appends one `sys_activity` row about that record. Reading the decision log rather than calling in from each decision
  * method keeps `approval-service.ts` untouched, and a step the service learns
  * to record in a new place reaches the stream with no second call site.
  *
@@ -129,6 +132,8 @@ export const APPROVAL_ACTIVITY_HOOK_PACKAGE = 'plugin-approvals:activity';
 export interface ApprovalActivityStep {
   line: ApprovalMessageId;
   stepped?: ApprovalMessageId;
+  /** The line of a step whose write a rule or a hook of the app refused (a `restore` row that carries its refusal). */
+  refused?: ApprovalMessageId;
 }
 
 /**
@@ -144,6 +149,9 @@ export const APPROVAL_ACTIVITY_STEPS: Readonly<Partial<Record<ApprovalActionKind
   revise: { line: 'approvalActivitySentBack', stepped: 'approvalActivitySentBackStep' },
   resubmit: { line: 'approvalActivityResubmitted' },
   cancel: { line: 'approvalActivityCancelled' },
+  // [ADR-0019 amendment R5] The entry names no field: a reader is named only
+  // the fields they may read, and the stored line is served to every reader.
+  restore: { line: 'approvalActivityRestored', refused: 'approvalActivityRestoreRefused' },
 });
 
 /** `sys_activity.summary` holds at most this many characters. */
@@ -176,18 +184,20 @@ const text = (value: unknown): string | null =>
 export function approvalActivityMessage(
   kind: string,
   stepLabel: unknown,
+  refused = false,
 ): { id: ApprovalMessageId; params: Record<string, string> } | null {
   const step = Object.prototype.hasOwnProperty.call(APPROVAL_ACTIVITY_STEPS, kind)
     ? APPROVAL_ACTIVITY_STEPS[kind as ApprovalActionKind]
     : undefined;
   if (!step) return null;
+  if (refused && step.refused) return { id: step.refused, params: {} };
   const label = step.stepped ? text(stepLabel) : null;
   return label && step.stepped ? { id: step.stepped, params: { step: label } } : { id: step.line, params: {} };
 }
 
 /** The summary an approval entry is written with: its catalog sentence in English ({@link approvalActivityMessage}). */
-export function approvalActivitySummary(kind: string, stepLabel: unknown): string | null {
-  const message = approvalActivityMessage(kind, stepLabel);
+export function approvalActivitySummary(kind: string, stepLabel: unknown, refused = false): string | null {
+  const message = approvalActivityMessage(kind, stepLabel, refused);
   return message ? interpolate(enMessages[message.id], message.params).slice(0, SUMMARY_MAX) : null;
 }
 
@@ -211,7 +221,9 @@ export function approvalActivityRow(
   const recordId = action.record_id == null ? null : String(action.record_id);
   const requestId = action.request_id == null ? null : String(action.request_id);
   if (!kind || !object || !recordId || !requestId) return null;
-  const summary = approvalActivitySummary(kind, action.step_label);
+  // A `restore` row carries a `comment` only where its write was refused.
+  const refused = kind === 'restore' && text(action.comment) !== null;
+  const summary = approvalActivitySummary(kind, action.step_label, refused);
   if (!summary) return null;
   const actorId = text(action.actor_id);
   const stepLabel = text(action.step_label);
@@ -231,6 +243,7 @@ export function approvalActivityRow(
     metadata: JSON.stringify({
       kind: APPROVAL_ACTIVITY_KIND,
       action: kind,
+      ...(refused ? { refused: true } : {}),
       ...(stepLabel ? { step_label: stepLabel } : {}),
       ...(flow && stepName ? { flow_name: flow, step_name: stepName } : {}),
     }),
@@ -421,7 +434,7 @@ export function localizeApprovalActivityRow(row: Record<string, unknown>, labels
   const flow = text(metadata.flow_name);
   const node = text(metadata.step_name);
   const step = (flow && node ? labels.stepLabel(flow, node) : undefined) ?? text(metadata.step_label);
-  const message = approvalActivityMessage(text(metadata.action) ?? '', step);
+  const message = approvalActivityMessage(text(metadata.action) ?? '', step, metadata.refused === true);
   if (!message) return;
   const line = labels.sentence(approvalMessageKey(message.id), message.params);
   if (line) row.summary = line.slice(0, SUMMARY_MAX);

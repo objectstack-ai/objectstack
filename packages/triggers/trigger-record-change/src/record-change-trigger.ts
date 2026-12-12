@@ -336,6 +336,18 @@ export class RecordChangeTrigger implements FlowTrigger {
                 if ((ctx.session as { skipTriggers?: boolean } | undefined)?.skipTriggers) {
                     return;
                 }
+                // [ADR-0019 amendment R4 ▲5, #40399] An approval's restore of
+                // its record starts no run of that approval's OWN flow, the
+                // flow the triggering save started: put back to a value its
+                // start condition meets again, the record would open a new
+                // approval. Only that flow: every other flow bound here sees
+                // an ordinary update. The mark is read off the write's
+                // provenance, which the engine surfaces from the approvals
+                // plugin's system context alone.
+                const ownFlowOfRestore = ctx.provenance?.approvalRestoreFlowName;
+                if (ownFlowOfRestore !== undefined && ownFlowOfRestore === binding.flowName) {
+                    return;
+                }
                 // [#28117] A disabled package's object: "disabled" has one
                 // meaning (hidden + refused on the data plane + data kept), and
                 // a write that reaches the engine in-process (an app hook's

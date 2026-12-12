@@ -314,7 +314,8 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           revise: "退回修改",
           resubmit: "重新提交",
           ooo_substitute: "不在岗改派",
-          cancel: "作废"
+          cancel: "作废",
+          restore: "恢复"
         }
       },
       actor_id: {
@@ -343,6 +344,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       reassign_to: {
         label: "转入方",
         help: "该槽位被移交到的待审批地址，按其存储的写法记录：用户 ID、邮箱或岗位地址（仅转签操作）。"
+      },
+      restore_outcome: {
+        label: "恢复结果",
+        help: "在恢复记录上：审批请求持有提交前值的每个字段，以及它是否被恢复、或因何被跳过（已改动、关闭值、未写入）。"
       },
       attachments: {
         label: "附件",
