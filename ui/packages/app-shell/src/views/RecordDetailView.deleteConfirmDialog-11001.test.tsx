@@ -82,6 +82,7 @@ import { toast } from 'sonner';
 import { I18nProvider } from '@object-ui/i18n';
 import { MetadataCtx, useMutationInvalidationBridge } from '@object-ui/react';
 import { RecordDetailView } from './RecordDetailView';
+import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 
 const OBJECT_NAME = 'crm_call';
 const RECORD_ID = 'rec-call-1';
@@ -411,5 +412,170 @@ describe('record page Delete says the record went to the recycle bin (objectstac
     expect((toast.success as any).mock.calls[0]).toEqual([
       fill(EN.objectActions.deletedNamed, { label: 'Call', name: 'Intro call' }),
     ]);
+  });
+});
+
+// ── objectstack#40996 — a member deletes their own task through the door ────
+
+/**
+ * objectstack#40996 — a member holds no `delete` grant on `sys_task` (the
+ * every-member set carries none, ADR-0090 D5), so the record page offered them
+ * no Delete at all on a task they wrote. Through the owner's delete door it
+ * offers Delete on the member's OWN task, asks the same question, and removes
+ * the task through `client.work.tasks.delete`, never the data door.
+ *
+ * - The owner (`owner_id` = the signed-in user `u1`, the auth mock's user):
+ *   Delete is offered, the dialog says the delete is permanent, and confirming
+ *   calls the door with the record id — `dataSource.delete` never runs.
+ * - Another member's task (`owner_id` = `u2`): no Delete.
+ * - CONTROL: a caller WITH the delete grant on `sys_task` deletes through the
+ *   data door as before, and so does a member on an object with no door
+ *   (`crm_call`) — the door is never called.
+ */
+describe('record page Delete on a task the member owns goes through the owner door (objectstack#40996)', () => {
+  const TASK = 'sys_task';
+  const TASK_ID = 'task-1';
+  const TASK_OBJECTS = [
+    {
+      name: TASK,
+      label: 'Task',
+      fields: {
+        id: { type: 'text', label: 'Id' },
+        title: { type: 'text', label: 'Title' },
+        owner_id: { type: 'lookup', reference: 'sys_user', label: 'Owner' },
+      },
+      nameField: 'title',
+    },
+  ];
+  const GRANTS = { allowRead: true, allowCreate: true, allowEdit: true };
+
+  function member(objects: MePermissionsAuthenticatedResponse['objects']): MePermissionsAuthenticatedResponse {
+    return {
+      authenticated: true,
+      userId: 'u1',
+      tenantId: null,
+      positions: [],
+      hasAnyQueue: false,
+      objectsUsingQueues: [],
+      permissionSets: [],
+      objects,
+      fields: {},
+    };
+  }
+
+  function doorDataSource(row: Record<string, unknown>) {
+    const door = vi.fn(async (id: string) => ({ id, deleted: true }));
+    const dataSource = {
+      ...makeDataSource(),
+      findOne: vi.fn(async () => ({ ...row })),
+      getClient: () => ({ work: { tasks: { delete: door }, notes: { delete: vi.fn() } } }),
+    } as any;
+    return { dataSource, door };
+  }
+
+  async function mountAs(
+    perms: MePermissionsAuthenticatedResponse,
+    dataSource: any,
+    objectName: string,
+    recordId: string,
+    objects: unknown[],
+  ) {
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <MemoryRouter initialEntries={[`/apps/crm/${objectName}/${recordId}`]}>
+          <MetadataCtx.Provider value={{ ...METADATA, objects }}>
+            <MePermissionsProvider initialPermissions={perms}>
+              <RecordDetailView
+                dataSource={dataSource}
+                objects={objects as any}
+                onEdit={() => {}}
+                objectNameOverride={objectName}
+                recordIdOverride={recordId}
+              />
+            </MePermissionsProvider>
+          </MetadataCtx.Provider>
+          <LocationProbe />
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(dataSource.findOne).toHaveBeenCalled());
+    await waitFor(() => expect(document.querySelector('[role="toolbar"]')).toBeTruthy());
+    // Let the record and the grants settle before the menu is read.
+    await act(async () => {
+      for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+    });
+  }
+
+  async function overflowItems(): Promise<string[]> {
+    const trigger = screen.getByRole('button', { name: EN.detail.moreActions });
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    await waitFor(() => expect(screen.getByRole('menu')).toBeInTheDocument());
+    return screen.getAllByRole('menuitem').map((el) => (el.textContent ?? '').trim());
+  }
+
+  async function confirmDelete() {
+    const item = screen.getAllByRole('menuitem').find((el) => (el.textContent ?? '').trim() === EN.detail.delete);
+    expect(item).toBeTruthy();
+    fireEvent.click(item!);
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: EN.objectActions.deleteConfirmButton }));
+    return dialog;
+  }
+
+  it('the owner is offered Delete, told it is permanent, and the task goes through work.tasks.delete', async () => {
+    const { dataSource, door } = doorDataSource({ id: TASK_ID, title: 'Call Ada', owner_id: 'u1' });
+    await mountAs(member({ [TASK]: GRANTS }), dataSource, TASK, TASK_ID, TASK_OBJECTS);
+
+    expect(await overflowItems()).toContain(EN.detail.delete);
+    const dialog = await confirmDelete();
+    // A platform record's delete cannot be undone, and the question says so.
+    expect(dialog.textContent).toContain(EN.objectActions.deleteConfirm);
+
+    await waitFor(() => expect(door).toHaveBeenCalledTimes(1));
+    expect(door).toHaveBeenCalledWith(TASK_ID);
+    expect(dataSource.delete).not.toHaveBeenCalled();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(
+      fill(EN.objectActions.deletedNamed, { label: 'Task', name: 'Call Ada' }),
+    ));
+    await waitFor(() => expect(currentPath()).toBe(`/${TASK}`));
+  });
+
+  it('the owner column expanded to the user reads as the owner too', async () => {
+    const { dataSource } = doorDataSource({ id: TASK_ID, title: 'Call Ada', owner_id: { id: 'u1', name: 'Ada' } });
+    await mountAs(member({ [TASK]: GRANTS }), dataSource, TASK, TASK_ID, TASK_OBJECTS);
+    expect(await overflowItems()).toContain(EN.detail.delete);
+  });
+
+  it("another member's task offers no Delete", async () => {
+    const { dataSource, door } = doorDataSource({ id: TASK_ID, title: 'Call Ada', owner_id: 'u2' });
+    await mountAs(member({ [TASK]: GRANTS }), dataSource, TASK, TASK_ID, TASK_OBJECTS);
+    expect(await overflowItems()).not.toContain(EN.detail.delete);
+    expect(door).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: a caller with the delete grant on sys_task deletes through the data door', async () => {
+    const { dataSource, door } = doorDataSource({ id: TASK_ID, title: 'Call Ada', owner_id: 'u2' });
+    await mountAs(member({ [TASK]: { ...GRANTS, allowDelete: true } }), dataSource, TASK, TASK_ID, TASK_OBJECTS);
+    expect(await overflowItems()).toContain(EN.detail.delete);
+    await confirmDelete();
+    await waitFor(() => expect(dataSource.delete).toHaveBeenCalledTimes(1));
+    expect(dataSource.delete).toHaveBeenCalledWith(TASK, TASK_ID, { onRecycleBinEntry: expect.any(Function) });
+    expect(door).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: an object with no owner door keeps the generic delete — offered with the grant, absent without', async () => {
+    const callRow = { id: RECORD_ID, name: 'Intro call', owner_id: 'u1' };
+    const granted = doorDataSource(callRow);
+    await mountAs(member({ [OBJECT_NAME]: { ...GRANTS, allowDelete: true } }), granted.dataSource, OBJECT_NAME, RECORD_ID, OBJECTS);
+    expect(await overflowItems()).toContain(EN.detail.delete);
+    await confirmDelete();
+    await waitFor(() => expect(granted.dataSource.delete).toHaveBeenCalledTimes(1));
+    expect(granted.dataSource.delete).toHaveBeenCalledWith(OBJECT_NAME, RECORD_ID, { onRecycleBinEntry: expect.any(Function) });
+    expect(granted.door).not.toHaveBeenCalled();
+    cleanup();
+
+    const withheld = doorDataSource(callRow);
+    await mountAs(member({ [OBJECT_NAME]: GRANTS }), withheld.dataSource, OBJECT_NAME, RECORD_ID, OBJECTS);
+    expect(await overflowItems()).not.toContain(EN.detail.delete);
   });
 });

@@ -95,7 +95,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "快照",
-        help: "提交時的記錄快照"
+        help: "執行開始時取得的記錄快照：執行自己的副本，在該執行的每個請求上都相同"
+      },
+      prior_values_json: {
+        label: "原值",
+        help: "觸發審批的那次更新之前，審批所涉欄位的取值、此請求開啟時的記錄，以及退回時的記錄"
       },
       flow_run_id: {
         label: "流程執行",

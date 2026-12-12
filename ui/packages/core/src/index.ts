@@ -52,6 +52,10 @@ export {
   type FieldAffordancePrincipal,
   type AffordanceSource,
   type AffordanceVerdict,
+  OWN_ROW_DELETE_DOORS,
+  resolveOwnRowDelete,
+  ownsOwnRowDoorRow,
+  type OwnRowDeleteAffordance,
 } from './utils/affordanceGrants.js';
 export * from './utils/extract-records.js';
 // The non-grid row ceiling (objectui#7210), homed beside the `extractRecords`
