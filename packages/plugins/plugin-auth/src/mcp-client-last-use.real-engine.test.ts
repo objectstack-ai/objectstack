@@ -36,6 +36,9 @@ import { AuthManager, OAUTH_ORGANIZATION_CLAIM } from './auth-manager.js';
 import { authIdentityObjects } from './manifest.js';
 import { authorizedClientsDepsFor, runAdminAuthorizedClientsRead } from './authorized-clients-read.js';
 import { inviteForAudienceGate } from './audience-gate-test-support.js';
+// The SSO discovery egress guard the source loads with a dynamic import, paid
+// here, during collection (check-test-source-alias, "The source reach").
+import '@objectstack/core/egress';
 import { memoizeScrypt } from './__tests__/scrypt-memo.testkit.js';
 
 const BASE = 'http://localhost:3000';
@@ -120,7 +123,8 @@ async function rig(opts: { getAuditSink?: () => unknown; trustProxy?: boolean } 
       dataEngine: engine as never,
       logger,
       ...(opts.getAuditSink ? { getAuditSink: opts.getAuditSink } : {}),
-      ...(opts.trustProxy ? { trustProxy: true } : {}),
+      // Declared, the trusted proxy is the transport peer the cases below connect from.
+      ...(opts.trustProxy ? { trustProxy: { networks: ['203.0.113.7/32'] } } : {}),
     } as never);
   const manager = makeManager();
   const api: any = await manager.getApi();

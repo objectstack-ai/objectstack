@@ -3908,8 +3908,7 @@ export class AuthPlugin implements Plugin {
           + 'While the allow-list is set, every request whose address cannot be established is refused. Fix: '
           + 'serve through a transport that reports the socket address, or terminate on a reverse proxy you '
           + 'control and declare it: `server.trustProxy: { networks: [...] }` naming that proxy\'s address or '
-          + 'range, or `server.trustProxy: true` only when that proxy OVERWRITES X-Forwarded-For on every request, '
-          + 'never appends to it; or clear `allowed_ip_ranges`.',
+          + 'range; or clear `allowed_ip_ranges`.',
       );
       return;
     }
@@ -3921,8 +3920,7 @@ export class AuthPlugin implements Plugin {
         + 'allow-list judged the connection\'s peer address, because `server.trustProxy` is not declared and so the '
         + 'request\'s X-Forwarded-For / X-Real-IP header was not believed. If this deployment sits behind a reverse '
         + 'proxy you control, declare it: `server.trustProxy: { networks: [...] }` naming that proxy\'s address or '
-        + 'range, or `server.trustProxy: true` only when that proxy OVERWRITES X-Forwarded-For on every request, '
-        + 'never appends to it. Until then the allow-list judges the proxy\'s own address.',
+        + 'range. Until then the allow-list judges the proxy\'s own address.',
       { judgedAddress: ip },
     );
   }

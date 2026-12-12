@@ -2,15 +2,13 @@
 //
 // ADR-0069 D5/D7 — the client-address trust rule (`./client-address.ts`), read
 // directly: the trusted-network form of `server.trustProxy`, the merging of
-// header lines, `readTrustProxy` (the one reading of the declaration every
-// consumer applies), and the once-per-process operator warning under
-// `server.trustProxy: true`. The consumers' own pins drive the same rule
-// through their doors (`client-ip-allow-list-trust-rule.test.ts` here; the
+// header lines, and `readTrustProxy` (the one reading of the declaration every
+// consumer applies, which refuses the bare `true`). The consumers' own pins
+// drive the same rule through their doors (`client-ip-allow-list-trust-rule.test.ts` here; the
 // runtime's `security/inbound-rate-limit.test.ts` and `endpoint-policy.test.ts`).
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import {
-  LEGACY_TRUST_PROXY_WARNING,
   readTrustProxy,
   resolveClientAddress,
   type TrustedProxyNetworks,
@@ -24,13 +22,6 @@ const CLIENT = '203.0.113.7';
 const OTHER = '198.51.100.9';
 
 const NETWORKS: TrustedProxyNetworks = { networks: [PROXY_NETWORK], header: 'x-forwarded-for' };
-
-/** The latch the once-per-process warning keeps on `globalThis`. */
-const WARNED = Symbol.for('@objectstack/plugin-auth/client-address:legacy-trust-proxy-warned');
-
-beforeEach(() => {
-  delete (globalThis as unknown as Record<symbol, unknown>)[WARNED];
-});
 
 describe('the trusted-network form reads the client from the right, past the declared proxies', () => {
   it('takes the first entry from the right that is outside the declared networks', () => {
@@ -144,75 +135,28 @@ describe('a forwarded header sent as several lines is read as one list', () => {
       trustProxy: NETWORKS,
     })).toBe(CLIENT);
   });
-
-  it('`true` still reads the leftmost entry of the merged list', () => {
-    expect(resolveClientAddress({
-      headers: { 'x-forwarded-for': [`${CLIENT}, ${PROXY_HOP}`, INNER_HOP] },
-      remoteAddress: PROXY_HOP,
-      trustProxy: true,
-    })).toBe(CLIENT);
-  });
 });
 
-describe('`server.trustProxy: true` and `false` read as before', () => {
-  it('`true` believes the leftmost X-Forwarded-For entry, then X-Real-IP, then the peer', () => {
-    expect(resolveClientAddress({ headers: { 'x-forwarded-for': CLIENT }, remoteAddress: PROXY_HOP, trustProxy: true }))
-      .toBe(CLIENT);
-    expect(resolveClientAddress({ headers: { 'x-real-ip': CLIENT }, remoteAddress: PROXY_HOP, trustProxy: true }))
-      .toBe(CLIENT);
-    expect(resolveClientAddress({ headers: {}, remoteAddress: PROXY_HOP, trustProxy: true })).toBe(PROXY_HOP);
-  });
-
-  it('`false` believes no forwarded header', () => {
+describe('`server.trustProxy: false` believes no forwarded header', () => {
+  it('`false` is the peer address, whatever the headers say', () => {
     expect(resolveClientAddress({
       headers: { 'x-forwarded-for': OTHER, 'x-real-ip': OTHER },
       remoteAddress: CLIENT,
       trustProxy: false,
     })).toBe(CLIENT);
   });
-});
 
-describe('under `server.trustProxy: true` the rule warns once per process about a multi-entry X-Forwarded-For', () => {
-  it('warns once, at the first multi-entry header, and not again', () => {
-    const warn = vi.fn();
-    const multi = { 'x-forwarded-for': `${CLIENT}, ${PROXY_HOP}` };
-    resolveClientAddress({ headers: { 'x-forwarded-for': CLIENT }, remoteAddress: PROXY_HOP, trustProxy: true, warn });
-    expect(warn).not.toHaveBeenCalled();
-    resolveClientAddress({ headers: multi, remoteAddress: PROXY_HOP, trustProxy: true, warn });
-    resolveClientAddress({ headers: multi, remoteAddress: PROXY_HOP, trustProxy: true, warn });
-    const second = vi.fn();
-    resolveClientAddress({ headers: multi, remoteAddress: PROXY_HOP, trustProxy: true, warn: second });
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn).toHaveBeenCalledWith(LEGACY_TRUST_PROXY_WARNING);
-    expect(second, 'the latch is per process, not per consumer').not.toHaveBeenCalled();
-  });
-
-  it('a multi-entry header made of several lines counts too', () => {
-    const warn = vi.fn();
-    resolveClientAddress({ headers: { 'x-forwarded-for': [CLIENT, PROXY_HOP] }, trustProxy: true, warn });
-    expect(warn).toHaveBeenCalledTimes(1);
-  });
-
-  it('a consumer with no sink does not spend the warning', () => {
-    const multi = { 'x-forwarded-for': `${CLIENT}, ${PROXY_HOP}` };
-    resolveClientAddress({ headers: multi, trustProxy: true });
-    const warn = vi.fn();
-    resolveClientAddress({ headers: multi, trustProxy: true, warn });
-    expect(warn).toHaveBeenCalledTimes(1);
-  });
-
-  it('never warns under the trusted-network form or `false`', () => {
-    const warn = vi.fn();
-    const multi = { 'x-forwarded-for': `${CLIENT}, ${PROXY_HOP}` };
-    resolveClientAddress({ headers: multi, remoteAddress: PROXY_HOP, trustProxy: NETWORKS, warn });
-    resolveClientAddress({ headers: multi, remoteAddress: PROXY_HOP, trustProxy: false, warn });
-    expect(warn).not.toHaveBeenCalled();
+  it('a bare `true` handed to the rule without its reading believes no forwarded header either', () => {
+    expect(resolveClientAddress({
+      headers: { 'x-forwarded-for': OTHER, 'x-real-ip': OTHER },
+      remoteAddress: CLIENT,
+      trustProxy: true as never,
+    })).toBe(CLIENT);
   });
 });
 
 describe('readTrustProxy is the one reading of the declaration', () => {
-  it('reads `true`, the trusted-network form, and everything else as `false`', () => {
-    expect(readTrustProxy(true)).toBe(true);
+  it('reads the trusted-network form, and everything else but `true` as `false`', () => {
     for (const value of [false, undefined, null, 'true', 1]) expect(readTrustProxy(value), String(value)).toBe(false);
     expect(readTrustProxy({ networks: [PROXY_NETWORK, '2001:db8::/32', '192.0.2.7'] })).toEqual({
       networks: [PROXY_NETWORK, '2001:db8::/32', '192.0.2.7'],
@@ -240,5 +184,9 @@ describe('readTrustProxy is the one reading of the declaration', () => {
     for (const [value, message] of cases) {
       expect(() => readTrustProxy(value), JSON.stringify(value)).toThrow(message);
     }
+  });
+
+  it('refuses the bare `true`: `server.trustProxy` names the trusted proxy networks', () => {
+    expect(() => readTrustProxy(true)).toThrow(/\[server\.trustProxy\][\s\S]*networks/);
   });
 });

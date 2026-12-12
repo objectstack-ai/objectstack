@@ -35,7 +35,7 @@ describe('server: reaches the runtime through defineStack', () => {
       manifest,
       server: {
         security: { rateLimit: { enabled: true, windowMs: 60_000, maxRequests: 5 } },
-        trustProxy: true,
+        trustProxy: { networks: ['10.20.0.0/28'] },
       },
     } as never);
 
@@ -44,7 +44,7 @@ describe('server: reaches the runtime through defineStack', () => {
     // nothing to read.
     expect((stack as Record<string, unknown>).server).toEqual({
       security: { rateLimit: { enabled: true, windowMs: 60_000, maxRequests: 5 } },
-      trustProxy: true,
+      trustProxy: { networks: ['10.20.0.0/28'], header: 'x-forwarded-for' },
     });
   });
 
@@ -159,8 +159,7 @@ describe('server.trustProxy accepts a trusted-network form', () => {
       .toEqual({ networks: ['::1'], header: 'x-real-ip' });
   });
 
-  it('still accepts `true` and `false`', () => {
-    expect(StackServerConfigSchema.parse({ trustProxy: true }).trustProxy).toBe(true);
+  it('accepts `false`, which believes no forwarded header', () => {
     expect(StackServerConfigSchema.parse({ trustProxy: false }).trustProxy).toBe(false);
   });
 
@@ -194,5 +193,19 @@ describe('server.trustProxy accepts a trusted-network form', () => {
     const unknown = TrustedProxyNetworksSchema.safeParse({ networks: ['10.0.0.0/8'], hops: 1 });
     expect(unknown.success).toBe(false);
     expect(unknown.error!.issues[0]!.code).toBe('unrecognized_keys');
+  });
+});
+
+describe('server.trustProxy names the trusted proxy networks; the bare `true` form is refused', () => {
+  it('refuses `true` at the schema parse, at the key, naming the trusted-network form', () => {
+    const result = StackServerConfigSchema.safeParse({ trustProxy: true });
+    expect(result.success).toBe(false);
+    expect(result.error!.issues).toHaveLength(1);
+    expect(result.error!.issues[0]!.path).toEqual(['trustProxy']);
+    expect(result.error!.issues[0]!.message).toMatch(/networks/);
+  });
+
+  it('refuses a stack declaring `true` at defineStack', () => {
+    expect(() => defineStack({ manifest, server: { trustProxy: true } } as never)).toThrow(/server\.trustProxy/);
   });
 });

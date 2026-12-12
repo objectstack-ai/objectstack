@@ -221,6 +221,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'every-stack',
     why: 'a duplicate in any named collection of a composed package: no key set narrower than the whole stack',
   },
+  '19:trust-proxy-true-refused': {
+    class: 'code',
+    why: 'besides a stack\'s `server` block, the same value a host hands `AuthPlugin` or the dispatcher in code',
+  },
   '19:view-column-state-retired': { class: 'deployment', why: 'stored view rows only' },
   '19:view-forms-move-to-form-type': {
     class: 'deployment',
