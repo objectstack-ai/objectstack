@@ -315,3 +315,117 @@ describe('defineStack — relatedLists object entries and built-in tab names', (
     expect(refusal?.issues?.[0]).toContain("Object 'rlo_lead' relatedLists[1] 'rlo_note' matches no inbound relationship");
   });
 });
+
+/**
+ * [#40888] A child's record pointer (a `text` field declaring `referenceVia`)
+ * names a record of any object, so it is an inbound relationship of every
+ * object: an entry may name its child (bare, or `child.field`). Each refusal
+ * row's control differs from it by the pointer alone.
+ */
+describe('defineStack — relatedLists names a child that points here through a record pointer', () => {
+  const memo = (pointer: Record<string, unknown> = { referenceVia: 'object_name' }) => ({
+    name: 'rlo_memo',
+    label: 'Memo',
+    fields: {
+      heading: { type: 'text' as const, label: 'Heading' },
+      object_name: { type: 'text' as const, label: 'Related Object' },
+      record_id: { type: 'text' as const, label: 'Related To', ...pointer },
+    },
+  });
+  const pointerStack = (parent: Record<string, unknown>, child: Record<string, unknown> = memo()) =>
+    ({ manifest, objects: [parent, task, child] }) as any;
+
+  it('accepts the bare child and child.field, on any object (controls)', () => {
+    expect(() => defineStack(pointerStack(lead({ relatedLists: ['rlo_task', 'rlo_memo'] })))).not.toThrow();
+    expect(() => defineStack(pointerStack(lead({ relatedLists: ['rlo_memo.record_id'] })))).not.toThrow();
+    expect(() => defineStack(pointerStack(lead({ relatedLists: [{ list: 'rlo_memo', columns: ['heading'] }] })))).not.toThrow();
+    // The same child, named by an object it has no lookup to: the pointer can name it too.
+    expect(() => defineStack(pointerStack({ name: 'rlo_deal', label: 'Deal', fields: {}, relatedLists: ['rlo_memo'] }))).not.toThrow();
+  });
+
+  it('refuses the same child once its text field declares no referenceVia, listing the pointer where there is one', () => {
+    const refusal = refusalOf(() => defineStack(pointerStack(lead({ relatedLists: ['rlo_memo'] }), memo({}))));
+    expect(refusal?.code).toBe('STACK_CROSS_REFERENCE_INVALID');
+    expect(refusal?.issues).toHaveLength(1);
+    expect(refusal?.issues?.[0]).toContain("Object 'rlo_lead' relatedLists[0] 'rlo_memo' matches no inbound relationship");
+
+    const named = refusalOf(() => defineStack(pointerStack(lead({ relatedLists: ['rlo_memo.heading'] }))));
+    expect(named?.issues).toHaveLength(1);
+    expect(named?.issues?.[0]).toContain("'rlo_memo.heading' matches no inbound relationship");
+    expect(named?.issues?.[0]).toContain("'rlo_task', 'rlo_memo'");
+  });
+
+  it('refuses a field group naming a pointer list with the pointer sentence: it is never a body table', () => {
+    const refusal = refusalOf(() => defineStack(pointerStack(lead({
+      fieldGroups: [{ key: 'memos', label: 'Memos', relatedList: 'rlo_memo' }],
+    }))));
+    expect(refusal?.code).toBe('STACK_CROSS_REFERENCE_INVALID');
+    expect(refusal?.issues).toHaveLength(1);
+    expect(refusal?.issues?.[0]).toBe(
+      "Object 'rlo_lead' fieldGroups[0].relatedList 'rlo_memo' names a record pointer list ('rlo_memo.record_id'), " +
+        "which is never a body table: a field group's relatedList only places a body table, so the record page draws " +
+        "nothing at the group. Remove the group's relatedList, and name the list in relatedLists to show it as a tab.",
+    );
+    expect(refusal?.issues?.[0]).not.toContain("relatedList: 'primary'");
+  });
+
+  // A child holding a master_detail to this object AND a pointer: its bare
+  // name keeps meaning the FK, as before pointers counted.
+  const call = (extra: Record<string, unknown> = {}) => ({
+    name: 'rlo_call',
+    label: 'Call',
+    fields: {
+      lead_id: { type: 'master_detail' as const, label: 'Lead', reference: 'rlo_lead', ...extra },
+      object_name: { type: 'text' as const, label: 'Related Object' },
+      record_id: { type: 'text' as const, label: 'Related To', referenceVia: 'object_name' },
+    },
+  });
+
+  it('accepts a field group placing the master_detail of a child that also holds a pointer, as main does', () => {
+    expect(() => defineStack(pointerStack(lead({
+      fieldGroups: [{ key: 'calls', label: 'Calls', relatedList: 'rlo_call' }],
+    }), call()))).not.toThrow();
+    expect(() => defineStack(pointerStack(lead({
+      fieldGroups: [{ key: 'calls', label: 'Calls', relatedList: 'rlo_call.lead_id' }],
+    }), call()))).not.toThrow();
+  });
+
+  it('refuses that group naming the pointer by child.field, and names the FK side card as before (controls)', () => {
+    const pointer = refusalOf(() => defineStack(pointerStack(lead({
+      fieldGroups: [{ key: 'calls', label: 'Calls', relatedList: 'rlo_call.record_id' }],
+    }), call())));
+    expect(pointer?.issues).toHaveLength(1);
+    expect(pointer?.issues?.[0]).toContain("names a record pointer list ('rlo_call.record_id')");
+    // The FK made a side card: the body-table sentence names the FK alone, not the pointer.
+    const side = refusalOf(() => defineStack(pointerStack(lead({
+      fieldGroups: [{ key: 'calls', label: 'Calls', relatedList: 'rlo_call' }],
+    }), call({ relatedList: true }))));
+    expect(side?.issues).toHaveLength(1);
+    expect(side?.issues?.[0]).toContain("'rlo_call.lead_id' is a side card");
+    expect(side?.issues?.[0]).not.toContain('record_id');
+  });
+
+  it('accepts the bare name and child.field for the pointer of a child with an FK here', () => {
+    expect(() => defineStack(pointerStack(lead({ relatedLists: ['rlo_call', 'rlo_call.record_id'] }), call()))).not.toThrow();
+  });
+
+  it('counts no pointer whose referenceVia names no other field of the child', () => {
+    const orphan = { ...memo({ referenceVia: 'missing' }) };
+    const refusal = refusalOf(() => defineStack(pointerStack(lead({ relatedLists: ['rlo_memo'] }), orphan)));
+    expect(refusal?.issues?.[0]).toContain("'rlo_memo' matches no inbound relationship");
+    const self = refusalOf(() => defineStack(pointerStack(lead({ relatedLists: ['rlo_memo'] }), memo({ referenceVia: 'record_id' }))));
+    expect(self?.issues?.[0]).toContain("'rlo_memo' matches no inbound relationship");
+    // An inherited key is no declared field either.
+    const proto = refusalOf(() => defineStack(pointerStack(lead({ relatedLists: ['rlo_memo'] }), memo({ referenceVia: '__proto__' }))));
+    expect(proto?.issues?.[0]).toContain("'rlo_memo' matches no inbound relationship");
+  });
+
+  it('keeps the built-in names: a child named like the activity stream gives no pointer list', () => {
+    const streamPart = { ...memo(), name: 'sys_comment' };
+    // `sys_comment` is a platform name, left unjudged when the stack does not
+    // declare it; declared here with a pointer, it still names no list.
+    const refusal = refusalOf(() => defineStack(pointerStack(lead({ relatedLists: ['sys_comment'] }), streamPart)));
+    expect(refusal?.issues).toHaveLength(1);
+    expect(refusal?.issues?.[0]).toContain("'sys_comment' matches no inbound relationship");
+  });
+});

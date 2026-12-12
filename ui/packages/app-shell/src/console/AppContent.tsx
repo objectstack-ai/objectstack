@@ -42,7 +42,7 @@ import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjec
 import { RECORD_DRAWER_PARAM, RECORD_FORM_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_LINK_PARAM } from '../urlParams.js';
 import { appAddressSegment, appRouteSegment, canonicalAppPathname, matchAppBySegment } from '../utils/appRoute.js';
 import { resolveHref, type NavTemplateContext } from '@object-ui/layout';
-import type { NavigationItem } from '@object-ui/types';
+import type { FormField, NavigationItem } from '@object-ui/types';
 
 // Components (eagerly loaded — always needed)
 import { ConsoleLayout } from '../layout/ConsoleLayout.js';
@@ -408,7 +408,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // `dataSource` itself.
   const formDataSource = usePreviewFormDataSource(dataSource);
   const { t, language } = useObjectTranslation();
-  const { objectLabel, objectPluralLabel } = useObjectLabel();
+  const { objectLabel, objectPluralLabel, fieldLabel } = useObjectLabel();
 
 
   // Hidden apps (`App.hidden`) are excluded from app-listing surfaces
@@ -1068,6 +1068,29 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     ? allObjects.find((o: any) => o.name === formObjectParam)
     : currentObjectDef;
   const isChildFormTask = !!formObjectParam && formObjectParam !== currentObjectDef?.name;
+  // objectstack#40888 — a create from a RECORD POINTER list (a `sys_task` or
+  // `sys_note` tab on a record page): its `formLink` names the pair's id half
+  // first and seeds the object half beside it. The pair is the record the
+  // list belongs to, so the form opens with it LOCKED (ruling 「预填并锁定」):
+  // the id half is drawn as that record, read-only, with the read-only
+  // sentence under it, and the object half is not drawn at all (a machine name
+  // in a text box says nothing to a user); both still open seeded and are
+  // written as seeded. Changing or clearing the link is not offered here. Any
+  // other `formLink` stays an editable opening value, as before.
+  const formLockedPointer = useMemo(
+    () => (editingRecord ? undefined : lockedRecordPointerOf(formObjectDef?.fields, formLinkValues)),
+    [editingRecord, formObjectDef, formLinkValues],
+  );
+  const formLockedFields = useMemo(() => {
+    if (!formLockedPointer || !formObjectDef?.name) return undefined;
+    const def = fieldDefOf(formObjectDef.fields, formLockedPointer.field);
+    const declared = typeof def?.label === 'string' && def.label ? def.label : formLockedPointer.field;
+    return lockedRecordPointerFields(
+      formLockedPointer,
+      fieldLabel(formObjectDef.name, formLockedPointer.field, declared),
+      t('grid.readOnlyReason.readonly', { defaultValue: 'This field is read-only.' }),
+    );
+  }, [formLockedPointer, formObjectDef, fieldLabel, t]);
   // objectstack#39555 — `?form=new` on an object whose generic create is
   // CLOSED (a better-auth table such as `sys_team`, whose served operations
   // are get/list only) opens nothing. The verdict is the create form's own
@@ -1915,6 +1938,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
                   cancelText: t('common.cancel'),
                   createValues: editingRecord ? undefined : formLinkValues ?? overlayCreateValues,
                 }),
+                ...(formLockedFields ? { customFields: formLockedFields } : {}),
               }}
               dataSource={formDataSource ?? undefined}
             />
@@ -2478,3 +2502,69 @@ function useLazyMetadataSettled(
   return settled;
 }
 
+/** A record pointer a child create opens locked to: the pair's two fields and the record they name. */
+export interface LockedRecordPointer {
+  /** The pair's id half (`record_id`). */
+  field: string;
+  /** The pair's object half (`object_name`), the id half's `referenceVia`. */
+  via: string;
+  objectName: string;
+  recordId: string;
+}
+
+/** One field definition, in either `fields` shape (record or array). */
+function fieldDefOf(fields: unknown, name: string): Record<string, any> | undefined {
+  if (Array.isArray(fields)) return fields.find((f: any) => f && f.name === name);
+  if (!fields || typeof fields !== 'object' || !Object.prototype.hasOwnProperty.call(fields, name)) return undefined;
+  const def = (fields as Record<string, unknown>)[name];
+  return def && typeof def === 'object' ? (def as Record<string, any>) : undefined;
+}
+
+/**
+ * objectstack#40888 — the record pointer a child create opens LOCKED to: the
+ * `formLink` pair (the first pair is the link, objectstack#37246) when its
+ * field is the id half of a record pointer (`referenceVia` on a `text` field)
+ * and the object half is seeded beside it. `undefined` for any other link,
+ * which the form keeps editable.
+ */
+export function lockedRecordPointerOf(
+  fields: unknown,
+  linkValues: Record<string, string> | undefined,
+): LockedRecordPointer | undefined {
+  if (!linkValues) return undefined;
+  const [field] = Object.keys(linkValues);
+  if (!field) return undefined;
+  const def = fieldDefOf(fields, field);
+  const via = def && def.type === 'text' && typeof def.referenceVia === 'string' ? def.referenceVia : undefined;
+  if (!via || via === field) return undefined;
+  const objectName = linkValues[via];
+  const recordId = linkValues[field];
+  if (typeof objectName !== 'string' || objectName === '' || typeof recordId !== 'string' || recordId === '') return undefined;
+  return { field, via, objectName, recordId };
+}
+
+/**
+ * objectstack#40888 — the form's own definitions of a locked pair
+ * (`customFields`, which win over the object's by name): the id half drawn as
+ * the record it names — a read-only `lookup` to the pair's object, so the form
+ * shows that record's name, never its id — with the read-only sentence under
+ * it, and the object half not drawn. Both keep the values the form opens
+ * with, and a hidden field's value is still written.
+ */
+export function lockedRecordPointerFields(
+  pointer: LockedRecordPointer,
+  label: string,
+  lockedText: string,
+): FormField[] {
+  return [
+    {
+      name: pointer.field,
+      label,
+      type: 'lookup',
+      reference: pointer.objectName,
+      readonly: true,
+      description: lockedText,
+    },
+    { name: pointer.via, type: 'text', hidden: true },
+  ];
+}
