@@ -119,7 +119,7 @@ export function scanApprovalRestore(
   at: string,
   nodes: readonly AnyRec[],
   edges: readonly AnyRec[],
-  findings: ApprovalRestoreFinding[],
+  findings: { push(finding: ApprovalRestoreFinding): unknown },
   pathOf?: (node: AnyRec) => string | undefined,
 ): void {
   const approvals = nodes.filter((n) => n.type === APPROVAL_NODE_TYPE && typeof n.id === 'string' && n.id);

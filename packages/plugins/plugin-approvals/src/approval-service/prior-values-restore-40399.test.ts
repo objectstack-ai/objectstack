@@ -11,8 +11,20 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { restorePriorValues, type PriorValuesRestoreHost } from './prior-values-restore.js';
+import {
+  restorePriorValues,
+  restoreRefusalCause,
+  restoreRefusalCauseOfNote,
+  RESTORE_PLATFORM_REFUSALS,
+  type PriorValuesRestoreHost,
+} from './prior-values-restore.js';
 import { noticeRefusedRestore } from './restore-refused-notice.js';
+import { canonicalFieldValue, fieldTypesOf, sameFieldValue } from './stored-value-equality.js';
+import { carriedPriorValues, heldReadingsAtSendBack } from './held-readings-store.js';
+import { approvalActivityRow, localizeApprovalActivityRow } from '../approval-activity-feed.js';
+import { interpolate } from '../approval-notification-text.js';
+import { approvalMessages } from '../translations/messages.js';
+import type { ReaderLabels } from '../reader-locale-labels.js';
 import { assertEngineUpdateDispatch, type EngineUpdateDispatchInput } from '@objectstack/metadata-core';
 
 const OBJECT = 'fin_expense';
@@ -208,5 +220,224 @@ describe('#40399 the restore module', () => {
     await noticeRefusedRestore(host, request, { status: 'refused', restored: [], skipped: [], refusal: 'Amount may not go down' });
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ audience: ['admin1'], organizationId: 'org1', dedupKey: 'approval-restore-refused-r1' });
+  });
+});
+
+// ── PR 3 of #40399 ─────────────────────────────────────────────────────────────
+
+/** A stored request of `OBJECT` on record `x1`. */
+const requestOf = (over: Record<string, unknown>) => ({
+  id: 'r1', object_name: OBJECT, record_id: 'x1', created_at: '2026-12-11T00:00:01Z', status: 'rejected', ...over,
+});
+
+/** The administrators' notice as sent, for `outcome`. */
+async function noticeFor(outcome: any): Promise<{ title: string; body: string; bodyKey?: string } | undefined> {
+  const sent: any[] = [];
+  const host = {
+    holders: { organizationAdministrators: async () => ({ ids: ['admin1'] }) },
+    notifier: { notify: async (n: any) => { sent.push(n); } },
+  } as any;
+  await noticeRefusedRestore(host, requestOf({ organization_id: 'org1' }), outcome);
+  if (!sent[0]) return undefined;
+  const text = sent[0].text({ object: 'Expense', record: 'EXP-1' });
+  return { title: text.title, body: text.body, bodyKey: text.keyedText?.bodyKey };
+}
+
+describe('#40399 N1: each cause of a refused restore has its own sentence', () => {
+  const restoreOf = async (record: Record<string, any> | null, opts: { onUpdate?: (n: number) => unknown; prior?: any; opening?: any } = {}) => {
+    const req = requestOf({ prior_values_json: held(opts.prior ?? { amount: 500 }, opts.opening ?? { amount: 900 }) });
+    const { host, actions } = makeHost(record ?? { id: 'other' }, [req], { onUpdate: opts.onUpdate });
+    const outcome = await restorePriorValues(host, { request: req, movedTest: true, actorId: null });
+    return { outcome, row: actions[0] };
+  };
+
+  it('the record could not be read: the platform\'s sentence, on the answer and on the trail', async () => {
+    const { outcome, row } = await restoreOf(null);
+    expect(outcome).toMatchObject({ status: 'refused', refusal: RESTORE_PLATFORM_REFUSALS.unreadable });
+    expect(row.comment).toBe('The values before submission were not put back: the record could not be read.');
+    expect(restoreRefusalCauseOfNote(row.comment)).toBe('unreadable');
+  });
+
+  it('the record kept changing through three attempts: its own sentence', async () => {
+    const { outcome, row } = await restoreOf({ id: 'x1', amount: 900, updated_at: 't1' }, { onUpdate: () => 0 });
+    expect(outcome).toMatchObject({ status: 'refused', refusal: RESTORE_PLATFORM_REFUSALS.kept_changing });
+    expect(row.comment).toBe('The values before submission were not put back: the record kept changing through three attempts.');
+    expect(restoreRefusalCauseOfNote(row.comment)).toBe('kept_changing');
+  });
+
+  it('a write no condition can name: its own sentence', async () => {
+    const { outcome, row } = await restoreOf({ id: 'x1', tags: ['b'] }, { prior: { tags: ['a'] }, opening: { tags: ['b'] } });
+    expect(outcome).toMatchObject({ status: 'refused', refusal: RESTORE_PLATFORM_REFUSALS.unguarded });
+    expect(restoreRefusalCauseOfNote(row.comment)).toBe('unguarded');
+  });
+
+  it('a rule of the app: the rule\'s own message on the answer, the app\'s sentence on the trail', async () => {
+    const { outcome, row } = await restoreOf({ id: 'x1', amount: 900, updated_at: 't1' }, {
+      onUpdate: () => { throw new Error('Amount may not go down'); },
+    });
+    expect(outcome).toMatchObject({ status: 'refused', refusal: 'Amount may not go down' });
+    expect(row.comment).toBe('The values before submission were not put back: the write was refused.');
+    expect(restoreRefusalCauseOfNote(row.comment)).toBe('app');
+    expect(restoreRefusalCause(outcome?.refusal)).toBe('app');
+  });
+
+  it('the administrators\' notice: four causes, four bodies, in English and in Chinese; only the app\'s blames a rule or a hook', async () => {
+    const refusals = [RESTORE_PLATFORM_REFUSALS.unreadable, RESTORE_PLATFORM_REFUSALS.kept_changing, RESTORE_PLATFORM_REFUSALS.unguarded, 'Amount may not go down'];
+    const notices = await Promise.all(refusals.map((refusal) => noticeFor({ status: 'refused', restored: [], skipped: [], refusal })));
+    const keys = notices.map((n) => n?.bodyKey);
+    expect(keys).toEqual([
+      'messages.approvalRestoreRefusedUnreadableBody',
+      'messages.approvalRestoreRefusedKeptChangingBody',
+      'messages.approvalRestoreRefusedUnguardedBody',
+      'messages.approvalRestoreRefusedBody',
+    ]);
+    for (const n of notices.slice(0, 3)) {
+      expect(n!.body).toContain('Expense EXP-1 was not put back');
+      expect(n!.body).toContain('No rule or hook of the app is involved.');
+    }
+    expect(notices[3]!.body).toContain('a rule or hook of the app refused the write: Amount may not go down');
+    const zh = keys.map((k) => approvalMessages['zh-CN'][k!.slice('messages.'.length) as keyof (typeof approvalMessages)['zh-CN']]);
+    expect(new Set(zh).size).toBe(4);
+    for (const line of zh.slice(0, 3)) expect(line).toContain('与应用的规则或钩子无关');
+    expect(zh[3]).toContain('应用自己的规则或钩子拒绝了这次写入');
+  });
+});
+
+describe('#40399 N2: order is set aside only on a multi-value field', () => {
+  it('a json or text list that differs only in order is a different value; a multi-select\'s is the same', () => {
+    expect(sameFieldValue('json', ['a', 'b'], ['b', 'a'])).toBe(false);
+    expect(sameFieldValue('text', '["a","b"]', '["b","a"]')).toBe(false);
+    expect(sameFieldValue('multiselect', ['a', 'b'], ['b', 'a'])).toBe(true);
+    expect(sameFieldValue({ type: 'lookup', multiple: true }, ['u1', 'u2'], '["u2","u1"]')).toBe(true);
+    expect(sameFieldValue({ type: 'lookup', multiple: false }, ['u1', 'u2'], ['u2', 'u1'])).toBe(false);
+    expect(canonicalFieldValue('json', ['b', 'a'])).toEqual(['b', 'a']);
+  });
+
+  it('fieldTypesOf reads `multiple` beside the type', () => {
+    const engine = { getSchema: () => ({ fields: { owners: { type: 'lookup', multiple: true }, tags: { type: 'json' } } }) };
+    expect(fieldTypesOf(engine, 'any')).toEqual({ owners: { type: 'lookup', multiple: true }, tags: { type: 'json', multiple: false } });
+  });
+
+  it('a json value that differs from its prior value only in order is put back, not counted as already there', async () => {
+    const record: Record<string, any> = { id: 'x1', tags: ['b', 'a'], updated_at: 't1' };
+    const req = requestOf({ prior_values_json: held({ tags: ['a', 'b'] }, { tags: ['b', 'a'] }) });
+    const { host, updates } = makeHost(record, [req]);
+    const outcome = await restorePriorValues(host, { request: req, movedTest: true, actorId: null });
+    expect(updates).toHaveLength(1);
+    expect(updates[0].data).toEqual({ tags: ['a', 'b'] });
+    expect(record.tags).toEqual(['a', 'b']);
+    expect(outcome).toEqual({ status: 'restored', restored: ['tags'], skipped: [] });
+  });
+});
+
+describe('#40399 N4: where side-by-side revise windows overlap, the earliest reading by time wins', () => {
+  // Step B's request opened first and step A's second; A was sent back first
+  // (09:00, `amount: 600`) and B second (10:00, `amount: 700`). Each window
+  // joined `amount`, which the triggering save did not change, from its own
+  // send-back reading. Opened order says B's 700; reading time says A's 600.
+  const windowRow = (readAt: string, amount: number) => JSON.stringify({
+    prior_values: { note: 'n1', amount },
+    opening_reading: {},
+    send_back_reading: { note: 'n2', amount },
+    send_back_read_at: readAt,
+  });
+  const rows = [
+    requestOf({ id: 'b1', created_at: '2026-12-11T08:00:01Z', status: 'returned', prior_values_json: windowRow('2026-12-11T10:00:00Z', 700) }),
+    requestOf({ id: 'a1', created_at: '2026-12-11T08:00:02Z', status: 'returned', prior_values_json: windowRow('2026-12-11T09:00:00Z', 600) }),
+  ];
+
+  it('the carry keeps the reading taken first, whichever request opened first', () => {
+    expect(carriedPriorValues(rows)).toEqual({ carried: { note: 'n1', amount: 600 } });
+  });
+
+  it('a reject of a later round puts back the earliest reading', async () => {
+    const record: Record<string, any> = { id: 'x1', note: 'n3', amount: 950, updated_at: 't1' };
+    const later = requestOf({ id: 'a2', created_at: '2026-12-11T11:00:00Z', prior_values_json: held({ note: 'n1', amount: 600 }, { note: 'n3', amount: 950 }) });
+    const { host, updates } = makeHost(record, [...rows, later]);
+    await restorePriorValues(host, { request: later, movedTest: true, actorId: 'u2' });
+    expect(updates[0].data).toEqual({ note: 'n1', amount: 600 });
+  });
+
+  it('where a reading\'s time is not recorded, the request that opened first keeps its value', () => {
+    const untimed = rows.map((r) => ({ ...r, prior_values_json: JSON.stringify({ ...JSON.parse(r.prior_values_json as string), send_back_read_at: undefined }) }));
+    expect(carriedPriorValues(untimed)).toEqual({ carried: { note: 'n1', amount: 700 } });
+  });
+
+  it('a send-back stamps when its reading was taken', async () => {
+    const engine = { getSchema: () => undefined, find: async () => [{ id: 'x1', amount: 1 }] } as any;
+    const col = await heldReadingsAtSendBack(engine, requestOf({ prior_values_json: held({ amount: 0 }, {}) }), null);
+    const parsed = JSON.parse(col!);
+    expect(parsed.send_back_reading).toEqual({ amount: 1 });
+    expect(Number.isFinite(Date.parse(parsed.send_back_read_at))).toBe(true);
+  });
+});
+
+describe('#40399 N7: an empty set known before the read restores nothing, and reads nothing', () => {
+  it('an unreadable record with an empty set, outside the revise window: no row, no answer, no notice', async () => {
+    const req = requestOf({ prior_values_json: held({}, {}) });
+    const { host, actions } = makeHost({ id: 'not-this-record' }, [req]);
+    const reads: string[] = [];
+    const find = host.engine.find.bind(host.engine);
+    (host.engine as any).find = async (object: string, q: any) => { reads.push(object); return find(object, q); };
+    const outcome = await restorePriorValues(host, { request: req, movedTest: true, actorId: null });
+    expect(outcome).toBeUndefined();
+    expect(actions).toHaveLength(0);
+    expect(reads).not.toContain(OBJECT);
+    expect(await noticeFor(outcome)).toBeUndefined();
+  });
+});
+
+describe('#40399 R5: the activity entry of a restore', () => {
+  const restoreRow = (over: Record<string, unknown>) => ({
+    action: 'restore', object_name: OBJECT, record_id: 'x1', request_id: 'r1', actor_id: null,
+    created_at: '2026-12-12T00:00:00.000Z', ...over,
+  });
+  const zhLabels: ReaderLabels = {
+    flowLabel: () => undefined, stepLabel: () => undefined, objectLabel: () => undefined, positionLabel: () => undefined,
+    sentence: (key, params) => {
+      const id = key.slice('messages.'.length) as keyof (typeof approvalMessages)['zh-CN'];
+      const pack = approvalMessages['zh-CN'];
+      return id in pack ? interpolate(pack[id], params) : undefined;
+    },
+  };
+  const served = (row: Record<string, unknown> | null) => {
+    const copy = { ...row! };
+    localizeApprovalActivityRow(copy, zhLabels);
+    return { en: row!.summary, zh: copy.summary, metadata: JSON.parse(String(row!.metadata)) };
+  };
+  const none = { name: null, avatarUrl: null };
+
+  it('a restore that put a field back is drawn as restored', () => {
+    const entry = served(approvalActivityRow(restoreRow({ restore_outcome: JSON.stringify({ amount: 'restored', note: 'moved' }) }), none));
+    expect(entry.en).toBe('Restored to the values before submission');
+    expect(entry.zh).toBe('已恢复为提交前的值');
+  });
+
+  it('an outcome that put back no field is NOT drawn as restored', () => {
+    const entry = served(approvalActivityRow(restoreRow({ restore_outcome: JSON.stringify({ amount: 'moved', note: 'not_landed' }) }), none));
+    expect(entry.en).toBe('No value was put back to before submission');
+    expect(entry.zh).toBe('没有字段恢复为提交前的值');
+    expect(entry.metadata).toMatchObject({ action: 'restore', variant: 'unchanged' });
+    expect(entry.metadata).not.toHaveProperty('refused');
+  });
+
+  it('a refused entry says the values were not put back, with the platform\'s cause in its own line', () => {
+    const app = served(approvalActivityRow(restoreRow({ comment: 'The values before submission were not put back: the write was refused.', restore_outcome: '{}' }), none));
+    expect(app.en).toBe('The values before submission were not put back');
+    expect(app.zh).toBe('未能恢复为提交前的值');
+    expect(app.metadata).toMatchObject({ refused: true, variant: 'refused' });
+    const unreadable = served(approvalActivityRow(restoreRow({ comment: 'The values before submission were not put back: the record could not be read.', restore_outcome: '{}' }), none));
+    expect(unreadable.en).toBe('The values before submission were not put back: the record could not be read');
+    expect(unreadable.zh).toBe('未能恢复为提交前的值：无法读取记录');
+    expect(unreadable.metadata).toMatchObject({ refused: true, variant: 'refused_unreadable' });
+  });
+
+  it('an entry stored before the variant was recorded keeps its refused line on read', () => {
+    const row = approvalActivityRow(restoreRow({ comment: 'The values before submission were not put back: the write was refused.' }), none)!;
+    const metadata = JSON.parse(String(row.metadata));
+    delete metadata.variant;
+    const copy = { ...row, metadata: JSON.stringify(metadata) };
+    localizeApprovalActivityRow(copy, zhLabels);
+    expect(copy.summary).toBe('未能恢复为提交前的值');
   });
 });
