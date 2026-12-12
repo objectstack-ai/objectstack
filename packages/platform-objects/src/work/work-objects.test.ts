@@ -25,6 +25,7 @@ import {
   TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR,
 } from './index.js';
 import { taskAssigneeToNotify } from './hooks.js';
+import { userAssignedWorkFields } from '@objectstack/core';
 
 const NOW = '2026-11-24T12:00:00.000Z';
 const now = () => NOW;
@@ -565,5 +566,35 @@ describe('the task assignee notice (task.assigned)', () => {
   it('taskAssigneeToNotify: with no pre-image, a write that names another assignee is a reassignment', () => {
     expect(taskAssigneeToNotify('afterUpdate', { assignee_id: 'u_b' }, undefined, undefined, 'u_owner')).toBe('u_b');
     expect(taskAssigneeToNotify('afterUpdate', { assignee_id: 'u_owner' }, undefined, undefined, 'u_owner')).toBeNull();
+  });
+});
+
+// [#40895] The offboarding hand-over (`@objectstack/core`'s
+// `userAssignedWorkFields`) reads each object's own declaration, not its name:
+// tasks and notes are work, every other platform table here declares
+// `managedBy` and is infrastructure.
+describe('the work hand-over counts tasks and notes, and no other platform table', () => {
+  /** Every `sys_` object this package exports, once each. */
+  const declared = [...new Map(
+    Object.values(PlatformObjects)
+      .filter((v: any) => v && typeof v === 'object' && typeof v.name === 'string' && v.name.startsWith('sys_') && v.fields && typeof v.fields === 'object')
+      .map((o: any) => [o.name, o]),
+  ).values()] as Array<{ name: string; managedBy?: unknown }>;
+  const roster = (objects: unknown[]) =>
+    userAssignedWorkFields(objects, Number.MAX_SAFE_INTEGER).fields.map((f) => `${f.object}.${f.field}${f.transferable ? '' : `:${f.reason}`}`).sort();
+
+  it('a task\'s owner and assignee and a note\'s owner are counted and handed over', () => {
+    expect(roster([SysTask, SysNote])).toEqual(['sys_note.owner_id', 'sys_task.assignee_id', 'sys_task.owner_id']);
+  });
+
+  it('CONTROL: across every platform object this package declares, nothing else is', () => {
+    expect(declared.map((o) => o.name)).toEqual(expect.arrayContaining(['sys_task', 'sys_note', 'sys_member', 'sys_session', 'sys_user_preference']));
+    expect(roster(declared)).toEqual(['sys_note.owner_id', 'sys_task.assignee_id', 'sys_task.owner_id']);
+  });
+
+  it('CONTROL: what keeps the rest out is each table\'s own managedBy — without it a membership, a session and a preference would count', () => {
+    const undeclared = declared.filter((o) => o.managedBy != null).map(({ managedBy: _m, ...rest }) => rest);
+    expect(roster(undeclared)).toEqual(expect.arrayContaining(['sys_member.user_id', 'sys_session.user_id', 'sys_user_preference.user_id']));
+    expect([SysTask.managedBy, SysNote.managedBy]).toEqual([undefined, undefined]);
   });
 });

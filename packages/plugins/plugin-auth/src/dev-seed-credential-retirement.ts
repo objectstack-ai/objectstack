@@ -204,7 +204,7 @@ async function retireCachedSessions(authContext: DevSeedRetirementAuthContext | 
 }
 
 function incompleteRevocation(outcome: ForcedResetRevocationOutcome): string {
-  return `${outcome.failed} write(s) did not land, or a read did not finish `
+  return `${outcome.failed} write(s) did not land or hold, a read did not finish, or the revocation did not settle `
     + `(${outcome.sessions} session(s), ${outcome.apiKeys} API key(s) ended so far)`;
 }
 
