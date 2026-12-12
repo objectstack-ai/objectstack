@@ -265,7 +265,7 @@ describe('#40399 the restore on a real engine and a real SQL driver', () => {
     } as any);
   });
 
-  const readBack = async (): Promise<any> => data.findOne('fin_claim', { where: { id: 'c1' }, context: { isSystem: true } } as any);
+  const readBack = async (): Promise<any> => data.findOne('fin_claim', { where: { id: 'c1' }, context: { isSystem: true } });
   const restoreRows = async (requestId: string) => (await data.find('sys_approval_action', {
     where: { request_id: requestId, action: 'restore' }, context: { isSystem: true },
   })) as any[];
