@@ -55,6 +55,9 @@ import {
   resolveMaxRequestBodyBytes,
   RequestBodyTooLarge,
 } from '@objectstack/plugin-hono-server';
+import { hostTransportPeerReader, type TransportPeerAddressReader } from './transport-peer.js';
+
+export type { TransportPeerAddressReader } from './transport-peer.js';
 
 export interface ObjectStackHonoCorsOptions {
   /** Enable or disable CORS. Defaults to true. */
@@ -104,6 +107,22 @@ export interface ObjectStackHonoOptions {
    * @default 10485760
    */
   maxRequestBodyBytes?: number;
+  /**
+   * How this runtime reports the connecting peer's address for a request.
+   *
+   * Unset, the peer is the Node socket `@hono/node-server` exposes on
+   * `c.env.incoming`, read as before. A host on a runtime without a Node
+   * socket (Bun, Deno, Cloudflare Workers, Vercel and other edge runtimes)
+   * supplies the transport peer here, in code: typically
+   * `(c) => getConnInfo(c).remote.address` with its runtime's Hono helper (the
+   * README maps each runtime to one). Stack metadata never names it.
+   *
+   * Supplied, it is the only source of the peer on every request this app
+   * hands on with one, the default socket read included. An answer that is
+   * not a non-empty string, or a throw, is "no peer". A value that is not a
+   * function makes `createHonoApp` throw.
+   */
+  transportPeerAddress?: TransportPeerAddressReader;
   /**
    * @deprecated RETIRED (ADR-0006 Phase 5) — ignored. Multi-tenant routing is
    * owned by the host's `KernelResolver` (registered as the
@@ -671,6 +690,10 @@ export function createHonoApp(options: ObjectStackHonoOptions): Hono {
   // request is forwarded to) reads through it. Resolved now, so a bad value
   // refuses the app instead of serving it with no bound.
   const maxRequestBodyBytes = resolveMaxRequestBodyBytes(options.maxRequestBodyBytes);
+  // The one reader of the transport peer for every request below: the host's,
+  // when it supplied one, else the Node socket. Resolved now, so a bad value
+  // refuses the app instead of serving it.
+  const readPeer = hostTransportPeerReader(options.transportPeerAddress) ?? readTransportPeerAddress;
   installRequestBodyLimit(app, () => maxRequestBodyBytes);
   // Every `/api/` answer tells search engines not to index it, the same lane
   // `HonoHttpServer` installs, so both doors send the same headers.
@@ -1111,7 +1134,7 @@ export function createHonoApp(options: ObjectStackHonoOptions): Hono {
       if (authService && typeof authService.handleRequest === 'function') {
         // The transport's peer goes along: the auth service establishes the
         // request's client address from it under its own trust rule.
-        const remoteAddress = readTransportPeerAddress(c);
+        const remoteAddress = readPeer(c);
         const response = await authService.handleRequest(c.req.raw, remoteAddress ? { remoteAddress } : {});
         const forwarded = () => new Response(response.body, {
           status: response.status,
