@@ -1542,6 +1542,8 @@ function buildSandboxContext(
   const provenance = declaredStringMarks({
     flowRunId: provenanceRaw?.flowRunId,
     flowRootRunId: provenanceRaw?.flowRootRunId,
+    approvalRestoreRequestId: provenanceRaw?.approvalRestoreRequestId,
+    approvalRestoreFlowName: provenanceRaw?.approvalRestoreFlowName,
     attributedUserId: provenanceRaw?.attributedUserId,
     performedByClientId: provenanceRaw?.performedByClientId,
     performedByAgentId: provenanceRaw?.performedByAgentId,

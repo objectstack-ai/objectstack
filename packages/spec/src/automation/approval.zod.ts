@@ -1176,6 +1176,22 @@ export const ApprovalNodeConfigSchema = lazySchema(() => strictObject(
   lockRecord: z.boolean().default(true).describe('Stop anyone editing the record while it waits for this approval'),
 
   /**
+   * [ADR-0019 amendment R6, #40399] Whether a request of this node that ends
+   * without its approval puts the record back: a reject (by an approver, the
+   * revision limit or an escalation), a recall (pending, by override, or from
+   * the revise window) and an abandonment by the platform write the fields the
+   * triggering save changed back to their values before that save. It acts
+   * only where the request holds prior values, which an update of the record
+   * that started the run records; a create, a manual submit or a schedule
+   * start records none. On by default; `false` keeps the submitted values, as
+   * before. Read on the node whose request ends.
+   */
+  restorePriorValues: z.boolean().default(true).describe(
+    'Put the record back to its values before the save that started the approval when a request of this step is '
+    + 'rejected, recalled or abandoned; only an approval started by an update of the record has values to put back',
+  ),
+
+  /**
    * Field on the business object to mirror the request status onto
    * (`pending`/`approved`/`rejected`/`recalled`). Should be readonly on the
    * object. Omitted ⇒ status is exposed only via `sys_approval_request`.

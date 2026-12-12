@@ -34,6 +34,13 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * plugin stamps with the creating user. Anyone else reads a note only through
  * the existing sharing and permission-set machinery. A `sys_*` object is never
  * given the injected ownership column, so it is declared here.
+ *
+ * ## When the owner leaves
+ *
+ * A note is work, not platform infrastructure, so it declares no `managedBy`,
+ * and the offboarding hand-over counts a banned user's notes by `owner_id` and
+ * moves them to the person an administrator names, pointer as it is — the
+ * rule `sys_task`'s docblock states for both.
  */
 export const SysNote = ObjectSchema.create({
   name: 'sys_note',

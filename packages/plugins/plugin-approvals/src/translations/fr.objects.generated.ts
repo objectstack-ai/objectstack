@@ -314,7 +314,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           revise: "Renvoi pour révision",
           resubmit: "Soumettre à nouveau",
           ooo_substitute: "Remplacement pour absence",
-          cancel: "Annuler"
+          cancel: "Annuler",
+          restore: "Rétablissement"
         }
       },
       actor_id: {
@@ -343,6 +344,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       reassign_to: {
         label: "Réattribué à",
         help: "L’adresse d’approbateur en attente à laquelle l’emplacement a été cédé, dans sa graphie stockée : un ID d’utilisateur, une adresse e-mail ou une adresse de poste (réattributions uniquement)."
+      },
+      restore_outcome: {
+        label: "Résultat du rétablissement",
+        help: "Sur une ligne de rétablissement : chaque champ dont la demande gardait une valeur d’avant la soumission, et s’il a été rétabli ou pourquoi il a été ignoré (modifié, valeur fermée, non appliqué)."
       },
       attachments: {
         label: "Pièces jointes",

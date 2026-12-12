@@ -563,8 +563,10 @@ export class ApprovalsServicePlugin implements Plugin {
       // its reads could not be narrowed.
       bindApprovalActivityReadGate(engine as any, visibility, ctx.logger);
       bindApprovalActivityFeed(engine as any, ctx.logger);
-      // …each entry's line in the reader's language, by the same lookup.
-      bindApprovalActivityLocale(engine as any, i18nService, ctx.logger);
+      // …each entry's line in the reader's language, by the same lookup, and
+      // [#40399] a restore entry's fields narrowed to the reader by the same
+      // lazily-resolved field-visibility source the snapshot redaction reads.
+      bindApprovalActivityLocale(engine as any, i18nService, ctx.logger, fieldVisibility);
     } else {
       ctx.logger.warn(
         'ApprovalsServicePlugin: the ObjectQL engine has no middleware seam — reads of sys_approval_request, '

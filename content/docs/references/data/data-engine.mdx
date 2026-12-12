@@ -71,6 +71,8 @@ const result = BaseEngineOptionsSchema.parse(data);
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
 | **flowRootRunId** | `string` | optional |  |
+| **approvalRestoreRequestId** | `string` | optional |  |
+| **approvalRestoreFlowName** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -130,6 +132,8 @@ Options for DataEngine.aggregate operations
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
 | **flowRootRunId** | `string` | optional |  |
+| **approvalRestoreRequestId** | `string` | optional |  |
+| **approvalRestoreFlowName** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -187,6 +191,8 @@ Options for DataEngine.count operations
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
 | **flowRootRunId** | `string` | optional |  |
+| **approvalRestoreRequestId** | `string` | optional |  |
+| **approvalRestoreFlowName** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -245,6 +251,8 @@ Options for DataEngine.delete operations
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
 | **flowRootRunId** | `string` | optional |  |
+| **approvalRestoreRequestId** | `string` | optional |  |
+| **approvalRestoreFlowName** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -325,6 +333,8 @@ Options for DataEngine.insert operations
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
 | **flowRootRunId** | `string` | optional |  |
+| **approvalRestoreRequestId** | `string` | optional |  |
+| **approvalRestoreFlowName** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -388,6 +398,8 @@ Query options for IDataEngine.find() operations
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
 | **flowRootRunId** | `string` | optional |  |
+| **approvalRestoreRequestId** | `string` | optional |  |
+| **approvalRestoreFlowName** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -477,6 +489,8 @@ Options for DataEngine.update operations
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
 | **flowRootRunId** | `string` | optional |  |
+| **approvalRestoreRequestId** | `string` | optional |  |
+| **approvalRestoreFlowName** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -555,6 +569,8 @@ QueryAST-aligned options for DataEngine.aggregate operations
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
 | **flowRootRunId** | `string` | optional |  |
+| **approvalRestoreRequestId** | `string` | optional |  |
+| **approvalRestoreFlowName** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -645,6 +661,8 @@ QueryAST-aligned options for DataEngine.count operations
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
 | **flowRootRunId** | `string` | optional |  |
+| **approvalRestoreRequestId** | `string` | optional |  |
+| **approvalRestoreFlowName** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -717,6 +735,8 @@ QueryAST-aligned options for DataEngine.delete operations
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
 | **flowRootRunId** | `string` | optional |  |
+| **approvalRestoreRequestId** | `string` | optional |  |
+| **approvalRestoreFlowName** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -784,6 +804,8 @@ QueryAST-aligned query options for IDataEngine.find() operations
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
 | **flowRootRunId** | `string` | optional |  |
+| **approvalRestoreRequestId** | `string` | optional |  |
+| **approvalRestoreFlowName** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -879,6 +901,8 @@ QueryAST-aligned options for DataEngine.update operations
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
 | **flowRootRunId** | `string` | optional |  |
+| **approvalRestoreRequestId** | `string` | optional |  |
+| **approvalRestoreFlowName** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |

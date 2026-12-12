@@ -1224,6 +1224,7 @@ describe('[#37864] the no-ledger 501 names every activation type\'s noun in the 
         }],
         ['queue', QUEUE, {}, { 'ownership-queue': { async declaredQueueNamed(n: string) { return n === QUEUE ? declared(n) : null; } } }],
         ['assignment_rule', ASSIGN, { registryItems: { assignment_rule: [{ name: ASSIGN, object: 'crm_case', _packageId: 'crm' }] } }, {}],
+        ['agent', 'ticket_triage', { registryItems: { agent: [{ name: 'ticket_triage', _packageId: 'crm' }] } }, {}],
     ];
     const LANGS = [
         ['en', {}],

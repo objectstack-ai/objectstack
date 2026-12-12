@@ -15,11 +15,13 @@
  *    fields of R2's kind. Kept on every request (▲4).
  *  - `send_back_reading` — the stored record as the request was sent back, as
  *    the revise window opened (R8). Only on a request that was sent back.
+ *    [N4] Beside it, `send_back_read_at`: when that reading was taken (ISO
+ *    text). It names no field and no value.
  *
  * This module computes and stores them; `rows.ts` serves them, and the
  * redaction seams narrow them per reader as they narrow the snapshot
- * (`payload-redaction.ts`). It restores nothing: the restore is a later build
- * item of the same amendment.
+ * (`payload-redaction.ts`). The restore reads them back as the system
+ * (`prior-values-restore.ts`).
  *
  * A failure here never blocks the approval: an opening, a send-back, a
  * resubmit or a recall goes on, the request holds what could be written, and
@@ -38,6 +40,31 @@ export interface HeldReadings {
   prior_values?: Record<string, unknown> | null;
   opening_reading?: Record<string, unknown>;
   send_back_reading?: Record<string, unknown>;
+  /** [N4] When {@link send_back_reading} was taken (ISO text); read by {@link carriedPriorValues}. */
+  send_back_read_at?: string;
+  /**
+   * [N8] Why `prior_values` is absent (not recorded), as the opening knew it:
+   * an earlier request of the approval was opened before requests recorded
+   * the set, or the set could not be read. Written only beside an absent set;
+   * names no field and no value.
+   */
+  prior_values_unrecorded?: PriorValuesUnrecordedReason;
+}
+
+/** Why a request records no set ({@link HeldReadings.prior_values_unrecorded}). */
+export type PriorValuesUnrecordedReason = 'opened_before_recording' | 'unreadable';
+
+/**
+ * [N8] Why `row` (a stored request) records no set, or `undefined` where it
+ * records one (`null` included). A row whose column is empty was opened
+ * before requests recorded the set; a row that records readings but no set
+ * says why, else it could not be read.
+ */
+export function unrecordedReasonOf(row: unknown): PriorValuesUnrecordedReason | undefined {
+  const held = storedHeldReadings(row);
+  if (!held) return 'opened_before_recording';
+  if ('prior_values' in held) return undefined;
+  return held.prior_values_unrecorded === 'opened_before_recording' ? 'opened_before_recording' : 'unreadable';
 }
 
 /**
@@ -204,25 +231,63 @@ const CARRY_SCAN_LIMIT = 500;
  * sibling step that runs beside it, or an earlier step a resubmit re-enters.
  *
  * An earlier request that records no set leaves this one's "not recorded" too
- * (`{ carried: undefined }`). That covers a request opened before requests
- * recorded the set and one whose set could not be read as it opened; the two
- * are not told apart here.
+ * (`{ carried: undefined }`), never a set guessed from the requests that do.
+ * [N8] The answer says why (`unrecorded`): a request opened before requests
+ * recorded the set, or one whose set could not be read as it opened.
  */
 export function carriedPriorValues(
   earlier: readonly unknown[],
-): { carried: Record<string, unknown> | null | undefined } | undefined {
+): { carried: Record<string, unknown> | null | undefined; unrecorded?: PriorValuesUnrecordedReason } | undefined {
   const rows = earlier.filter(isPlainObject);
   if (rows.length === 0) return undefined;
   let merged: Record<string, unknown> | null | undefined = null;
+  const candidates = new Map<string, HeldValueCandidate[]>();
   for (const row of rows) {
     const held = storedHeldReadings(row);
-    if (!held || !('prior_values' in held)) return { carried: undefined };
+    const unrecorded = unrecordedReasonOf(row);
+    if (!held || unrecorded) return { carried: undefined, unrecorded: unrecorded ?? 'opened_before_recording' };
     const set = held.prior_values;
     if (!isPlainObject(set)) continue;
     merged = isPlainObject(merged) ? merged : {};
-    for (const [f, v] of Object.entries(set)) if (!(f in merged)) merged[f] = v;
+    const readAt = typeof held.send_back_read_at === 'string' ? Date.parse(held.send_back_read_at) : NaN;
+    for (const [f, v] of Object.entries(set)) {
+      if (!(f in merged)) merged[f] = v;
+      const key = JSON.stringify(canonical(v ?? null));
+      const list = candidates.get(f) ?? [];
+      let candidate = list.find((c) => c.key === key);
+      if (!candidate) {
+        candidate = { value: v, key, readAt: undefined };
+        list.push(candidate);
+        candidates.set(f, list);
+      }
+      // This request READ the value itself where its own send-back reading
+      // holds it: the field joined the set here, at the window's close.
+      const own = held.send_back_reading;
+      if (Number.isFinite(readAt) && isPlainObject(own) && f in own && sameValue(own[f], v)) {
+        candidate.readAt = Math.min(candidate.readAt ?? Infinity, readAt);
+      }
+    }
+  }
+  if (isPlainObject(merged)) {
+    for (const [f, list] of candidates) {
+      // [N4] Two requests hold different values of one field only where each
+      // joined it from its own revise window (side-by-side steps whose
+      // windows overlap). The reading taken EARLIEST in time is the value
+      // before every later change; the order the requests opened in can say
+      // the opposite. Where a reading's time is not recorded, the value of the
+      // request that opened first is kept.
+      if (list.length < 2 || list.some((c) => c.readAt === undefined)) continue;
+      merged[f] = list.reduce((a, b) => (b.readAt! < a.readAt! ? b : a)).value;
+    }
   }
   return { carried: merged };
+}
+
+/** One distinct value of a field across the approval's requests, and the earliest time a request read it itself. */
+interface HeldValueCandidate {
+  value: unknown;
+  key: string;
+  readAt: number | undefined;
 }
 
 /**
@@ -269,8 +334,11 @@ export async function heldReadingsAtOpening(
       held.prior_values = priorValuesOf(input.record, input.previous, fields, input.statusField);
     } else if (carry.carried !== undefined) {
       held.prior_values = carry.carried;
+    } else {
+      held.prior_values_unrecorded = carry.unrecorded ?? 'unreadable';
     }
   } catch (err: any) {
+    held.prior_values_unrecorded = 'unreadable';
     logger?.warn?.('[approvals] the request opened without its prior values: they could not be read', {
       object: input.object, recordId: input.recordId, error: err?.message ?? String(err),
     });
@@ -305,6 +373,7 @@ export async function heldReadingsAtSendBack(
     const fields = heldFieldKindOf(engine, String(raw.object_name), statusField) ?? fieldsOfRows([stored], statusField);
     const held: HeldReadings = { ...(storedHeldReadings(raw) ?? {}) };
     held.send_back_reading = readingOf(stored, fields);
+    held.send_back_read_at = new Date().toISOString();
     return JSON.stringify(held);
   } catch (err: any) {
     logger?.warn?.('[approvals] the request was sent back without a reading of its record: it could not be read', {

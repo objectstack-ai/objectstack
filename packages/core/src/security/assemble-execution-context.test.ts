@@ -478,12 +478,27 @@ describe('#6216 — the field set is CLOSED', () => {
     'preserveAudit',
     'keptOptionValues',
     'surface',
+    'approvalRestoreRequestId',
+    'approvalRestoreFlowName',
   ];
 
   it('every ExecutionContext field is either assembled at the entry or declared non-entry', () => {
     const schemaFields = Object.keys((ExecutionContextSchema as any).shape).sort();
     const decided = [...ENTRY_EXECUTION_CONTEXT_FIELDS, ...NON_ENTRY_FIELDS].sort();
     expect(decided).toEqual(schemaFields);
+  });
+
+  it('#40399: no envelope a request assembles carries the approval\'s own-write mark', () => {
+    const base = { localization: undefined, requestLocale: undefined, accessToken: undefined, authGate: undefined } as const;
+    const human = assembleExecutionContext({ ...base, authz: HUMAN_FULL, oauth: undefined });
+    const guest = assembleExecutionContextOrGuest({ ...base, authz: ANONYMOUS, oauth: undefined });
+    expect(ENTRY_EXECUTION_CONTEXT_FIELDS).not.toContain('approvalRestoreRequestId');
+    expect(ENTRY_EXECUTION_CONTEXT_FIELDS).not.toContain('approvalRestoreFlowName');
+    for (const ctx of [human, guest]) {
+      expect(ctx).toBeDefined();
+      expect(ctx).not.toHaveProperty('approvalRestoreRequestId');
+      expect(ctx).not.toHaveProperty('approvalRestoreFlowName');
+    }
   });
 
   it('permissionSetAddresses is decided but not yet filled: no envelope carries the key (ADR-0150 D3)', () => {
