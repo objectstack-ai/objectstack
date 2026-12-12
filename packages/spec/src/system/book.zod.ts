@@ -107,7 +107,8 @@ export const BookGroupSchema = lazySchema(() =>
       .describe(
         'Scope the rule to a package id (default: the book package; cross-package via ADR-0048). '
           + "In a 'public' book a rule reaches only the docs owned as the book is owned, whatever this names; "
-          + "pin another package's doc by its exact name in `pages` (ADR-0046 §6.7)",
+          + "pin another package's doc by its exact name in `pages`, and keep `'...'` there to keep the group's "
+          + "rule members (a group with `pages` keeps its rule members only through `'...'`) (ADR-0046 §6.7)",
       ),
     // `xReference: 'doc'` declares the binding the property NAME misstates:
     // every string here names a DOC (or is a `'---'` / `'...'` literal), never

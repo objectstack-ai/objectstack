@@ -41,7 +41,8 @@ export function warnUnreachedBookDocs(
                     : `its own \`group\` names the book's group '${group}'`)
                 + ', and a public book\'s rules and placements reach only the docs owned as the book is owned. '
                 + 'It is read signed in, as the other books that claim it say. To publish it in this book, pin '
-                + `its exact name in the group's \`pages\`.`,
+                + `its exact name in the group's \`pages\`, and keep \`'...'\` there to keep the group's rule members `
+                + `(a group with \`pages\` keeps its rule members only through \`'...'\`).`,
         );
     }
 }
