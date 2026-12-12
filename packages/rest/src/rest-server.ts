@@ -365,6 +365,8 @@ import { registerSearchEndpoints, type SearchRouteHost } from './search-routes.j
 import { registerUiEndpoints, type UiRouteHost } from './ui-routes.js';
 // [#23050 slice 11] The public form routes' body moved to its own module — see its header.
 import { registerFormEndpoints, type FormRouteHost } from './form-routes.js';
+// The anonymous form doors' per-form, per-address budget, one per server.
+import { PublicFormBudget, type PublicFormDoor, type PublicFormRateLimitVerdict } from './public-form-rate-limit.js';
 // [#23050 slice 12] The CRUD routes' body moved to its own module — see its header.
 import { registerCrudEndpoints, type CrudRouteHost } from './crud-routes.js';
 // [#23050 slice 13a] The `/meta` type list, whole-store maintenance and per-type list
@@ -2167,6 +2169,18 @@ export class RestServer {
     private classifiedKernelServiceProvider?: (name: string, environmentId?: string) => Promise<ClassifiedKernelServiceLookup>;
     /** Whether {@link computeExecCtx} asks the environment-membership judgment. */
     private readonly environmentMembershipEnforced: boolean;
+    /**
+     * The anonymous form doors' per-form, per-address budget: ONE per server,
+     * shared by every base the doors are mounted on, counted under the
+     * environment the server resolves (`public-form-rate-limit.ts`). Each
+     * member is read at count time.
+     */
+    private readonly publicFormBudget = new PublicFormBudget({
+        resolveRequestEnvironmentId: (environmentId, req) => this.resolveRequestEnvironmentId(environmentId, req),
+        kernelManager: () => this.kernelManager,
+        authService: async (environmentId) => this.authServiceProvider?.(environmentId),
+        kernelService: async (name, environmentId) => this.kernelServiceProvider?.(name, environmentId),
+    }, { warn: (message, meta) => logWarn(message, meta) });
     /**
      * One-shot latch for the "no matcher wired" degradation notice below, so a
      * host that never wired {@link metadataServiceProvider} says so once per
@@ -6549,8 +6563,23 @@ export class RestServer {
             extractLocale: (...a) => this.extractLocale(...a),
             translateOptionsFor: (...a) => RestServer.translateOptionsFor(...a),
             packagedObjectBase: (...a) => this.packagedObjectBase(...a),
+            takePublicFormBudget: (...a) => this.takePublicFormBudget(...a),
         };
         registerFormEndpoints.call(host, basePath);
+    }
+
+    /**
+     * Count one request at an anonymous form door against the server's ONE
+     * per-form, per-address budget ({@link publicFormBudget};
+     * `public-form-rate-limit.ts` holds the rule and the numbers).
+     */
+    private takePublicFormBudget(
+        door: PublicFormDoor,
+        environmentId: string | undefined,
+        slug: string,
+        req: any,
+    ): Promise<PublicFormRateLimitVerdict> {
+        return this.publicFormBudget.take(door, environmentId, slug, req);
     }
 
     /**
