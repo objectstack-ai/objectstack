@@ -3133,7 +3133,11 @@ export const CEILINGS = new Map([
   // 13556 -> 16075 bytes (+2519) -> 4019 tokens, zero headroom before, ceiling +630, pinned AT
   // the measurement. Authority and the sum as the `references/bootstrap.md` row.
   //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(16075 / 4)
-  ['skills/objectstack-platform/references/operations.md', 4019],
+  // 4019 -> 4018: LOWERED. The `os generate` row names `form` (+7 bytes, the scaffold kind the
+  // CLI now ships), paid by deleting the filler ` yourself` from the `os start` row (-9 bytes);
+  // 16074 (measured; the 16075 above was off by one) -> 16072 bytes, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(16072 / 4)
+  ['skills/objectstack-platform/references/operations.md', 4018],
   // 3127 -> 2840 (#34770): LOWERED, the deletion that pays part of the two rows above. Two
   // blocks restated a sibling file and are now one pointer each: the `Plugin` interface
   // (`rules/plugin-lifecycle.md` § Plugin Interface carries the same block) and the hook
