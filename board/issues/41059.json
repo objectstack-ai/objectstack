@@ -1,0 +1,38 @@
+{
+  "number": 41059,
+  "kind": "pull_request",
+  "title": "fix(spec): the answersFrom refusal names search_knowledge as the fix and no longer offers a wildcard",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ai",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-12T03:00:31Z",
+  "updated_at": "2026-12-12T04:01:48Z",
+  "closed_at": "2026-12-12T04:01:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-12T04:01:46Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41059",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DDpupAf1HSWfVhzcUJMrN5E)_\nPart of #40364\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：应用作者给技能写了“答案依据哪些文本”却没绑定知识检索工具时，报错提示以前说“加上这个工具，或写一个能匹配它的通配符”，现在只说“按名字加上这个工具”。\n- 为什么做：属于“不再教应用技能写通配符”这条线的最后一处同类提示；照旧提示写通配符的作者，下一步校验会被拒绝，等于被平台自己的提示带进第二次报错。\n- 出错会怎样：只改提示文字和注释，什么能通过、什么被拒都没变；撤回这次合并即恢复原文。\n- 要你做什么：无。\n\n## What changes\n\n`packages/spec/src/ai/skill.zod.ts`, `refuseUnboundAnswerSources`: a skill that declares `answersFrom` without binding `search_knowledge` is refused at parse, and the refusal ended with `Add \"search_knowledge\" to tools (or a wildcard that matches it), or remove answersFrom.` An app (package) skill that took the wildcard half parsed, and `os validate` then refused it (`ai-skill-tool-wildcard`). The sentence now ends `Add \"search_knowledge\" to tools by name, or remove answersFrom.`\n\n- The message: the wildcard clause is gone. The predicate (`skillBindsTool`) is untouched, so a matching wildcard still passes this parse as the platform-skill pattern.\n- The doc comment above the function says the same as its `get_record_context` sibling: bind by name; a wildcard passes the parse and is refused in an app skill by `os validate`, so the refusal does not offer it.\n- `packages/spec/src/ai/skill.test.ts`: one case, the refusal names the tool and does not mention a wildcard.\n- A `patch` changeset on `@objectstack/spec`.\n\nGoverning record: ADR-0109 A2 (an app skill names each tool). Same correction as the `get_record_context` refusal already on `main`; this sentence arrived later with `answersFrom`.\n\nWhat stays on the card: the live skill-evals reading of `skills-tools-knowledge` (with-skill arm), which needs a signed-in eval runner. Every other place the card names is already on `main`.\n\nRead first: `packages/spec/src/ai/skill.zod.ts`, the hunk at `refuseUnboundAnswerSources` (the only non-test source change).\n\n## Tests\n\nAll at head `8d5ad0bfac`.\n\n- `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/ai/skill.test.ts`: Test Files 1 passed (1), Tests 30 passed (30), under the verify lock, `VERDICT command-exit 0`.\n- Red first: with `skill.zod.ts` restored to the merge base `65705a2c2d` and the new test kept, the same command answers 1 failed, 29 passed: `expected 'A skill with answersFrom sends an a…' not to match /wildcard/i`. Restored after; the blob equals HEAD (`720d5e290a`), `git status` empty.\n- `pnpm --filter @objectstack/spec typecheck`: `VERDICT command-exit 0`, `check:test-typecheck: OK`.\n- `pnpm --filter @objectstack/spec build`: exit 0 (run before the gates that read `dist`).\n\n<details><summary>Local gates</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands --repo objectstack-ai/objectstack` derived 92 commands (3 paths against merge base `65705a2c2`). `--ran` verdict: `Run reconciliation — 92 derived, 86 run, 6 NOT-MEASURED, 0 UNRUN.` The 86 exited 0, among them spec `check:docs`, `check:api-surface`, `check:authorable-surface`, `check:liveness`, `check:strictness-ledger`, `check:skill-refs`, and `check-changeset-no-major`, `check-empty-changeset`, `check-adr-0087-registration`, `check:doc-authoring`, `check:issue-citations`, `check:nul-bytes`.\n\nNOT MEASURED, left to CI:\n- exit 3, PREREQUISITE NOT MET (built output of packages other than spec is absent in this worktree): `check-plugin-teardown-shape --self-test`, lint `check:doc-formula-expressions`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`.\n- exit 124, did not finish inside a 240 s cap in the sequential pass: `check:query-options-erasure`, `check:type-check-debt`.\n\n`overlap-check`: `VERDICT clean exit 0`. `test:repo`, ESLint, Build Core and the UI jobs are CI's.\n\n</details>\n\n## Acceptance notes\n\n- The test asserts the absence of the word and the presence of the tool name, not the sentence: the wording is the subject of the card, and no consumer parses the text.\n- No `content/docs`, skills or generated file carries this sentence; a search of `packages`, `content`, `skills`, `docs` and `ui/skills` for the phrase finds only the two lines changed here. The spec's generated artifacts are unchanged (the message is not a `.describe`).\n- The existing case \"parses beside a bound search_knowledge, by name or wildcard\" stays: it pins the parse, which this PR does not change.\n\n## Verification\n\nTwo minutes: `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/ai/skill.test.ts` prints 30 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cxk4Q3JRxLohHjE59U)_\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxk4Q3JRxLohHjE59U -->\n"
+}

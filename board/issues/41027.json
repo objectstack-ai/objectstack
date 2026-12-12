@@ -2,9 +2,9 @@
   "number": 41027,
   "kind": "pull_request",
   "title": "fix(app-shell): the list create dialog names a same-name race as the taken-name notice, not wire text",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-11T21:19:02Z",
-  "updated_at": "2026-12-12T01:29:12Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 2,
+  "updated_at": "2026-12-12T03:02:00Z",
+  "closed_at": "2026-12-12T03:01:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-12T03:01:57Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/41027",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DKUyohWTYJM6aThcg9QaAdz)_\n\nFixes #36963\n\nThis is the last door on the card. The app doors shipped in PR #40737 and the generic create page (where a permission set is created) in PR #40938; this PR finishes the object door, the metadata list's create dialog.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在元数据列表里新建对象或自动化时：如果别人刚好抢先在同一软件包里发布了同名条目，对话框现在会提示名称已被占用并停在表单上，不再显示服务端的原始报错文字。\n- 属于 Studio 各创建入口的同名保护收尾：应用入口和通用创建页前两轮已补上，这一轮补对象入口，整张卡就此完成。\n- 如果改错了，最坏情况是名称冲突之外的发布拒绝也被说成“名称已被占用”，或反过来仍显示原始文字；本改动可以直接撤回。\n- 无。\n\n## What changes\n\n- `MetadataListCreateDialog.tsx`, object create: the publish already passes `publishCreated` (`If-None-Match: *` beside the draft pin), and `publishSavedItem` already takes the create's own draft back on a refusal, pinned to its receipt (`If-Match`). What was missing is the wording: a refused publish showed the server's wire text through `plainRefusal`. Now a refusal classified by code (`isDraftVersionConflict`: `409 METADATA_CONFLICT`, never the prose) re-reads the holder in the package the create wrote to (`findTakenIdentifier` with `packageId`) and shows the door's existing taken-name notice (`engine.studio.data.createTaken`), the same one the pre-check shows, with Open to the holder. No new string. Any other publish refusal goes to the refusal strip as before.\n- Same file, flow create: the same shape, folded with its own pin (`engine.studio.auto.createTaken`). Open is offered only when the holder is in the list's package, because the flow notice's Open opens the list's package.\n- This follows the route PR #40938 landed on the generic create page; `ResourceEditPage.tsx` is not touched.\n\n<details><summary>Read first (risk order)</summary>\n\n1. `ui/packages/app-shell/src/views/metadata-admin/MetadataListCreateDialog.tsx`: the two new `isDraftVersionConflict(live.error)` branches in the refused-publish paths. The risky part is the same one PR #40938 accepted: a draft-pin refusal (another writer changed the create's own draft) is also `409 METADATA_CONFLICT` and is also told as a taken name.\n2. `ui/packages/app-shell/src/views/studio-design/MetadataListCreateDialog.newObjectJoinsAppMenu-36748.test.tsx`: the recording client now holds published objects and flows, so another writer can publish in the window; the new top-level describe.\n\n</details>\n\n## Tests\n\n<details><summary>Shared harness: 8 tests, pass</summary>\n\nNew top-level describe in the existing shared harness (`MetadataListCreateDialog.newObjectJoinsAppMenu-36748.test.tsx`, real dialog, real `publishSavedItem`, recording client):\n- PIN (object): another writer publishes the same name in the package after the create's draft write. The dialog shows the taken-name sentence naming their label, their object stays live, the publish carried `If-None-Match: *` and `draftVersion` set to the receipt, the draft was taken back with `If-Match` set to the receipt, the dialog stays open, nothing is announced or created, the wire text is not shown, and Open goes to their object.\n- PIN (flow): the same race, said in the flow's taken-name sentence, draft taken back with `If-Match`.\n- CONTROL: with no write in the window both pins are sent and the object goes live, with no discard.\n- CONTROL: a publish refusal that is not a name conflict (`422 VALIDATION_ERROR`) still shows the refusal text, not the taken-name notice.\n\n`pnpm --dir ui exec vitest run --maxWorkers=2` on that file: `Tests 8 passed (8)`. With the 8 other suites that render this dialog or its pillars' creates (pairCreate-36897, ResourceListPage.pairCreate-36897, createTaken-26917, draftVersionConflict-11773, flowPresets-11861, newFlowTrigger-11788, publishPinned-36726, newFlowStatus-36742): `Test Files 9 passed (9)`, `Tests 75 passed (75)`. `pnpm --filter @object-ui/app-shell run type-check` (both tsc projects, tests included): exit 0.\n\n</details>\n\n<details><summary>Ablation (ablation-replace, anchor 1 to 0, restored blob equal to HEAD)</summary>\n\n- Object branch condition replaced by `false`: `1 failed | 7 passed`; the object PIN failed with no taken-name notice, and the dialog showed the wire text `object:visit was published by another writer.`\n- Flow branch condition replaced by `false`: `1 failed | 7 passed`; the flow PIN failed with no taken-name notice.\n\n</details>\n\n## Acceptance notes\n\n- A name another writer publishes between the pre-check and the create's draft write is refused by the draft write itself (`createOnly`), and that refusal still reaches the strip through `plainRefusal`, on both creates in this file. Not this card's Done-when (it names the publish); noted, not filed.\n\n## Verification\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/views/studio-design/MetadataListCreateDialog.newObjectJoinsAppMenu-36748.test.tsx` from the repository root; expect `Tests 8 passed (8)`, including the four cases under \"a create published over by another writer in the window says the name is taken\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d18nwBi1oGxG58ZjXV\n"

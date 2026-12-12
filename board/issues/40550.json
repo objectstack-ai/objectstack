@@ -13,18 +13,18 @@
   "labels": [
     "area:workflow",
     "domain:server",
-    "pm:blocked",
+    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-09T06:10:31Z",
-  "updated_at": "2026-12-09T06:15:30Z",
+  "updated_at": "2026-12-12T02:28:41Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40550",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYpY47UcZwoVs6SDq5T\n\nFollow-up owed by #38905 item 5 (PR #40543, R2 SuspensionModule). It is named in that PR's acceptance notes and in seat amendment 7534811311 on #38905, and L2 record 7542132075 lists it as N1.\n\n## What is owed\n\nItem 5 moved the resume facet verbatim (`git mv`) into `packages/services/service-automation/src/engine-suspension.ts`. That file is 1,936 lines, under the 2,000-line ceiling but well over the size the state-split map aims for. The module holds several separable concerns: the suspension store and its rekeying, the resume authority gate and advance claim, consumed-suspension restore, and subflow bubble-to-parent. Each could live in its own sibling module, with `SuspensionModule` as the host.\n\n## Fix\n\nSplit by concern, keeping each move verbatim. Follow the same per-item rules as #38905's map: re-measure the facade registry, overlap-check against in-flight #38905 items, and re-point any ADR or checklist anchor in the same PR. Do not start this card until #38905's remaining items (K, F3, F1, F2) have merged, or the seat clears an overlap.\n\nBlocked-by: #40543\n\nRe-check: `wc -l packages/services/service-automation/src/engine-suspension.ts`\n\nFile surface: `packages/services/service-automation/src/engine-suspension.ts` and new sibling modules"

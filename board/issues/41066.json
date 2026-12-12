@@ -1,0 +1,31 @@
+{
+  "number": 41066,
+  "kind": "issue",
+  "title": "mcp: the system-object guard refuses an MCP record tool on a `sys_*` object with a plain sentence, without the ADR-0112 `code` / `status` every other refusal carries",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-12T03:59:04Z",
+  "updated_at": "2026-12-12T04:14:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41066",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwqW3EwSLxd5KaLSfZ\n\nFiling gate: ① a product defect with a named location, found by L1-a on PR #41061 (REWORK 7643885331, deviation 1, \"the seat files a card\"). Source: fleet.\nGrading: area:ai · Bug · Impeded · reach: rare (an agent that tries a record tool on a system object not opted in) · evidence: read from the code, and measured by the #41061 dogfood write cases, which can only assert the sentence. → p3.\nIf-never-done: customer-visible — the MCP record tools: an agent or MCP client that hits this refusal cannot branch on a code or status as it does for every other refusal; it has to match English prose, which breaks the moment the sentence is reworded or translated.\n\n## 维护者速读\n- 是什么：通过 MCP 让 agent 读写一个未开放的系统对象（`sys_*`）时，拒绝只返回一句英文，没有其他拒绝都带的错误码和状态码。\n- 为什么：agent 和客户端只能靠匹配这句英文来判断，句子一改写或一翻译，它们的判断就失效了。\n- 要你做什么：无（p3）。\n\n## Defect\n`packages/mcp/src/mcp-http-tools.ts`, the shared `guard` in the record-tool registration (~line 4122): `Object \"<name>\" is a system object and is not exposed via MCP` is returned as a string, and every call site does `if (bad) return errorResult(bad)` (e.g. ~4244, 4342, 4569, 4752, 4925, 5008, 5041), so the tool result carries `isError` and the sentence but no ADR-0112 `code` / `status`. The same plain shape answers `objectName is required`. Refusals thrown by the bridge keep their envelope (`errorResult` preserving path, ~line 1432); this guard returns before the bridge is called.\n\n## Expected\n- [ ] The guard's refusals carry an ADR-0112 `code` and `status` the same way a bridge refusal does (a not-exposed object and a missing `objectName` each with their own code; the code names to be checked against the existing catalogue, not invented here).\n- [ ] The existing system-object write cases (the `sys_user` and `sys_approval_request` precedents, and the #41061 dogfood write cases) assert `code` and `status`, not only the sentence.\n- [ ] If a new code is added to a published catalogue, the PR owes the review tier its surface derives.\n\nDedupe: `allowSystemObjects` 6 hits, 0 open; `mcp system object write refusal envelope code status` 0 open on this mechanism. #27681 (closed) is the action-tool half, already fixed.\nRe-check: `grep -n \"is a system object and is not exposed via MCP\" packages/mcp/src/mcp-http-tools.ts`"
+}

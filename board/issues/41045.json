@@ -2,8 +2,8 @@
   "number": 41045,
   "kind": "issue",
   "title": "4-hourly full run: red on main (CI)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "github-actions[bot]",
@@ -14,20 +14,22 @@
     "area:build",
     "bug",
     "domain:devx",
-    "pm:dispatched",
+    "lean-close",
     "priority:p0"
   ],
-  "assignees": [
-    "baozhoutao"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-12T00:32:27Z",
-  "updated_at": "2026-12-12T01:15:40Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-12T04:43:04Z",
+  "closed_at": "2026-12-12T04:43:04Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41045",
   "body": "os-4-hourly-full-run-ci — machine-findable marker for this generated card. ⛔ Do not delete this line: it is how the 4-hourly full run finds this card instead of filing a new one every 4 hours.\n# 4-hourly full run: red on main (CI)\n_Swept 2026-12-12T00:32:23.378Z · [run log](https://github.com/objectstack-ai/objectstack/actions/runs/48903598897) · commit `7b53ba15510367b55a45c25756d86403c5c999b8` · conclusion `failure`._\n`CI` runs the FULL battery on `main` every 4 hours (#16467, #25771). A `push` run on\n`main` tests only the packages the merge touched, and a merge-queue build tests only what the group\ncontained — so this scheduled run is the only thing that says whether the WHOLE tree is green, and\nthis card is the only channel that reports it. Nothing is blocked by it.\n⛔ The remedy is never to narrow, skip or delete the failing check to make the 4-hourly run green.\nFix what it names and let the next 4-hourly run refresh this card; a card nobody reopens is closed by\nthe next green run being uneventful, not by editing this one.\n## What landed since the last green 4-hourly run\nRange: `7d1970f09d` (run 48864807427, the last green `CI` schedule run) .. `7b53ba1551` — [compare](https://github.com/objectstack-ai/objectstack/compare/7d1970f09d5abdfd347656f0c933a4bbbc478878...7b53ba15510367b55a45c25756d86403c5c999b8)\n- `c67885842f` fix(ui): standalone views say when they leave out a filter or sort on a withheld field (#41016)\n- `ba7f4115b0` fix(metadata): history drained-keys count walks through keysetWalk, not a code-unit order check (#41017)\n- `e4e6a8b1c9` feat(knowledge): source.expand.follow — a hit brings the record each listed lookup points at (#40974)\n- `d33e271877` docs(actions,flows): a body never sees a denied subject load; flow input objectName is read (#41014)\n- `ed655452e9` fix(console): a changed settings switch stays on screen on a phone (#41018)\n- `6f97086a0b` fix(share-links): a public share link serves no more than its owner may read, shaped for an anonymous reader (#40872)\n- `d606018610` fix(ui): kanban lane reads leave withheld comparisons out; standalone notices name withheld bindings and search fields (#41029)\n- `16aa2a12f3` fix(service-settings): the currency lock banner says what lifts the lock (#41024)\n- `73cc7be9db` fix(messaging): an in-app message reaches members of its own organization only (#40780)\n- `b39923ab44` fix(console): an invitee who reopens an accepted invitation sees they joined, with a way in (#41025)\n- `e46c2618e2` fix(lint)!: refuse a record read in a beforeFind / afterFind hook condition (#40849)\n- `d156225a5f` fix(objectql)!: refuse at the save an extension's two-segment currencyField whose first segment is no master_detail (#40855)\n- `edfd5536ef` docs(skills): name \"Save as new\"; teach the picklist_extension pair item and the package PATCH body keys (#40867)\n- `ec7f51d588` docs(skills): objectstack-data teaches option values in validation conditions, the __c name of a customer rule on a package's object, and closedStates (#40868)\n- `a9cdefbc57` feat(spec)!: an anonymous form serves allow-listed keys and closes at its expiry; the form sharing password and domain keys are retired (#40871)\n- `86540508aa` fix(security): a permission set every member receives by default has one holder (#40875)\n- `d64c775dc4` feat(service-analytics, lint)!: refuse at dataset compile and save a raw measure over a record-mode amount or quantity no declared dimension groups, and a derived sum across units (#40884)\n- `a1c1949057` fix(skills): objectstack-query aggregation and pagination rules keep no unchecked copy of a checked example (#40891)\n- `98a2b31ee9` fix(fleet-write): dead-letter a relay run that starts late; say NEVER STARTED when a resend is safe (#40943)\n- `764cedbeec` fix(plugin-security)!: refuse an AI service account a disabled package's set or position above the agent ceiling (#40947)\n- `7461a1b6c1` fix(lint)!: judge validation rules and requiredWhen over the injected system columns a write holds null in (#40953)\n- `dddc612ab8` docs(adr): ADR-0113 records the gating lint rule for a required field in a user-gated form section (#40956)\n- `f9c2b894bf` ci: retire the v18 to v19 upgrade-source gate at 19.0.0 GA (#40965)\n- `c668f87ea8` fix(formula)!: flow and record-site formula verdicts name the faulting read and say what each site does with the fault (#40968)\n- `cacfa1f44a` fix(qa): the expression ledger records a faulting action `disabled` as fail-closed (#41031)\n- `83697e6567` feat(auth): members delete their own tasks and notes through an own-row delete door (#40973)\n- `e420b6442f` docs(adr-0139): a task or a note is read through its primary record, the eighth consumer (amendment) (#40975)\n- `d656f97279` feat(lint)!: form-required-in-gated-section refuses a required field behind a member entry gated on the user (#40985)\n- `547ad54f00` fix(metadata-protocol)!: installing a second holder of an overlay name takes back the package-less row the hydrator laid into the first holder's slot (#40948)\n- `04a91230a7` docs(spec,lint,types): runAction wording states the address rule (#40775)\n- `927f2086a0` docs(qa): seven planned checklist items for an agent's background run (#41038)\n- `7b53ba1551` fix(app-shell): a metadata-form row that declares a textarea mounts one whatever its value (#41030)\n_Filed by `.github/workflows/scheduled-full-run-card.yml`. Generated by [Claude Code](https://claude.ai/code)_"

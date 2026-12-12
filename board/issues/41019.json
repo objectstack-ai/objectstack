@@ -2,9 +2,9 @@
   "number": 41019,
   "kind": "pull_request",
   "title": "fix(objectql): report every held validation-rule copy, one per holding .custom package",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-11T20:21:51Z",
-  "updated_at": "2026-12-12T01:31:11Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 2,
+  "updated_at": "2026-12-12T03:05:31Z",
+  "closed_at": "2026-12-12T03:05:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-12T03:05:30Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/41019",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DKUyohWTYJM6aThcg9QaAdz)_\nFixes #40514\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:同一对象上有两个客户定制包都保存了与官方包同名的校验规则时,Studio 校验面板和对象读取接口现在会把两份\"被官方规则顶替、不生效\"的副本都标出来;此前只标出其中一份。\n- 为什么做:这是校验规则归属展示那张卡(客户定制规则不得顶替官方规则)留下的后续项,维护者裁定单独立卡处理。\n- 出错会怎样:只影响展示,哪条规则真正生效不变;出错时最多是某个客户包的副本标注不准,可直接撤回本改动。\n- 要你做什么:无\n\n## What changes\n\n`FoldedRuleLedger.held` (`packages/objectql/src/registry-pair-validation-rules.ts`) was keyed by rule name alone. When two `.custom` packages extending one object each carry a rule under a name a package ships, the second `ledger.held.set(...)` replaced the first, so the served `_validationRuleProvenance` decoration listed one held copy and dropped the other. The key is now the rule name plus the holding contributor's package (`heldCopyKey`, a JSON pair, so no separator can collide). The served entry shape is unchanged, and so is which rule runs: the package's.\n\nReachability (comment 7619456589 on the card): a dependent's `.custom` pair may extend any object in its dependency closure, and the load path reports held copies without refusing them, so a package upgrade that starts shipping a name both stored extensions already carry produces this state.\n\n## Tests\n\nOne new top-level `describe` in the existing #39738 harness file, `registry-validation-rule-provenance-39738.test.ts`:\n\n- two `.custom` packages holding `credit_cap`: both held entries are served, each under its own package, `heldBy` the owner; the served rules stay the package's;\n- CONTROL: a second `.custom` package carrying only its own suffixed rule leaves exactly one held copy.\n\nAll readings at head `182b7db9`.\n\n<details><summary>Targeted tests: objectql, full local project</summary>\n\n- `pnpm --filter @objectstack/objectql exec vitest run --project local --maxWorkers=2` (after `pnpm --filter '@objectstack/objectql^...' build` and the package's own build): `Test Files 653 passed (653)`, `Tests 14862 passed (14862)`, VERDICT command-exit 0.\n- `pnpm --filter @objectstack/objectql typecheck`: VERDICT command-exit 0, `check:test-typecheck: OK`.\n- Provenance and pair-rule files alone (`registry-validation-rule-provenance-39738`, `registry-pair-validation-rule-name-39661`, `protocol-validation-rule-provenance-39738`): 3 files, 25 tests passed.\n\n</details>\n\n<details><summary>Ablation of the key</summary>\n\nMutation via `scripts/ablation-replace.mjs` (anchor hit 1, blob changed on disk): the key put back to the bare rule name. The test imports the registry from `src/`, so no rebuild is needed. Result: `Tests 1 failed | 10 passed (11)`. The failing test was the two-package pin; the CONTROL stayed green. Restored: blob equals HEAD, `git diff HEAD` empty.\n\n</details>\n\n<details><summary>Derived local gates</summary>\n\n`dispatch-gates --commands` derived 68 families; `--ran` reconciliation: 65 run with exit 0, 3 NOT MEASURED locally, left to CI: `check-plugin-teardown-shape --self-test` (shallow clone cannot reach its pinned control commit, exit 3), `check:dual-build-cjs-loads` (PREREQUISITE NOT MET, no full build in this tree, exit 3), `check:type-check-debt` (killed by a 300 s local timeout, exit 124).\n\n</details>\n\n## Acceptance notes\n\n- Ruling zone: ruling record 7535092665 on #39738 sends N1 to this card; the card body's route is followed (name plus contributor package, pin beside the #39738 tests).\n- The pin lives in the existing #39738 harness file as a top-level `describe`, not a new file (AGENTS.md: a new pin for a component with a shared harness file goes into that file).\n- Card re-check: `grep -n \"held.set(name\" packages/objectql/src/registry-pair-validation-rules.ts` now has zero hits.\n\n## Verification\n\nRead first: `packages/objectql/src/registry-pair-validation-rules.ts`, the `noteFoldedRules` hunk (the only key write), then the new `describe` at the end of the #39738 test file.\n\nTwo-minute check: `pnpm --filter @objectstack/objectql exec vitest run --maxWorkers=2 src/registry-validation-rule-provenance-39738.test.ts`, expect 11 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d18nwBi1oGxG58ZjXV\n"

@@ -1,0 +1,31 @@
+{
+  "number": 41067,
+  "kind": "issue",
+  "title": "ADR revisions, week of 2026-12-15: rolling checklist of ADR text out of step with main (one governed PR)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:docs",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-12T04:06:07Z",
+  "updated_at": "2026-12-12T04:14:05Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41067",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czQh8t3NqTWNQZEuoe\n\nFiling gate: ③ maintainer-directed · Source: maintainer. Ruling-ref: the rolling weekly card the maintainer accepted on 2026-11-20 (「adr接受你的建议」, recorded on #36086). Opened by zone em-agent1 of seat #39410 at the landing of PR #41056 (#40904), because no card of this name is open: the previous one, #41011, is closed (`execution-duties.md`: no open card ⇒ open next week's). ⛔ Not a claim.\n\n## 维护者速读\n- 是什么：本周所有「ADR 写的和现在代码不一致」或「ADR 留给某张卡回答、卡已做完」的修订，都收在这一张卡里，最后合成一个 PR，你只批一次。\n- 收录规则：只收与主干矛盾、或已被落地 PR 回答的条目；纯补记不收。\n- 要你做什么：PR 准备好以后批一次（`docs/adr/**` 需要你亲手批）。\n\n## How this card works\n- Each ADR passage that disagrees with `main`, or each open item a landed PR answers, gets one checklist row. A seat that finds a new one adds a row here instead of filing a card.\n- A row names the ADR, the section, what the ADR says, what is true now, and the landing PR.\n- Each row lands as an append-only dated note. The original decision text is not rewritten.\n- A row whose prerequisite PR has not merged stays unchecked. The PR carries only rows whose code is on `main`.\n- The card closes when its PR merges. The next week's rows open a new card of this name.\n\n## Rows\n- [ ] **ADR-0090, rule 4 status note (2026-09-20, #18374) and note (2026-11-20, #35731): \"no run id is stamped\" / \"the room for a run id stays reserved\".** File: `docs/adr/0090-permission-model-v2-concept-convergence.md` (lines ~521–549 at main 590963f1). From PR #41056 for card #40904 (cloud#5023 slice 1), carrier named by L2 7642386182 N2 and L1 ACCEPT 7644031565. Prerequisite: PR #41056 merged.\n  - **ADR text:** \"no **run id** is stamped and none is pending — no agent-run concept exists on the request path\"; \"the room for a run id stays reserved, and `conversationId` is not that id.\"\n  - **True now (once PR #41056 merges):** ADR-0164 (PR #40941) defines an agent run; `performedBy.runId` is the sibling key the 09-20 note reserved, set beside `agentId` for an agent run only; hooks read it as `provenance.performedByRunId`; audit rows carry it as `metadata.agent_run_id` (not `run_id`, which stays the resumed flow run on action-invocation rows). The 09-20 reopening condition named task-scoped agent grants; the run id arrived instead with ADR-0164's run record — the note says which.\n\nDedupe: `\"ADR revisions, week of\" in:title is:open` — 0 open."
+}

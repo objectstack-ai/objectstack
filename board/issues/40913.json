@@ -2,8 +2,8 @@
   "number": 40913,
   "kind": "issue",
   "title": "新 ADR：agent 的记录触发、后台以 AI 服务账号运行、防循环标记（cloud#5023 第 2 片）",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "hotlong",
@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:ai",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -21,9 +20,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-11T15:13:13Z",
-  "updated_at": "2026-12-12T01:52:09Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-12T03:37:25Z",
+  "closed_at": "2026-12-12T03:24:49Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 10,
   "locked": false,

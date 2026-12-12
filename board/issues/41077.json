@@ -1,0 +1,33 @@
+{
+  "number": 41077,
+  "kind": "issue",
+  "title": "main red: engine.ts is 6864 lines over its 6861 facade ceiling (check-facade-delegation-only N6) since #40950",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p0"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-12T07:46:43Z",
+  "updated_at": "2026-12-12T08:08:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41077",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czh19i6axVUD46AEvQ\n\nSource: fleet\nFiling gate: ① main-red anchor (landing-operations main-red convention ①)\n\n## What\n\n`main` has been red since `d1d4aea9` (#40950). The `Lint · repo & tooling gates` check fails on the `check-facade-delegation-only` self-test N6: `packages/objectql/src/engine.ts` is 6864 lines, but `scripts/facade-delegation-registry.json` caps it at 6861 (ruling 7340529355). #40950 added a three-line docblock note and widened the return type of `ObjectQL.listRegisteredActions`. Every PR in the merge queue is ejected on this signature (e.g. #41046, queue run 48947667623, job 150547227393).\n\n## Stop-gap (mechanical fix-forward)\n\nBring `engine.ts` back to ≤ 6861 lines without changing behaviour. Move the three added docblock lines next to the body, in `packages/objectql/src/engine-actions.ts` (`ActionsFacet.listRegisteredActions`), and leave a one-line pointer on the facade. The type widening (`refused?: true`) stays. The ceiling is not raised: only the maintainer raises it.\n\n## Done when\n\n`main` is green on `Lint · repo & tooling gates`, and `node scripts/check-facade-delegation-only.mjs` passes at the merge.\n\nResponsibility: #40950 (objectstack, assignee sunhaolin) introduced it. No other path covers it. Every queued PR is blocked."
+}

@@ -2,8 +2,8 @@
   "number": 40996,
   "kind": "issue",
   "title": "Console: members delete their own tasks and notes through the own-row doors",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,24 @@
   },
   "labels": [
     "area:data",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-11T18:27:44Z",
-  "updated_at": "2026-12-11T23:28:31Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-12T06:05:18Z",
+  "closed_at": "2026-12-12T06:05:18Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40996",
   "body": "repo:objectstack#8 · sunhaolin · session_017xRBcTVWF9UDQcb6CXxvcp\n\ncarries the console half of #40893; #40893 keeps the server door (PR #40973, `Part of #40893`).\n\nFiling gate: ② in-flight follow-up of a maintainer-directed card · Source: #40893 (maintainer 2026-12-11, on members deleting the tasks and notes they own: 「能」), L1 verdict on PR #40973 (comment 7630580032).\nDedupe: `task note delete console` in:title — searched at filing; no open card wires the console to an own-row door for `sys_task` / `sys_note`.\nGrading: `area:data` · Feature · p2 (the topic's grade, as #40893) · Parent: #35947.\n\n## Today\nPR #40973 adds own-row delete doors `DELETE /api/v1/work/tasks/:id` and `DELETE /api/v1/work/notes/:id` (owner only, agents refused). The console's Delete on a task or note (list row, bulk, record page) still calls the generic record delete, which refuses members. A member can delete their own task only over raw HTTP.\n\n## Asked\n- The console's task and note Delete (row action, bulk action, record page) calls the doors for a member who owns the row; a row the member does not own shows no Delete.\n- The confirmation says the delete is permanent (platform `sys_*` rows skip the recycle bin, as decided on #40893).\n- Test: owner deletes from the list and the record page; a non-owner sees no Delete.\n\n## Business reason\n「能」 — a to-do list a person cannot clean up fills with mistakes and tests; the door alone does not reach the person.\n\nBlocked-by: #40973\n"
