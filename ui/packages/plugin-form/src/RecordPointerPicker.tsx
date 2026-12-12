@@ -57,7 +57,7 @@ const usePickerTranslation = createSafeTranslation(
 );
 
 /** Nothing to search until the picker is open and the user types. */
-const NO_OBJECTS: any[] = [];
+const NO_OBJECTS: unknown[] = [];
 
 export interface RecordPointerPickerProps {
   /** The field's label, for the trigger's accessible name. */
@@ -68,12 +68,25 @@ export interface RecordPointerPickerProps {
   onPick: (picked: { objectName: string; recordId: string }) => void;
 }
 
-/** Hits grouped by object, in the order the search ranked their first hit. */
-function groupByObject(hits: RecordSearchHit[]): Array<{ objectName: string; heading: string; hits: RecordSearchHit[] }> {
+/**
+ * Hits grouped by object, in the order the search ranked their first hit. A
+ * group is headed by its object's plural label, or the hit's object label.
+ */
+function groupByObject(
+  hits: RecordSearchHit[],
+  objects: readonly unknown[],
+): Array<{ objectName: string; heading: string; hits: RecordSearchHit[] }> {
+  const pluralOf = (name: string): string | undefined => {
+    const def = objects.find((o) => (o as { name?: unknown } | null)?.name === name) as { pluralLabel?: unknown } | undefined;
+    return typeof def?.pluralLabel === 'string' && def.pluralLabel.trim() !== '' ? def.pluralLabel : undefined;
+  };
   const groups = new Map<string, { objectName: string; heading: string; hits: RecordSearchHit[] }>();
   for (const hit of hits) {
     let group = groups.get(hit.objectName);
-    if (!group) groups.set(hit.objectName, (group = { objectName: hit.objectName, heading: hit.objectLabel, hits: [] }));
+    if (!group) {
+      group = { objectName: hit.objectName, heading: pluralOf(hit.objectName) ?? hit.objectLabel, hits: [] };
+      groups.set(hit.objectName, group);
+    }
     group.hits.push(hit);
   }
   return [...groups.values()];
@@ -103,7 +116,7 @@ export function RecordPointerPicker({ label, dataSource, onPick }: RecordPointer
     enabled: Boolean(dataSource),
     fieldReadPolicy: perms,
   });
-  const groups = useMemo(() => groupByObject(results), [results]);
+  const groups = useMemo(() => groupByObject(results, objects), [results, objects]);
   const placeholder = String(t('lookup.selectRecord'));
 
   return (
@@ -131,7 +144,7 @@ export function RecordPointerPicker({ label, dataSource, onPick }: RecordPointer
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        className="flex max-h-(--radix-popover-content-available-height) w-[var(--radix-popover-trigger-width)] min-w-[min(18rem,var(--radix-popover-content-available-width,100vw))] max-w-(--radix-popover-content-available-width) flex-col p-0"
+        className="flex max-h-(--radix-popover-content-available-height) min-h-[min(18rem,var(--radix-popover-content-available-height,100dvh))] w-[var(--radix-popover-trigger-width)] min-w-[min(18rem,var(--radix-popover-content-available-width,100vw))] max-w-(--radix-popover-content-available-width) flex-col p-0"
         data-record-pointer-picker-panel=""
       >
         <Command shouldFilter={false}>
