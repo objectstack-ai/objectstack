@@ -272,17 +272,17 @@ describe('#40399 the restore on a real engine and a real SQL driver', () => {
   /** The record as the triggering save left it, and the request that save opened. */
   const openOn = async (saved: Record<string, unknown>, previous: Record<string, unknown>) => {
     await data.insert('fin_claim', saved, { context: { isSystem: true } });
-    return svc.openNodeRequest({
+    return (await svc.openNodeRequest({
       object: 'fin_claim', recordId: 'c1', runId: 'run_1', nodeId: 'review',
       flowName: 'claim_approval', config: nodeConfig, submitterId: 'submitter',
       record: saved, previous,
-    } as any, SUBMITTER);
+    } as any, SUBMITTER)) as { id: string };
   };
   const reject = (id: string) => svc.decide(id, { decision: 'reject', actorId: 'approver', comment: 'no' }, APPROVER);
 
   it('N5: a date, a datetime, a decimal and a multi-select are put back and land as themselves; another flow starts off the write', async () => {
     const req = await openOn(SAVED, BEFORE);
-    const answer = await reject(req.id as string);
+    const answer = await reject(req.id);
     expect(answer.request.status).toBe('rejected');
     expect(answer.restore?.status).toBe('restored');
     expect(answer.restore?.skipped).toEqual([]);
@@ -296,7 +296,7 @@ describe('#40399 the restore on a real engine and a real SQL driver', () => {
     // The status mirror's own write is not undone.
     expect(row.approval_status).toBe('rejected');
 
-    const [trail] = await restoreRows(req.id as string);
+    const [trail] = await restoreRows(req.id);
     expect(trail.actor_id ?? null).toBeNull();
     expect(JSON.parse(trail.restore_outcome)).toEqual({ amount: 'restored', at: 'restored', due: 'restored', tags: 'restored' });
 
@@ -310,7 +310,7 @@ describe('#40399 the restore on a real engine and a real SQL driver', () => {
     await data.update('fin_claim', {
       amount: '50.250', due: '2026-01-15', at: '2026-01-15T08:00:00Z', tags: ['a', 'b'],
     }, { where: { id: 'c1' }, context: { isSystem: true } });
-    const answer = await reject(req.id as string);
+    const answer = await reject(req.id);
     expect(answer.restore?.skipped).toEqual([]);
     expect([...(answer.restore?.restored ?? [])].sort()).toEqual(['amount', 'at', 'due', 'tags']);
     const row = await readBack();
@@ -322,7 +322,7 @@ describe('#40399 the restore on a real engine and a real SQL driver', () => {
   it('a field another writer moved while pending is kept, compared on the value read back from the driver', async () => {
     const req = await openOn(SAVED, BEFORE);
     await data.update('fin_claim', { amount: 80 }, { where: { id: 'c1' }, context: { isSystem: true } });
-    const answer = await reject(req.id as string);
+    const answer = await reject(req.id);
     expect(answer.restore?.skipped).toEqual([{ field: 'amount', reason: 'moved' }]);
     expect([...(answer.restore?.restored ?? [])].sort()).toEqual(['at', 'due', 'tags']);
     expect(Number((await readBack()).amount)).toBe(80);
@@ -330,7 +330,7 @@ describe('#40399 the restore on a real engine and a real SQL driver', () => {
 
   it('a validation rule refuses the restore with its own message; nothing is put back and the reject stands', async () => {
     const req = await openOn(SAVED, { ...BEFORE, amount: 5 });
-    const answer = await reject(req.id as string);
+    const answer = await reject(req.id);
     expect(answer.request.status).toBe('rejected');
     expect(answer.restore?.status).toBe('refused');
     expect(answer.restore?.restored).toEqual([]);
@@ -339,13 +339,13 @@ describe('#40399 the restore on a real engine and a real SQL driver', () => {
     expect(Number(row.amount)).toBe(75.5);
     expect(String(row.due).slice(0, 10)).toBe('2026-02-01');
     expect(row.approval_status).toBe('rejected');
-    const [trail] = await restoreRows(req.id as string);
+    const [trail] = await restoreRows(req.id);
     expect(trail.comment).toContain('Amount may not go below 10');
   });
 
   it('a readonlyWhen that holds drops the value without refusing: recorded as not landed', async () => {
     const req = await openOn({ ...SAVED, frozen: true }, { ...BEFORE, memo: 'old', frozen: true });
-    const answer = await reject(req.id as string);
+    const answer = await reject(req.id);
     expect(answer.restore?.skipped).toEqual([{ field: 'memo', reason: 'not_landed' }]);
     expect((await readBack()).memo).toBe('new');
     expect(Number((await readBack()).amount)).toBe(50.25);
