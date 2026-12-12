@@ -1469,8 +1469,21 @@ function stripRegisteredFieldProps(type: string, props: RenderFieldProps): Rende
     // The opening value rides with the lookup's writer: only a lookup fills
     // from the value a create form opened with (objectstack#35050).
     ...(LOOKUP_AUTOFILL_WIDGET_TYPES.has(normalizedType) && openingValue !== undefined ? { openingValue } : {}),
+    // A pointer-pair control reads its sibling half live, writes both halves
+    // in one change, and searches through the form's data source.
+    ...(POINTER_PAIR_WIDGET_TYPES.has(normalizedType) ? { dataSource, dependentValues, onAutofill } : {}),
   };
 }
+
+/**
+ * The registered widgets that draw a `referenceVia` pointer pair as one
+ * control (`field:record-pointer`, `@object-ui/plugin-form`): its id half's
+ * value is the field's own, its object half is the sibling column the field
+ * names. They get the live record (`dependentValues`), the sibling writer
+ * (`onAutofill`, so a pick writes both halves in one change) and the data
+ * source their record search reads through; every other widget is unchanged.
+ */
+const POINTER_PAIR_WIDGET_TYPES: ReadonlySet<string> = new Set(['record-pointer']);
 
 /** The registered widgets whose pick writes `lookupAutofill` targets through `onAutofill`. */
 const LOOKUP_AUTOFILL_WIDGET_TYPES: ReadonlySet<string> = new Set(['lookup', 'master_detail']);

@@ -20,6 +20,7 @@ import { ObjectForm } from './ObjectForm';
 // The package barrel registers the pointer control, as it does for every host.
 import './index';
 import { ComponentRegistry } from '@object-ui/core';
+import { MetadataCtx, type MetadataContextValue } from '@object-ui/react';
 import { RECORD_POINTER_WIDGET_TYPE, foldRecordPointerPairs, openingRecordPointerOf, withClearedPointerObjects } from './recordPointerPair';
 
 registerAllFields();
@@ -136,5 +137,147 @@ describe('recordPointerPair rules', () => {
     expect(withClearedPointerObjects(stored, { source_id: null }, ACTIVITY_FIELDS)).toBe(stored);
     // An object half the save does not carry (not writable) stays off the wire.
     expect(withClearedPointerObjects({ source_id: '' }, { source_id: 'o9' }, ACTIVITY_FIELDS)).toEqual({ source_id: '' });
+  });
+});
+
+// The cross-object picker (PR 2 of objectstack#40890): one search box over
+// global search's hits, each labelled with its object; a pick writes both
+// halves in one change.
+describe('record form: picking the primary record across objects (objectstack#40890)', () => {
+  const OBJECTS = [
+    { name: 'account', label: 'Account', icon: 'building', color: 'blue' },
+    { name: 'opportunity', label: 'Opportunity', icon: 'target', color: 'green' },
+  ];
+  const UNSET = { ...SET, object_name: null, record_id: null };
+
+  function metadataStore(): MetadataContextValue {
+    return {
+      apps: [], objects: OBJECTS, dashboards: [], reports: [], pages: [],
+      loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: vi.fn().mockResolvedValue(OBJECTS),
+      getItem: async () => null,
+      getItemsByType: () => [],
+    } as never;
+  }
+
+  // The platform's search door answers only what the caller may read; this
+  // stands in for its answer.
+  const HITS = [
+    { object: 'account', id: 'acc_9', title: 'Initech', record: { id: 'acc_9' } },
+    { object: 'opportunity', id: 'opp_1', title: 'Initech renewal', record: { id: 'opp_1' } },
+  ];
+
+  async function openPickerForm(
+    record: Record<string, unknown>,
+    opts: { mode?: 'edit' | 'view'; schema?: typeof TASK } = {},
+  ) {
+    const ds = {
+      ...dataSource(record),
+      getObjectSchema: vi.fn().mockResolvedValue(opts.schema ?? TASK),
+      searchAll: vi.fn(async () => ({ hits: HITS })),
+    };
+    const view = render(
+      <MetadataCtx.Provider value={metadataStore()}>
+        <ObjectForm
+          schema={{ type: 'object-form', objectName: 'sys_task', mode: opts.mode ?? 'edit', recordId: String(record.id) }}
+          dataSource={ds as never}
+        />
+      </MetadataCtx.Provider>,
+    );
+    await waitFor(() => {
+      if (!view.container.querySelector('[data-field="record_id"]')) throw new Error('form not ready');
+    });
+    return { ...view, ds };
+  }
+
+  async function searchAndList(container: HTMLElement, query: string) {
+    const trigger = await waitFor(() => {
+      const el = container.querySelector('[data-record-pointer-picker]');
+      if (!el) throw new Error('no picker');
+      return el as HTMLElement;
+    });
+    await act(async () => {
+      fireEvent.click(trigger);
+    });
+    const input = await waitFor(() => {
+      const el = document.querySelector('[data-record-pointer-picker-panel] input');
+      if (!el) throw new Error('no search box');
+      return el as HTMLInputElement;
+    });
+    await act(async () => {
+      fireEvent.change(input, { target: { value: query } });
+    });
+    return waitFor(() => {
+      const hits = [...document.querySelectorAll('[data-record-pointer-hit]')] as HTMLElement[];
+      if (hits.length === 0) throw new Error('no hits yet');
+      return hits;
+    });
+  }
+
+  it('lists exactly the hits global search answered, each labelled with its object', async () => {
+    const { container, ds } = await openPickerForm(UNSET);
+    const hits = await searchAndList(container, 'ini');
+    expect(ds.searchAll).toHaveBeenCalledWith('ini', expect.objectContaining({ objects: ['account', 'opportunity'] }));
+    // The search door is the only read: no per-object fanout of its own.
+    expect(ds.find).not.toHaveBeenCalled();
+    expect(hits.map((h) => h.getAttribute('data-record-pointer-hit'))).toEqual(['account:acc_9', 'opportunity:opp_1']);
+    expect(hits[0].textContent).toContain('Initech');
+    expect(hits[0].textContent).toContain('Account');
+    expect(hits[1].textContent).toContain('Opportunity');
+  });
+
+  it('a pick sets both halves in one change, draws the record, and the save writes both', async () => {
+    const { container, ds, findByTestId } = await openPickerForm(UNSET);
+    const hits = await searchAndList(container, 'ini');
+    await act(async () => {
+      fireEvent.click(hits[1]);
+    });
+    expect((await findByTestId('pointer-face')).textContent).toBe('opportunity:opp_1');
+    expect(container.querySelector('[data-record-pointer-picker]')).toBeNull();
+    await act(async () => {
+      fireEvent.submit(container.querySelector('form') as HTMLFormElement);
+    });
+    await waitFor(() => expect(ds.update).toHaveBeenCalled());
+    expect(ds.update.mock.calls[0][2]).toEqual({ object_name: 'opportunity', record_id: 'opp_1' });
+  });
+
+  it('a clear after a pick writes both halves empty, never a half pair', async () => {
+    const { container, ds, findByTestId } = await openPickerForm(UNSET);
+    const hits = await searchAndList(container, 'ini');
+    await act(async () => {
+      fireEvent.click(hits[0]);
+    });
+    await findByTestId('pointer-face');
+    await act(async () => {
+      fireEvent.click(container.querySelector('[data-record-pointer-clear]') as HTMLElement);
+    });
+    expect(container.querySelector('[data-record-pointer-picker]')).not.toBeNull();
+    await act(async () => {
+      fireEvent.change(container.querySelector('input[name="subject"]') as HTMLInputElement, { target: { value: 'Renamed' } });
+    });
+    await act(async () => {
+      fireEvent.submit(container.querySelector('form') as HTMLFormElement);
+    });
+    await waitFor(() => expect(ds.update).toHaveBeenCalled());
+    const written = ds.update.mock.calls[0][2];
+    expect(written.object_name ?? null).toBeNull();
+    expect(written.record_id ?? null).toBeNull();
+  });
+
+  it('read-only: an empty pair draws no picker', async () => {
+    const { container } = await openPickerForm(UNSET, { mode: 'view' });
+    await waitFor(() => expect(container.querySelector('[data-record-pointer-field="empty"]')).not.toBeNull());
+    expect(container.querySelector('[data-record-pointer-picker]')).toBeNull();
+  });
+
+  it('locked: an empty pair whose half is read-only draws no picker', async () => {
+    const LOCKED = {
+      ...TASK,
+      fields: { ...TASK.fields, object_name: { ...TASK.fields.object_name, readonly: true } },
+    } as typeof TASK;
+    const { container } = await openPickerForm(UNSET, { schema: LOCKED });
+    await waitFor(() => expect(container.querySelector('[data-record-pointer-field="empty"]')).not.toBeNull());
+    expect(container.querySelector('[data-record-pointer-picker]')).toBeNull();
   });
 });
