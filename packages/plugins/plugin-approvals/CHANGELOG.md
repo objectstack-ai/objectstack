@@ -1,5 +1,245 @@
 # @objectstack/plugin-approvals
 
+## 19.1.0
+
+### Patch Changes
+
+- 2fdfb52: feat(plugin-approvals): a platform administrator finds, opens and decides the platform administrators' requests of every organization
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A request whose step routes to the platform administrators (`{ type: 'platform_admin' }`) lives in the organization of the record under review, which a platform administrator is usually not a member of. The approvals door now serves those requests to a caller in platform-administrator standing whichever organization the caller is working in: in the list and the count (`GET /api/v1/approvals/requests`), on the request by id with its timeline and attachments, and in a decision's answer. Requests already acted on under that slot (decided, or commented on as the slot) stay in sight too, each row names its organization, and a search term (`q`) finds them by the text the row shows, as it finds the caller's own organization's requests. Before, such a request was missing from the list, answered as missing by id, and a decision by id was recorded and then answered `500 READ_BACK_FAILED` without continuing the run; the decision is now answered and the run resumes. The steps after it act as the deciding administrator, who holds no permissions in the request's organization: a flow that declares `runAs: 'system'` completes, and under the default `runAs: 'user'` a step that changes that organization's records is refused, answered `500 RESUME_FAILED` with the decision kept and the run stranded and repairable, as for any approver who lacks the permission.
+  
+  The `approverId` filter also reads the caller's own user id as every identity the caller acts under: the email on their account, the positions they hold, and the platform administrators' slot when they have that standing. `approverId=<your user id>` alone lists everything waiting on you; other values match as before.
+  
+  Nothing else crosses organizations: other requests, the record itself, the generic data door and MCP (`GET /api/v1/data/sys_approval_request`, `query_records`), and the administrators' override are unchanged.
+- a6e397f: fix: the approval Slack DM and the approval e-mail link the request under one deployment-level public origin
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A host that set only plugin-approvals' `publicBaseUrl` option got an absolute link in the approval e-mail and a Slack DM with no link at all: the e-mail read the option, the DM read only `OS_AUTH_URL` / `BETTER_AUTH_URL` / `OS_BASE_URL`. With both set to different addresses the two messages pointed at different hosts. And where both read the same environment variable they wrote that address differently: the e-mail kept the value as typed (host case, a default port), the DM normalised it. Both now read one origin, normalised once.
+  
+  - `@objectstack/core`: new public exports for the deployment's public origin (`packages/core/src/public-origin.ts`). `publicOriginService(ctx)` answers the kernel's resolver on the `public-origin` service slot, creating it on first ask. A plugin that owns a setting naming the deployment's address calls `register(registrant, origin)` in its `init()`; whoever builds a link that leaves the Console calls `resolve()` when it builds it. The answer is the registered origin, else `OS_AUTH_URL`, legacy `BETTER_AUTH_URL`, then `OS_BASE_URL`, normalised once (`normalizePublicOrigin`: scheme and host lower-cased; default port, credentials, query and fragment dropped; sub-path kept; no trailing slash), and never a guessed `localhost`. Also exported: `createPublicOriginService`, `resolveEnvPublicOrigin`, `PublicOriginRegistrationError`, `PUBLIC_ORIGIN_SERVICE`, `PUBLIC_ORIGIN_ENV_NAMES` and the types.
+  - A deployment has one public origin. `register` throws `PublicOriginRegistrationError` when a second registrant names a different origin (`reason: 'conflict'`, naming both), when the value is not an absolute `http(s)` URL (`'invalid'`), or when it arrives after the origin was already read and would change that answer (`'late'`). Thrown from a plugin's `init()` it fails the boot. Registering the same origin again, in any spelling, is accepted.
+  - `@objectstack/service-messaging`: `MessagingServicePlugin` mounts the Slack channel with the resolver as its origin, asked on every delivery. A DM's link therefore follows a registered origin, and is absolute where only a registered origin exists. `deploymentOrigin` stays exported and answers what it answered before (the environment's address alone), now through core's chain; a host that mounts `mountSlackChannel` itself and passes no `getPublicOrigin` is unchanged.
+  - `@objectstack/plugin-approvals`: the `publicBaseUrl` option is registered as the deployment's public origin in `init()`, and the plugin builds its e-mail and action links under the resolver's answer from `start()` on.
+  
+  What an existing deployment can notice:
+  
+  - `publicBaseUrl` set, no address in the environment: the Slack DM now carries the link the e-mail carries. Before, it carried the title only.
+  - `publicBaseUrl` set beside a different `OS_AUTH_URL` / `OS_BASE_URL`: the DM link moves from the environment's address to the option's, the one the e-mail already used.
+  - The origin in approval e-mail links is now normalised: `https://App.Example.com:443/` is written `https://app.example.com`, and a query string or fragment on the configured value is dropped. A value already written as a plain origin, with or without a sub-path, is unchanged.
+  - A `publicBaseUrl` that is not an absolute `http(s)` URL used to force relative links even when the environment named an address. It now registers nothing, the plugin warns once at start, and the links fall back to the environment's address, or stay relative when there is none. The warning no longer repeats the rejected value.
+  
+  Nothing to migrate. Folding plugin-email's and the auth service's own origin chains into the resolver is a separate change.
+- 26ecc96: refactor(plugin-approvals): the approval service names a request's subjects and lookup targets through its one internal display module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The display composites are now in the same internal display module each `ApprovalService` builds once. They cover a subject's title and object label on an inbox row and for each notification recipient, the lookup fields a payload names, which of their target objects the reader is admitted to, and whether a free-text search may match inside a snapshot. The module reads the service's object-level read admission when it asks, so an admission attached after the service is built is the one used. In `@objectstack/spec`, the translation liveness ledger's evidence pointer for the reader-locale labels now names the file that declares them. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- 942eff4: refactor(plugin-approvals): the approval service shows a request through its one internal display module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. How the approval service shows a request to a reader, at its leaves, now lives in an internal display module that each `ApprovalService` builds once. That covers the fields a reader is served and the snapshot redacted to them, a record's title, the names behind user ids and approver slots, an action row, object and field labels, the reader-locale labels, a position's declared label and a notification recipient's context. The module reads the service's field-visibility source and tenancy posture when it asks, so a source attached after the service is built is the one used, and it makes its system reads with the service's one system context. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- fefeb16: refactor(plugin-approvals): the approval service decorates inbox rows and renders action rows through its one internal display module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The inbox row's display fields (record title, submitter and approver names, object label, `payload_display` and `payload_labels`) are now attached by the internal display module each `ApprovalService` builds once, together with the check of whether a lookup target's declared exposure serves `get`. The same module renders an action row's step label and the platform's notes in the reader's language. `ApprovalService.localizeActionRows` keeps its signature and hands the rows to that module. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- 45b8630: refactor(plugin-approvals): the approval service sends its notifications through one internal notifier module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The one notification fan-out every approval door sends through, the submitter's notice of how their approval ended, and the action-link pages' link to the Console's inbox now live in an internal notifier module that each `ApprovalService` builds once. The module reads the service's messaging slot when it sends, so a messaging service attached after the service is built is the one used, and it names records through the service's one display module. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- 378fcff: refactor(plugin-approvals): the approval service cancels and wakes the runs around a voided request through its one internal runs module
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No behaviour change. The runs a request leaves behind when it ends with no decision (the batch above a revise-window item and its wake once a recall cancels the item, and the cancel of the run a record delete voided together with the subflow chain above it) are now handled by the same internal runs module each `ApprovalService` builds once. It reads the service's automation engine when it asks, so an engine attached after the service is built is the one used. The package exports the same names, and `ApprovalService` keeps the same public members and types.
+- 259b4e6: fix(approvals): a next step opened in the same millisecond as the decision counts as later
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `flow_route.outcome` reads where a decided request's approval went from the requests its run opened after the decision. A request opened in the same millisecond as the decision's `completed_at` used to be dropped, so once the run ended the decided request read "the approval ended here" although a later step had opened. A tie with the decision time now counts as later. A sibling opened while the request was pending cannot tie, because it was opened before the decision. A row that records no decision time is still read from its opening, where a tie can be a sibling, so that reading stays strict. Only a decide, resume and open inside one millisecond reaches this, which in practice means the in-memory driver.
+  
+  The `outcome.ended` contract text and the approvals guide now name every kind of run that records no body checksum after a failed resume: a run that failed after its own resume, an ancestor whose pause a stranded descendant's failure consumed, and a run whose pause was too large to keep. Each of these was already answered `false`, and the answer does not change.
+- 259b4e6: fix(approvals): the record lock holds a by-id write that spells the record's id differently
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A by-id update of a record held by a pending, record-locking approval is refused `RECORD_LOCKED`. The lock looked up the request by the id as the writer spelled it, while the database can match a row more loosely: a numeric key asked as `"07"` reaches row `7`, and a case-insensitive collation lets `"ABC"` reach `abc`. Such a write could change a held record. The lock now also asks by the id of the stored row the write is about to change, which the engine has already read. A request filed under either spelling holds the write. Writes the lock already refused are still refused, and nothing it allowed before is refused unless the record is held.
+- c1c6f1d: fix(plugin-approvals): an approval step in a child run opens no request once its parent or root run has ended
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The widening: the exported `ApprovalAutomationSurface` gains an optional member, `hasSuspendedRun?: ApprovalResumeSurface['hasSuspendedRun']`, the pause read the approval step makes for a run above its own (a host that passes an engine without it judges such a run by its log alone, as described below).
+  
+  An approval step already refused to open a request on its own run once that run had ended while another branch of it went on. A step inside a child run (a `subflow` body or a `map` item) read only the child's run, which is live. So when a parent fanned out and one branch failed and ended the parent, a child run on another branch still reached its approval step after that: it opened a request and notified the step's approver, for a run tree nothing will resume. The engine then cancelled the child and the request was closed `recalled`, but the approver had already been asked.
+  
+  The step now also reads its run's parent and its root run. Where one of them has already ended (completed, failed, cancelled, timed out, refused or missed) and either logged a step after that end or holds no pause a decision could resume, the step refuses as it does on its own ended run: no request, no notice, nothing left pending; the step is logged as failed with a sentence naming the run that ended; that run keeps the status and error it ended with. Where an earlier step of the approval was already decided, the record ends `recalled` as on the step's own ended run, and the put-back names the run that ended.
+  
+  A parent or root that is still running, being resumed, or parked on the child opens the step as before. So does one whose log reads an end while it still holds its pause (a restored strand that parked again on this child, read on another replica or after a restart), and one whose pause cannot be asked (an engine without `hasSuspendedRun`, or a read that throws). A run between the parent and the root, in a tree three or more levels deep, is not read.
+- c019c17: fix(plugin-approvals): an SLA auto-decision that cannot be applied tells the approvers and the submitter instead of failing silently
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When an approval step's SLA escalation is `auto_approve` or `auto_reject` and the decision is refused before it is recorded, the request stays pending. This covers a refusal by the decision admission of the service that owns the flow, and an approve missing a required decision output. Until now nobody was told: the escalation fires once, so no later sweep tried again, and the timeline showed only the configured action, as if it had been applied. Now the sweep takes the `notify` action instead. The pending approvers receive `approval.sla_breached`, and so does the submitter unless `notifySubmitter: false`; the submitter's notice names `notify` as the action taken. After the `escalate` row, the timeline gains a system line saying the automatic decision was not applied and why. The escalation still fires at most once, and its `escalate` row is still written first and left unchanged. A decision that was recorded before its flow failed to resume is decided and keeps its current behaviour.
+- 334088b: feat(approvals): members set their own out-of-office delegation from Account → Inbox → Out of Office
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Every member already reads, creates and edits their own `sys_approval_delegation` rows (no delete). They can now reach them: `@objectstack/plugin-approvals` contributes an **Out of Office** entry into the Account app's Inbox group (`nav_account_approval_delegations`), shown only where the object is registered. It opens a new `mine` list view of `sys_approval_delegation`, the caller's own rows (`delegator_id` is the caller).
+  
+  Setup → Routing & Approvals → *Delegations (OOO)* is unchanged for administrators and now names its `active` view explicitly, so it keeps opening every delegation; `mine` is declared after `active`, so a link that names no view also still opens the full list. The object's description, shown on both pages, gains one sentence saying each person sets up their own under Account → Inbox → Out of Office.
+  
+  New translation keys in every shipped locale: `apps.account.navigation.nav_account_approval_delegations` (`@objectstack/platform-objects`) and `objects.sys_approval_delegation._views.mine` (`@objectstack/plugin-approvals`); the description is re-translated.
+- 7d8a50a: feat(approvals): an approval request carries the prior values and the reading of the record as it opened, served as the snapshot is
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  `sys_approval_request` gains `prior_values_json` (ADR-0019 R3 and R8): the values the fields the run's triggering update changed held before that update, the record as the request opened, and the record as the request was sent back. The approval request row (`ApprovalRequestRow`) serves them as `prior_values`, `opening_reading` and `send_back_reading`. `prior_values` is `null` when the request holds none (the run was not started by an update of this record) and absent on a request opened before the column; `{}` is an update that changed nothing the set holds, or, as served, a set every field of which is withheld from the reader. Each value is narrowed per reader by the same field-level answer as the snapshot (`payload`), on the generic data door as on the approvals door: `prior_values_json` is served under the reader's field-level redaction on every read, whatever columns the read projects. Prior values are withheld whenever the reader's field answer is unavailable: on both doors, a reader for whom no field-level answer can be had, or whose redaction fails, is served none of the three; a system read is served them whole.
+  
+  The description of `payload_json` now says what it is: the run's own copy of the record, taken when the run started and the same on every request of the run. At a later step or round the record as that request opened is `opening_reading`.
+  
+  Every place that guarded the snapshot column alone now guards `prior_values_json` with it. On the generic data door, a reader withheld a field of the subject record who filters, sorts, searches or groups requests by `prior_values_json` is refused with `PERMISSION_DENIED` / 403, as for `payload_json`; the refusal names the column the query named. A query over the prior values follows the same withholding rule as their serving: a non-system reader for whom no field-level answer can be had is refused it the same way, while a query naming only `payload_json` is judged as before and a system read is not judged. The approvals door's `listRequests` and `getRequest` narrow the three readings per reader with the snapshot. `@objectstack/plugin-audit` omits `prior_values_json` from the audit log and activity copies of a request, as it omits `payload_json` (`SIDE_COPY_COLUMNS`).
+  
+  What a request writes, and when. The first request of an approval takes the prior values from the update that started its run: the fields that save changed, without the status field the approval mirrors onto, formula, summary and autonumber fields, credential-class and `internal` fields, and the engine's stamps. A request opened in a `subflow` under that run holds them too. A run started by a create, a manual submit, an action, an API call, a schedule, or a `map` item over another record holds none (`null`). Every later step and every later round of the same approval carries the set: each opening carries the sets of every earlier request of the approval merged, a field held on more than one keeping its earliest-held value, so a revision's growth reaches the next round whichever step the resubmission re-enters. Each request keeps its own reading of the stored record as it opens. A send-back keeps the reading as the revise window opens, and a resubmit or a recall from the window adds each field first changed inside the window, with the value it held when the window opened. A value the set already holds never changes. Nothing is restored yet: these values are recorded and served only.
+- d72d51c: Clause-②: no
+  Metadata-protocol: none
+  
+  A `user` approver named by email is now rerouted by that approver's out-of-office delegation. The delegation lookup matches the delegator by user id, so the email is first resolved to the id of the account that carries it; before, an email-valued approver never matched a delegation and the request stayed with the absent approver. With no delegation the slot still names the email as written, and id-valued and `field` approvers are unchanged.
+- 991b30e: fix(approvals): a recall tells the approvers and clears their bell; a returned request whose run ends is closed
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  **A recall tells the approvers it was waiting on.** Recalling a pending approval request used to tell nobody: the approvers heard nothing, and the "awaiting your approval" item in their notification bell stayed unread, pointing at a request that no longer waits on anyone. Now each approver on the request's pending slate receives one `approval.recalled` notification, in their own language, naming the record and the person who recalled it. The notifications that asked them to act on that request (the request itself, a hand-over, an out-of-office cover, a reminder, an escalation) are marked read for each of them, so the request no longer counts in their badge. `approval.recalled` is a new topic, registered with its label and description, so a notification preference or template can name it. A recall from the revise window waits on no approver and tells no one, as before.
+  
+  **A request left `returned` when its flow run ends is closed.** A run that ended while its request stood in the revise window (an operator cancelled it, a branch failed it, the process died under it) used to leave the request `returned` for ever, since no resubmit or recall could act on it without the parked run. It is now closed as a pending request of a dead run is: `recalled`, with an audit row that records nobody and names the run and how it ended, and the record's approval status field put back. The revise-window node closes it at once when the engine ends the run; the periodic dead-run sweep closes it where no end was told. Neither touches a round a resubmit superseded, a request whose last step was its resubmit, or one whose stranded continuation is kept for repair.
+  
+  **Widening on the package entry.** `ApprovalService.closeReturnedForEndedRun` and the optional `closer` parameter of `registerApprovalReviseNode` are new on the package entry.
+- 32cf777: Clause-②: no
+  Metadata-protocol: none
+  
+  Two administrator-facing messages are now in the reader's language and say what to do.
+  
+  - **Reassigning a request to its submitter.** When an administrator reassigns a pending approval to the person who submitted it, and the step sets `excludeSubmitter` or the reassignment goes through the administrator override, the refusal now carries a `userMessage` in the caller's language (en, zh-CN, ja-JP, es-ES and the other shipped locales). It names the submitter by display name instead of a user id, says why, and asks for someone else. The `VALIDATION_FAILED` code, the 400 status and the English `error` text are unchanged.
+  - **The upgrade-impact notice.** The notification raised after an upgrade (`system.upgrade_impact`) now lists each affected item itself: what kind, which item, what changed, and the suggested step. Its title and body are keyed text, rendered per recipient in their language from `@objectstack/plugin-security`'s own catalog, and the body no longer points to server log lines. When nothing in it needs the administrator's action, it says so. The payload's `counts` and `findings` are unchanged, and the server log still carries every finding for the operator.
+- 4a20148: Clause-②: no
+  Metadata-protocol: none
+  
+  An elevated write made for a named person no longer carries empty `positions` / `permissions` beside that person's id, so a `runAs: 'user'` hook the write fires resolves the person's own grants instead of the member baseline the empty arrays used to leave it on. The write itself is authorized exactly as before.
+  
+  - Connector connection writes (connect, reconnect, revoke) also name the connection's organization, so the hook runs on the person's grants in that organization, with its members as peers. The organization scopes the write at the driver too; every row it addresses is already that organization's.
+  - An approval decision made through an emailed action link names the request's organization the same way, as the status mirror already did.
+  - Connector credential writes and the flow activation ledger write belong to no organization, so there the hook resolves the person's organization-less envelope: each of the person's memberships still lends its role name as a position, but no position or permission-set grant stored for an organization applies (what a role confers stays inside its own organization), the person is alone as peer, and platform standing applies where the person holds it.
+  
+  Hand-built contexts follow the same rule: carried arrays are kept as they are, even empty ones; leave them off, and name the organization as `tenantId`, to have the person's grants in it resolved.
+- bbc8b00: fix(storage,approvals): a file keeps the holder that took it first; approval action rows act in the request's organization
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  At the doors that hand a file to a record field — a record write's file fields, `IFieldFileService.claimFiles`, and the seed loader that claims through it — a file an attachment holds keeps that holder. A record write that names, in a file field, a file an attachment holds now gives that field its own copy, as it already does for a file another field owns; the attached file stays the attachment's. `IFieldFileService.claimFiles` refuses such a file with `409 RESOURCE_CONFLICT`, the answer it already gives for a file another field owns, and its published refusal list in `@objectstack/spec` now names both.
+  
+  An approval decision or comment that carries attachments is written in its request's organization, so a file copy made for it is stamped with that organization, as the action row is.
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [ca04ff3]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [e0afdad]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [312b9ef]
+- Updated dependencies [334088b]
+- Updated dependencies [c4da115]
+- Updated dependencies [65a3ada]
+- Updated dependencies [e79431a]
+- Updated dependencies [3fa0a4d]
+- Updated dependencies [000cdde]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [5a715a8]
+- Updated dependencies [ae81901]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [b943379]
+- Updated dependencies [95b6441]
+- Updated dependencies [e6cb116]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [66b503e]
+- Updated dependencies [8115364]
+- Updated dependencies [72d796b]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [0302b6c]
+- Updated dependencies [752363f]
+- Updated dependencies [b79fa53]
+- Updated dependencies [65705a2]
+- Updated dependencies [04a9123]
+- Updated dependencies [7591791]
+- Updated dependencies [8654050]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [90a72b3]
+- Updated dependencies [6f97086]
+- Updated dependencies [0186f13]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+  - @objectstack/spec@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/platform-objects@19.1.0
+  - @objectstack/formula@19.1.0
+  - @objectstack/types@19.1.0
+  - @objectstack/metadata-core@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

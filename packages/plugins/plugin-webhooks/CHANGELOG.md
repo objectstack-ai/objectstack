@@ -1,5 +1,109 @@
 # @objectstack/plugin-webhooks
 
+## 19.1.0
+
+### Patch Changes
+
+- 896a77f: feat(webhooks): send a test delivery from a webhook's record in Setup
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  A webhook record in Setup now has a **Send Test** button. It sends one test delivery to the webhook's URL and tells the operator how it went: delivered with the receiver's status, not delivered with the reason (for example `EGRESS_REFUSED`), or still sending.
+  
+  The test is not a hand-built request. It goes through `POST /api/v1/webhooks/test` (body `{ webhookId }`), which enqueues one delivery on the same HTTP outbox every event uses, so the egress guard, the HMAC signature, the webhook's custom headers, its timeout and the retry schedule all apply, and the attempt is a `sys_http_delivery` row of that webhook. Its body is synthetic (`type: "webhook.test"`, `test: true`, `recordId: null`), never a real record, and it carries `X-Objectstack-Event: webhook.test`; the delivery's Event column shows it as **Test send**.
+  
+  The door admits the same caller as redeliver: signed in, allowed to edit `sys_webhook`, and only for a webhook of the caller's active organization. A webhook that cannot send (stored with `GET`, or whose signing secret or headers cannot be read back) is refused `409 RESOURCE_CONFLICT` and nothing is sent. A hosted kernel serves the same path through the dispatcher's new `/webhooks/test` domain, forwarded to the optional `IWebhookService.handleTest` member; with no member it answers `501 NOT_IMPLEMENTED`.
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [ca04ff3]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [f1b64bb]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [e0afdad]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [312b9ef]
+- Updated dependencies [334088b]
+- Updated dependencies [58a9c5b]
+- Updated dependencies [c4da115]
+- Updated dependencies [65a3ada]
+- Updated dependencies [a937aa7]
+- Updated dependencies [e79431a]
+- Updated dependencies [3fa0a4d]
+- Updated dependencies [000cdde]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [2a7deab]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [f3eff5d]
+- Updated dependencies [5a715a8]
+- Updated dependencies [ae81901]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [b943379]
+- Updated dependencies [bee9299]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [66b503e]
+- Updated dependencies [8115364]
+- Updated dependencies [72d796b]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [0302b6c]
+- Updated dependencies [752363f]
+- Updated dependencies [b79fa53]
+- Updated dependencies [65705a2]
+- Updated dependencies [ab638f6]
+- Updated dependencies [04a9123]
+- Updated dependencies [7591791]
+- Updated dependencies [8654050]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [d1d4aea]
+- Updated dependencies [90a72b3]
+- Updated dependencies [6f97086]
+- Updated dependencies [0186f13]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+  - @objectstack/spec@19.1.0
+  - @objectstack/objectql@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/service-messaging@19.1.0
+  - @objectstack/platform-objects@19.1.0
+  - @objectstack/types@19.1.0
+
 ## 19.0.0
 
 ### Patch Changes

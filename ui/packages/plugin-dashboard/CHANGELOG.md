@@ -1,5 +1,115 @@
 # @object-ui/plugin-dashboard
 
+## 19.1.0
+
+### Patch Changes
+
+- 7ce8156: fix(dashboard): a context token as a text global filter's default shows the session value the query uses
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A dashboard global filter that is not of type `date` and whose default is a context token (`{current_user_id}`, `{current_org_id}`) now opens with the signed-in user's or the active organization's id in the filter bar, the same value the widgets' query filters on.
+  
+  Before, the filter bar showed the placeholder text `{current_user_id}` while every widget's query already resolved it to the signed-in user, so the value on screen and the value in the query differed. While the session is still loading (the organization list has not answered), a dashboard whose default needs a value that is not known yet waits: it draws its header, its filter row and each widget's card with loading placeholders inside, and opens with the resolved value once the session answers; it never shows the placeholder text and never queries without the filter. A default the session does not have (no active organization) stays as declared, and the query matches nothing, as before. A `type: 'date'` filter, a literal value, a date macro and a placeholder inside a longer string are unchanged.
+  
+  `resolveDashboardFilterDefs` in `@object-ui/core` takes an optional second argument, the filter-token scope (`useFilterScope()` in `@object-ui/react`); without it the defs are resolved as before. A def whose default waits on the session carries `awaitingSession: true`. No metadata changed. Nothing to migrate.
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [02487c5]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2052180]
+- Updated dependencies [d5bf219]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [312b9ef]
+- Updated dependencies [37ac366]
+- Updated dependencies [662dcf5]
+- Updated dependencies [c4da115]
+- Updated dependencies [6f1a5ad]
+- Updated dependencies [37a76a9]
+- Updated dependencies [65a3ada]
+- Updated dependencies [d9d5023]
+- Updated dependencies [9f815db]
+- Updated dependencies [e79431a]
+- Updated dependencies [9b7cedc]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [41a591b]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [54774e8]
+- Updated dependencies [6122d95]
+- Updated dependencies [3018e1d]
+- Updated dependencies [da28b1c]
+- Updated dependencies [07f2676]
+- Updated dependencies [ae81901]
+- Updated dependencies [0fff1bb]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [0c76034]
+- Updated dependencies [b943379]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b39923a]
+- Updated dependencies [b6832cf]
+- Updated dependencies [307f74f]
+- Updated dependencies [2a744ef]
+- Updated dependencies [e637572]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [7ce8156]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [0302b6c]
+- Updated dependencies [752363f]
+- Updated dependencies [65705a2]
+- Updated dependencies [c678858]
+- Updated dependencies [d6ea164]
+- Updated dependencies [04a9123]
+- Updated dependencies [7591791]
+- Updated dependencies [8654050]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [90a72b3]
+- Updated dependencies [0186f13]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+  - @objectstack/spec@19.1.0
+  - @object-ui/core@19.1.0
+  - @object-ui/i18n@19.1.0
+  - @object-ui/types@19.1.0
+  - @object-ui/fields@19.1.0
+  - @object-ui/components@19.1.0
+  - @object-ui/react@19.1.0
+  - @object-ui/permissions@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

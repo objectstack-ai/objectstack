@@ -1,5 +1,144 @@
 # @object-ui/core
 
+## 19.1.0
+
+### Minor Changes
+
+- 13d304a: fix(console): the list deep link follows the page-address rule: an address opens a dialog or a confirmation, never runs an action directly
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: semantic
+  
+  - **A nav entry's `runAction` opens the action's dialog or confirmation on arrival.** Landing on an object list whose address names one of its toolbar actions (`?runAction=NAME`, which a nav `runAction` writes) opens what a press would put in front of the person first: the action's parameter dialog or its confirmation. The person still fills in the dialog or confirms, and cancelling runs nothing. An action that asks nothing first (no `params` and no `confirmText`) is not run and nothing opens; the list draws as usual, and a development build says on the console that the link opens nothing. A disabled or hidden action, and a name no toolbar action carries, open nothing. The environment list's create link is unchanged in what a person sees: the create action asks for a name, so its dialog opens as before. To keep a link that lands on an action, give the action a `confirmText` or its `params`.
+  - `@objectstack/spec`, `@object-ui/types`: the `runAction` description and its docs say what it does: it opens the action's dialog or confirmation on arrival.
+  - `@object-ui/components`: the `autoTrigger` flag that `action:button`, `action:icon` and `action:menu` consume now opens only. Each renderer builds the payload a click would hand to `execute` and executes it only when `addressOpens` answers true for that payload: `asksBeforeRunning` from core, counting the parameter dialog only when the runner has a param collection handler to show it. A host `onClick` callback is never called from the flag, and a disabled action does not open (it opens once if it becomes enabled while the flag is still set). A click is unchanged.
+  - `@object-ui/core`: exports `asksBeforeRunning(action)`, the runner's own test for whether `execute` asks before it runs (a confirmation, or a parameter dialog), and adds `ActionRunner.hasParamCollectionHandler()`.
+
+### Patch Changes
+
+- 02487c5: fix(ui): views whose filter, sort or date binding names a field a disabled package withholds load their records
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  When a package that adds a field to an object is disabled, the served object leaves the field out and lists it under `_withheldFields`, and the data API refuses any read that names it (`400 INVALID_FIELD`). A view saved while the package was on can still name that field. Before, such a view failed: a calendar whose filter, sort or start date named the field showed an error instead of events, and a standalone kanban, gallery, gantt, timeline, map or grid whose authored filter or sort named it showed no records; a grid's export failed the same way.
+  
+  Each of these views now reads its records without the comparisons and sort entries that name a withheld field, and keeps the rest of its filter and sort. A calendar whose start or end date field is withheld reads without a date window on that field, and a calendar that opens on its first or next record (`initialDate: first_record` / `next_record`) opens on today when its start date field is withheld. A list view whose kanban lane, calendar, gallery, timeline, gantt or map binding names a withheld field says so in its notice line, as it already did for the filter and sort. A gantt search leaves the withheld field out of its search fields; when every search field it names is withheld, it sends the term without search fields, so the server searches its default fields. A kanban asked to page its lanes whose lane field is withheld reads its records in one query instead of one query per lane. The view's saved definition is not changed: enabling the package again brings the field back into every read.
+  
+  `@object-ui/core` exports the helpers the views share: `withoutWithheldFilterFields`, `withoutWithheldSort`, `omitFilterFieldsNamed` and `viewBindingFieldRefs`. No prop or metadata changed. Nothing to migrate.
+- 54774e8: feat(app-shell): a page address opens one of the page's own buttons; a hosted `/organizations?create=1` ends with the host's create dialog open
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **A link can open a page's button.** `/apps/APP/page/PAGE?runAction=NAME` draws the page and then opens what a press of the `element:button` whose inline action is named `NAME` would put in front of the person first: its parameter dialog or its confirmation. The address opens, it never runs: an action that asks nothing first (no `params` and no `confirmText` with text in the reader's language, judged by the runner's own test, now exported from `@object-ui/core` as `asksBeforeRunning`) answers nothing. The name then leaves the address, so Back and a reload do not open it again; each new address carries its own request. A name no drawn button carries, a button hidden by its `visibleWhen`, and a disabled button open nothing and show nothing beyond the page. Only a page's own buttons are reachable this way, not actions declared on an object.
+  - **Hosted create-organization links open the dialog.** On a host that serves its own organizations page, an old `/organizations?create=1` link now arrives on that page with `?runAction=create_organization`, so the host's create button of that name opens its dialog. A host page without such a button simply draws. Self-hosted deployments keep the built-in organizations pages, unchanged.
+- e637572: fix(dashboard): a date macro as a text global filter's default shows the day the query uses
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A dashboard global filter that is not of type `date` and whose default is a date macro (`{today}`, `${today}`, `{current_month_start}`, `{7_days_ago}`) now opens with the resolved day in the filter bar, for example `2026-11-19`, the same value the widgets' query filters on.
+  
+  Before, the filter bar showed the placeholder text `{today}` while the widgets' query resolved it to the day, so the value on screen and the value in the query differed, and a user editing the box edited a placeholder rather than a date. The day is read in the workspace time zone each time the dashboard opens, as the `{current_iso_week}` default already was. A `type: 'date'` filter is unchanged, and so are a literal value, a placeholder inside a longer string and a misspelt one.
+  
+  No prop or metadata changed. Nothing to migrate.
+- 7ce8156: fix(dashboard): a context token as a text global filter's default shows the session value the query uses
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A dashboard global filter that is not of type `date` and whose default is a context token (`{current_user_id}`, `{current_org_id}`) now opens with the signed-in user's or the active organization's id in the filter bar, the same value the widgets' query filters on.
+  
+  Before, the filter bar showed the placeholder text `{current_user_id}` while every widget's query already resolved it to the signed-in user, so the value on screen and the value in the query differed. While the session is still loading (the organization list has not answered), a dashboard whose default needs a value that is not known yet waits: it draws its header, its filter row and each widget's card with loading placeholders inside, and opens with the resolved value once the session answers; it never shows the placeholder text and never queries without the filter. A default the session does not have (no active organization) stays as declared, and the query matches nothing, as before. A `type: 'date'` filter, a literal value, a date macro and a placeholder inside a longer string are unchanged.
+  
+  `resolveDashboardFilterDefs` in `@object-ui/core` takes an optional second argument, the filter-token scope (`useFilterScope()` in `@object-ui/react`); without it the defs are resolved as before. A def whose default waits on the session carries `awaitingSession: true`. No metadata changed. Nothing to migrate.
+- c678858: fix(ui): a standalone view says when it leaves out a filter or sort on a field a disabled package withholds
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  While a package that adds a field to an object is disabled, a view reads its records without the filter comparisons and sort entries that name that field, because the data API refuses the name. A list view already says so in a notice line above its records. A kanban, calendar, gallery, gantt, timeline, map or grid placed on its own (a page or dashboard element) left them out silently, so it showed more records than its filter selects, or in a different order, and nothing on screen said why.
+  
+  Each of these views now draws the list view's notice line, in the same words, naming the fields its own read left out; a kanban also names a lane field it cannot page on. The line is not drawn when the package is enabled, and not drawn by a view whose records come from a list view, which draws its own. What the view reads is unchanged.
+  
+  `@object-ui/core` exports `withheldNamesLeftOut` (the withheld names a read leaves out of a filter, sort and other references) and `NO_WITHHELD_NAMES_LEFT_OUT`; `@object-ui/components` exports `WithheldFieldsNotice`. No prop or metadata changed. Nothing to migrate.
+- d6ea164: feat(console): members delete their own tasks and notes through the owner's delete doors
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A member holds no delete permission on tasks and notes, so the console offered them no Delete on a task or note they wrote. It now offers Delete on the member's own tasks and notes and sends it to the owner's delete door, `DELETE /api/v1/work/tasks/:id` or `/api/v1/work/notes/:id`. This applies to the record page's menu, a list row's menu and the list's selection. Another member's row still offers no Delete, and the door refuses it if it is asked anyway. A caller who has the delete permission deletes through the data door as before, and so does everyone on any other object. The confirmation says the delete cannot be undone, which is true: these rows never enter the recycle bin.
+  
+  What is added, with nothing existing removed or re-typed:
+  
+  - `@objectstack/client`: `client.work.tasks.delete(id)` and `client.work.notes.delete(id)`. Each resolves to `{ id, deleted: true }`. A refusal rejects with the door's `code` and `httpStatus`: `PERMISSION_DENIED` / 403 for another member's row, and `RECORD_NOT_FOUND` / 404 for a row the caller cannot read. The `WorkApi`, `WorkOwnRowDoor` and `WorkRowDeleteResult` types are exported.
+  - `@object-ui/core`: the affordance-to-grant map adds the rows `recordDeleteOwn`, `rowDeleteOwn` and `listBulkDeleteOwn`, each asked of the create grant. It also adds `OWN_ROW_DELETE_DOORS`, `resolveOwnRowDelete` and `ownsOwnRowDoorRow`. `recordDelete.run` takes an optional `deleteOwn` dependency, which sends every row of the request through the door.
+  - `@object-ui/app-shell`, `@object-ui/plugin-grid` and `@object-ui/plugin-list` read these rows; their public exports do not change.
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [37ac366]
+- Updated dependencies [65a3ada]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [b943379]
+- Updated dependencies [95b6441]
+- Updated dependencies [e6cb116]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [0302b6c]
+- Updated dependencies [752363f]
+- Updated dependencies [65705a2]
+- Updated dependencies [04a9123]
+- Updated dependencies [7591791]
+- Updated dependencies [8654050]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [90a72b3]
+- Updated dependencies [0186f13]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+  - @objectstack/spec@19.1.0
+  - @objectstack/formula@19.1.0
+  - @object-ui/types@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

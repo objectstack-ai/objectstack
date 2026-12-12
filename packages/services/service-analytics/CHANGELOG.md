@@ -1,5 +1,130 @@
 # Changelog — @objectstack/service-analytics
 
+## 19.1.0
+
+### Minor Changes
+
+- d64c775: feat(service-analytics, lint)!: a dataset measure that totals a per-record currency or unit without its grouping is refused when the dataset is written
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered dataset-record-mode-measure-ungrouped-refused -->
+  
+  **BREAKING** accept-set narrowing of the dataset compile (`registerDataset`, `queryDataset` and the dataset catalogue), `os validate`, `os build`, `os lint`, the `dataset` save door and the `object` save door (ADR-0144 "At build", ADR-0158 U7 R1). A dataset measure `sum` / `avg` / `min` / `max` over a field declared `currencyConfig: { currencyMode: 'record', currencyField }`, on the dataset's object or along a relationship path it `include`s (`order.amount`), is refused when no declared dimension groups by that `currencyField` on the object that declares the amount (`order.currency_code` for `order.amount`), and always when `currencyField` is a path to the parent's code; a measure over a `number` declared `unitConfig: { unitMode: 'record', unitField }` is refused when no declared dimension groups by that `unitField` on its object; and a `derived` `sum` / `difference` that combines such a quantity with a measure in another unit field, a `fixed` unit or no unit is refused. The compile answers `400 DATASET_INVALID` naming the measure, the field and the fix; the authoring rules report `measure-record-mode-ungrouped-refused` and `measure-derived-unit-mixed-refused` (new gating rules in `@objectstack/lint`, exported as `validateDatasetRecordModeMeasures`), and an active save or a publish through Studio, REST `/meta` or MCP answers 422 (a draft save stores the draft, and its verdict reports the refusal the publish will give). `DatasetSchema` is unchanged. No switch restores the old behaviour.
+  
+  - **Why.** A raw measure of this kind can never answer: every query of it was already refused (`400 INVALID_FIELD`), because a total that does not group by the code or unit field adds amounts in different currencies or quantities in different units. The dataset saved and compiled clean, so the author learned it only when a chart failed. The derived half is different: a derived `sum` / `difference` across units **did answer** on earlier versions once its operands' unit dimensions were selected, and the answer was wrong, since it adds bare numbers (10 KGM + 10 LBR answered 20, in no unit). Refusing it follows the maintainer's ruling on #36083 (ruling record 7622364296; ADR-0158 U7 R1 covers raw aggregates only), and it removes an answer that was served before.
+  - **Upgrade impact.** The refusal is the whole dataset: after upgrade a dataset carrying such a measure no longer compiles, so its other measures stop being served and it drops out of the dataset catalogue until the measure is fixed. Run `os validate` with the new CLI on the project before upgrading. Datasets stored only in an environment are not in the project: they surface at their first query, in the catalogue's defect log, or when they are next published. After upgrade, an object save that makes a field such a dataset totals `record`-mode (or re-points its code or unit field) is refused 422 naming that dataset, instead of silently taking the dataset down: add the grouping dimension to the dataset before the object edit. A dataset that was already ungrouped before the save does not block an unrelated object edit. The object's own doors refuse it: an active save, the object's per-item publish, and the draft verdict of an object outside a package. A package's "Publish all" does not, and neither does the draft verdict of an object draft bound to a package: both judge the edit against the package's drafts with the edited object among them, so the dataset already reads as ungrouped and the edit is not charged for it. Through that door the dataset stops compiling once the edit is published (`400 DATASET_INVALID`), so publish the object edit on its own, or run `os validate`, before a "Publish all" that makes a totalled field `record`-mode.
+  - **Not refused.** A measure grouped as above, a `count` or `count_distinct`, a measure over the home field, a `fixed`-unit or plain number, and a derived `ratio` or `product`.
+  
+  Fix, one of: add a dimension over the code or unit field to the dataset and select it with the measure, for one row per currency or unit; or, for one total in the home currency, point the measure at the amount's home field (`currencyConfig.homeAmount.field`; declare `homeAmount` first if it has none), which is the only fix for an amount whose currency follows its parent. For a derived sum across units, derive it from measures over the same unit field. `os explain measure-record-mode-ungrouped-refused` prints the rule, and `os migrate meta --from 18` lists the entry `dataset-record-mode-measure-ungrouped-refused`.
+
+### Patch Changes
+
+- 8e1bdaf: fix(service-analytics)!: the ObjectQL `/analytics/sql` echo refuses a scalar comparison on a multi-value or JSON field, as the query does
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes, and no stored row is rewritten; what narrows is the SQL dry-run door's answer for a filter the query itself already refuses, whose refused request has no rewritten form -->
+  
+  Who sees it: a report author, or a script or AI agent, asking `POST /api/v1/analytics/sql` for the SQL of a query served by the ObjectQL strategy, whose filter compares a multi-value or JSON-stored field (a `tags` field, a `select` declared `multiple: true`, or a single-value media field still stored as JSON) with `$in`, `$nin`, `$eq`, implicit equality, `$ne`, an ordering, `$between` or `$startsWith` / `$endsWith` / `$icontains`.
+  
+  **BREAKING** for that dry run: it answered `200` with a plain statement such as `tags IN ($1)`, while the same query is refused `400 INVALID_FILTER` when it runs on a SQL or in-memory datasource, so the printed SQL described a query nothing runs. It now answers `400 INVALID_FILTER` with the sentence the native SQL strategy and the draft preview already give, naming the field and prescribing `$contains`.
+  
+  - **Before:** the native SQL strategy refused the filter and the ObjectQL strategy printed SQL for it, so one `/analytics/sql` request answered `400` or `200` depending on which strategy served the cube.
+  - **After:** both strategies refuse it with one sentence, on every dialect. On a MongoDB datasource, whose driver answers such a filter, the query keeps its answer and only the dry run refuses.
+  - Unchanged: `$contains` / `$notContains` and the null predicates on such a field, and every operator on a scalar field, still print SQL; `/analytics/query` is unchanged.
+  - To get SQL for such a filter, write it as a membership test (`{ tags: { $contains: 'a' } }`).
+- 72abbb5: fix(analytics): a `where` path whose second relationship hop names no field answers `400 INVALID_FIELD`, not a `403` naming an internal alias
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A relationship path in a query whose hop past the first names no field, such as `{"where": {"account.a.b": "z"}}` on an invoice cube, is now refused `400 INVALID_FIELD`, naming the object the hop leaves and the hop (`a` on the account object), as a one-hop miss (`account.nope`) already was. On a dataset door, a path the dataset does not declare in its `include` keeps that refusal, also `400 INVALID_FIELD`. Before, the read check judged the name the path resolver made up for the object past the unknown hop (`account__a`) and answered `403 PERMISSION_DENIED`, "reading "account__a" is not permitted", which sent the author to an admin for a grant that would not help. Nothing reaches the database in either case. A related object the caller may not read still answers its `403` first.
+- bdd12c5: Clause-②: no
+  Metadata-protocol: none
+  
+  `$contains` / `$notContains` on a single-value `image` / `file` field now answer the same way on the dataset door's native SQL face and the draft preview as on the data door and the ObjectQL face, on a deployment whose media columns have not moved yet (the driver still stores such a field as a JSON string). There the operator asks membership, as the data door always did: a single JSON string has no member, so `$contains` matches no row and `$notContains` every row. Before, the native face ran a text match over the stored JSON text and the preview over the drafted id, so `{ "pic": { "$contains": "file" } }` counted every row holding a file on those two faces and none on the other two. On a datasource dialect with no JSON membership construct (an unknown one, SQL Server), the native face answers the same constants instead of the text match, so it still answers there. Once the media columns have moved, every face keeps the substring test over the bare id, unchanged.
+- 764d2c9: fix(analytics): a read-scope leaf on a single-value media column the storing driver keeps as JSON is refused, never compiled as a scalar comparison
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) a read scope is computed at request time from sharing rules and permission sets; no authored key, schema or stored row changes, so there is nothing for the ledger to convert -->
+  
+  **BREAKING** accept-set narrowing of the analytics read-scope compiler: a read-scope leaf it compiled before is now refused on the columns named below. No authored key or stored row changes, and no switch restores the old behaviour.
+  
+  Who sees it: an operator whose row-level read scope reaches the analytics native-SQL face or the `/analytics/sql` echo, on a SQL deployment whose single-value media columns (`file`, `image`, `avatar`, `video`, `audio`) are still stored as JSON.
+  
+  - **The read-scope compiler checks a comparand's type for single-value media columns too.** A read-scope leaf that compares a scalar (`=`, `$ne`, `$in`, `$nin`, the orderings, `$between`, the text-prefix operators) against a single-value media column the storing driver still keeps as JSON is refused with `READ_SCOPE_COMPILE_FAILED` / 500, before any statement runs, as the same leaf on a field declared multi-valued or JSON-stored already is. The `where` door refuses the same leaves on the same columns. The null tests and an empty `$in` keep compiling; a host whose driver cannot name the column's storage is not judged.
+  
+  Fix: move the media columns (the ADR-0104 media-column move), after which the column holds the bare id and these comparisons compile again.
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [65a3ada]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [b943379]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [0302b6c]
+- Updated dependencies [752363f]
+- Updated dependencies [65705a2]
+- Updated dependencies [04a9123]
+- Updated dependencies [7591791]
+- Updated dependencies [8654050]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [90a72b3]
+- Updated dependencies [6f97086]
+- Updated dependencies [0186f13]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+  - @objectstack/spec@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/types@19.1.0
+
 ## 19.0.0
 
 ### Patch Changes

@@ -1,5 +1,103 @@
 # @object-ui/auth
 
+## 19.1.0
+
+### Patch Changes
+
+- 3018e1d: Account and sign-in pages from the owner walkthrough (#40303), and the invitation page's brand colour (#40877):
+  
+  - Profile: saving your name, applying a cropped photo and removing the photo each show a success toast, like every settings form.
+  - Invitation page: names the person who invited you by their name (from the public invitation preview), falling back to their email.
+  - Invitation page: takes the brand colour set in Setup › Branding as its primary colour, the same rule as the sign-in pages, so the colour no longer changes at set-password. `@object-ui/app-shell` now exports that rule (`authBrandPrimary`, `AUTH_BRAND_PRIMARY_CLASSES`, `servedAuthBrandPrimaryProps`); the console's sign-in layout reads it from there.
+  - Register page with self sign-up closed: the title reads "Registration is by invitation" instead of "Create an account" (new key `auth.register.byInvitationTitle`).
+  - Forgot-password page on a deployment that sends no mail: says so before you submit, instead of promising a link.
+  - New keys `profile.avatar.updated` and `profile.avatar.removed`.
+  
+  Clause-②: yes (widening: new `@object-ui/app-shell` exports and new i18n keys)
+  Metadata-protocol: none
+- b39923a: fix(console): an invitee who reopens an invitation they already accepted sees they joined, with a way in
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The console's accept-invitation page now reads the server's `409 INVITATION_ALREADY_ACCEPTED` answer by its code. It says the invitation was already accepted and that the invitee joined the organization, by the name the answer carries, with an "Open organization" button. The button makes that organization the active one and opens the console root, the same way Continue does after accepting.
+  
+  Before, the page showed its generic "This invitation has already been used, has expired, or was revoked" sentence. Every other refusal reads as before, including the not-found answer for an unknown, expired or revoked invitation, or one whose recipient has since left the organization.
+  
+  `@object-ui/auth` now carries `organizationId`, `organizationName` and `organizationSlug` from a refusal's body on the thrown error, as strings only. `@object-ui/i18n` adds the three new strings in every shipped language. No prop or metadata changed. Nothing to migrate.
+- e14bd11: fix(console): the invite dialogs stop saying no email goes out once mail is set up, without a reload
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An administrator who sets up mail in Setup and then opens Invite User (or Resend Invitation) in the same tab now sees the dialog without the "no email will go out" notice. Before, the notice stayed until the page was reloaded: the console read the deployment's auth config (`features`) once per signed-in stretch, so a change the server already served did not reach the action predicates and notices.
+  
+  - `@object-ui/auth`: `AuthClient` gains an optional `refreshConfig()`, which drops the cached `GET /config` answer and reads it again; the client from `createAuthClient` implements it. `AuthContextValue` gains an optional `refreshAuthConfig()`: it resolves with the new answer and gives `getAuthConfig` a new identity, so every effect keyed on it reads the new answer. A hand-built client or context without them keeps working as before.
+  - `@object-ui/console`: the settings page calls `refreshAuthConfig()` after every successful save, clear or action, on any namespace (the sign-in doors and other served flags move the same way). A failed re-read keeps the answer the console holds. A load or a refused save reads nothing new.
+  
+  Nothing to migrate.
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [37ac366]
+- Updated dependencies [65a3ada]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [b943379]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [0302b6c]
+- Updated dependencies [752363f]
+- Updated dependencies [65705a2]
+- Updated dependencies [04a9123]
+- Updated dependencies [7591791]
+- Updated dependencies [8654050]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [90a72b3]
+- Updated dependencies [0186f13]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+  - @objectstack/spec@19.1.0
+  - @object-ui/types@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

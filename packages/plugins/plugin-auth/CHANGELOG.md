@@ -1,5 +1,224 @@
 # Changelog
 
+## 19.1.0
+
+### Patch Changes
+
+- f281490: fix(auth): an invitee who reopens an invitation they already accepted is told they joined
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  `GET /organization/get-invitation` now answers `409 INVITATION_ALREADY_ACCEPTED` when the signed-in caller is the invitation's own recipient, the invitation is accepted, and the caller is still a member of its organization. The body carries `code`, `message`, `organizationId`, `organizationName` and `organizationSlug`, so a client can say "you have joined" and offer the way in.
+  
+  Before, better-auth answered `400 INVITATION_NOT_FOUND` for an accepted invitation, the same answer it gives an unknown id, so reopening or refreshing the accept link after accepting could only show a generic used / expired / revoked sentence.
+  
+  Every other caller and state answers exactly as before: someone else, a signed-out caller, a rejected, canceled, expired or unknown invitation, and a recipient who has since left the organization. A client that does not know the new code treats it as one more refusal.
+  
+  `INVITATION_ALREADY_ACCEPTED` is registered in the spec error-code ledger under `@objectstack/plugin-auth`.
+- 5ea7e14: feat(plugin-auth): the direct sign-in door forwards prompt=login, so the identity provider asks for the sign-in again
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The direct sign-in door, `GET /api/v1/auth/sign-in/direct`, accepts one more query parameter: `prompt`, with the single value `login`. The door hands it to the vendor's start as `additionalParams.prompt`, so the identity provider asks for the sign-in again even while it already holds a session, instead of signing the same account straight back in. It works for an `oidcProviders` entry (the platform identity provider is one) and for an OpenID Connect `sys_sso_provider` row. Nothing else in the start changes, and a door opened without `prompt` starts exactly as before.
+  
+  Three requests the door now refuses with `400 VALIDATION_ERROR`, starting nothing:
+  
+  - `prompt` with any other value (`none`, `select_account`, `consent`, an empty value). Send `prompt=login`, or no `prompt`.
+  - `prompt` sent twice.
+  - `prompt=login` when the provider is a SAML provider. A SAML sign-in request carries no parameters from the caller, so the door says so instead of starting a sign-in that would sign the same account back in. Start without `prompt`.
+  
+  Unknown query parameters are still refused as before; the refusal now lists `prompt` among the supported names.
+- 1d6694e: fix(auth): sessions and API keys the development-seed retirement revokes record `dev_seed_retired`, not `admin_password_reset`
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  At a boot outside development mode, the server retires what the development seed issued to an account still on its seed password. It used to record those revocations with the forced password reset's reason, `admin_password_reset`, so an audit reader saw an administrator password reset that no administrator made. They now record their own reason, `dev_seed_retired`: on `sys_session.revoke_reason` for each retired session (the acting-as sessions included) and on `sys_api_key.revoked_reason` for each retired key.
+  
+  `sys_api_key.revoked_reason` gains the option **Development seed retired**, labelled in every shipped locale, and its description says who restores such a key. Restoring stays a platform administrator's act, as it was: the restore guard, the AI service-account restore door and the `API_KEY_REVOKED` refusal treat `dev_seed_retired` as they treat `admin_password_reset`, and their messages name the development seed instead of a password reset. `sys_session.revoke_reason`'s description names the new value. An administrator's forced reset and every other revocation path record what they recorded before.
+- e79431a: fix(setup): manager and create-user copy speaks to admins, not in machine words
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Admins setting up approvals by position met machine words in Setup. Four fixes:
+  
+  - Set Manager, Remove Manager and the Manager field's help no longer say `own_and_reports`. They say what the reporting chain does: who approves the user's requests and which records managers can see. All eleven locales changed; the zh-CN manager help also uses full-width punctuation now.
+  - Create User's result dialog shows the granted permission set by its label. The create-user answer gains `permissionSetLabel`: the set's label from the metadata registry, or its name when there is no label or no reader. `permissionSet` (the name) is still answered.
+  - The record picker's screen-reader title suffix "(multiple selection)" is translated, with a key in every console locale.
+  - The zh-Hans form-dialog fallback description uses full-width punctuation.
+  
+  Nothing to migrate.
+- 3fa0a4d: Create User can give the new user a position (#39801). The dialog has an optional Position picker. The create-user route writes the holder row under the administrator's own context, in the same unit of work as the account and the permission set, so a refusal leaves no user behind. The result dialog names the position, and both the position and the permission set are shown by their label in the administrator's language, the same label the picker showed.
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+- 871ab1c: fix(auth): a resend during a correct verification-code check keeps its new code; the internal count path answers 404
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Three follow-ups to the email verification code:
+  
+  - A correct code is ended by its one-time spent marker alone; its stored row is no longer deleted after the check. A resend that lands while a correct check is being answered therefore keeps its newly issued code (before, the check's delete took the newer row). A spent code is still refused `400 VERIFICATION_CODE_INVALID`, the answer an address with no code gets, and uses no check.
+  - The spent marker now lives two hours past the code's expiry, so the vendor's sweep of expired rows never clears it while the code it ends can still be read.
+  - The internal path code requests are counted under, `GET /api/v1/auth/verify-email/code`, asked for by name now answers `404` with no body, as a path the auth router does not serve; before, a code request there was answered as one at the public entry, and any other request there `400 VERIFICATION_CODE_INVALID`. The public entry, `GET /api/v1/auth/verify-email?email=&code=`, and every answer it gives are unchanged.
+- da28b1c: fix(import-users): a user that already exists is refused on the dry run too, and identity row errors read in the reader's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `POST /auth/admin/import-users`: a row whose user already exists now answers `code: USER_ALREADY_EXISTS` with `field: email` (or `phone_number` under `matchBy: phone`), on the import and on a dry `insert` alike. Before, the import answered the generic `IMPORT_ROW_FAILED` with better-auth's English sentence, and the dry run counted the row valid. `upsert` is unchanged.
+  - The import wizard reads the identity import's row codes (`INVALID_EMAIL`, `INVALID_PHONE`, `NO_IDENTITY`, `PHONE_NOT_ENABLED`, `INVITE_REQUIRES_EMAIL`, `EMAIL_SERVICE_REQUIRED`, `USER_ALREADY_EXISTS`) as its own localized sentences, labelled with the column they refuse, and no longer repeats a server refusal of an email cell its own check already flagged.
+  - An email cell the wizard refuses reads "Not a valid email address" (new `grid.import.invalidEmail`) instead of "Invalid email" built from the raw field type; `grid.import.invalidType` is kept, no longer read (it shipped in `@object-ui/i18n`; retiring it is a separate change). Seven new `grid.import.*` keys in every language pack.
+- 2df4098: perf(auth): with the sign-in lockout on, an authenticated request reads its session row once, in 3 round trips instead of 4
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Every door reads the session of record through `api.getSession` before its handler runs. With `lockoutThreshold` above 0, the global before-hook first read the same `sys_session` row by token to record the lockout holder, then `/get-session` read it again, one after the other. `/get-session` never opens a session, so the lock's refusal at session creation never reads that record there. The before-hook now skips it on `/get-session`. Every endpoint that can open a session keeps the read, and the lockout's refusals are unchanged. With the lockout off, nothing changes.
+- 4d2b470: perf(auth): a session token seen before reads its session row and its user row in one round trip instead of two
+  
+  `auth.api.getSession` read the session by token, then the user it names. The adapter now remembers, per auth manager, which user each token's session named (a SHA-256 of the token mapped to a user id, at most 1,000 entries), and reads that user beside the session row. The session row is still read on every request and decides the answer: a revoked or expired session answers nothing, and a session naming another user is answered with that user through the serial read. better-auth's `advanced.database.joins` is on; the adapter fills only this join, and every other join runs the library's own fallback query as before. On a remote store this takes one round trip off every authenticated request.
+- 80c4f2f: fix(auth): a fresh install no longer shows the API key policy start date as "modified", and Reset returns to the recorded date
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The date the API-key lifecycle policy took effect (the anchor of the one-year grace for keys created with no expiry, and of the inactivity clock for keys never used) is still recorded once, by the first boot that runs the policy. It is now kept in an internal settings record, not on the `auth.api_key_policy_started_at` setting's global rung, and the setting serves it as its default. So on a fresh install Setup → API key policy shows the date with no "modified" badge.
+  
+  An operator can still save another date, which wins and shows as modified. Resetting the setting now returns to the recorded date. Before, a reset deleted the date, the next boot recorded a new one, and the grace and inactivity dates of older keys moved.
+  
+  Installs whose first boot already wrote the date onto the global rung keep that row as it is, so their date does not move (the badge stays there); the date is copied into the internal record, so a later reset returns to it.
+  
+  `SettingsService.recordOnce(namespace, key, value)` is new: it records a deployment-wide value once across restarts and replicas (the `sys_platform_setting` unique index decides a race) and answers the value recorded. Its namespace must start with `internal:`, which no settings manifest can register, so the settings API and Setup can neither list nor write it.
+- 83697e6: feat(auth): members delete the tasks and notes they own, through an own-row delete door
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A member can now delete a built-in task (`sys_task`) or note (`sys_note`) they own (`owner_id`: the creator unless the record was transferred), through two own-row delete doors that `AuthPlugin` mounts beside the personal-view door:
+  
+  - `DELETE /api/v1/work/tasks/:id`
+  - `DELETE /api/v1/work/notes/:id`
+  
+  The row is read as the caller first. A row the caller cannot read answers `404 RECORD_NOT_FOUND`; a row they can read but do not own, such as a task assigned to them, answers `403 PERMISSION_DENIED`; an AI agent is refused `403` even for a row its person owns. Nothing else changes: no permission set gains a delete bit, so the generic data delete keeps refusing members, and `member_default` stays read, create and edit on both objects.
+  
+  On a kernel with no `http.server` the runtime dispatcher's new `/work` domain forwards the two doors to the `task-notes` service slot (`ITaskNoteDoorsService.handleTaskNoteDoor`, new in `@objectstack/spec/contracts`), as the personal-view door is forwarded.
+  
+  The delete is permanent: platform objects do not enter the recycle bin, and the console's delete confirmation already says a platform record's delete cannot be undone. The console does not call these doors yet. `@objectstack/plugin-security` changes only its `member_default` comment, which now names the doors.
+- b79fa53: fix(settings): a settings manifest under the reserved `internal:` prefix is refused in any letter case
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `SettingsService.registerManifest` already refused a namespace starting with `internal:`, where the platform keeps the records `recordOnce` writes (such as the API-key policy start date). It now refuses `Internal:`, `INTERNAL:` and every other casing as well. A database whose text comparison ignores case (MySQL's default collation) could otherwise let a manifest spelled `INTERNAL:auth` read and write the `internal:auth` record through the settings API. Shipped manifests are unaffected: the published manifest schema admits no colon in a namespace.
+  
+  The doc comment on `AuthManagerOptions.apiKeyPolicyStartedAt` now says how the API-key policy start date is recorded: once, by `AuthPlugin`, as an internal record under the `internal:auth` namespace (not a setting), and served as the `auth` setting's declared default.
+  
+  The `sys_platform_setting` doc comment now says the object also holds that internal record, written once by `SettingsService.recordOnce` under a prefix no settings manifest can register.
+- 69b329a: fix(plugin-auth, plugin-security): the boot passes that read a whole table read every row, not the first 5,000
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Two boot passes in `plugin-auth` read one window of 5,000 rows and acted only on it. The member-role pass, which rewrites non-canonical `sys_member.role` spellings such as `Owner`, left every row past the window unconverged on every boot, and its census described only the window. The move of the legacy organization "Require Multi-Factor Auth" column into the access policy left every flagged organization past the window unmoved. Without the move, those organizations' members were held only by the deployment's multi-factor level. Both passes now read every row in keyset pages ordered by `id`, through the shared `keysetWalk` from `@objectstack/types`.
+  
+  If a page does not advance (a driver that ignores the bound), the walk stops with a warning instead of looping. Each row read is acted on once, and the rest waits for the next boot. `canonicalizeStoredMemberRoles`'s `limit` option is now the size of each page (default 1,000).
+  
+  The org-admin grant boot backfill in `plugin-security` already walked every row. Its private copy of that walk is now `keysetWalk` too, so there is one seek loop to maintain. It still refuses a walk that cannot advance.
+  
+  The delegated-admin gate's two per-request reads of an organization's business units keep their 5,000-row bound on purpose. Each covers one organization's units (or one level of a subtree), and a short read narrows what the delegate may reach, so it fails closed. They now ask for an `id` order, so the bound always keeps the same rows.
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [ca04ff3]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [e0afdad]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [312b9ef]
+- Updated dependencies [334088b]
+- Updated dependencies [58a9c5b]
+- Updated dependencies [c4da115]
+- Updated dependencies [65a3ada]
+- Updated dependencies [e79431a]
+- Updated dependencies [3fa0a4d]
+- Updated dependencies [000cdde]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [2a7deab]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [f3eff5d]
+- Updated dependencies [5a715a8]
+- Updated dependencies [ae81901]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [b943379]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [66b503e]
+- Updated dependencies [8115364]
+- Updated dependencies [72d796b]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [0302b6c]
+- Updated dependencies [752363f]
+- Updated dependencies [b79fa53]
+- Updated dependencies [65705a2]
+- Updated dependencies [4c861da]
+- Updated dependencies [04a9123]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [7591791]
+- Updated dependencies [8654050]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [90a72b3]
+- Updated dependencies [6f97086]
+- Updated dependencies [0186f13]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+  - @objectstack/spec@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/service-messaging@19.1.0
+  - @objectstack/platform-objects@19.1.0
+  - @objectstack/rest@19.1.0
+  - @objectstack/types@19.1.0
+  - @objectstack/plugin-hono-server@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

@@ -1,5 +1,160 @@
 # @object-ui/plugin-detail
 
+## 19.1.0
+
+### Patch Changes
+
+- ba75be8: fix(plugin-audit): an activity summary stores a rich text, html or markdown change as plain text
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A tracked change to a `richtext`, `html` or `markdown` field used to land in `sys_activity.summary` as raw markup, so an API reader, a notice or an AI answer reading the summary saw tags and markdown syntax. The summary sentence is now composed from the words a reader sees: tags and syntax out, line breaks kept, and a value that reads as nothing (an empty paragraph) as the existing empty marker `∅`; a milestone sentence interpolates a rich token the same way, and one that reads as nothing interpolates nothing. The reading is chosen by the field's declared type; a `textarea` holding markup-shaped text keeps it. The stored summary code keeps each side's value as written, so the console, which reads that side once when it draws the change, still draws it once.
+  
+  The plain-text reading objectui's change line already used (`fieldValuePlainText`, with `htmlToPlainText`, `markdownToPlainText` and `PLAIN_TEXT_READING_OF_TYPE`) moves to `@objectstack/spec/data`, so the summary and the console's change line take the same reading, each exactly once. `@object-ui/plugin-detail` re-exports it from there under the same names.
+  
+  Rows written before this change are not rewritten.
+- 0c76034: fix(ui): one shared, localized sentence for a write an object's API refuses
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `@object-ui/react` exports `apiMethodRefusalMessage(err, t, { change, object, label })`, with the types
+    `RefusedChangeKind` and `ApiMethodRefusalInput`. For a `405 OBJECT_API_METHOD_NOT_ALLOWED` it answers a sentence in
+    the user's language naming the object and the kind of change that could not be made (`create`, `update`, `delete`,
+    or `link` for a related list's Add), followed by any `userMessage` the app marked for the user. Any other refusal
+    answers `null`, so a surface keeps its own line. Before, a surface showed the server's English sentence for
+    developers (`API operation 'create' is not allowed on object 'expense'`).
+  - `@object-ui/i18n` adds `errors.apiMethodRefused.create`, `.update` and `.delete` to every built-in language pack.
+  - `@object-ui/plugin-detail`: the related list's Add refusal now reads through the shared reader. What it shows is
+    unchanged. The record page's inline-edit Save bar now shows the shared reader's `update` sentence for this refusal
+    (for example, in zh-CN, `这里不能修改报销单记录：…`), naming the object by its label and marking no field, instead of
+    the server's English sentence.
+  
+  Additive only: no prop, metadata key or existing export changed. Nothing to migrate.
+- efee40a: fix(plugin-detail): a related list offers bulk delete only where the child object serves `bulk`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The related tab's floating bar deletes the selected rows in one batch call, which the server refuses with a 405 on an
+  object whose effective API operations (`/me/permissions` `apiOperations`) leave out `bulk`. The bar now asks that same
+  set, as the related list's "Add existing" already does: without `bulk` it offers no bulk delete, so a reader is no
+  longer sent through a confirm that only ends in an error. Each row's own delete is unchanged, and an object with no
+  operation set handed down (unrestricted, or no permission provider) keeps the bulk delete as before.
+- 0cb0179: fix(plugin-detail): the record page edits a markdown field in the form's visual / source editor
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A `markdown` field edited on the record page (its own tab's Edit or Add, a field row's click, the panel's Expand, the whole-record edit session and the header highlights) now opens the same editor as the record form: visual by default, with the "Visual | Source" switch, the same pre-check that opens content the visual editor cannot keep in source mode with its one-line reason, and no write when nothing was edited. The panel's old "Write | Preview" source textarea for markdown is gone. `html` and `richtext` fields keep their editors.
+- ba3541a: fix(plugin-detail): a related tab's bulk-delete outcome stays on the list it was taken on
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The record page reuses one related list across its related tabs. After a bulk delete in one tab, every other tab
+  showed "Deleted N records" under its own object's label (for example "Deleted 31 Contract records") although nothing
+  was deleted there. The outcome line and an open bulk-delete confirm now belong to the list they were taken on, by its
+  child object, relationship and parent record: switching to another tab or record drops them, and a delete that
+  finishes after the switch is not shown on the new list. On the list the delete ran on, the outcome, including a
+  partial failure and its reasons, stays as before. The bulk-delete flow and its wording are unchanged.
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [02487c5]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2052180]
+- Updated dependencies [d5bf219]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [312b9ef]
+- Updated dependencies [37ac366]
+- Updated dependencies [662dcf5]
+- Updated dependencies [c4da115]
+- Updated dependencies [6f1a5ad]
+- Updated dependencies [37a76a9]
+- Updated dependencies [65a3ada]
+- Updated dependencies [d9d5023]
+- Updated dependencies [9f815db]
+- Updated dependencies [e79431a]
+- Updated dependencies [9b7cedc]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [41a591b]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [54774e8]
+- Updated dependencies [6122d95]
+- Updated dependencies [3018e1d]
+- Updated dependencies [da28b1c]
+- Updated dependencies [07f2676]
+- Updated dependencies [ae81901]
+- Updated dependencies [0fff1bb]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [0c76034]
+- Updated dependencies [b943379]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b39923a]
+- Updated dependencies [b6832cf]
+- Updated dependencies [307f74f]
+- Updated dependencies [2a744ef]
+- Updated dependencies [e637572]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [7ce8156]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [0302b6c]
+- Updated dependencies [752363f]
+- Updated dependencies [65705a2]
+- Updated dependencies [c678858]
+- Updated dependencies [d6ea164]
+- Updated dependencies [04a9123]
+- Updated dependencies [7591791]
+- Updated dependencies [8654050]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [90a72b3]
+- Updated dependencies [0186f13]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+  - @objectstack/spec@19.1.0
+  - @object-ui/core@19.1.0
+  - @object-ui/i18n@19.1.0
+  - @object-ui/types@19.1.0
+  - @object-ui/fields@19.1.0
+  - @object-ui/components@19.1.0
+  - @object-ui/react@19.1.0
+  - @object-ui/permissions@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

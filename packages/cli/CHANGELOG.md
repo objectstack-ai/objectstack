@@ -1,5 +1,320 @@
 # @objectstack/cli
 
+## 19.1.0
+
+### Minor Changes
+
+- 473dc1c: Clause-②: yes
+  Metadata-protocol: added
+  
+  A translation bundle can now translate a shared picklist's description: `picklists.NAME.description`, beside `label` and `options`. Before, the picklist node accepted only `label` and `options`, so a bundle carrying `description` was refused and the list's description stayed in the package's source language for every reader.
+  
+  - `@objectstack/spec`: the bundle schema accepts `picklists.NAME.description` (a string). `translatePicklist` applies it to the served picklist the way it applies `label`, along the locale chain, and a locale without it keeps the source description.
+  - `@objectstack/lint`: the translation walk records `picklists.NAME.description`, seeded from the list's authored `description`, so `os i18n extract` scaffolds it, `os i18n check` counts it, and Studio's translation table lists it. A list with no description scaffolds no row.
+  - `@object-ui/i18n`: `useObjectLabel()` gains `picklistDescription(picklistName, fallback)`, which reads `picklists.NAME.description` across the language chain and every app namespace.
+  - `@object-ui/app-shell`: Studio's picklist page draws the reader's translated description beside the source description, as it does for the label. Nothing is drawn where the bundle has no translation or it equals the source.
+
+### Patch Changes
+
+- f18a1b8: feat(cli): `os migrate meta --from` takes the release an app is on
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `os migrate meta --from` now accepts `N.m` and `N.m.p` (for example `--from 18.2`) besides a bare major. Given a release, the run also replays the notes and rewrites of major N first shipped after that release, then every later major as before. Before, the flag took only a major, so an app on 18.0 to 18.5 that ran `--from 18` never saw the notes and rewrites added in later 18.x releases.
+  
+  A bare `--from N` keeps its meaning: it reads as N's latest release, and step N is not replayed. When step N holds entries first shipped after N.0, the human run now prints one line counting them and naming the rerun: `--from N.MINOR`, or the release the manifest's `engines.protocol` floor names when it is above N.0.0 (`^18.2.0` gives `--from 18.2`, `^18.2.1` gives `--from 18.2.1`). Its `--json` payload is unchanged; a from-version run adds `fromVersion` (`"18.2.0"`). Any other spelling (`18.x`, `v18`, `^18`) is refused with exit 1 (`--json`: `error: "invalid_from"`) rather than read as its leading number.
+  
+  In `@objectstack/spec`, the `MigrationFromVersion` documentation no longer says `os migrate meta --from` takes a bare major only.
+- ca04ff3: feat(service-knowledge): the sync state shows each source's record-sync backlog while it drains
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A knowledge source's sync state now carries its backlog: the record syncs published for it and not yet settled (completed, or kept as a dead letter). An administrator can see how far a source's search is behind while its record-sync worker drains, per source, instead of only the queue's count for every source together.
+  
+  - `sys_knowledge_sync_state` has two new read-only fields, `sync_backlog` (Syncs Waiting) and `sync_backlog_since` (Waiting Counted Since). `sync_backlog` is empty when nothing waits, so Setup shows nothing for a source with no backlog.
+  - `index_status` adds `backlog: { count, since? }` to a source's entry while its count is not zero, and leaves the key out at zero. `KnowledgeService.syncStateOf` answers `backlog` too (`{ count: 0 }` where no durable sync state is wired).
+  - `os knowledge status` prints `syncs waiting: N published, not yet synced` under a source's failed syncs while any wait, and nothing otherwise.
+  
+  Each node counts the syncs it publishes and the ones its worker settles and writes the difference to the source's row at most every quarter second, as a compare-and-set on the count that never goes below zero. A reconcile of the source that completes and purges restarts the count at zero from its end without reading a queued message: the messages queued before it are not counted again when the worker reaches them.
+  
+  What is synced, and when, is unchanged. `KnowledgeSyncStateStore` gains two optional methods, `applyBacklog` and `resetBacklog`; a store without them keeps no backlog. `KnowledgeService.recordSyncFailure`'s `attempts` takes an optional `publishedAt`, the time the queue published the dead-lettered message, and `KnowledgeService.syncStateOf` answers the exported `KnowledgeSyncStateReading`.
+- 776182d: fix: area:build sweep — an interrupted `os skills` write is undone on the next run; count-named-lookup stays silent on a lookup named after its target; the console's last reads of the retired view `columnState` key go
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  - `os skills install` / `update`: a run killed while it swaps skill directories (SIGKILL, power loss, Ctrl+C) no longer leaves a mix of versions that only `--force` repairs. The swap journals its renames before the first one, and the next write undoes an interrupted swap before it plans, restoring the moved-aside copies instead of deleting them; a plain `os skills update` then lands the new version whole.
+  - `field/count-named-lookup` (an advisory) no longer fires on a `lookup` / `master_detail` whose quantity word is also in the target object's name (`own_total` → object `own_total`).
+  - Console: the list renderer reads the reader's own column layout only, and `VIEW_OVERLAY_OWNED_KEYS` no longer lists `columnState`, which a stored view row has not carried since protocol 19. No behaviour change against a server on this protocol.
+- cacbc0f: fix(runtime, cli): a boot refused for the protocol-19 switch writes nothing to the database, and prints `FORM_TYPE_SWITCH_REQUIRED`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `os dev`, `os serve` and `os start` on 19 refuse a database that has not had `os migrate protocol --to 19 --apply`, and name that command. On a database the previous major left, they now refuse before they write anything to it.
+  
+  Before, the refusal came only after the boot had already changed the database. The schema sync created the tables 19 adds, a development boot reconciled indexes and column defaults away, and the legacy telemetry file beside a SQLite database was merged into it. The guard now reads the switch record at the engine's first moment, after the drivers connect and before the first schema sync, and refuses there. It refuses at that point when the organization-ownership act is done and the switch is not. A database that still owes the organization-ownership act still hears of that act first, as before. When a stack's `datasourceMapping` could still move the migration ledger to another store (a declared datasource, or a second driver), the guard judges after the sync, as it did before. The legacy telemetry merge, which runs before the kernel, now waits for the first boot after the switch. That boot prints one line naming the file.
+  
+  The printed refusal now starts with its code, `FORM_TYPE_SWITCH_REQUIRED`, on the line that names the command, as the upgrade guide says. The refusal is unchanged otherwise. No flag, variable or metadata changed. Nothing to migrate.
+- d47659b: fix(cli): `os generate` names the module with `.js` in the barrel line it appends, and `os dev` declares the Console default-on with a working `--no-ui`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `os generate <type> NAME` appends `export { … } from './NAME.TYPE.js';` to the directory's `index.ts`, the shape every line of the starter's barrels already carries (`export { Company } from './company.object.js'`). It wrote the line without the extension before, which compiled only under the starter's `moduleResolution: "bundler"`; a project on `NodeNext` (Node's own ESM resolution) got TS2835 on exactly the generated lines. Lines already in a barrel are not rewritten.
+  
+  `os dev --ui` is declared as `os serve` declares it: on by default, with `--no-ui` to turn it off, and `os dev --help` now says so. `os dev` already served the Console without the flag, so nothing changes for a project's `dev` script. What changes is that `os dev --no-ui`, refused before as a nonexistent flag, now starts the dev server without the Console. `--ui` is still accepted.
+- f390025: fix(scaffold): a new project type-checks under NodeNext module resolution
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A project made by `npm create objectstack` (the Starter or `-t blank`) or by `objectstack init` (every template) now passes `tsc --noEmit` when you move its `tsconfig.json` to `"module": "NodeNext"` and `"moduleResolution": "NodeNext"`, the resolution plain Node ESM uses. It still passes under the `bundler` resolution the scaffolded `tsconfig.json` declares.
+  
+  Before, a fresh Starter failed with 19 errors under NodeNext, every one in a file the scaffolder wrote: `objectstack.config.ts` imported each `src/` directory as a directory (`./src/objects`), and the starter test imported without file extensions (`./objectstack.config`). NodeNext refuses both. `objectstack init` wrote the same shapes into its config, its starter test, its starter app and its barrels.
+  
+  Every relative import the two scaffolders write now names the file with a `.js` extension: `./src/objects/index.js`, `./objectstack.config.js`, `./main.app.js`, the shape the `src/` barrels already used. When `objectstack generate` reports that a new file is not wired into the config, the import line it prints to paste is in the same shape (`import * as views from './src/views/index.js';`).
+  
+  Existing projects are not changed. To make one type-check under NodeNext, add `/index.js` to each directory import in `objectstack.config.ts` and `.js` to each extensionless relative import. Both spellings keep working under `bundler`. Nothing to migrate.
+- f740ce0: fix(spec, cli): `os migrate meta` across protocol 19 lists a deleted record form's `forms` translation entry and names every comment `--write` drops
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Three gaps in what `os migrate meta --from 18` tells you about the protocol-19 form move (ADR-0159), closed:
+  
+  - **A dead `forms['OBJECT.KEY']` entry is listed.** When the move deletes an internal record form, a translation bundle entry keyed by that form's name under the `forms` family (`forms['crm_lead.form']`) is now listed among the sites the move left for you, beside the `objects.OBJECT._sections` tails it already listed. The translator reads that entry for a form of that name alone, so once no form of your stack holds the name, nothing reads it. It is left in place: delete it unless a form of another package carries the name. An entry whose name a `forms[]` item, or a form left in `views[]`, still holds is not listed.
+  - **No `_sections` tail is listed by mistake when one object is reached twice.** A section a record page declares through an object it references twice, once deep in the page and once near its root, is now read; before, the deeper reference hid it and its `_sections` tail could be listed as unread.
+  - **`--write` names the comments it drops.** The move writes a moved form from its converted value, which carries no comment, and a removed block takes its lines with it, so the comments inside an old view block did not survive the rewrite. The command now lists, after the write, each written site whose comments it dropped, with each comment and its line, so you can copy back the ones that still apply. `--json` carries the same list as `write.droppedComments`, present only when a comment was dropped. Nothing is written differently.
+  
+  Nothing to migrate.
+- Updated dependencies [764cedb]
+- Updated dependencies [90e67df]
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [7461a1b]
+- Updated dependencies [259b4e6]
+- Updated dependencies [5556b4c]
+- Updated dependencies [2fdfb52]
+- Updated dependencies [5ea7e14]
+- Updated dependencies [43b8028]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [9d43f98]
+- Updated dependencies [8e1bdaf]
+- Updated dependencies [1d6694e]
+- Updated dependencies [e460caf]
+- Updated dependencies [587d859]
+- Updated dependencies [72abbb5]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [ca04ff3]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [942eff4]
+- Updated dependencies [fefeb16]
+- Updated dependencies [45b8630]
+- Updated dependencies [378fcff]
+- Updated dependencies [00c70a4]
+- Updated dependencies [547ad54]
+- Updated dependencies [f1b64bb]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [259b4e6]
+- Updated dependencies [a442d47]
+- Updated dependencies [62e3972]
+- Updated dependencies [3c36c35]
+- Updated dependencies [9558a2c]
+- Updated dependencies [e0afdad]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [c1c6f1d]
+- Updated dependencies [c019c17]
+- Updated dependencies [312b9ef]
+- Updated dependencies [704cf13]
+- Updated dependencies [af9ccf7]
+- Updated dependencies [0491682]
+- Updated dependencies [334088b]
+- Updated dependencies [fedc665]
+- Updated dependencies [58a9c5b]
+- Updated dependencies [c4da115]
+- Updated dependencies [37a76a9]
+- Updated dependencies [7dd7de8]
+- Updated dependencies [3c0db9d]
+- Updated dependencies [65a3ada]
+- Updated dependencies [776182d]
+- Updated dependencies [a937aa7]
+- Updated dependencies [9f815db]
+- Updated dependencies [e79431a]
+- Updated dependencies [3fa0a4d]
+- Updated dependencies [000cdde]
+- Updated dependencies [7e91033]
+- Updated dependencies [cacbc0f]
+- Updated dependencies [c8142d6]
+- Updated dependencies [a694652]
+- Updated dependencies [871ab1c]
+- Updated dependencies [ba75be8]
+- Updated dependencies [bf52b7a]
+- Updated dependencies [c828771]
+- Updated dependencies [2a7deab]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [f3eff5d]
+- Updated dependencies [da28b1c]
+- Updated dependencies [5a715a8]
+- Updated dependencies [ae81901]
+- Updated dependencies [0fff1bb]
+- Updated dependencies [819c4d7]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [b9e92a9]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [ec9d781]
+- Updated dependencies [b943379]
+- Updated dependencies [ad6f17c]
+- Updated dependencies [5c58b30]
+- Updated dependencies [ddffa67]
+- Updated dependencies [cbb9c39]
+- Updated dependencies [36d4659]
+- Updated dependencies [bee9299]
+- Updated dependencies [9ed2a28]
+- Updated dependencies [95b6441]
+- Updated dependencies [e6cb116]
+- Updated dependencies [2aabcde]
+- Updated dependencies [d72d51c]
+- Updated dependencies [207b75f]
+- Updated dependencies [94fee2c]
+- Updated dependencies [877dec7]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [2df4098]
+- Updated dependencies [1c9fff1]
+- Updated dependencies [d713572]
+- Updated dependencies [4d2b470]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [473dc1c]
+- Updated dependencies [4f13eb9]
+- Updated dependencies [f390025]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [12105d8]
+- Updated dependencies [896a77f]
+- Updated dependencies [08c65a1]
+- Updated dependencies [b6832cf]
+- Updated dependencies [23997ba]
+- Updated dependencies [9510b47]
+- Updated dependencies [991b30e]
+- Updated dependencies [f013498]
+- Updated dependencies [cfcd65e]
+- Updated dependencies [80c4f2f]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [66b503e]
+- Updated dependencies [7d1970f]
+- Updated dependencies [8115364]
+- Updated dependencies [72d796b]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [0302b6c]
+- Updated dependencies [752363f]
+- Updated dependencies [b79fa53]
+- Updated dependencies [65705a2]
+- Updated dependencies [4c861da]
+- Updated dependencies [69b329a]
+- Updated dependencies [ba7f411]
+- Updated dependencies [d6ea164]
+- Updated dependencies [ab638f6]
+- Updated dependencies [644ebcb]
+- Updated dependencies [d1d4aea]
+- Updated dependencies [04a9123]
+- Updated dependencies [32cf777]
+- Updated dependencies [bdd12c5]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [4a20148]
+- Updated dependencies [7591791]
+- Updated dependencies [3306328]
+- Updated dependencies [16aa2a1]
+- Updated dependencies [8654050]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [8365b9f]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [73cc7be]
+- Updated dependencies [b3b8eb0]
+- Updated dependencies [f7eda88]
+- Updated dependencies [f586b7f]
+- Updated dependencies [13d304a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [d1d4aea]
+- Updated dependencies [c7b090c]
+- Updated dependencies [90a72b3]
+- Updated dependencies [6f97086]
+- Updated dependencies [764d2c9]
+- Updated dependencies [a0a6aea]
+- Updated dependencies [0186f13]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+  - @objectstack/plugin-security@19.1.0
+  - @objectstack/metadata-protocol@19.1.0
+  - @objectstack/lint@19.1.0
+  - @objectstack/spec@19.1.0
+  - @objectstack/plugin-auth@19.1.0
+  - @objectstack/verify@19.1.0
+  - @objectstack/plugin-approvals@19.1.0
+  - @objectstack/objectql@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/service-messaging@19.1.0
+  - @objectstack/service-analytics@19.1.0
+  - @objectstack/platform-objects@19.1.0
+  - @objectstack/service-knowledge@19.1.0
+  - @objectstack/service-automation@19.1.0
+  - @objectstack/runtime@19.1.0
+  - @objectstack/plugin-audit@19.1.0
+  - @objectstack/service-settings@19.1.0
+  - @objectstack/formula@19.1.0
+  - @objectstack/plugin-sharing@19.1.0
+  - @objectstack/mcp@19.1.0
+  - @objectstack/cloud-connection@19.1.0
+  - @objectstack/setup@19.1.0
+  - @objectstack/rest@19.1.0
+  - @objectstack/plugin-email@19.1.0
+  - create-objectstack@19.1.0
+  - @objectstack/console@19.1.0
+  - @objectstack/plugin-webhooks@19.1.0
+  - @objectstack/metadata@19.1.0
+  - @objectstack/client@19.1.0
+  - @objectstack/driver-sql@19.1.0
+  - @objectstack/driver-turso@19.1.0
+  - @objectstack/service-storage@19.1.0
+  - @objectstack/types@19.1.0
+  - @objectstack/service-segmenter@19.1.0
+  - @objectstack/service-package@19.1.0
+  - @objectstack/service-mailbox@19.1.0
+  - @objectstack/account@19.1.0
+  - @objectstack/workbench@19.1.0
+  - @objectstack/driver-memory@19.1.0
+  - @objectstack/driver-mongodb@19.1.0
+  - @objectstack/driver-sqlite-wasm@19.1.0
+  - @objectstack/metadata-core@19.1.0
+  - @objectstack/observability@19.1.0
+  - @objectstack/knowledge-pgvector@19.1.0
+  - @objectstack/plugin-hono-server@19.1.0
+  - @objectstack/plugin-pinyin-search@19.1.0
+  - @objectstack/service-cache@19.1.0
+  - @objectstack/service-datasource@19.1.0
+  - @objectstack/service-job@19.1.0
+  - @objectstack/service-push@19.1.0
+  - @objectstack/service-queue@19.1.0
+  - @objectstack/service-realtime@19.1.0
+  - @objectstack/service-record-context@19.1.0
+  - @objectstack/service-sms@19.1.0
+  - @objectstack/trigger-api@19.1.0
+  - @objectstack/trigger-record-change@19.1.0
+  - @objectstack/trigger-schedule@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

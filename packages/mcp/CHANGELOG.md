@@ -1,5 +1,121 @@
 # @objectstack/plugin-mcp-server
 
+## 19.1.0
+
+### Patch Changes
+
+- 312b9ef: fix(setup): first-run Setup wording — purpose empty states, the regrouped menu names, one page title
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup reads more plainly to a first-time administrator:
+  
+  - Business Units, Work Queues, Queue Members and Assignment Rules say what they are for when they are empty, in all 11 locales, instead of the generic "no data yet".
+  - Teams opens on the All view, not on a view sorted by the organization id.
+  - The API key's organization column reads Organization (所属组织) instead of Active Organization (当前组织): the organization is fixed when the key is created.
+  - In Chinese the unit field 量纲 reads 计量类别.
+  - Cloud Connection and Connect an AI Assistant no longer show their name twice. The pages carry a `description` instead of a `page:header` that repeated the page label; the console's page header draws the label and the description. The translation key for that line is now `pages.<page>.description` (it was `pages.<page>.subtitle`).
+  - The settings hub's Branding card reads 品牌外观 in Chinese, as its menu entry does.
+  - The Setup menu takes the names from the navigation regrouping. English: Position Members, Permission Set Grants, Sharing Details and Work Queues, with the former names kept as search words. The Work Queues and Sharing Details pages are headed by the same names. Chinese: 应用市场, 品牌外观 and 审批委派.
+  - The retired Approvals Inbox entry's translation keys are removed from every locale, and the id is recorded among the removed Setup entries.
+  
+  The Setup manual pages name the menu by the new labels.
+  
+  Nothing to migrate. An app that searched the menu for a former name still finds the entry.
+- 72d796b: feat(platform-objects): an agent reads tasks and notes with the MCP record tools, under the member's own access
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  **`sys_task` and `sys_note` declare `enable.aiReadable: true`.** The MCP read tools (`list_objects`, `describe_object`, `query_records`, `get_record`, `aggregate_records`) now serve both objects, so an agent can answer "which of my tasks are overdue?" (`status` not `done`, `due_at` before now) or read a person's notes. What an agent is served is decided by the gates every read already runs, so it is exactly what the person's own task and note lists show them: a task they created or one assigned to them (`sys_task_assignee`), a note they created, and never another member's private task or note, by query, by id or by count.
+  
+  A task or note that names a record (`object_name` + `record_id`) is served with that pair as stored. No read tool names that record past the person's own read of it: `record_id` is not a relationship field, so `expand` refuses it (`400 INVALID_FIELD`) and a group on it carries no `__label`; the record's name is learned only by reading the record itself, as the person.
+  
+  Read only: every MCP write tool still refuses every `sys_*` object, so creating, editing or deleting a task or note stays with the console, the data API and actions that declare their own `ai.exposed`.
+  
+  A knowledge source over `sys_task` or `sys_note` is now admitted at save (a system object is searchable only when it declares the key); its hits are filtered by the searcher's permissions as for any source.
+  
+  The `@objectstack/mcp` README's `list_objects` line names the two objects. Nothing an author can write changes.
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [e460caf]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [7dd7de8]
+- Updated dependencies [65a3ada]
+- Updated dependencies [776182d]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [b9e92a9]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [ec9d781]
+- Updated dependencies [b943379]
+- Updated dependencies [ad6f17c]
+- Updated dependencies [95b6441]
+- Updated dependencies [e6cb116]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [473dc1c]
+- Updated dependencies [4f13eb9]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [0302b6c]
+- Updated dependencies [752363f]
+- Updated dependencies [65705a2]
+- Updated dependencies [4c861da]
+- Updated dependencies [04a9123]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [7591791]
+- Updated dependencies [8654050]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [90a72b3]
+- Updated dependencies [6f97086]
+- Updated dependencies [0186f13]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+  - @objectstack/lint@19.1.0
+  - @objectstack/spec@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/formula@19.1.0
+  - @objectstack/rest@19.1.0
+  - @objectstack/types@19.1.0
+  - @objectstack/metadata-core@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

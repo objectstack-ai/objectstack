@@ -1,5 +1,194 @@
 # @objectstack/service-knowledge
 
+## 19.1.0
+
+### Minor Changes
+
+- 2bc14ef: feat(knowledge): a knowledge source may declare `expand.window`, so a hit brings its neighbouring passages
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A knowledge source may now declare `source.expand.window`, a whole number from 1 to 9: each hit of that source brings the passages within that many places on each side of its own, in the same document, so an answer is not cut off mid-passage. On a `search_knowledge` answer they ride on the hit as `neighbours`, a list in document order of `{ offset, snippet, headingPath? }`, where `offset` is the signed distance from the hit's passage (`-1` the passage before, `1` the one after).
+  
+  ```ts
+  source: {
+    kind: 'object',
+    object: 'policy',
+    content: ['title', 'body'],
+    split: { strategy: 'markdown' },
+    expand: { window: 1 },
+  },
+  ```
+  
+  Neighbours are not hits: `topK` does not count them, and a passage already in the answer, as a hit or beside an earlier hit, is not brought twice. Under `granularity: 'record'` they are the neighbours of the passage that stands for the record. They are cut again from the record as it reads now, and only when its document is the one the index holds and the hit's passage is found in that cut with the same text; otherwise, and on a store that does not take the service's passages (`capabilities.chunks`, logged once), the hit is answered as before, without them. A record found behind its index is repaired, as the record-level freshness check repairs one. No store is asked again and nothing is embedded.
+  
+  `window` is refused when it is written on a source whose split is `whole` (a document is one passage there), and when it is not a whole number from 1 to 9; the bound keeps a hit with its neighbours within the 20 passages per answered hit a search may read. `expand` enters neither the index fingerprint nor the recipe hash, so adding it rebuilds nothing. A source without `expand` answers exactly as before. `KnowledgeHit` gains no member, `IKnowledgeService.search` keeps its signature, and the tool takes no new argument; `KnowledgeService.searchWithRefusals` answers the neighbours beside the hits as `expansions`, present only when a hit brings any.
+  
+  New exports from `@objectstack/spec/ai`: `KnowledgeExpandSchema`, its `KnowledgeExpand` and `KnowledgeExpandParsed` types, and `KNOWLEDGE_EXPAND_MAX_WINDOW`; from `@objectstack/service-knowledge`, the types `SearchKnowledgeNeighbour`, `KnowledgeNeighbour` and `KnowledgeHitExpansion`. The knowledge source form in Studio offers the key under "Bring with a hit". Nothing to migrate.
+- e4e6a8b: feat(knowledge): a knowledge source may declare `expand.follow`, so a hit brings the record each of its lookups points at
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A knowledge source may now declare `source.expand.follow`, a list of its `lookup` or `master_detail` fields, each also listed in `metadataFields`: each hit of that source brings, for each field, the record it points at, so an answer names a meeting note's account without a second call. On a `search_knowledge` answer they ride on the hit as `related`, a list of `{ field, object, id, title? }`, the title being the related object's display field.
+  
+  ```ts
+  source: {
+    kind: 'object',
+    object: 'meeting_note',
+    content: ['subject', 'body'],
+    metadataFields: ['account'],
+    expand: { follow: ['account'] },
+  },
+  ```
+  
+  The hop brings a name, not content: the id is read from the hit's record as it reads now, and the related record is read as the person asking, under the gates a read through the record tools passes (its package is not disabled, the API serves it for `get`, a system object opts into AI reads with `enable.aiReadable`, and their row-level security and sharing); the title is answered only where they may query the display field. A related record they may not read, one that no longer exists and an empty lookup all bring nothing, with no marker and no count. A multi-value lookup brings the first 10 records it names (`KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS`), in the order it holds them. One hop only. Nothing of it is stored in an index.
+  
+  A member is refused when it is written if it is not one of `metadataFields`, or names a field twice; and, at a save through Studio, the metadata API or MCP and by `os validate` and the publish gate (the new rule `knowledge-source-follow-brings-nothing`), if the hop could bring nothing through it: a field that is not a `lookup` or `master_detail` field (a `user` field names a person), one that declares no `reference`, or one whose target the record tools serve to no caller (an object the API does not serve for `get`, or a system object without `enable.aiReadable`). Each refusal names the member and the fix. `follow` enters neither the index fingerprint nor the recipe hash, so adding it rebuilds nothing. A source without it answers exactly as before. `KnowledgeHit` gains no member, `IKnowledgeService.search` keeps its signature, and the tool takes no new argument; `KnowledgeService.searchWithRefusals` answers the related records beside the hits in `expansions`, present only when a hit brings anything.
+  
+  New exports from `@objectstack/spec/ai`: `KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS`; from `@objectstack/service-knowledge`, the types `SearchKnowledgeRelated` and `KnowledgeRelated`. The knowledge source form in Studio offers the key as "Related records" under "Bring with a hit". Nothing to migrate.
+
+### Patch Changes
+
+- ca04ff3: feat(service-knowledge): the sync state shows each source's record-sync backlog while it drains
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A knowledge source's sync state now carries its backlog: the record syncs published for it and not yet settled (completed, or kept as a dead letter). An administrator can see how far a source's search is behind while its record-sync worker drains, per source, instead of only the queue's count for every source together.
+  
+  - `sys_knowledge_sync_state` has two new read-only fields, `sync_backlog` (Syncs Waiting) and `sync_backlog_since` (Waiting Counted Since). `sync_backlog` is empty when nothing waits, so Setup shows nothing for a source with no backlog.
+  - `index_status` adds `backlog: { count, since? }` to a source's entry while its count is not zero, and leaves the key out at zero. `KnowledgeService.syncStateOf` answers `backlog` too (`{ count: 0 }` where no durable sync state is wired).
+  - `os knowledge status` prints `syncs waiting: N published, not yet synced` under a source's failed syncs while any wait, and nothing otherwise.
+  
+  Each node counts the syncs it publishes and the ones its worker settles and writes the difference to the source's row at most every quarter second, as a compare-and-set on the count that never goes below zero. A reconcile of the source that completes and purges restarts the count at zero from its end without reading a queued message: the messages queued before it are not counted again when the worker reaches them.
+  
+  What is synced, and when, is unchanged. `KnowledgeSyncStateStore` gains two optional methods, `applyBacklog` and `resetBacklog`; a store without them keeps no backlog. `KnowledgeService.recordSyncFailure`'s `attempts` takes an optional `publishedAt`, the time the queue published the dead-lettered message, and `KnowledgeService.syncStateOf` answers the exported `KnowledgeSyncStateReading`.
+- fedc665: fix(service-knowledge): a record sync the worker took before a boot that failed is retried, not dropped
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A knowledge service the runtime composed is read as enabled or held at `kernel:bootstrapped`, and the record-sync worker can take messages from the queue before that. When the boot failed before the reading, the plugin's teardown woke those waiting messages and the worker completed them as `not-synced`: they left the queue, and their records were indexed again only at the next reconcile, daily or never with `reconcile: false`.
+  
+  Now each such message is released to the queue's retry instead. `KnowledgeService.processRecordSync` rejects with an ADR-0112 `SERVICE_UNAVAILABLE` (503) refusal, and `KnowledgeService.processRecordSyncBatch` answers `{ ok: false, error }` with that refusal for each message. The queue retries the message on its backoff, and a later boot reads the service and syncs it. A message that outlives its attempts (8 by default) becomes a dead letter that is visible and can be replayed. None of these messages leaves its source's backlog.
+  
+  A normal shutdown is unchanged, because the reading has been taken by then. An inline sync (no durable queue) has nothing to release to, and still ends without a sync. Nothing to migrate.
+- 207b75f: fix(knowledge): the warning about search words naming an unregistered knowledge source names Setup → Apps & AI → Search Terms
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When search words name a knowledge source that is not registered, the server log said to correct them in "Setup → Search Terms", a path without its group. It now says Setup → Apps & AI → Search Terms, where the Search Terms page sits. The knowledge guide also names the embedder's page as Setup → Apps & AI → AI Model Service (it said "Settings → AI & Embedder") and the store's page as Setup → Apps & AI → Knowledge.
+- d713572: Clause-②: no
+  Metadata-protocol: none
+  
+  Three knowledge texts now name the Setup page by its whole current path. The knowledge-turso refusal for a store with no embedder (`503 SERVICE_UNAVAILABLE`) says `Setup → Apps & AI → AI Model Service` instead of the retired "Settings → AI & Embedder", as its pgvector twin already does. The service-knowledge README names `Setup → Apps & AI → Knowledge Sync Status`, and the knowledge protocol page names `Setup → Apps & AI → Search Terms`; both had dropped the group. The refusal's code and status are unchanged.
+- f7eda88: Clause-②: no
+  Metadata-protocol: none
+  
+  A knowledge source split by the `markdown` strategy now reads a heading ending in an escaped `#` the way Markdown does: `## C \#` gives the heading path `C #`, where it gave `C \`. A run of `#` at the end of a heading closes it only after a space or tab, as in CommonMark: `# C#` gives `C#` and `# x###` gives `x###`, where they gave `C` and `x`, while `# x ###` still gives `x`. Backslash escapes in heading text resolve as in CommonMark (`\*`, `\_`, `\#` and other ASCII punctuation lose their backslash; inside a code span the backslash stays). The `markdown` split algorithm version moves to 3, so every index of a source that splits by `markdown` is rebuilt once under a new fingerprint.
+- f586b7f: fix(knowledge): a knowledge reconcile run's stored reason names each source and its status, never the provider's message
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator reading the `knowledge:reconcile` job's run history (`sys_job_run`).
+  
+  - A reconcile run that could not finish a source is `degraded`, and its stored reason names each such source and its status (`failed`, `lease-lost`, `timed-out`), never the walk's own text. That text, which may quote the embedding provider or the store, is logged on the node that ran the reconcile, as before.
+  - A reconcile run that throws hands the job service the error's class, `code` and HTTP status, never the error's own text, which is logged at `warn` on that node. The run's status and retries are unchanged.
+  - Upgrading: the shape applies to runs after the upgrade. A run stored before the upgrade keeps its earlier stored reason until the run history's retention (the `sys_job_run` lifecycle) removes it.
+- a0a6aea: Clause-②: no
+  Metadata-protocol: none
+  
+  Search Terms: the term preview no longer offers as a stop word a term the knowledge source already has an entry of (a custom word, or a disabled stop word), which Add as Stop Word would only answer as existing; its note names the terms left out. Add as Stop Word now says a term the cut already drops is a stop word, instead of "not a term this question is cut into", and its result no longer carries the preview's sentence pointing at an offer list that dialog does not show.
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [ca04ff3]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [e0afdad]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [312b9ef]
+- Updated dependencies [334088b]
+- Updated dependencies [c4da115]
+- Updated dependencies [65a3ada]
+- Updated dependencies [e79431a]
+- Updated dependencies [3fa0a4d]
+- Updated dependencies [000cdde]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [f3eff5d]
+- Updated dependencies [5a715a8]
+- Updated dependencies [ae81901]
+- Updated dependencies [819c4d7]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [b943379]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [80c4f2f]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [66b503e]
+- Updated dependencies [8115364]
+- Updated dependencies [72d796b]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [0302b6c]
+- Updated dependencies [752363f]
+- Updated dependencies [b79fa53]
+- Updated dependencies [65705a2]
+- Updated dependencies [04a9123]
+- Updated dependencies [7591791]
+- Updated dependencies [16aa2a1]
+- Updated dependencies [8654050]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [90a72b3]
+- Updated dependencies [6f97086]
+- Updated dependencies [0186f13]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+  - @objectstack/spec@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/platform-objects@19.1.0
+  - @objectstack/service-settings@19.1.0
+  - @objectstack/types@19.1.0
+  - @objectstack/embedder-openai@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

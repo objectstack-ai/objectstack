@@ -1,5 +1,244 @@
 # @objectstack/plugin-security
 
+## 19.1.0
+
+### Minor Changes
+
+- 8654050: Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered default-permission-set-second-holder-refused -->
+  
+  A permission set every member receives by default has one holder. A permission-set name that is read with no package keeps one holder, whatever the namespaces (ADR-0150 D3): a set declared `isDefault: true`, a set the `everyone` or `guest` anchor names, and a name that grants (`sys_user_permission_set` rows) carry with no `permission_set_package`. Two packages of two namespaces may still each hold an ordinary permission set of one name (ADR-0150 D9), unchanged.
+  
+  - The registry's package door and item seam, install-local, and the metadata save, publish and restore of a permission set refuse a second package declaring such a name, before anything registers or is stored, with `422 NAMESPACE_CONFLICT` (install-local: `422 PLUGIN_REGISTER_FAILED`) naming the name, the package that holds it and, for grants, their count and the ids of a handful of them.
+  - A deployment that already holds two packages for such a name still boots: the security plugin's catalog reference report names the name, its holders and why it keeps one, at every boot, until one is renamed or uninstalled.
+  - `@objectstack/core` adds `CallerlessPermissionSetUse`, `describeCallerlessPermissionSetUses`, `findCallerlessPermissionSetDoubleHolders` and the grant-row binding (`bindPackagelessGrantPermissionSets`, `notePackagelessGrantRow`, `packagelessGrantRowsNaming`, `packagelessGrantRowCount`), which keeps, per set name, a count and a bounded handful of row ids; `permissionSetHoldersMeet` takes an optional fourth argument. `SchemaRegistry` adds `callerlessPermissionSetUses(name)`.
+  
+  **BREAKING** for a package that declares a permission set under a name another package of another namespace already holds, where either declares it `isDefault: true`, the `everyone` or `guest` anchor names it, or grants carry it with no package: its install, and a save, publish or restore of that set through the metadata door, answered 2xx and now answer 422, registering and storing nothing.
+  
+  Migration — FROM: a second package's set named like a default set another package holds. TO: a set of its own name. Fix: rename the arriving set (prefix it with your package's namespace) and grant or suggest the new name, or uninstall the package that holds the name first; where only grants naming no package carry the name, bind each after review with `os migrate stored-references bind --table sys_user_permission_set --id ID --package PACKAGE`, then install again.
+
+### Patch Changes
+
+- 764cedb: fix(plugin-security)!: an AI service account is refused a disabled package's set or position above the agent ceiling
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes, and no stored row is rewritten; what narrows is the grant door's answer to moving a disabled package's ceiling-breaching set or position onto an AI service account, a write with no rewritten form -->
+  
+  **BREAKING** accept-set narrowing of the `sys_user_permission_set` and `sys_user_position` write doors, for an AI service account holder only. No switch restores the old behaviour.
+  
+  The refusal that keeps a set above the agent ceiling off an AI service account (ADR-0151 D3) now judges a disabled package's sets and positions on their definitions, wherever the security catalog keeps them. The catalog serves none of a disabled package's items, so the refusal used to read such a set as absent. These writes, admitted before, are now refused with `400 VALIDATION_FAILED`, `invalid_value` at `permission_set` or `position`, naming the set and what in it breaches. Every definition a disabled package keeps under the name is judged, so where it keeps more than one, a breach in any of them refuses (where the catalog is read whole, the enabled package's answer reads only the one the catalog serves):
+  
+  - an update that moves a person's grant of a disabled package's set above the ceiling onto an AI service account;
+  - an update that moves a person's assignment of a disabled package's position binding such a set onto an AI service account;
+  - an insert or update giving an AI service account a position that is served (an enabled package's or the environment's) but binds a disabled package's set above the ceiling;
+  - any other update of a grant or assignment an AI service account already holds whose set or position is as above;
+  - a grant naming a set two packages hold, where the disabled holder's set breaches the ceiling (the refusal already judged every served holder of such a name).
+  
+  A disabled package's set grants nothing while the package is off, and the clamp at evaluation still holds once it is enabled again; what was missing is the loud answer at assignment. A person's grants, a set within the ceiling, a system write and a delete are judged as before. While the catalog cannot be read whole, a breach in any definition the engine registry gives under the name, a served holder's or a disabled one's, or in any disabled holder's definition the metadata service gives, refuses the write; only where nothing read breaches does this refusal let the write proceed, said at `warn`. These fault arms judge more than a read made whole does, so while a catalog read fails, a write the healthy read admits may be refused; a served holder only the metadata service keeps is not judged there.
+- 312b9ef: fix(setup): first-run Setup wording — purpose empty states, the regrouped menu names, one page title
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup reads more plainly to a first-time administrator:
+  
+  - Business Units, Work Queues, Queue Members and Assignment Rules say what they are for when they are empty, in all 11 locales, instead of the generic "no data yet".
+  - Teams opens on the All view, not on a view sorted by the organization id.
+  - The API key's organization column reads Organization (所属组织) instead of Active Organization (当前组织): the organization is fixed when the key is created.
+  - In Chinese the unit field 量纲 reads 计量类别.
+  - Cloud Connection and Connect an AI Assistant no longer show their name twice. The pages carry a `description` instead of a `page:header` that repeated the page label; the console's page header draws the label and the description. The translation key for that line is now `pages.<page>.description` (it was `pages.<page>.subtitle`).
+  - The settings hub's Branding card reads 品牌外观 in Chinese, as its menu entry does.
+  - The Setup menu takes the names from the navigation regrouping. English: Position Members, Permission Set Grants, Sharing Details and Work Queues, with the former names kept as search words. The Work Queues and Sharing Details pages are headed by the same names. Chinese: 应用市场, 品牌外观 and 审批委派.
+  - The retired Approvals Inbox entry's translation keys are removed from every locale, and the id is recorded among the removed Setup entries.
+  
+  The Setup manual pages name the menu by the new labels.
+  
+  Nothing to migrate. An app that searched the menu for a former name still finds the entry.
+- 704cf13: fix(security): a writer the read door refuses gets that one refusal from every by-id write
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A caller who holds an object's write grant but whose read is refused (a capability the object requires for a read and not for a write, ADR-0066 ⑤) now gets the read door's refusal from a by-id update or delete whatever the id names: its own row, another user's row, or an id naming no row, on every sharing model. Before, on a `private` or `public_read` object (update and delete) and on a `public_read_write` object (delete), its own row got the read door's `403 PERMISSION_DENIED` ("You do not have permission to perform this action…") while another user's row and a missing id got the record-level `403 PERMISSION_DENIED` ("You do not have access to this record…"), so only the caller's own row answered differently; an update on a `public_read_write` object already gave the read door's refusal for all three. The status and code are unchanged; the message and the served `details` object for another user's row and a missing id become the read refusal's own, the answer the caller's own row and its read already get. Who may write is unchanged.
+- 1c9fff1: fix(plugin-security): the org-admin grant boot backfill reconciles every membership row, not the first 5,000
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On `kernel:ready`, the backfill that gives owners and admins their organization-administrator grant read one unordered window of 5,000 `sys_member` rows, and one window of the same size of each grant variant. On a deployment with more rows than that, owners and admins outside the window got no grant at boot, and grants outside it were never checked for an orphan; the closing log line still reported the pass as complete.
+  
+  Both reads now walk every row in pages ordered by `id`, yield to the event loop between pages, and stop with an error when a page hands back a row the walk has already read (a driver that ignores the bound), instead of looping. The order and the bound are left to the database, in its own collation. The per-pair reconcile is asked only about pairs whose grant can change (an owner or admin without the grant, a grant holder with no owner or admin membership, a holder of the superseded variant), so the boot no longer spends per-pair reads on pairs that are already right.
+  
+  `backfillOrgAdminGrants`'s `limit` option is now the size of each page (default 1,000); every row is read whatever it is. The summary keeps its shape. Rows written through the ObjectQL middleware were already reconciled when written, so this changes the outcome only for rows that reached `sys_member` some other way.
+- f013498: fix(security): a by-id write under a select policy that does not compile gets the record-level 403 for every id
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When a caller's select row-level policy cannot be compiled by the driver (its read answers `400 INVALID_FILTER`), a by-id update or delete now answers the record-level `403 PERMISSION_DENIED` ("You do not have access to this record…") whatever the id names: the caller's own row, another user's row, or an id naming no row, on every sharing model. Before, on a `private` or `public_read` object (update and delete) and on a `public_read_write` object (delete), the caller's own row got the read's `400 INVALID_FILTER` while another user's row and a missing id got the record-level 403, so only the caller's own row answered differently. Who may write is unchanged: every such write was refused before and is refused now. The policy itself is still reported by the read, which keeps answering `400 INVALID_FILTER`.
+- 83697e6: feat(auth): members delete the tasks and notes they own, through an own-row delete door
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A member can now delete a built-in task (`sys_task`) or note (`sys_note`) they own (`owner_id`: the creator unless the record was transferred), through two own-row delete doors that `AuthPlugin` mounts beside the personal-view door:
+  
+  - `DELETE /api/v1/work/tasks/:id`
+  - `DELETE /api/v1/work/notes/:id`
+  
+  The row is read as the caller first. A row the caller cannot read answers `404 RECORD_NOT_FOUND`; a row they can read but do not own, such as a task assigned to them, answers `403 PERMISSION_DENIED`; an AI agent is refused `403` even for a row its person owns. Nothing else changes: no permission set gains a delete bit, so the generic data delete keeps refusing members, and `member_default` stays read, create and edit on both objects.
+  
+  On a kernel with no `http.server` the runtime dispatcher's new `/work` domain forwards the two doors to the `task-notes` service slot (`ITaskNoteDoorsService.handleTaskNoteDoor`, new in `@objectstack/spec/contracts`), as the personal-view door is forwarded.
+  
+  The delete is permanent: platform objects do not enter the recycle bin, and the console's delete confirmation already says a platform record's delete cannot be undone. The console does not call these doors yet. `@objectstack/plugin-security` changes only its `member_default` comment, which now names the doors.
+- 69b329a: fix(plugin-auth, plugin-security): the boot passes that read a whole table read every row, not the first 5,000
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Two boot passes in `plugin-auth` read one window of 5,000 rows and acted only on it. The member-role pass, which rewrites non-canonical `sys_member.role` spellings such as `Owner`, left every row past the window unconverged on every boot, and its census described only the window. The move of the legacy organization "Require Multi-Factor Auth" column into the access policy left every flagged organization past the window unmoved. Without the move, those organizations' members were held only by the deployment's multi-factor level. Both passes now read every row in keyset pages ordered by `id`, through the shared `keysetWalk` from `@objectstack/types`.
+  
+  If a page does not advance (a driver that ignores the bound), the walk stops with a warning instead of looping. Each row read is acted on once, and the rest waits for the next boot. `canonicalizeStoredMemberRoles`'s `limit` option is now the size of each page (default 1,000).
+  
+  The org-admin grant boot backfill in `plugin-security` already walked every row. Its private copy of that walk is now `keysetWalk` too, so there is one seek loop to maintain. It still refuses a walk that cannot advance.
+  
+  The delegated-admin gate's two per-request reads of an organization's business units keep their 5,000-row bound on purpose. Each covers one organization's units (or one level of a subtree), and a short read narrows what the delegate may reach, so it fails closed. They now ask for an `id` order, so the bound always keeps the same rows.
+- 644ebcb: Clause-②: no
+  Metadata-protocol: none
+  
+  The access upgrade notice (`security.access_upgrade`) is now in the reader's language and lists what to do.
+  
+  After an upgrade that renamed, removed or collided with a permission set, position, sharing rule or capability the organization's access settings name, the administrators' notification now lists each finding itself with the step it suggests: a switched-off item that may be active again under a new name, a switch that covers nothing, a stored sharing rule that shadows a declared one, a permission set or sharing rule that names a missing object, field or capability, and a permission set that lacks a field restriction a package-shipped set now has. Its title and body are keyed text, rendered per recipient in their language from `@objectstack/plugin-security`'s own catalog (all eleven shipped locales). When nothing in it needs the administrator's action, it says so. It no longer points to a server log line; it names the Setup page that holds the full findings (Setup › Notifications › Notification Events, in each language's own labels). The payload's `counts` and `findings` and the notification's dedup key are unchanged, and the server log still carries every finding for the operator.
+- 32cf777: Clause-②: no
+  Metadata-protocol: none
+  
+  Two administrator-facing messages are now in the reader's language and say what to do.
+  
+  - **Reassigning a request to its submitter.** When an administrator reassigns a pending approval to the person who submitted it, and the step sets `excludeSubmitter` or the reassignment goes through the administrator override, the refusal now carries a `userMessage` in the caller's language (en, zh-CN, ja-JP, es-ES and the other shipped locales). It names the submitter by display name instead of a user id, says why, and asks for someone else. The `VALIDATION_FAILED` code, the 400 status and the English `error` text are unchanged.
+  - **The upgrade-impact notice.** The notification raised after an upgrade (`system.upgrade_impact`) now lists each affected item itself: what kind, which item, what changed, and the suggested step. Its title and body are keyed text, rendered per recipient in their language from `@objectstack/plugin-security`'s own catalog, and the body no longer points to server log lines. When nothing in it needs the administrator's action, it says so. The payload's `counts` and `findings` are unchanged, and the server log still carries every finding for the operator.
+- 6f97086: fix(share-links): a public share link serves no more than its owner may read, shaped for an anonymous reader
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  The record a public share link serves (`GET /share-links/TOKEN/resolve`), and the conversation messages a conversation link exposes (`GET /share-links/TOKEN/messages`), are served in one field shape on both mounts of those routes:
+  
+  - no field the link's owner may not read, judged when the link is redeemed;
+  - shaped as for a reader who holds no permission set and no capability: a field with a `maskingRule` is served masked, and a field gated by `requiredPermissions` is not served, whatever the owner holds;
+  - the link's `redactFields` still narrow it further.
+  
+  Which links serve does not change. The owner cap holds for every owner the server finds: an owner who may no longer read the object may read none of its fields, so the link still answers but serves no field of the record. The owner is judged in the organization the link belongs to, which is the shared record's, under the membership rule a session's organization is held to: the owner is judged in that organization only while a current membership there backs them, so a link whose owner is not, or is no longer, a member of its organization serves no field, whatever the owner holds in another organization. A link that carries no organization judges its owner with no organization: the membership rule is not asked there, and only the owner's sets that hold outside any organization (baseline and default sets) count. A link whose owner cannot be found (it names none, or the user no longer exists) keeps serving, in the anonymous-reader shape alone. Where the verdicts the answer is shaped by cannot be read, the answer serves no field. To show a field in full on a shared page, remove its masking rule or capability gate.
+  
+  **Upgrade:** a link minted on a record of an organization in which its owner holds no grant (for example under the `group` posture, by a member whose grants are held in another organization) now answers with no field of the record. A link whose owner is no longer a member of the record's organization answers with no field of the record as well. To have such a link serve the record's fields, its owner must be a member of the record's organization holding read on the object there.
+  
+  `@objectstack/types` adds `readShareLinkFieldShape`, `shapeSharedRecord`, `declaredShareLinkFieldShape`, `shareLinkNoFieldShape` and `shareLinkOwnerOf`, and `buildShareLinkResolveAnswer` takes the shape as an optional fifth argument (omitted, the object's declarations alone shape the record). The masking rule's value transform (`maskFieldValue`, `MASK_CHAR`) now lives in `@objectstack/types`; `@objectstack/plugin-security` re-exports both. `@objectstack/core` adds `resolveUserSecurityContext`, `resolveFoundUserSecurityContext` (`null` for a user id no `sys_user` row carries) and `contextOfUserGrants` (moved from the security plugin's explainer, which re-exports it). `registerShareLinkRoutes` takes a `security` option, which `SharingServicePlugin` wires to the `security` service.
+- 7ba9931: feat(plugin-sharing): a member who can read the record a task or a note points at reads that task or note
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A task (`sys_task`) and a note (`sys_note`) were read by their creator, by the task's assignee and through a share. A manager who opened an account did not see the follow-ups on it. Now a member who can read the record a task or note points at (`object_name` + `record_id`) reads the task or note too: by id, in lists, in counts and aggregates, through MCP, search and analytics, and in the comment thread on the task. Writing is unchanged: a member who reads a task or note only through its record writes nothing on it, the record it points at included. Who could edit or delete it before (its creator, the task's assignee, an edit share) still can, under the same rules.
+  
+  What an operator sees and can do:
+  
+  - A record that is deleted, or that the member cannot read, gives no read of its tasks and notes: they fall back to creator, assignee and share.
+  - An external (portal) principal reads no task or note this way.
+  - A task or note is never read through another task or note, through an object narrowed by an object-scoped read middleware, through an object on another datasource, through an object whose chain of `controlled_by_parent` masters is too deep to compose, or through an object in the legacy `namespace__name` form. Boot names those objects once at `info`; no read is refused for them.
+  - Where the driver that stores tasks and notes does not declare `supports.readableIdsLeaf` (MongoDB and OData today), they keep the old rule, and boot says so once at `warn`. The SQL drivers and the in-memory driver declare it. An engine implementation without `compilesReadableIdsLeafFor` gets the same old rule and the same line at boot.
+  - `security/explain` on a task or note names the record that admits the row, and answers what the read answers.
+  
+  For plugin authors, every addition is optional or new, and nothing is removed:
+  
+  - `IObjectQLEngine` (`@objectstack/spec/contracts`) gains one optional member, `compilesReadableIdsLeafFor(objectName)`: the engine's answer for whether the driver serving an object compiles a `ReadableIds` leaf. An implementation without it keeps satisfying the interface, and gets no arm.
+  - `@objectstack/core` gains eleven value exports. Moved from `@objectstack/plugin-audit`, which keeps its own exports with their signatures: `PARENT_OBJECT_NAME_RE`, `doorServedParentObjects`, `namedParentObjects`, `enumerateParentObjects`, `parentProbeClassOf`, `planParentReads`. New: `PRIMARY_RECORD_READ_OBJECTS`, `PRIMARY_RECORD_READ_MAX_CHAIN_DEPTH`, `derivesReadFromPrimaryRecord`, `judgePrimaryRecordParents`, `withheldPrimaryRecordParents`. Their types come with them.
+  - The exported `SharingEngine` of `@objectstack/plugin-sharing` gains six optional members, the ones the arm asks of the engine: `registry`, `hasObjectMiddleware`, `resolveEffectiveDatasource`, `compilesReadableIdsLeafFor`, `aggregate`, `getDriverForObject`. An engine double written before this change still satisfies it.
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [a6e397f]
+- Updated dependencies [d64c775]
+- Updated dependencies [1d6694e]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [ca04ff3]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [e0afdad]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [312b9ef]
+- Updated dependencies [334088b]
+- Updated dependencies [c4da115]
+- Updated dependencies [65a3ada]
+- Updated dependencies [e79431a]
+- Updated dependencies [3fa0a4d]
+- Updated dependencies [000cdde]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [5a715a8]
+- Updated dependencies [ae81901]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [b943379]
+- Updated dependencies [95b6441]
+- Updated dependencies [e6cb116]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [66b503e]
+- Updated dependencies [8115364]
+- Updated dependencies [72d796b]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [0302b6c]
+- Updated dependencies [752363f]
+- Updated dependencies [b79fa53]
+- Updated dependencies [65705a2]
+- Updated dependencies [04a9123]
+- Updated dependencies [7591791]
+- Updated dependencies [8654050]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [90a72b3]
+- Updated dependencies [6f97086]
+- Updated dependencies [0186f13]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+  - @objectstack/spec@19.1.0
+  - @objectstack/core@19.1.0
+  - @objectstack/platform-objects@19.1.0
+  - @objectstack/formula@19.1.0
+  - @objectstack/types@19.1.0
+  - @objectstack/metadata-core@19.1.0
+
 ## 19.0.0
 
 ### Major Changes

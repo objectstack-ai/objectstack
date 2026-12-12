@@ -1,5 +1,272 @@
 # @object-ui/i18n
 
+## 19.1.0
+
+### Minor Changes
+
+- 37a76a9: feat(sharing): Setup's record shares name the sharing rule behind a rule grant (`widget: 'sharing-rule-ref'`)
+  
+  Clause-②: yes
+  Metadata-protocol: added
+  
+  A rule grant in Setup → Record Shares now shows the rule that made it, by its label: "Open deals to sales" instead of a rule's row id or machine name. Since each rule writes its own grant rows, an admin asking "why can this person see this record?" can now tell two rules apart and knows which one to edit. The All list now has the rule column next to Source, Rule Grants already had one, and on a phone each share's card names its rule too.
+  
+  A text field opts in with `widget: 'sharing-rule-ref'`. Its stored value can be a declared rule's name or an organization rule's `sys_sharing_rule` row id, and the console looks for both. A value that neither list holds is drawn as "Deleted rule", with the stored value in the tooltip. A row whose `source` is not `rule`, or a list that cannot be read, shows the stored text as before. `sys_record_share.source_id` declares the key, with `dependsOn: ['source']` so every list fetches the row's source. The column stays a text column, so nothing is stored or migrated.
+- 473dc1c: Clause-②: yes
+  Metadata-protocol: added
+  
+  A translation bundle can now translate a shared picklist's description: `picklists.NAME.description`, beside `label` and `options`. Before, the picklist node accepted only `label` and `options`, so a bundle carrying `description` was refused and the list's description stayed in the package's source language for every reader.
+  
+  - `@objectstack/spec`: the bundle schema accepts `picklists.NAME.description` (a string). `translatePicklist` applies it to the served picklist the way it applies `label`, along the locale chain, and a locale without it keeps the source description.
+  - `@objectstack/lint`: the translation walk records `picklists.NAME.description`, seeded from the list's authored `description`, so `os i18n extract` scaffolds it, `os i18n check` counts it, and Studio's translation table lists it. A list with no description scaffolds no row.
+  - `@object-ui/i18n`: `useObjectLabel()` gains `picklistDescription(picklistName, fallback)`, which reads `picklists.NAME.description` across the language chain and every app namespace.
+  - `@object-ui/app-shell`: Studio's picklist page draws the reader's translated description beside the source description, as it does for the label. Nothing is drawn where the bundle has no translation or it equals the source.
+
+### Patch Changes
+
+- 2052180: fix(setup): the header badge reads Editable or Read-only, from what the page lets an administrator do
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The badge beside a Setup object's title used four words (在此配置 / Configured here, 系统管理 / System-managed, 平台预置 · 可编辑 / Built in · editable, 由账号系统维护 / Via identity service, plus 只读 · 审计日志) whose meaning was unclear, and 用户 said 由账号系统维护 while offering 创建用户. It now reads 可编辑 / Editable or 只读 / Read-only. Editable means the object's resolved affordance allows create or edit, or the page offers a primary list action (Create team, Invite user); otherwise Read-only. The tooltip keeps the bucket's explanation as the reason. New keys `managedByBadge.editable.short` and `managedByBadge.readOnly.short` in every language pack; the bucket `short` labels are kept, no longer read.
+- d5bf219: fix(console): Setup → Datasources draws the console page header; zh 「为 null」 filter chips read 「无值」
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup → Datasources now draws the same page header as every other Setup page: the title with its description under it, refresh as the header's icon button, New datasource on the right, and the shell's help button at the end. It used to be a hand-made heading with its own Refresh button and no help button.
+  
+  In Simplified and Traditional Chinese the "is empty" and "is not empty" filter operators read 「无值 / 有值」 (「無值 / 有值」) instead of the developer wording 「为 null / 不为 null」, on the filter panel and on the chips under a list's view bar (for example Sessions' 「撤销时间：无值」). No prop or metadata changed. Nothing to migrate.
+- 312b9ef: fix(i18n): App Studio's access message names Setup → Access & Sharing → Permission Set Grants, the entry's name after the Setup menu regrouping
+  
+  Clause-②: no
+  Metadata-protocol: none
+- 662dcf5: Clause-②: no
+  Metadata-protocol: none
+  
+  The marketplace package page names an install over an older version as the update it is.
+  
+  When this runtime holds a loaded install of a package at a version older than the catalog's latest, the page's button now reads "Update → v<latest>" instead of "Reinstall", and its confirm is titled as the update, opens with a line naming both versions ("Updating installs v<latest> over the installed v<installed>…", new key `marketplace.install.preview.updateIntro` in all eleven packs) and its action reads "Update". An install at the latest version, one that was not loaded (the repair), and a version that does not compare keep Reinstall as before. The confirm's sentence on kept customizations now says "installing over it" rather than "reinstalling", so it reads true for an update as well as a reinstall.
+- c4da115: feat(identity): Setup's Invite User offers business unit and positions, narrowed to the issuer's delegable scope
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Setup's Invite User, on all four of its entries (Users, Members, Invitations and an organization's record page), now asks for an optional business unit and positions besides email and role. The person who accepts the invitation lands in that unit holding those positions, so records, approvals and sharing that hang on positions reach them on the first day. The console lists only the units the inviter may place people into and the positions they may assign, read from their delegable scope, and leaves both inputs out when the inviter has nothing to delegate. Unit and positions go together or not at all: the dialog marks the missing half instead of sending half a placement. The invite door is unchanged and still refuses a unit or position outside the inviter's scope. The Members page dialog and this one now share one rule for when placement is offered.
+- 6f1a5ad: Clause-②: no
+  Metadata-protocol: none
+  
+  The Simplified and Traditional Chinese remedy line on a share list's recipient-access mark no longer assumes the recipient's gender: it now says the records shared with 「此用户」 (「此使用者」) have no effect, matching the subject the same sentence already uses.
+- d9d5023: fix(i18n): Studio's validation rule types read in Chinese, and zh-CN says 岗位 for a position everywhere
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In a zh-CN Studio, the validation rule-type picker no longer starts three entries in English: 「State machine」, 「Format」 and 「Conditional」 now read 状态机, 格式 and 条件规则, like the other types in the same list. "JSON schema" keeps its proper name.
+  
+  Two zh-CN sentences that still said 职位 now say 岗位, the word Setup's navigation, Create User and the invite dialog's field use: the delegated-admin scope note in Studio and the action dialog's incomplete-placement message. zh-Hant keeps 職位, the converter's word for 岗位.
+- 9f815db: fix: reinstalling a marketplace app over the sample rows an earlier install left no longer fails them, and a restart no longer seeds a restored app
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **Seed loader.** Under `upsert` or `ignore`, a record whose insert is refused as a unique violation on a single column other than the dataset's `externalId` (a product seeded again in another language, its `sku` unique) is now matched to the row that holds that value, when that row was not written by the same dataset: it is counted as `skipped`, the row is left as it is, and this load's references to the record resolve to that row. A refusal that names no single column (a composite key, an index name), two records of one dataset that share a unique value (an authoring error), and an `update` dataset are unchanged.
+  - **Install (`POST /api/v1/marketplace/install-local`).** A managed install accepts `earlierSampleData: 'ask' | 'keep'`. Absent, or `keep`, loads the package's sample data beside any rows an earlier install left, as before. With `ask`, a first install that finds such rows holds its sample load and answers `seeded: { mode: 'skipped', reason: 'earlier-sample-data', earlierSampleData: { count, locales } }`, so the installer can keep them and load (the reseed door), clear them (the purge door) and load, or have no sample data. Any other value, or the key beside `installMode: 'unmanaged'`, answers `400 INVALID_REQUEST` before anything is written.
+  - **Restart.** A package the install ledger restores into a database that holds none of its rows (`os dev --fresh`, a deleted database) is restored without its sample data; it is no longer seeded at boot. The listing answers `sampleDataNotLoaded: { reason }` for such an install while the caller's scope holds none of its rows (the same holds for an install that held its load), and the reseed door loads the sample data in the organization's language and clears it.
+  - **Console (marketplace package page).** A first managed install sends `earlierSampleData: 'ask'`. When rows from an earlier install are found, a dialog names their count and languages and offers: keep them and load the new sample data, delete them and load (the button names the count it deletes), or no sample data. A restored install whose sample data was not loaded shows "Sample data not loaded" with a one-click load in the organization's language. The strings are in the `marketplace` namespace of every locale pack.
+- e79431a: fix(setup): manager and create-user copy speaks to admins, not in machine words
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  Admins setting up approvals by position met machine words in Setup. Four fixes:
+  
+  - Set Manager, Remove Manager and the Manager field's help no longer say `own_and_reports`. They say what the reporting chain does: who approves the user's requests and which records managers can see. All eleven locales changed; the zh-CN manager help also uses full-width punctuation now.
+  - Create User's result dialog shows the granted permission set by its label. The create-user answer gains `permissionSetLabel`: the set's label from the metadata registry, or its name when there is no label or no reader. `permissionSet` (the name) is still answered.
+  - The record picker's screen-reader title suffix "(multiple selection)" is translated, with a key in every console locale.
+  - The zh-Hans form-dialog fallback description uses full-width punctuation.
+  
+  Nothing to migrate.
+- 9b7cedc: fix(console): first-run copy and accessibility on Installed Apps, the marketplace and settings
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An administrator's first run through Setup met developer words and a few small defects. This change fixes these:
+  
+  - **Installed Apps** is now the page title, matching the menu. It replaces "Packages", and the description and search say "apps".
+  - The **uninstall confirm** names the app ("HotCRM") instead of its package id, and its Uninstall button is drawn as destructive.
+  - A **marketplace card** is now a real link. It opens in a new tab on a middle or modified click and takes keyboard focus as a link. Before, it was a `div` with a click handler.
+  - The **install confirm** names a suggested permission set by its label instead of its machine name (`crm_user`). Once the runtime has said which language the samples load in, it counts the samples for that language, using the seed loader's rule. Before, it said only "depends on the language used at install".
+  - The **"installed without a compatibility check" notice** names the app and says it in plain words, with no `engines.protocol` or protocol version. The install note's object list names each object by its label instead of `sys_activity`.
+  - The **toast close button** is announced in the reader's language ("关闭通知" / "Close notification"), not sonner's English "Close toast".
+  - The settings page's **unsaved-changes bar** sticks to the bottom of the settings pane instead of spanning the viewport, so it no longer covers the sidebar's account footer.
+- 41a591b: fix(app-shell): on an installed package's shared picklist, the package notices name Add option instead of sending the admin to another package, and a read-only row table offers no Add row
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Who sees it: an administrator in Studio on the page of a picklist that an installed (read-only) package owns.
+  
+  - **The notices agree with Add option.** Where the page offers Add option (the list names its owning package and the customization door is open to the caller), the package banner, the Properties pane's read-only reason and the header badge's title now say that the list's own options stay as installed and that another value is added with Add option under Extensions, saved in this environment's customization package. They used to say "switch to or create a writable package", the route Add option replaced. Where the page offers no Add option, the old sentence stays.
+  - **No row write on a read-only table.** A read-only array-of-objects table in a metadata form (the Properties pane of a package-owned picklist, any item of a read-only package, any form before Edit) no longer draws Add row or Remove row; the rows themselves are still shown, read-only.
+  - `@object-ui/i18n` `studio` namespace (en, zh): new `engine.studio.pkg.picklistAddOptionHint` key.
+- 6122d95: fix(app-shell): the Disable package confirmation lists the positions and permission sets that go out of service and how many people lose the access they grant
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup › Installed apps › Disable said only that the package stops serving every user. A package that holds positions or permission sets (a self-built one that Setup made to hold a position, for example) took them out of service with it, and every holder silently lost that access. The confirmation now lists each position and permission set the package holds, read from `GET /packages/:id/export`, and says how many people lose the access, counted by the rules of the single-item deactivation confirm, each person once:
+  
+  - holders of the package's positions;
+  - for each of its permission sets, the direct grants the resolver reads as this package's set (a grant bound to another package's set of the same name is not counted, nor is an unbound grant on a name two packages hold), and the holders of every position, of any package, whose definition lists the set and reaches this package's set;
+  - a set the `everyone` anchor lists says every signed-in member loses that access, rather than a count;
+  - a read longer than one page says "at least N people"; a read that is refused says the count could not be read, never `0`.
+  
+  Expired assignments and grants are not counted. A package that holds neither shows the dialog as before. No server route or answer changes.
+- 3018e1d: Account and sign-in pages from the owner walkthrough (#40303), and the invitation page's brand colour (#40877):
+  
+  - Profile: saving your name, applying a cropped photo and removing the photo each show a success toast, like every settings form.
+  - Invitation page: names the person who invited you by their name (from the public invitation preview), falling back to their email.
+  - Invitation page: takes the brand colour set in Setup › Branding as its primary colour, the same rule as the sign-in pages, so the colour no longer changes at set-password. `@object-ui/app-shell` now exports that rule (`authBrandPrimary`, `AUTH_BRAND_PRIMARY_CLASSES`, `servedAuthBrandPrimaryProps`); the console's sign-in layout reads it from there.
+  - Register page with self sign-up closed: the title reads "Registration is by invitation" instead of "Create an account" (new key `auth.register.byInvitationTitle`).
+  - Forgot-password page on a deployment that sends no mail: says so before you submit, instead of promising a link.
+  - New keys `profile.avatar.updated` and `profile.avatar.removed`.
+  
+  Clause-②: yes (widening: new `@object-ui/app-shell` exports and new i18n keys)
+  Metadata-protocol: none
+- da28b1c: fix(import-users): a user that already exists is refused on the dry run too, and identity row errors read in the reader's language
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `POST /auth/admin/import-users`: a row whose user already exists now answers `code: USER_ALREADY_EXISTS` with `field: email` (or `phone_number` under `matchBy: phone`), on the import and on a dry `insert` alike. Before, the import answered the generic `IMPORT_ROW_FAILED` with better-auth's English sentence, and the dry run counted the row valid. `upsert` is unchanged.
+  - The import wizard reads the identity import's row codes (`INVALID_EMAIL`, `INVALID_PHONE`, `NO_IDENTITY`, `PHONE_NOT_ENABLED`, `INVITE_REQUIRES_EMAIL`, `EMAIL_SERVICE_REQUIRED`, `USER_ALREADY_EXISTS`) as its own localized sentences, labelled with the column they refuse, and no longer repeats a server refusal of an email cell its own check already flagged.
+  - An email cell the wizard refuses reads "Not a valid email address" (new `grid.import.invalidEmail`) instead of "Invalid email" built from the raw field type; `grid.import.invalidType` is kept, no longer read (it shipped in `@object-ui/i18n`; retiring it is a separate change). Seven new `grid.import.*` keys in every language pack.
+- ae81901: fix(studio): Studio's sidebar no longer shows a Package management item
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The Studio app's Overview group no longer ships `nav_packages` (`componentRef: 'developer:packages'`). That item opened the Packages page's development face, which was retired, so clicking it took a Setup administrator out of Studio to Setup → Packages and sent everyone else back to Studio's entry. App Builder, the first item in the same group, already opens the current package's 概览 Overview, and Setup → Packages remains the package list.
+  
+  The console's sidebar no longer rewrites a Studio `developer:packages` item into a "Package management" link. The `sidebar.packageManagement` string stays in `@object-ui/i18n`, unread, so nothing published is removed. The Studio translation bundles drop the `apps.studio.navigation.nav_packages` label. Old `/component/developer/packages` bookmarks still redirect as before.
+- 0fff1bb: feat(console): Setup › Public forms says where each form's submissions go, with a link to the routing recipe
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A submission to a public form arrives with no owner and tells nobody unless the object's automation routes it, and the page never said so. Each row now carries a 提交后 / After submit line: the assignment rules the evaluator runs on the form's object (a package's declared rules minus those the activation ledger switches off, plus the organization's own Setup › Assignment Rules records), and the running flows started by the record's creation that send a `notify` (as `GET /automation/_status` reports them, never by the definition's status alone). It reads 「无分配规则 · 无提醒流程」 when there are none, names them otherwise, and links the recipe ("Queues and assignment rules → Tell the person who received it") while either half is missing. A failed read says 「无法读取」, never "none", and leaves the rest of the page working. Seven `publicFormsSetup.afterSubmit*` keys in every pack. The blank template's README gains "Route form submissions to an owner".
+- 0c76034: fix(ui): one shared, localized sentence for a write an object's API refuses
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - `@object-ui/react` exports `apiMethodRefusalMessage(err, t, { change, object, label })`, with the types
+    `RefusedChangeKind` and `ApiMethodRefusalInput`. For a `405 OBJECT_API_METHOD_NOT_ALLOWED` it answers a sentence in
+    the user's language naming the object and the kind of change that could not be made (`create`, `update`, `delete`,
+    or `link` for a related list's Add), followed by any `userMessage` the app marked for the user. Any other refusal
+    answers `null`, so a surface keeps its own line. Before, a surface showed the server's English sentence for
+    developers (`API operation 'create' is not allowed on object 'expense'`).
+  - `@object-ui/i18n` adds `errors.apiMethodRefused.create`, `.update` and `.delete` to every built-in language pack.
+  - `@object-ui/plugin-detail`: the related list's Add refusal now reads through the shared reader. What it shows is
+    unchanged. The record page's inline-edit Save bar now shows the shared reader's `update` sentence for this refusal
+    (for example, in zh-CN, `这里不能修改报销单记录：…`), naming the object by its label and marking no field, instead of
+    the server's English sentence.
+  
+  Additive only: no prop, metadata key or existing export changed. Nothing to migrate.
+- 877dec7: Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: not-required (already-registered tool-record-binding-required) that entry's surface already names a tool record named like a platform tool as refused at parse, and this change grows the platform tool list it reads by two names -->
+  
+  List the cloud `service-ai-studio` ask tools `list_my_approvals` and `describe_flow` in `PLATFORM_TOOLS_BY_PACKAGE`, and give each a `chatbot.tool.*` label in every locale pack, so the chat steps read "Check my approvals" (「查看待我审批」) and "Read flow definition" (「查看流程配置」) instead of the English sentence-cased title ("List my approvals", "Describe flow").
+  
+  **BREAKING** accept-set narrowing for anyone who authors tool records (`stack.tools`, `*.tool.ts`, a `defineTool` call, a `tool` item saved in an environment): every name in the platform tool list is a reserved tool-record name, so an authored tool record named `describe_flow` or `list_my_approvals` is now refused at parse, at `name`. Fix: rename a tool record named `describe_flow` or `list_my_approvals`.
+- b39923a: fix(console): an invitee who reopens an invitation they already accepted sees they joined, with a way in
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The console's accept-invitation page now reads the server's `409 INVITATION_ALREADY_ACCEPTED` answer by its code. It says the invitation was already accepted and that the invitee joined the organization, by the name the answer carries, with an "Open organization" button. The button makes that organization the active one and opens the console root, the same way Continue does after accepting.
+  
+  Before, the page showed its generic "This invitation has already been used, has expired, or was revoked" sentence. Every other refusal reads as before, including the not-found answer for an unknown, expired or revoked invitation, or one whose recipient has since left the organization.
+  
+  `@object-ui/auth` now carries `organizationId`, `organizationName` and `organizationSlug` from a refusal's body on the thrown error, as strings only. `@object-ui/i18n` adds the three new strings in every shipped language. No prop or metadata changed. Nothing to migrate.
+- 2a744ef: fix(setup): the two Setup assignment pages are headed with the names of the entries that open them
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup's Position Members and Permission Set Grants entries were renamed in #39204, but their pages still read "Position holders" and "Permission set assignment" in English and in eight other languages. The page headings (`setupAssignments.positionsTitle` / `setsTitle`), their English defaults and the component registry labels now carry the entry names; each non-Chinese pack takes its own translation of the entry label. Chinese already matched and is unchanged. The section that lists who holds one position, on that position's own page, keeps its heading.
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [02487c5]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [65a3ada]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [54774e8]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [b943379]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [e637572]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [7ce8156]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [0302b6c]
+- Updated dependencies [752363f]
+- Updated dependencies [65705a2]
+- Updated dependencies [c678858]
+- Updated dependencies [d6ea164]
+- Updated dependencies [04a9123]
+- Updated dependencies [7591791]
+- Updated dependencies [8654050]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [90a72b3]
+- Updated dependencies [0186f13]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+  - @objectstack/spec@19.1.0
+  - @object-ui/core@19.1.0
+
 ## 19.0.0
 
 ### Major Changes

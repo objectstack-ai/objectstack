@@ -1,5 +1,210 @@
 # @objectstack/formula
 
+## 19.1.0
+
+### Minor Changes
+
+- c668f87: fix(formula)!: flow and record-site formula verdicts name the read that faults, and say what each site does with the fault
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #40932
+  
+  <!-- adr-0087: not-required (already-registered flow-condition-mismatch-warning-and-index-mismatch-refused) that entry registers a text or boolean field read by index, record['FIELD'] or previous['FIELD'], ordered or added against a number in a flow condition as taking the type-mismatch verdict its member spelling takes; the optional spellings record[?'FIELD'] and record.?FIELD read the same field through the same index and now take that same verdict, so the entry's surface, replacement and acceptance criteria are this change's -->
+  
+  **BREAKING** accept-set narrowing, in flow conditions only. No switch restores the old behaviour.
+  
+  **Now refused (was a warning):** a text field read through an optional record read and ordered against a number, `record[?'title'].orValue('') > 5` or `record.?title.orValue('') > 5`, in a flow whose bare names a node can rebind. It faults every run, as `record.title > 5` does there, and now takes the same `type-mismatch-run-fails` error naming `record.title`. On a record-triggered flow it was an error already; it now names `record.title` too.
+  
+  **Now accepted (was refused):** a date ordered against a list of date texts, `['2026-01-01'].exists(x, due_date > x)`. The run answers it (the date is compared as its `YYYY-MM-DD` text), so it no longer takes `date-text-ordering`. A list holding a text field (`[title]`) or a number (`[5]`) keeps its finding.
+  
+  **Now a warning (was an error), in `os validate` / `build` and at the runtime publish gate for a flow:** a date verdict (`date-arithmetic*`, `date-number-ordering*`, `date-text-arithmetic*`, `date-text-call*`) on a non-start node's `config.condition` in a flow typed against an object (a flow whose start node names an `objectName`, or a time-relative sweep). No executor reads that key, so nothing fails there; it takes the warning a type mismatch takes on the same key. The start node keeps the error.
+  
+  **Same grade, different finding:**
+  
+  - `title > 5 && due_date + copies > 5` where bare names are unproven or no outcome is declared got `date-number-ordering-run-may-fail` naming `>`; it now gets `date-arithmetic-run-may-fail` naming `due_date`, as `due_date + copies > 5` alone does.
+  - `previous.notes > 5 && record['title'] == 'x'` named `record.title`; it now names `previous.notes`, the read the run faults on. `notes > 5 && title == 'x'` names `notes`.
+  - At a record site, an index read now names its field: `record['title'] > 5` carries `record.title` as its reference, as `record.title > 5` does.
+  - At a record site, `record.title > record.amount && record.due_date + record.copies > 5` takes the `date-arithmetic` finding (its `-fail-closed` arm where the site declares that outcome) naming `record.due_date`, as the arithmetic alone does.
+  
+  **Wording:** at a record site with no declared fault outcome, the `date-arithmetic`, `date-number-ordering`, `date-text-arithmetic` and `date-text-call` messages said only that the field silently evaluates to null. They now say what each kind of site does, and that the server refuses no write over it: a formula field evaluates to null, and a display condition (a visibility, read-only or formatting condition, an action's visible, disabled or pressed) answers the fixed direction its kind takes on a fault, whatever the record holds. A field's `visibleWhen` shows the field, a field group's `visibleWhen` hides the group, a `uiReadonlyWhen` locks the field, an action's `visible` hides the action and its `disabled` disables it, and a console form can refuse to submit over a faulting field `visibleWhen` or `uiReadonlyWhen`. At a sharing rule condition, `date-arithmetic`, `date-text-arithmetic` and `date-text-call` now say the condition compiles to a query filter that cannot lower it, and prescribes a date written as text, instead of the null sentence.
+  
+  Fix: compare text with text (`record.title > '5'`), or convert (`size(record.title) > 5`); for a date, `daysBetween(a, b)` for a span in days and `addDays(d, n)` to shift it.
+- 95b6441: fix(formula)!: a date ordered against a number, or in arithmetic with a number field, is refused at every record site
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered record-site-date-number-ordering-refused -->
+  
+  **BREAKING** accept-set narrowing. No switch restores the old behaviour.
+  
+  At every record-scoped site, these validated clean and then faulted on every row. The record-scoped sites are a formula field, a validation rule (any severity), a field's `requiredWhen` / `readonlyWhen` / `visibleWhen` / `uiReadonlyWhen` / `settledWhen`, an option `visibleWhen`, a field `conditionalFormatting` condition, a field group `visibleWhen`, the object `uiReadonlyWhen`, an action `visible` / `disabled` / `pressed` and its notice `visible`, and a hook condition. A sharing rule condition never runs as CEL; it went wrong in a different way, described below. The evaluator holds a `date` field as its `YYYY-MM-DD` text and a `datetime` field as its ISO-8601 instant, and no overload orders that text against a number or adds a number to it:
+  
+  - a date ordered against a number literal or a number field: `record.due_date > 5`, `record.due_date > record.amount`, `record.amount < record.due_date`, `record.due_date > record.amount * 2`, `record['due_date'] > 5`, and `today() > record.amount`
+  - the same next to a shape the run answers: `record.due_date < '2026-01-01' && record.due_date > 5` used to get `date-text-ordering`, whose message said the comparison "does not fault"
+  - date arithmetic with a number field: `record.due_date + record.amount > 0`, `record.due_date - record.amount`. This is now refused in flow conditions too.
+  
+  **Now:**
+  
+  | Site | Ordering | Arithmetic with a number field |
+  |:---|:---|:---|
+  | formula field; field `visibleWhen` / `uiReadonlyWhen` / `settledWhen`, `conditionalFormatting`, field group `visibleWhen`, object `uiReadonlyWhen`, action `visible` / `disabled` / `pressed`, action notice `visible` (the fault reads null) | error `date-number-ordering` | error `date-arithmetic` |
+  | sharing rule condition (compiles to a query filter) | error `date-number-ordering`, whose message names what the filter does instead and prescribes a date written as text (`record.due_date > '2026-01-01'`) | (refused already: a filter does not compile `+` / `-`) |
+  | error validation, `requiredWhen` / `readonlyWhen`, option `visibleWhen`, hook condition (the write is refused) | error `date-number-ordering-fail-closed` | error `date-arithmetic-fail-closed` |
+  | warning / info validation (the rule is skipped) | error `date-number-ordering-fail-open` | error `date-arithmetic-fail-open` |
+  | flow condition | unchanged (`date-number-ordering-run-fails` / `-run-may-fail`) | error `date-arithmetic-run-fails` / `-run-may-fail` |
+  
+  In a flow condition, `record.due_date + record.amount > 0` and `due_date + record.amount > 0` used to get `date-number-ordering-*` naming `>`. They now get `date-arithmetic-*` naming the `+` that the run faults on, at the same grade. `due_date > record.amount` now names `due_date` as its `reference`. Where no date field is written (`today() > record.amount`), the message says "orders a date", not "a date field".
+  
+  A sharing rule condition never runs as CEL: `record.due_date > 5` compiles to the filter `{ due_date: { $gt: 5 } }`, and the driver reads a number compared with a date column as epoch milliseconds. A small number such as `5` is read as 1 January 1970, so `>` matched every row dated after it and `<` every row dated before it. A number field there (`record.due_date < record.amount`) compiles to a comparison of two columns stored as different classes, which the SQL driver refuses when the rule runs, and `os validate` already refused it as a cross-class comparison.
+  
+  **Unchanged:** a date ordered against a date or a date text, equality between a date and a number, `daysBetween(…)` ordered against a number field, `addDays(today(), int(record.amount))`, a number ordered against a number, and `dyn(…)` on either side all keep their answers. A text field ordered against a date keeps `date-text-ordering`.
+  
+  Fix: write the span in days, or compare a date with a date: `daysBetween(record.due_date, today()) > record.amount`, or `record.due_date < addDays(today(), int(record.amount))`.
+- e6cb116: fix(formula)!: a flow condition that orders a date against a number field takes the date-number finding
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: not-required (already-registered flow-condition-date-number-ordering-refused) that entry registers a flow condition ordering a date or datetime field against a number as refused under date-number-ordering-run-fails or -run-may-fail in every spelling; this change serves that same finding where the number is a number field, or an expression over one, rather than a literal, so the entry's surface, replacement and acceptance criteria are this change's -->
+  
+  **BREAKING** accept-set narrowing, in flow conditions only. No switch restores the old behaviour.
+  
+  A flow condition that orders a `date` or `datetime` field against a number faults on every run: the run holds the date as its text and a number field as a number, and no overload orders the one against the other. With a number literal (`record.due_date > 5`) the condition was already refused. With a number FIELD as the counterpart (a `number`, `currency`, `percent`, `rating`, `slider`, `progress` or `summary` field) it validated clean at every site:
+  
+  - `record.due_date > record.amount`, `record.amount < record.due_date`, `record['due_date'] > record['amount']`, the bare `due_date > amount`, and a datetime field (`record.picked_up_at > record.score`)
+  - an expression over a number field: `record.due_date > record.amount * 2`, `record.due_date > record.amount + record.qty`, and a ternary pairing the field with an int literal (`record.due_date > (record.done ? record.amount : 0)`)
+  - a duration ordered against a number field: `duration('1h') > record.amount`
+  - the same behind a shape the run answers (`record.due_date < '2026-01-01' && record.due_date > record.amount`), behind a null guard (`record.amount != null && …`), and in a macro over the date field (`[record.due_date].exists(d, d > record.amount)`)
+  
+  **Now:** each takes the finding the number literal takes in its place, with its code, grade, operator and field:
+  
+  | Site | Before | Now |
+  |:---|:---|:---|
+  | record-triggered flow, time-relative sweep | clean | error `date-number-ordering-run-fails` |
+  | flow with no declared outcome | clean | error `date-number-ordering-run-may-fail` |
+  | flow whose bare names are unproven | clean | error `date-number-ordering-run-fails` for a `record.FIELD` read, `-run-may-fail` for a bare name |
+  
+  A source already refused for date arithmetic written after the ordering (`record.due_date > record.amount && record.due_date + 1 > 0`, `… && record.due_date - record.borrow_date > duration('1h')`) now takes the date-number finding instead, as `record.due_date > 5 && …` does; the grade does not change.
+  
+  **Unchanged:** a date ordered against a select field (its option value may be text), an equality of a date and a number field (the run answers it), a number field ordered against a number, `daysBetween(a, b)` ordered against a number field, and a text field ordered against a number field all keep their answers. A bare name that a flow variable holds is not the field and is not judged. A stored flow with such a condition still registers: conditions are judged as advisories there.
+  
+  **Record scope** is covered by the change for #40542, which ships in the same release. At a formula field, a validation rule and every other record-scoped site, `record.due_date > record.amount` and `record.due_date > 5` are refused there too, under `date-number-ordering`, `-fail-closed` and `-fail-open`.
+  
+  Fix: write the date side as a span in days or compare a date with a date: `daysBetween(record.due_date, today()) > record.amount`, `record.due_date < addDays(today(), record.amount)`.
+- 9cec8fd: fix(formula)!: `timestamp(record.x) > record.amount` is refused at every site, as the date-number ordering is
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered timestamp-call-number-field-ordering-refused -->
+  
+  **BREAKING** accept-set narrowing. No switch restores the old behaviour.
+  
+  A `datetime` field read through `timestamp()` and ordered against a number field validated clean at every site, and faulted on every row. Examples: `timestamp(record.picked_up_at) > record.amount`, `record.amount < timestamp(record.picked_up_at)`, `timestamp(string(record.picked_up_at)) > record.amount`. The type check declares a datetime field a Timestamp, and `timestamp()` has no Timestamp overload, so the check stopped at that call and never reached the ordering. The run hands `timestamp()` the field's text, gets a Timestamp, and no overload orders a Timestamp against a number. The literal spelling `timestamp(record.picked_up_at) > 5` was already refused as invalid CEL.
+  
+  **Now:** the field spelling takes the same code that `record.picked_up_at > record.amount` takes at each site:
+  
+  | Site | Now |
+  |:---|:---|
+  | formula field and the other sites where the fault reads null | error `date-number-ordering` |
+  | error validation, `requiredWhen` / `readonlyWhen`, option `visibleWhen`, hook condition | error `date-number-ordering-fail-closed` |
+  | warning / info validation | error `date-number-ordering-fail-open` |
+  | sharing rule condition | error `date-number-ordering`. The message says that a query filter cannot lower the call, so the rule cannot be enforced as written. |
+  | flow condition | error `date-number-ordering-run-fails` / `-run-may-fail` |
+  
+  No date field is typed where this ordering is found, so the finding carries no `reference` and its message says "orders a date".
+  
+  **Unchanged:** `timestamp()` against a timestamp, a date text or `now()` (`timestamp(record.picked_up_at) > timestamp(record.start_at)`), equality with a number field, and `timestamp()` over a date-only field, which keeps its `date-text-call` refusal.
+  
+  Fix: compare the instant with an instant, `timestamp(record.picked_up_at) > timestamp(record.start_at)`, or use `daysBetween(record.picked_up_at, today()) > record.amount` for a span in whole days. At a sharing rule, compare the field itself with a date written as text: `record.picked_up_at > '2026-01-01T00:00:00Z'`.
+- 17268d4: fix(formula)!: `daysFromNow(record.amount)` / `daysAgo(record.amount)` over a field is refused at build
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered day-offset-field-refused -->
+  
+  **BREAKING** accept-set narrowing. No switch restores the old behaviour.
+  
+  `daysFromNow` and `daysAgo` take a whole number of days (they are declared `(int)`). Handed a field of the object, the call validated clean at every site and faulted on every row: the run hands no field over as an int. A number-valued field (`number`, `currency`, `percent`, `rating`, `slider`, `progress`, `summary`) arrives as a double, a whole value included, and any other field as its text, a boolean, a list, or (a `formula` field) whatever it computes, a number as a double; no overload takes any of them. A formula field read null, a fail-closed rule refused every write, an advisory rule was skipped, and a flow condition failed the run. The literal spelling `daysFromNow(1.5)` was already refused as invalid CEL.
+  
+  **Now:** the field spelling is refused. A number-valued field takes the error `day-offset-number-field`, which names both rewrites; any other field type takes `day-offset-field`, a `formula` field included (its declared type does not say what it returns, so no rewrite is offered). Judged at the record-scoped sites (formula field, validation rule, field and option conditions, action conditions, hook condition) on `record.FIELD` / `previous.FIELD`, and in the conditions of a flow that runs on a row of the object (a record trigger or a time-relative sweep of it), bare `FIELD` included.
+  
+  **Unchanged:** an int literal (`daysFromNow(30)`), an expression over the field (`daysFromNow(record.amount + 1)`), a flow with no record trigger, and a sharing rule condition (compiled to a query filter, never evaluated as CEL).
+  
+  Fix, for a number-valued field, one of:
+  
+  | From | To |
+  |:---|:---|
+  | `daysFromNow(record.amount)` | `daysFromNow(int(record.amount))` or `addDays(today(), record.amount)` |
+  | `daysAgo(record.amount)` | `daysAgo(int(record.amount))` or `addDays(today(), -record.amount)` |
+  
+  Both drop any fraction of a day (`int()` and `addDays` truncate toward zero). For any other field, hand the function a whole number of days instead: an int literal, or a number read through `int()`.
+
+### Patch Changes
+
+- Updated dependencies [e46c261]
+- Updated dependencies [f281490]
+- Updated dependencies [259b4e6]
+- Updated dependencies [7461a1b]
+- Updated dependencies [5556b4c]
+- Updated dependencies [2477b84]
+- Updated dependencies [d156225]
+- Updated dependencies [d64c775]
+- Updated dependencies [f18a1b8]
+- Updated dependencies [79606e5]
+- Updated dependencies [2bc14ef]
+- Updated dependencies [e4e6a8b]
+- Updated dependencies [aba2bd7]
+- Updated dependencies [26ecc96]
+- Updated dependencies [547ad54]
+- Updated dependencies [3625b39]
+- Updated dependencies [259b4e6]
+- Updated dependencies [3c36c35]
+- Updated dependencies [2cf6526]
+- Updated dependencies [c668f87]
+- Updated dependencies [65a3ada]
+- Updated dependencies [7e91033]
+- Updated dependencies [c8142d6]
+- Updated dependencies [ba75be8]
+- Updated dependencies [c828771]
+- Updated dependencies [a17f8bd]
+- Updated dependencies [1ae9f34]
+- Updated dependencies [7d8a50a]
+- Updated dependencies [b943379]
+- Updated dependencies [95b6441]
+- Updated dependencies [2aabcde]
+- Updated dependencies [877dec7]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [db1cb3f]
+- Updated dependencies [0dce3b2]
+- Updated dependencies [473dc1c]
+- Updated dependencies [9cec8fd]
+- Updated dependencies [896a77f]
+- Updated dependencies [b6832cf]
+- Updated dependencies [d656f97]
+- Updated dependencies [17268d4]
+- Updated dependencies [83697e6]
+- Updated dependencies [590963f]
+- Updated dependencies [0302b6c]
+- Updated dependencies [752363f]
+- Updated dependencies [65705a2]
+- Updated dependencies [04a9123]
+- Updated dependencies [7591791]
+- Updated dependencies [8654050]
+- Updated dependencies [bbc8b00]
+- Updated dependencies [a9cdefb]
+- Updated dependencies [73cc7be]
+- Updated dependencies [13d304a]
+- Updated dependencies [f740ce0]
+- Updated dependencies [90a72b3]
+- Updated dependencies [0186f13]
+- Updated dependencies [742f100]
+- Updated dependencies [7ba9931]
+  - @objectstack/spec@19.1.0
+
 ## 19.0.0
 
 ### Minor Changes

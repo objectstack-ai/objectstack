@@ -1,5 +1,24 @@
 # @object-ui/plugin-editor
 
+## 19.1.0
+
+### Patch Changes
+
+- Updated dependencies [02487c5]
+- Updated dependencies [37ac366]
+- Updated dependencies [54774e8]
+- Updated dependencies [cd1ebf5]
+- Updated dependencies [307f74f]
+- Updated dependencies [e637572]
+- Updated dependencies [7ce8156]
+- Updated dependencies [c678858]
+- Updated dependencies [d6ea164]
+- Updated dependencies [04a9123]
+- Updated dependencies [13d304a]
+  - @object-ui/core@19.1.0
+  - @object-ui/types@19.1.0
+  - @object-ui/components@19.1.0
+
 ## 19.0.0
 
 ### Patch Changes

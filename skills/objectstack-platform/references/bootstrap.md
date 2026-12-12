@@ -326,13 +326,13 @@ resuming, re-run the defect's own reproduction on the version you pin.
     "validate": "objectstack validate"
   },
   "dependencies": {
-    "@objectstack/spec": "19.0.0",
-    "@objectstack/runtime": "19.0.0",
-    "@objectstack/driver-memory": "19.0.0",
-    "@objectstack/plugin-hono-server": "19.0.0"
+    "@objectstack/spec": "19.1.0",
+    "@objectstack/runtime": "19.1.0",
+    "@objectstack/driver-memory": "19.1.0",
+    "@objectstack/plugin-hono-server": "19.1.0"
   },
   "devDependencies": {
-    "@objectstack/cli": "19.0.0",
+    "@objectstack/cli": "19.1.0",
     "typescript": "^5.3.0"
   }
 }
