@@ -1,0 +1,353 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0019 amendment R4, R5, N5, #40399] The restore on the real stack: a
+ * real {@link ObjectKernel}, the real ObjectQL engine over
+ * `@objectstack/driver-sql` + better-sqlite3 `:memory:`, the real record-change
+ * trigger and automation engine, and the real {@link ApprovalService}.
+ *
+ * What only a real driver shows:
+ *  - N5: a value the driver hands back in another spelling (a date, a
+ *    datetime, a decimal, a multi-select in another order) is neither read as
+ *    moved nor written again, and a value written lands as itself;
+ *  - the conditional update (the row named by id and by its `updated_at` as
+ *    read) reaches the real driver's predicate update and writes the row;
+ *  - a validation rule of the object refuses the restore with its own
+ *    message, and the transition stands;
+ *  - a `readonlyWhen` that holds drops a value without refusing: recorded as
+ *    not landed;
+ *  - the restore's write is an ordinary update of the record: another flow
+ *    bound to the object starts off it.
+ *
+ * The fixture is `status-mirror-cascade.integration.test.ts`'s (its notes on
+ * the expected read refusal and the authz objects hold here unchanged).
+ */
+
+import { describe, it, expect, beforeEach, afterEach, afterAll } from 'vitest';
+import { ObjectKernel } from '@objectstack/core';
+import { ObjectQLPlugin } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
+import { RecordChangeTriggerPlugin } from '@objectstack/trigger-record-change';
+import { ApprovalService } from './approval-service.js';
+import { SysApprovalRequest } from './sys-approval-request.object.js';
+import { SysApprovalAction } from './sys-approval-action.object.js';
+import { SysApprovalApprover } from './sys-approval-approver.object.js';
+import { SysApprovalDelegation } from './sys-approval-delegation.object.js';
+// The shared expected-noise capture, declared in `CROSS_PACKAGE_TEST_INPUTS`
+// (see `status-mirror-cascade.integration.test.ts`).
+import { captureExpectedReadRefusals } from '../../../runtime/src/expected-read-refusal-noise.js';
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const EXPECTED_ABSENT_PROBE_TABLES = [
+  'sys_approval_delegation',
+] as const;
+
+/**
+ * ⚠️ [#17985] The authz objects a real approval decision makes core's
+ * `resolveUserAuthzGrants` read. They belong to `@objectstack/plugin-auth` and
+ * `@objectstack/plugin-security`; they are spelled LOCALLY here, with only the
+ * columns that resolver reads, so this fixture adds no dependency edge onto
+ * either package (the `find-envelope-limb-removal.test.ts` /
+ * `signup-existing-address-refusal.test.ts` precedent, applied by PR #17982 to
+ * the two `plugin-auth` fixtures that carried the same defect).
+ *
+ * Columns, and why each one is here — every other column of the real objects is
+ * deliberately absent, because no read on this path touches it:
+ *   `sys_user`                 id (filter), email (the RLS owner-email fallback)
+ *   `sys_member`               user_id / organization_id (filters), role
+ *   `sys_user_position`        user_id (filter), position, organization_id
+ *   `sys_user_permission_set`  user_id (filter), permission_set_id, organization_id
+ *   `sys_position`             name (filter), id, active (`isRowActive`),
+ *                              organization_id (the driver's tenant scope)
+ *
+ * ⛔ `sys_position_permission_set` and `sys_permission_set` are NOT here: the
+ * resolver reaches them only once a `sys_position` row resolves and a
+ * permission-set id is collected, and these cases seed neither — registering
+ * them would add fixture surface no read in this file touches. The ADR-0091
+ * validity columns are absent for the reason `sys_member` lacks them today:
+ * `isGrantActive` reads an absent bound as unbounded, so declaring them would
+ * change no verdict here.
+ */
+const authzResolverObjects = [
+  {
+    owner: '@objectstack/plugin-auth',
+    def: {
+      name: 'sys_user',
+      label: 'User',
+      fields: {
+        id: { name: 'id', type: 'text' as const, primaryKey: true },
+        email: { name: 'email', type: 'text' as const },
+      },
+    },
+  },
+  {
+    owner: '@objectstack/plugin-auth',
+    def: {
+      name: 'sys_member',
+      label: 'Member',
+      fields: {
+        id: { name: 'id', type: 'text' as const, primaryKey: true },
+        user_id: { name: 'user_id', type: 'text' as const },
+        organization_id: { name: 'organization_id', type: 'text' as const },
+        role: { name: 'role', type: 'text' as const },
+      },
+    },
+  },
+  {
+    owner: '@objectstack/plugin-security',
+    def: {
+      name: 'sys_user_position',
+      label: 'User Position',
+      fields: {
+        id: { name: 'id', type: 'text' as const, primaryKey: true },
+        user_id: { name: 'user_id', type: 'text' as const },
+        position: { name: 'position', type: 'text' as const },
+        organization_id: { name: 'organization_id', type: 'text' as const },
+      },
+    },
+  },
+  {
+    owner: '@objectstack/plugin-security',
+    def: {
+      name: 'sys_user_permission_set',
+      label: 'User Permission Set',
+      fields: {
+        id: { name: 'id', type: 'text' as const, primaryKey: true },
+        user_id: { name: 'user_id', type: 'text' as const },
+        permission_set_id: { name: 'permission_set_id', type: 'text' as const },
+        organization_id: { name: 'organization_id', type: 'text' as const },
+      },
+    },
+  },
+  {
+    owner: '@objectstack/plugin-security',
+    def: {
+      name: 'sys_position',
+      label: 'Position',
+      fields: {
+        id: { name: 'id', type: 'text' as const, primaryKey: true },
+        name: { name: 'name', type: 'text' as const },
+        active: { name: 'active', type: 'boolean' as const },
+        organization_id: { name: 'organization_id', type: 'text' as const },
+      },
+    },
+  },
+] as const;
+
+/** [commit c28e4cfae] Shared by both kernels this file boots; asserted once in `afterAll`. */
+const noise = captureExpectedReadRefusals([...EXPECTED_ABSENT_PROBE_TABLES]);
+
+/**
+ * [commit c28e4cfae] The PIN half. ⛔ Repairing a failure here means re-deriving the list
+ * above or finding out why a probe stopped firing — NEVER deleting the channel.
+ * In particular a silent `sys_approval_delegation` means the out-of-office
+ * delegation lookup stopped running on a decision, which is a finding.
+ */
+afterAll(() => {
+  expect(noise.silentChannels()).toEqual([]);
+});
+
+const SUBMITTER = { userId: 'submitter', positions: [], permissions: [] } as any;
+const APPROVER = { userId: 'approver', positions: [], permissions: [] } as any;
+
+function makeSqliteDriver() {
+  return new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+}
+
+const claim = {
+  name: 'fin_claim',
+  label: 'Claim',
+  fields: {
+    amount: { name: 'amount', label: 'Amount', type: 'number', scale: 2 },
+    due: { name: 'due', label: 'Due', type: 'date' },
+    at: { name: 'at', label: 'At', type: 'datetime' },
+    tags: {
+      name: 'tags', label: 'Tags', type: 'select', multiple: true,
+      options: [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }, { value: 'c', label: 'C' }],
+    },
+    memo: { name: 'memo', label: 'Memo', type: 'text', readonlyWhen: 'record.frozen == true' },
+    frozen: { name: 'frozen', label: 'Frozen', type: 'boolean' },
+    approval_status: { name: 'approval_status', label: 'Approval Status', type: 'text' },
+    cascaded: { name: 'cascaded', label: 'Cascaded', type: 'text' },
+  },
+  validations: [
+    { name: 'amount_floor', type: 'script', condition: 'record.amount < 10', message: 'Amount may not go below 10', severity: 'error' },
+  ],
+};
+
+/** Another flow bound to the object: it starts off the restore's write as off any update. */
+const onPutBackFlow = {
+  name: 'on_put_back',
+  label: 'On Put Back',
+  type: 'record_change',
+  nodes: [
+    {
+      id: 'start', type: 'start', label: 'Start',
+      config: { objectName: 'fin_claim', triggerType: 'record-after-update', condition: 'amount == 50.25' },
+    },
+    {
+      id: 'stamp', type: 'update_record', label: 'Stamp',
+      config: { objectName: 'fin_claim', filter: { id: { dialect: 'cel', source: 'record.id' } }, fields: { cascaded: 'yes' } },
+    },
+    { id: 'end', type: 'end', label: 'End' },
+  ],
+  edges: [{ id: 'e1', source: 'start', target: 'stamp' }, { id: 'e2', source: 'stamp', target: 'end' }],
+};
+
+const nodeConfig = {
+  approvers: [{ type: 'user' as const, value: 'approver' }],
+  behavior: 'first_response' as const,
+  lockRecord: false,
+  approvalStatusField: 'approval_status',
+};
+
+const SAVED = {
+  id: 'c1', amount: 75.5, due: '2026-02-01', at: '2026-02-01T09:30:00.000Z', tags: ['c'],
+  memo: 'new', frozen: false, approval_status: 'pending',
+};
+const BEFORE = {
+  id: 'c1', amount: 50.25, due: '2026-01-15', at: '2026-01-15T08:00:00.000Z', tags: ['b', 'a'],
+  memo: 'new', frozen: false, approval_status: 'draft',
+};
+
+describe('#40399 the restore on a real engine and a real SQL driver', () => {
+  let data: any;
+  let svc: ApprovalService;
+  let engine: any;
+
+  afterEach(async () => {
+    try { await engine?.destroy(); } catch { /* noop */ }
+  });
+
+  beforeEach(async () => {
+    const kernel = new ObjectKernel({ logger: { level: 'silent' } });
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new AutomationServicePlugin());
+    await kernel.use(new RecordChangeTriggerPlugin());
+    await kernel.bootstrap();
+
+    const objectql = kernel.getService('objectql') as any;
+    engine = objectql;
+    data = kernel.getService('data') as any;
+    const automation = kernel.getService<AutomationEngine>('automation');
+
+    const driver = makeSqliteDriver();
+    noise.captureDriver(driver);
+    await driver.connect();
+    objectql.registerDriver(driver, true);
+    noise.captureEngine(objectql);
+    for (const def of [claim, SysApprovalRequest, SysApprovalAction, SysApprovalApprover]) {
+      objectql.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
+    }
+    for (const o of authzResolverObjects) objectql.registry.registerObject(o.def as any, o.owner);
+    objectql.registry.registerObject(
+      {
+        name: 'sys_organization', label: 'Organization', managedBy: 'better-auth',
+        fields: { name: { type: 'text', label: 'Name' }, slug: { type: 'text', label: 'Slug' } },
+      } as any,
+      '@objectstack/plugin-auth',
+    );
+    await objectql.syncSchemas();
+    await data.insert('sys_organization', { id: 'org_default', name: 'Default Organization', slug: 'default' }, { context: { isSystem: true } });
+    objectql.registry.registerObject(SysApprovalDelegation as any, 'approvals-test', 'approvals-test');
+    automation.registerFlow('on_put_back', onPutBackFlow as any);
+
+    await data.insert('sys_user', { id: 'approver', email: 'approver@example.test' }, { context: { isSystem: true } });
+    svc = new ApprovalService({ engine: objectql });
+    // The approver may read every field of the claim (the answer names fields only a reader may read).
+    const all = ['id', ...Object.keys(claim.fields)];
+    svc.attachFieldVisibility({
+      async getReadableFields(object: string) { return object === 'fin_claim' ? all : undefined; },
+      async getQueryableFields(object: string) { return object === 'fin_claim' ? all : undefined; },
+    } as any);
+  });
+
+  const readBack = () => data.findOne('fin_claim', { where: { id: 'c1' }, context: { isSystem: true } });
+  const restoreRows = async (requestId: string) => (await data.find('sys_approval_action', {
+    where: { request_id: requestId, action: 'restore' }, context: { isSystem: true },
+  })) as any[];
+
+  /** The record as the triggering save left it, and the request that save opened. */
+  const openOn = async (saved: Record<string, unknown>, previous: Record<string, unknown>) => {
+    await data.insert('fin_claim', saved, { context: { isSystem: true } });
+    return svc.openNodeRequest({
+      object: 'fin_claim', recordId: 'c1', runId: 'run_1', nodeId: 'review',
+      flowName: 'claim_approval', config: nodeConfig, submitterId: 'submitter',
+      record: saved, previous,
+    } as any, SUBMITTER);
+  };
+  const reject = (id: string) => svc.decide(id, { decision: 'reject', actorId: 'approver', comment: 'no' }, APPROVER);
+
+  it('N5: a date, a datetime, a decimal and a multi-select are put back and land as themselves; another flow starts off the write', async () => {
+    const req = await openOn(SAVED, BEFORE);
+    const answer = await reject(req.id as string);
+    expect(answer.request.status).toBe('rejected');
+    expect(answer.restore?.status).toBe('restored');
+    expect(answer.restore?.skipped).toEqual([]);
+    expect([...(answer.restore?.restored ?? [])].sort()).toEqual(['amount', 'at', 'due', 'tags']);
+
+    const row = await readBack();
+    expect(Number(row.amount)).toBe(50.25);
+    expect(String(row.due).slice(0, 10)).toBe('2026-01-15');
+    expect(new Date(row.at).getTime()).toBe(Date.parse('2026-01-15T08:00:00.000Z'));
+    expect([...(Array.isArray(row.tags) ? row.tags : JSON.parse(row.tags))].sort()).toEqual(['a', 'b']);
+    // The status mirror's own write is not undone.
+    expect(row.approval_status).toBe('rejected');
+
+    const [trail] = await restoreRows(req.id as string);
+    expect(trail.actor_id ?? null).toBeNull();
+    expect(JSON.parse(trail.restore_outcome)).toEqual({ amount: 'restored', at: 'restored', due: 'restored', tags: 'restored' });
+
+    await sleep(300);
+    expect((await readBack()).cascaded).toBe('yes');
+  });
+
+  it('N5: a value already there in another spelling is neither read as moved nor written again', async () => {
+    const req = await openOn(SAVED, BEFORE);
+    // Another writer puts the prior values back while pending, spelled otherwise.
+    await data.update('fin_claim', {
+      amount: '50.250', due: '2026-01-15', at: '2026-01-15T08:00:00Z', tags: ['a', 'b'],
+    }, { where: { id: 'c1' }, context: { isSystem: true } });
+    const answer = await reject(req.id as string);
+    expect(answer.restore?.skipped).toEqual([]);
+    expect([...(answer.restore?.restored ?? [])].sort()).toEqual(['amount', 'at', 'due', 'tags']);
+    const row = await readBack();
+    const tags = Array.isArray(row.tags) ? row.tags : JSON.parse(row.tags);
+    // Not written again: the other writer's order stands.
+    expect(tags).toEqual(['a', 'b']);
+  });
+
+  it('a field another writer moved while pending is kept, compared on the value read back from the driver', async () => {
+    const req = await openOn(SAVED, BEFORE);
+    await data.update('fin_claim', { amount: 80 }, { where: { id: 'c1' }, context: { isSystem: true } });
+    const answer = await reject(req.id as string);
+    expect(answer.restore?.skipped).toEqual([{ field: 'amount', reason: 'moved' }]);
+    expect([...(answer.restore?.restored ?? [])].sort()).toEqual(['at', 'due', 'tags']);
+    expect(Number((await readBack()).amount)).toBe(80);
+  });
+
+  it('a validation rule refuses the restore with its own message; nothing is put back and the reject stands', async () => {
+    const req = await openOn(SAVED, { ...BEFORE, amount: 5 });
+    const answer = await reject(req.id as string);
+    expect(answer.request.status).toBe('rejected');
+    expect(answer.restore?.status).toBe('refused');
+    expect(answer.restore?.restored).toEqual([]);
+    expect(answer.restore?.refusal).toContain('Amount may not go below 10');
+    const row = await readBack();
+    expect(Number(row.amount)).toBe(75.5);
+    expect(String(row.due).slice(0, 10)).toBe('2026-02-01');
+    expect(row.approval_status).toBe('rejected');
+    const [trail] = await restoreRows(req.id as string);
+    expect(trail.comment).toContain('Amount may not go below 10');
+  });
+
+  it('a readonlyWhen that holds drops the value without refusing: recorded as not landed', async () => {
+    const req = await openOn({ ...SAVED, frozen: true }, { ...BEFORE, memo: 'old', frozen: true });
+    const answer = await reject(req.id as string);
+    expect(answer.restore?.skipped).toEqual([{ field: 'memo', reason: 'not_landed' }]);
+    expect((await readBack()).memo).toBe('new');
+    expect(Number((await readBack()).amount)).toBe(50.25);
+  });
+});
