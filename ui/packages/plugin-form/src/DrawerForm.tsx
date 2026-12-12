@@ -60,6 +60,7 @@ import {
   type LoadedRecordSnapshot,
 } from './sanitize';
 import { closedForRecord, closedFormAffordance, fieldWriteGate, gateFormFields } from './fieldWriteGate';
+import { withClearedPointerObjects } from './recordPointerPair';
 import { RecordFieldAccessForForm } from './recordFieldAccess';
 import { ClosedAffordanceNotice } from './closedAffordanceNotice';
 import { seedCreateValues } from './schemaDefaults';
@@ -612,7 +613,14 @@ const DrawerFormBody: React.FC<DrawerFormProps> = ({
       // retains state for unmounted/disabled fields, so the render gate above
       // is not enough on its own (`80c54122e`).
       const canEdit = fieldWriteGate(perms, schema.objectName, schema.mode);
-      const payload = sanitizeFormData(data, objectSchema, { canEdit });
+      // A cleared `referenceVia` id half clears its object half in the same
+      // write, judged against the values this form opened with (`formData`:
+      // the seed, or the record it read; `recordPointerPair.ts`).
+      const payload = withClearedPointerObjects(
+        sanitizeFormData(data, objectSchema, { canEdit }),
+        formData,
+        objectSchema?.fields,
+      );
       // Omit the fields the producer owns (#4069) — see
       // `omitServerResolvedDefaults` for why an empty key is not the same as
       // no key at insert time. Create only: on an edit form a cleared column is

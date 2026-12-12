@@ -168,6 +168,7 @@ export const KNOWN_SCHEMA_TYPES: readonly string[] = [
   'field:radio',
   'field:rating',
   'field:recipient-picker',
+  'field:record-pointer',
   'field:richtext',
   'field:select',
   'field:shareable-object-ref',
