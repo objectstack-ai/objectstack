@@ -1911,7 +1911,12 @@ describe('an AI service account stored with a timed ban is re-judged once per de
     expect(await accountBan(h, 'usr_agent_heal_b_active')).toEqual({ banned: true, ban_reason: 'Cooling off' });
     expect(await accountBanExpiry(h, 'usr_agent_heal_b_active')).not.toBeNull();
     expect(await keyDoor(h, rawActive)).toBe('admitted');
-    expect(logger.info.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('1 AI service account(s) stored with a timed ban'))).toHaveLength(1);
+    // Every verdict that changed or left a row names its accounts.
+    const named = (phrase: string) =>
+      logger.info.mock.calls.filter((c) => String(c[0]).includes(phrase)).map((c) => (c[1] as { accountIds?: string[] })?.accountIds);
+    expect(named('timed ban in force now hold it')).toEqual([['usr_agent_heal_a_timed']]);
+    expect(named('has lapsed were suspended')).toEqual([['usr_agent_heal_c_banned', 'usr_agent_heal_d_deactivated']]);
+    expect(named('has lapsed were left')).toEqual([['usr_agent_heal_b_active']]);
     expect(await ledgerRow(h)).toMatchObject({ id: SERVICE_ACCOUNT_TIMED_BAN_HEAL_MIGRATION_ID });
 
     // Recorded: a later boot reads the record and changes nothing, even on a row the pass would have healed.
@@ -2012,6 +2017,81 @@ describe('an AI service account stored with a timed ban is re-judged once per de
     expect(logger.error.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('could not be read in full'))).toHaveLength(1);
     expect(await ledgerRow(h)).toBeNull();
     expect(await accountBanExpiry(h, 'usr_agent_heal_f')).not.toBeNull();
+  }, 60_000);
+
+  /** `h.engine` seen through a ledger that is absent from the kernel, or whose read fails. */
+  const withLedger = (h: Harness, ledger: 'unavailable' | 'unreadable', extra: { failUpdate?: boolean } = {}) =>
+    new Proxy(h.engine, {
+      get(target, prop, receiver) {
+        if (prop === 'getObject' && ledger === 'unavailable') {
+          return (name: string) => (name === 'sys_migration' ? undefined : (target.getObject as (n: string) => unknown).call(target, name));
+        }
+        if (prop === 'findOne' && ledger === 'unreadable') {
+          return async (object: string, ...rest: unknown[]) => {
+            if (object === 'sys_migration') throw new Error('the ledger is unreachable');
+            return (target.findOne as (...a: unknown[]) => unknown).call(target, object, ...rest);
+          };
+        }
+        if (prop === 'update' && extra.failUpdate) {
+          return async () => {
+            throw new Error('the store is read-only');
+          };
+        }
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+
+  for (const ledger of ['unavailable', 'unreadable'] as const) {
+    it(`(k) the pass runs when the ledger is ${ledger}: a ban in force lasts, a lapsed one whose owner is disabled is suspended, and only the record is skipped`, async () => {
+      const h = await boot();
+      const ivy = await member(h, `ivy_heal_${ledger}`);
+      const jon = await member(h, `jon_heal_${ledger}`);
+      const rawTimed = await agentAccount(h, ivy.userId, `usr_agent_heal_i_timed_${ledger}`, AGENT_ORG, {
+        banReason: 'Cooling off',
+        banExpires: new Date(Date.now() + 2_000),
+      });
+      const rawLapsed = await agentAccount(h, jon.userId, `usr_agent_heal_j_lapsed_${ledger}`, AGENT_ORG, {
+        banReason: 'Cooling off',
+        banExpires: new Date(Date.now() - 60_000),
+      });
+      await disableDirectly(h, jon.userId, 'Policy violation');
+
+      const logger = quietLogger();
+      const pass = await runOneTimeServiceAccountTimedBanHeal(withLedger(h, ledger), logger);
+      expect(pass.status).toBe('ran-unrecorded');
+      expect(pass.ledger).toBe(ledger);
+      expect(pass.summary).toMatchObject({
+        madeLasting: [`usr_agent_heal_i_timed_${ledger}`],
+        suspended: [`usr_agent_heal_j_lapsed_${ledger}`],
+        failed: [],
+      });
+      expect(await accountBan(h, `usr_agent_heal_i_timed_${ledger}`)).toEqual({ banned: true, ban_reason: 'Cooling off' });
+      expect(await accountBan(h, `usr_agent_heal_j_lapsed_${ledger}`)).toEqual(BAN_SUSPENDED);
+      expect([
+        await accountBanExpiry(h, `usr_agent_heal_i_timed_${ledger}`),
+        await accountBanExpiry(h, `usr_agent_heal_j_lapsed_${ledger}`),
+      ]).toEqual([null, null]);
+      expect(logger.warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('could not be recorded'))).toHaveLength(1);
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(await ledgerRow(h)).toBeNull();
+
+      vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+      vi.setSystemTime(Date.now() + 5_000);
+      expect([await keyDoor(h, rawTimed), await keyDoor(h, rawLapsed)]).toEqual(['refused:owner_banned', 'refused:owner_banned']);
+    }, 60_000);
+  }
+
+  it('(k) with the ledger unreadable, a pass with a failed write records nothing and logs it at error', async () => {
+    const h = await boot();
+    const kai = await member(h, 'kai_heal');
+    await agentAccount(h, kai.userId, 'usr_agent_heal_k', AGENT_ORG, { banReason: 'Cooling off', banExpires: new Date(Date.now() + 60_000) });
+    const logger = quietLogger();
+    const pass = await runOneTimeServiceAccountTimedBanHeal(withLedger(h, 'unreadable', { failUpdate: true }), logger);
+    expect(pass.status).toBe('incomplete');
+    expect(logger.error.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('timed-ban re-judgement did not finish'))).toHaveLength(1);
+    expect(await ledgerRow(h)).toBeNull();
+    expect(await accountBanExpiry(h, 'usr_agent_heal_k')).not.toBeNull();
   }, 60_000);
 });
 

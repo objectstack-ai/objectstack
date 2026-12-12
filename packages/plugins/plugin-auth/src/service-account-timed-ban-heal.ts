@@ -8,8 +8,7 @@
  * active, and its stop lasts until it is resumed through the door that checks
  * that (`service-account-stop-guard.ts`). Every writer now refuses an expiry
  * on such an account's ban, but a row written before the rule may still hold
- * one: a timed ban that will lapse, or one that already has, and so admits
- * the account's keys again. This pass reads every such row once:
+ * one, in force or already past. This pass reads every such row:
  *
  *  - **its ban holds**: the expiry is cleared and nothing else, so the ban
  *    lasts, with its own reason, until it is resumed;
@@ -21,30 +20,37 @@
  *    today (`service-account-owner-leaves.ts`); the resume door refuses on the
  *    same two checks, in the same order (`service-account-lifecycle.ts`);
  *  - **its ban has lapsed and its owner is accountable** (a member of the
- *    account's organization whose account is active): it is left as it is.
- *    Its ban no longer holds, so the account runs, as an account whose owner
- *    is accountable may; lifting the flag would be a resume, which only the
- *    resume door writes. The count is logged;
+ *    account's organization whose account is active): it is left as it is,
+ *    as an account whose owner is accountable may run; lifting the flag would
+ *    be a resume, which only the resume door writes. The ids are logged;
  *  - **its ban has lapsed and it is retired** (no membership that holds now,
  *    so no organization to judge its owner in, and the resume door refuses
  *    it): it is left as it is and counted.
  *
  * Every write it makes is one the row guard admits from any writer (clearing
  * the expiry of a stop in force; stopping an account whose ban has lapsed),
- * so the pass needs no admission of its own.
+ * so the pass needs no admission of its own. Memberships are read with the
+ * resume door's own reader (`activeMemberships`, `service-account-doors.ts`),
+ * so the pass judges an owner exactly as that door does.
  *
- * ## Once, and again until it finishes
+ * ## At every boot until it is recorded
  *
  * The verdict is recorded in the deployment ledger (`sys_migration`), through
  * the helpers the ADR-0093 membership backfill records its own with
  * (`membership-backfill-ledger.ts`), and a later boot reads the record and
  * does nothing. A pass that could not read every row, or whose write on some
- * row failed, records nothing, so the next boot runs it again; every step is
- * idempotent (a row it already healed carries no expiry, so a later pass
- * passes it over). It never throws into boot.
+ * row failed, records nothing, so the next boot runs it again.
+ *
+ * Unlike the membership backfill, the pass runs when the ledger is absent
+ * from the kernel (a kernel composed without `PlatformObjectsPlugin`) or
+ * cannot be read: every step is idempotent (a row it already healed carries
+ * no expiry, so a later pass passes it over), so running it again costs
+ * nothing, and a kernel with no ledger still has its rows judged. Only the
+ * record is skipped, and the pass runs again on the next boot. It never throws
+ * into boot.
  */
 
-import { isGrantActive, isUserBanInForce } from '@objectstack/core';
+import { isUserBanInForce } from '@objectstack/core';
 import { DATA_MIGRATION_FLAG_OBJECT } from '@objectstack/spec/system';
 import { authSystemWriteContext } from './auth-actor-attribution.js';
 import {
@@ -53,6 +59,7 @@ import {
   recordLedgerDecision,
   type LedgerLogger,
 } from './membership-backfill-ledger.js';
+import { activeMemberships } from './service-account-doors.js';
 import { AGENT_PRINCIPAL_KIND, isAgentAccountRow } from './service-account-identity.js';
 import {
   SERVICE_ACCOUNT_OWNER_BANNED_REASON,
@@ -65,7 +72,6 @@ import { SCIM_DEACTIVATION_BAN_REASON } from './user-ban-write.js';
 export const SERVICE_ACCOUNT_TIMED_BAN_HEAL_MIGRATION_ID = 'adr-0151-service-account-timed-ban-heal';
 
 const USER_OBJECT = 'sys_user';
-const MEMBER_OBJECT = 'sys_member';
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 const ACCOUNT_FIELDS = ['id', 'principal_kind', 'accountable_user_id', 'banned', 'ban_reason', 'ban_expires'];
 const OWNER_FIELDS = ['id', 'banned', 'ban_reason', 'ban_expires'];
@@ -96,15 +102,21 @@ export interface TimedBanHealSummary {
 export type TimedBanHealStatus =
   /** The pass ran over every row and its record landed. */
   | 'ran'
-  /** The pass ran over every row but its record did not land: the next boot runs it again. */
+  /**
+   * The pass ran over every row but is not recorded: the ledger is absent from
+   * this kernel or could not be read, or its record did not land. The next
+   * boot runs it again.
+   */
   | 'ran-unrecorded'
   /** The pass did not finish (a read or a write failed): the next boot runs it again. */
   | 'incomplete'
   /** The ledger already records the pass. */
   | 'already-run'
-  /** No ledger on this kernel, or it could not be read: the pass did not run. */
-  | 'ledger-unavailable'
-  | 'ledger-unreadable';
+  /** The kernel has no engine that can read and write the accounts: the pass did not run. */
+  | 'engine-unavailable';
+
+/** What the ledger said before the pass, when it could not answer. */
+export type TimedBanHealLedgerReading = 'unavailable' | 'unreadable';
 
 function rowsOf(found: unknown): Record<string, unknown>[] {
   const value = found && typeof found === 'object' && 'value' in (found as object) ? (found as { value: unknown }).value : found;
@@ -114,20 +126,6 @@ function rowsOf(found: unknown): Record<string, unknown>[] {
 const isEmptyValue = (v: unknown): boolean => v === undefined || v === null || v === '';
 const idOf = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
-/** `userId`'s memberships that hold now (ADR-0091 validity window), in `organizationId` or in every organization. */
-async function activeMemberships(
-  engine: TimedBanHealEngine,
-  userId: string,
-  nowMs: number,
-  organizationId?: string,
-): Promise<Record<string, unknown>[]> {
-  const rows = rowsOf(await engine.find(MEMBER_OBJECT, {
-    where: { user_id: userId, ...(organizationId !== undefined ? { organization_id: organizationId } : {}) },
-    context: SYSTEM_CTX,
-  }));
-  return rows.filter((m) => isGrantActive(m as never, nowMs));
-}
 
 /**
  * The suspension reason for an account whose owner is not accountable in
@@ -225,46 +223,47 @@ export async function healServiceAccountTimedBans(
 /**
  * Run {@link healServiceAccountTimedBans} unless this deployment's ledger
  * already records it, and record it when it ran over every row with no
- * failed write. Never throws: it runs inside a boot hook.
+ * failed write. With no ledger on the kernel, or one that cannot be read, it
+ * runs and skips only the record. Never throws: it runs inside a boot hook.
  */
 export async function runOneTimeServiceAccountTimedBanHeal(
   engine: unknown,
   logger?: LedgerLogger,
   opts: { nowMs?: number; pageSize?: number } = {},
-): Promise<{ status: TimedBanHealStatus; summary?: TimedBanHealSummary }> {
+): Promise<{ status: TimedBanHealStatus; summary?: TimedBanHealSummary; ledger?: TimedBanHealLedgerReading }> {
   const reading = await readLedgerDecision(engine, SERVICE_ACCOUNT_TIMED_BAN_HEAL_MIGRATION_ID);
   if (reading === 'recorded') return { status: 'already-run' };
-  if (reading === 'unavailable' || reading === 'unreadable') {
-    logger?.warn(
-      `[auth] the AI service account timed-ban re-judgement did NOT run: the deployment ledger `
-        + `(${DATA_MIGRATION_FLAG_OBJECT}) is ${reading === 'unavailable' ? 'not available on this kernel' : 'unreadable'}. `
-        + 'An AI service account stored with a timed ban keeps it, so its keys work again once it lapses. Compose '
-        + 'PlatformObjectsPlugin (it provisions the ledger); the pass is tried again on the next boot.',
-    );
-    return { status: reading === 'unavailable' ? 'ledger-unavailable' : 'ledger-unreadable' };
-  }
   const eng = engine as TimedBanHealEngine;
-  if (typeof eng?.find !== 'function' || typeof eng?.update !== 'function') return { status: 'ledger-unavailable' };
+  if (typeof eng?.find !== 'function' || typeof eng?.update !== 'function') {
+    logger?.warn(
+      '[auth] the AI service account timed-ban re-judgement did NOT run: no data engine that can read and write '
+        + `${USER_OBJECT} is composed on this kernel. It runs on the first boot that has one.`,
+    );
+    return { status: 'engine-unavailable' };
+  }
 
   let summary: TimedBanHealSummary;
   try {
     summary = await healServiceAccountTimedBans(eng, opts);
   } catch (e) {
     reportIncomplete(logger, `the AI service accounts could not be read in full (${errorText(e)})`);
-    return { status: 'incomplete' };
+    return { status: 'incomplete', ...(reading === 'absent' ? {} : { ledger: reading }) };
   }
-  if (summary.leftLapsed.length > 0) {
-    logger?.info?.(
-      `[auth] ${summary.leftLapsed.length} AI service account(s) stored with a timed ban that has lapsed were left `
-        + 'as they are: each one\'s accountable owner is a member of its organization whose account is active, so it '
-        + 'runs. Lifting its ban flag is a resume (POST /api/v1/auth/service-account/resume); to stop one, suspend it '
-        + '(POST /api/v1/auth/service-account/suspend).',
-      { accountIds: summary.leftLapsed },
-    );
-  }
+  reportJudged(logger, summary);
   if (summary.failed.length > 0) {
     reportIncomplete(logger, `${summary.failed.length} write(s) failed`, summary.failed);
-    return { status: 'incomplete', summary };
+    return { status: 'incomplete', summary, ...(reading === 'absent' ? {} : { ledger: reading }) };
+  }
+  if (reading === 'unavailable' || reading === 'unreadable') {
+    logger?.warn(
+      '[auth] the AI service account timed-ban re-judgement ran over every account, but could not be recorded: '
+        + `the deployment ledger (${DATA_MIGRATION_FLAG_OBJECT}) is `
+        + `${reading === 'unavailable' ? 'not available on this kernel' : 'unreadable'}. It runs again on the next `
+        + 'boot, which changes nothing it already judged. Compose PlatformObjectsPlugin (it provisions the ledger) '
+        + 'to run it once.',
+      { ledger: reading },
+    );
+    return { status: 'ran-unrecorded', summary, ledger: reading };
   }
   const flag = buildLedgerDecisionRecord(
     SERVICE_ACCOUNT_TIMED_BAN_HEAL_MIGRATION_ID,
@@ -283,13 +282,41 @@ export async function runOneTimeServiceAccountTimedBanHeal(
   return { status: recorded ? 'ran' : 'ran-unrecorded', summary };
 }
 
-/** One `error` line: an account the pass did not reach may still hold a ban that lapses. */
+/** One `info` line per verdict that changed or left a row, naming the accounts. */
+function reportJudged(logger: LedgerLogger | undefined, summary: TimedBanHealSummary): void {
+  if (summary.madeLasting.length > 0) {
+    logger?.info?.(
+      `[auth] ${summary.madeLasting.length} AI service account(s) stored with a timed ban in force now hold it until `
+        + 'they are resumed (POST /api/v1/auth/service-account/resume): its expiry was cleared, its reason kept.',
+      { accountIds: summary.madeLasting },
+    );
+  }
+  if (summary.suspended.length > 0) {
+    logger?.info?.(
+      `[auth] ${summary.suspended.length} AI service account(s) stored with a timed ban that has lapsed were `
+        + 'suspended: each one\'s accountable owner is not an active member of its organization. Each stays '
+        + 'suspended until it is resumed (POST /api/v1/auth/service-account/resume), which requires an accountable '
+        + 'owner.',
+      { accountIds: summary.suspended },
+    );
+  }
+  if (summary.leftLapsed.length > 0) {
+    logger?.info?.(
+      `[auth] ${summary.leftLapsed.length} AI service account(s) stored with a timed ban that has lapsed were left `
+        + 'as they are: each one\'s accountable owner is a member of its organization whose account is active, so it '
+        + 'runs. Lifting its ban flag is a resume (POST /api/v1/auth/service-account/resume); to stop one, suspend it '
+        + '(POST /api/v1/auth/service-account/suspend).',
+      { accountIds: summary.leftLapsed },
+    );
+  }
+}
+
+/** One `error` line: an account the pass did not reach may still hold a ban with an expiry. */
 function reportIncomplete(logger: LedgerLogger | undefined, what: string, failed?: TimedBanHealSummary['failed']): void {
   const message =
     `[auth] the AI service account timed-ban re-judgement did not finish: ${what}. An AI service account stored `
-      + 'with a timed ban may keep it, so its keys work again once it lapses while everything reads as normal. '
-      + 'It runs again on the next boot; to stop such an account now, suspend it '
-      + '(POST /api/v1/auth/service-account/suspend).';
+      + 'with a timed ban may still carry its expiry, while everything reads as normal. It runs again on the next '
+      + 'boot; to stop such an account now, suspend it (POST /api/v1/auth/service-account/suspend).';
   if (logger?.error) logger.error(message, failed ? { failed } : undefined);
   else logger?.warn(message, failed ? { failed } : undefined);
 }

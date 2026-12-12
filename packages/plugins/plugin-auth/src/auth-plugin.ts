@@ -2425,8 +2425,9 @@ export class AuthPlugin implements Plugin {
           logger: ctx.logger,
         });
         // [ADR-0151 D6] An AI service account stored with a timed ban from
-        // before its stop lost the expiry is re-judged once per deployment
-        // (service-account-timed-ban-heal.ts). Never throws into boot.
+        // before its stop lost the expiry is re-judged at boot until the
+        // deployment ledger records the pass (service-account-timed-ban-heal.ts).
+        // Never throws into boot.
         await runOneTimeServiceAccountTimedBanHeal(engine, ctx.logger);
         // An IdP group mapping says whether it matches a group its SCIM
         // connection pushes now, kept current on every write to either side
