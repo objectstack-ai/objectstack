@@ -52,6 +52,7 @@ import { negotiatedMessageLocale, objectDisplayLabel, validationMessageContext }
 // below hand each body the members it reads (`DatasourceRoutingHost`).
 import { getDriver, matchPattern, resolveDatasourceFromMapping } from './engine-datasource-routing.js';
 import { relationSemiJoinServes } from './relation-semi-join.js';
+import { compilesReadableIdsLeafFor } from './engine-readable-ids-leaf-capability.js';
 import { fixedReadLeafClassAnswerOf } from './fixed-read-leaf-engine-answer.js';
 // [#25522 cut 3] The lifecycle health bodies; the methods of the same names
 // below hand each body the members it reads (`LifecycleHealthHost`).
@@ -1916,6 +1917,11 @@ export class ObjectQL implements IObjectQLEngine {
   hasObjectMiddleware(objectName: string): boolean {
     // [#29986 codemod] The body moved to `engine-middleware-and-context.ts` (see `MiddlewareAndContextHost`).
     return MiddlewareAndContextFacet.hasObjectMiddleware.call(middlewareAndContextHost.of(this), objectName);
+  }
+
+  /** [ADR-0139 D7.4] `IObjectQLEngine.compilesReadableIdsLeafFor`: whether the driver that stores `objectName` declares `DriverCapabilities.readableIdsLeaf` (`engine-readable-ids-leaf-capability.ts`). */
+  compilesReadableIdsLeafFor(objectName: string): boolean {
+    return compilesReadableIdsLeafFor.call({ getDriverForObject: (name) => this.getDriverForObject(name) }, objectName);
   }
 
   /** [ADR-0155 D4] `IObjectQLEngine.fixedReadLeafClassOf`: the seam's own recognition of D4's two classes for `leaf`, `null` for neither. */
