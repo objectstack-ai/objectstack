@@ -32,6 +32,7 @@
     "AiAgentRunWriteOutcome": "src/api/ai-agent-run.zod.ts#AiAgentRunWriteOutcome (type)",
     "AiAgentRunWriteOutcomeSchema": "src/api/ai-agent-run.zod.ts#AiAgentRunWriteOutcomeSchema (const)",
     "AiAgentRunsQuery": "src/api/ai-agent-run.zod.ts#AiAgentRunsQuery (type)",
+    "AiAgentRunsQueryParsed": "src/api/ai-agent-run.zod.ts#AiAgentRunsQueryParsed (type)",
     "AiAgentRunsQuerySchema": "src/api/ai-agent-run.zod.ts#AiAgentRunsQuerySchema (const)",
     "AiAgentRunsResponse": "src/api/ai-agent-run.zod.ts#AiAgentRunsResponse (type)",
     "AiAgentRunsResponseSchema": "src/api/ai-agent-run.zod.ts#AiAgentRunsResponseSchema (const)",

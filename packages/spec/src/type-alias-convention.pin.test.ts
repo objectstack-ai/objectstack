@@ -305,9 +305,11 @@ import type * as M205 from './ai/object-query-source.zod.js';
 import type * as M207 from './api/ai-answer.zod.js';
 // [ADR-0162 D9] The one record lock read's answer and page shapes -- new module, next free index.
 import type * as M208 from './api/record-lock.zod.js';
+// [ADR-0164 D4] A customer agent's run routes (run, runs list) -- new module, next free index.
+import type * as M209 from './api/ai-agent-run.zod.js';
 
 // ---------------------------------------------------------------------------
-// 888 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
+// 898 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
 //
 // That number is machine-checked, not hand-kept. The runtime companion at the
 // bottom of this file recomputes the pin count from the source and asserts that
@@ -425,6 +427,18 @@ export type Iso_ai_tool__ToolSchema = Assert<Eq< z.input< typeof M9.ToolSchema >
 // ai/usage.zod.ts
 export type Iso_ai_usage__AIUsageRecordSchema = Assert<Eq< z.input< typeof M10.AIUsageRecordSchema >, z.infer< typeof M10.AIUsageRecordSchema > >>;
 export type Iso_ai_usage__TokenUsageSchema = Assert<Eq< z.input< typeof M10.TokenUsageSchema >, z.infer< typeof M10.TokenUsageSchema > >>;
+
+// api/ai-agent-run.zod.ts
+export type Iso_api_aiAgentRun__AiAgentRunErrorCodeSchema = Assert<Eq< z.input< typeof M209.AiAgentRunErrorCodeSchema >, z.infer< typeof M209.AiAgentRunErrorCodeSchema > >>;
+export type Iso_api_aiAgentRun__AiAgentRunErrorSchema = Assert<Eq< z.input< typeof M209.AiAgentRunErrorSchema >, z.infer< typeof M209.AiAgentRunErrorSchema > >>;
+export type Iso_api_aiAgentRun__AiAgentRunRefusalReasonSchema = Assert<Eq< z.input< typeof M209.AiAgentRunRefusalReasonSchema >, z.infer< typeof M209.AiAgentRunRefusalReasonSchema > >>;
+export type Iso_api_aiAgentRun__AiAgentRunRequestSchema = Assert<Eq< z.input< typeof M209.AiAgentRunRequestSchema >, z.infer< typeof M209.AiAgentRunRequestSchema > >>;
+export type Iso_api_aiAgentRun__AiAgentRunResponseSchema = Assert<Eq< z.input< typeof M209.AiAgentRunResponseSchema >, z.infer< typeof M209.AiAgentRunResponseSchema > >>;
+export type Iso_api_aiAgentRun__AiAgentRunSchema = Assert<Eq< z.input< typeof M209.AiAgentRunSchema >, z.infer< typeof M209.AiAgentRunSchema > >>;
+export type Iso_api_aiAgentRun__AiAgentRunStatusSchema = Assert<Eq< z.input< typeof M209.AiAgentRunStatusSchema >, z.infer< typeof M209.AiAgentRunStatusSchema > >>;
+export type Iso_api_aiAgentRun__AiAgentRunVersionSchema = Assert<Eq< z.input< typeof M209.AiAgentRunVersionSchema >, z.infer< typeof M209.AiAgentRunVersionSchema > >>;
+export type Iso_api_aiAgentRun__AiAgentRunWriteOutcomeSchema = Assert<Eq< z.input< typeof M209.AiAgentRunWriteOutcomeSchema >, z.infer< typeof M209.AiAgentRunWriteOutcomeSchema > >>;
+export type Iso_api_aiAgentRun__AiAgentRunsResponseSchema = Assert<Eq< z.input< typeof M209.AiAgentRunsResponseSchema >, z.infer< typeof M209.AiAgentRunsResponseSchema > >>;
 
 // api/ai-answer.zod.ts
 export type Iso_api_aiAnswer__AiAnswerArtifactDraftSchema = Assert<Eq< z.input< typeof M207.AiAnswerArtifactDraftSchema >, z.infer< typeof M207.AiAnswerArtifactDraftSchema > >>;
@@ -1859,7 +1873,7 @@ describe('ADR-0122 type-alias convention', () => {
   // this title and the section header above the pin list — are now asserted
   // against the recomputed count below, so neither can go stale without a red
   // test naming it.
-  it('still declares all 888 isomorphic pins', () => {
+  it('still declares all 898 isomorphic pins', () => {
     // The truth of each pin is proved by tsc, not here — an `Assert<Eq<...>>`
     // that stops holding is a compile error with the alias named. What tsc
     // cannot notice is a pin that was DELETED: removing the assertion removes
@@ -3011,7 +3025,12 @@ describe('ADR-0122 type-alias convention', () => {
     // (`api/record-lock.zod.ts`), two closed enums, two unions of strict
     // objects and two strict objects, none with a default or a transform
     // (Iso_api_recordLock__*). +6 added.
-    expect(pins).toHaveLength(888);
+    // 888 -> 898 is #40905 (ADR-0164 D4): a customer agent's run routes
+    // (`api/ai-agent-run.zod.ts`), closed enums, a union of two plain objects,
+    // plain objects and an `ApiErrorSchema` extension, none with a default or a
+    // transform (Iso_api_aiAgentRun__*). Its runs-list query coerces `limit`,
+    // so it takes `AiAgentRunsQueryParsed` instead. +10 added.
+    expect(pins).toHaveLength(898);
 
     // The count is stated in PROSE twice as well — this case's title and the
     // section header above the pin list — and until commit c6b05c76a nothing read either

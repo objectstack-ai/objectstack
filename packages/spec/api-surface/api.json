@@ -32,6 +32,7 @@
     "AiAgentRunWriteOutcome (type)",
     "AiAgentRunWriteOutcomeSchema (const)",
     "AiAgentRunsQuery (type)",
+    "AiAgentRunsQueryParsed (type)",
     "AiAgentRunsQuerySchema (const)",
     "AiAgentRunsResponse (type)",
     "AiAgentRunsResponseSchema (const)",

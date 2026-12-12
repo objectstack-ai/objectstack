@@ -261,6 +261,7 @@ export type AiAgentRunWriteOutcome = z.input<typeof AiAgentRunWriteOutcomeSchema
 export type AiAgentRun = z.input<typeof AiAgentRunSchema>;
 export type AiAgentRunResponse = z.input<typeof AiAgentRunResponseSchema>;
 export type AiAgentRunsQuery = z.input<typeof AiAgentRunsQuerySchema>;
+export type AiAgentRunsQueryParsed = z.infer<typeof AiAgentRunsQuerySchema>;
 export type AiAgentRunsResponse = z.input<typeof AiAgentRunsResponseSchema>;
 export type AiAgentRunErrorCode = z.input<typeof AiAgentRunErrorCodeSchema>;
 export type AiAgentRunRefusalReason = z.input<typeof AiAgentRunRefusalReasonSchema>;
