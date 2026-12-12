@@ -121,7 +121,10 @@
  * sentence, rendered, is the `summary` the row stores; a reader with a locale
  * is served it re-composed in that locale on read, the step label included.
  * [ADR-0019 amendment R5, #40399] `approvalActivityRestored` is the line of a
- * `restore` row that put a field back, 「已恢复为提交前的值」;
+ * `restore` row that put a field back, 「已恢复为提交前的值」, and
+ * `approvalActivityRestoredFields` the same line naming the fields put back
+ * that its reader may read, `{{fields}}` their labels in the reader's
+ * language joined by `approvalActivityRestoredFieldSeparator`;
  * `approvalActivityRestoreUnchanged` the line of one that put back no field
  * (every field moved, closed or not landed); `approvalActivityRestoreRefused`
  * the line of one whose write a rule or a hook of the app refused, and
@@ -250,6 +253,8 @@ const enSentences = {
   approvalActivityResubmitted: 'Resubmitted for approval',
   approvalActivityCancelled: 'Approval request cancelled',
   approvalActivityRestored: 'Restored to the values before submission',
+  approvalActivityRestoredFields: 'Restored to the values before submission: {{fields}}',
+  approvalActivityRestoredFieldSeparator: ', ',
   approvalActivityRestoreRefused: 'The values before submission were not put back',
   approvalActivityRestoreRefusedUnreadable: 'The values before submission were not put back: the record could not be read',
   approvalActivityRestoreRefusedKeptChanging: 'The values before submission were not put back: the record kept changing',
@@ -428,6 +433,8 @@ export const zhCNMessages: ApprovalMessages = {
   approvalActivityResubmitted: '已重新提交审批',
   approvalActivityCancelled: '审批请求已取消',
   approvalActivityRestored: '已恢复为提交前的值',
+  approvalActivityRestoredFields: '已恢复为提交前的值：{{fields}}',
+  approvalActivityRestoredFieldSeparator: '、',
   approvalActivityRestoreRefused: '未能恢复为提交前的值',
   approvalActivityRestoreRefusedUnreadable: '未能恢复为提交前的值：无法读取记录',
   approvalActivityRestoreRefusedKeptChanging: '未能恢复为提交前的值：记录一直在变化',
@@ -543,6 +550,8 @@ export const jaJPMessages: ApprovalMessages = {
   approvalActivityResubmitted: '承認を再申請しました',
   approvalActivityCancelled: '承認申請がキャンセルされました',
   approvalActivityRestored: '提出前の値に戻しました',
+  approvalActivityRestoredFields: '提出前の値に戻しました：{{fields}}',
+  approvalActivityRestoredFieldSeparator: '、',
   approvalActivityRestoreRefused: '提出前の値に戻せませんでした',
   approvalActivityRestoreRefusedUnreadable: '提出前の値に戻せませんでした：レコードを読み取れませんでした',
   approvalActivityRestoreRefusedKeptChanging: '提出前の値に戻せませんでした：レコードが変更され続けました',
@@ -658,6 +667,8 @@ export const esESMessages: ApprovalMessages = {
   approvalActivityResubmitted: 'Reenviado para aprobación',
   approvalActivityCancelled: 'Solicitud de aprobación cancelada',
   approvalActivityRestored: 'Restablecido a los valores anteriores al envío',
+  approvalActivityRestoredFields: 'Restablecido a los valores anteriores al envío: {{fields}}',
+  approvalActivityRestoredFieldSeparator: ', ',
   approvalActivityRestoreRefused: 'No se restablecieron los valores anteriores al envío',
   approvalActivityRestoreRefusedUnreadable: 'No se restablecieron los valores anteriores al envío: no se pudo leer el registro',
   approvalActivityRestoreRefusedKeptChanging: 'No se restablecieron los valores anteriores al envío: el registro siguió cambiando',
@@ -773,6 +784,8 @@ export const zhHantMessages: ApprovalMessages = {
   approvalActivityResubmitted: '已重新提交審批',
   approvalActivityCancelled: '審批請求已取消',
   approvalActivityRestored: '已還原為提交前的值',
+  approvalActivityRestoredFields: '已還原為提交前的值：{{fields}}',
+  approvalActivityRestoredFieldSeparator: '、',
   approvalActivityRestoreRefused: '未能還原為提交前的值',
   approvalActivityRestoreRefusedUnreadable: '未能還原為提交前的值：無法讀取記錄',
   approvalActivityRestoreRefusedKeptChanging: '未能還原為提交前的值：記錄一直在變化',
@@ -888,6 +901,8 @@ export const arMessages: ApprovalMessages = {
   approvalActivityResubmitted: 'أُعيد إرساله للموافقة',
   approvalActivityCancelled: 'أُلغي طلب الموافقة',
   approvalActivityRestored: 'أُعيدت القيم السابقة للإرسال',
+  approvalActivityRestoredFields: 'أُعيدت القيم السابقة للإرسال: {{fields}}',
+  approvalActivityRestoredFieldSeparator: '، ',
   approvalActivityRestoreRefused: 'لم تُستعد القيم السابقة للإرسال',
   approvalActivityRestoreRefusedUnreadable: 'لم تُستعد القيم السابقة للإرسال: تعذّرت قراءة السجل',
   approvalActivityRestoreRefusedKeptChanging: 'لم تُستعد القيم السابقة للإرسال: ظل السجل يتغيّر',
@@ -1003,6 +1018,8 @@ export const frMessages: ApprovalMessages = {
   approvalActivityResubmitted: 'Soumis à nouveau pour approbation',
   approvalActivityCancelled: 'Demande d’approbation annulée',
   approvalActivityRestored: 'Rétabli aux valeurs d’avant la soumission',
+  approvalActivityRestoredFields: 'Rétabli aux valeurs d’avant la soumission : {{fields}}',
+  approvalActivityRestoredFieldSeparator: ', ',
   approvalActivityRestoreRefused: 'Les valeurs d’avant la soumission n’ont pas été rétablies',
   approvalActivityRestoreRefusedUnreadable: 'Les valeurs d’avant la soumission n’ont pas été rétablies : l’enregistrement n’a pas pu être lu',
   approvalActivityRestoreRefusedKeptChanging: 'Les valeurs d’avant la soumission n’ont pas été rétablies : l’enregistrement a continué de changer',
@@ -1118,6 +1135,8 @@ export const ptBRMessages: ApprovalMessages = {
   approvalActivityResubmitted: 'Reenviado para aprovação',
   approvalActivityCancelled: 'Solicitação de aprovação cancelada',
   approvalActivityRestored: 'Restaurado aos valores anteriores ao envio',
+  approvalActivityRestoredFields: 'Restaurado aos valores anteriores ao envio: {{fields}}',
+  approvalActivityRestoredFieldSeparator: ', ',
   approvalActivityRestoreRefused: 'Os valores anteriores ao envio não foram restaurados',
   approvalActivityRestoreRefusedUnreadable: 'Os valores anteriores ao envio não foram restaurados: não foi possível ler o registro',
   approvalActivityRestoreRefusedKeptChanging: 'Os valores anteriores ao envio não foram restaurados: o registro continuou mudando',
@@ -1233,6 +1252,8 @@ export const ruMessages: ApprovalMessages = {
   approvalActivityResubmitted: 'Повторно отправлено на согласование',
   approvalActivityCancelled: 'Запрос на согласование отменён',
   approvalActivityRestored: 'Восстановлены значения до отправки',
+  approvalActivityRestoredFields: 'Восстановлены значения до отправки: {{fields}}',
+  approvalActivityRestoredFieldSeparator: ', ',
   approvalActivityRestoreRefused: 'Значения до отправки не восстановлены',
   approvalActivityRestoreRefusedUnreadable: 'Значения до отправки не восстановлены: запись не удалось прочитать',
   approvalActivityRestoreRefusedKeptChanging: 'Значения до отправки не восстановлены: запись продолжала меняться',
@@ -1348,6 +1369,8 @@ export const deMessages: ApprovalMessages = {
   approvalActivityResubmitted: 'Erneut zur Genehmigung eingereicht',
   approvalActivityCancelled: 'Genehmigungsanfrage storniert',
   approvalActivityRestored: 'Auf die Werte vor der Einreichung zurückgesetzt',
+  approvalActivityRestoredFields: 'Auf die Werte vor der Einreichung zurückgesetzt: {{fields}}',
+  approvalActivityRestoredFieldSeparator: ', ',
   approvalActivityRestoreRefused: 'Die Werte vor der Einreichung wurden nicht wiederhergestellt',
   approvalActivityRestoreRefusedUnreadable: 'Die Werte vor der Einreichung wurden nicht wiederhergestellt: Der Datensatz konnte nicht gelesen werden',
   approvalActivityRestoreRefusedKeptChanging: 'Die Werte vor der Einreichung wurden nicht wiederhergestellt: Der Datensatz hat sich weiter geändert',
@@ -1463,6 +1486,8 @@ export const koMessages: ApprovalMessages = {
   approvalActivityResubmitted: '승인 재요청됨',
   approvalActivityCancelled: '승인 요청 취소됨',
   approvalActivityRestored: '제출 전 값으로 복원됨',
+  approvalActivityRestoredFields: '제출 전 값으로 복원됨: {{fields}}',
+  approvalActivityRestoredFieldSeparator: ', ',
   approvalActivityRestoreRefused: '제출 전 값으로 복원하지 못함',
   approvalActivityRestoreRefusedUnreadable: '제출 전 값으로 복원하지 못함: 레코드를 읽을 수 없음',
   approvalActivityRestoreRefusedKeptChanging: '제출 전 값으로 복원하지 못함: 레코드가 계속 변경됨',
