@@ -105,13 +105,13 @@ describe('ADR-0151 D1 — a user is born with its principal kind', () => {
     expect(row.accountable_user_id ?? null).toBeNull();
   });
 
-  it('an AI service account is not created with a stop that has an expiry, in either spelling of the column', async () => {
+  it('an AI service account is not created with a stop that has an expiry', async () => {
     const engine = await rig();
-    for (const expiry of [{ ban_expires: new Date(Date.now() + 60_000) }, { banExpires: new Date(Date.now() + 60_000) }]) {
-      const err = await refusalOf(insertAgent(engine, { banned: true, ban_reason: 'Cooling off', ...expiry }));
-      expect({ code: err?.code, status: err?.status }).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
-      expect(await userRow(engine, AGENT)).toBeUndefined();
-    }
+    const err = await refusalOf(
+      insertAgent(engine, { banned: true, ban_reason: 'Cooling off', ban_expires: new Date(Date.now() + 60_000) }),
+    );
+    expect({ code: err?.code, status: err?.status }).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
+    expect(await userRow(engine, AGENT)).toBeUndefined();
   });
 
   it('CONTROL: an AI service account created with a stop and no expiry saves', async () => {

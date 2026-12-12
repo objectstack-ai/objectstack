@@ -10,6 +10,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
+  judgeServiceAccountStopInsert,
   judgeServiceAccountStopWrite,
   runAsPlatformAdministratorBan,
   runAsServiceAccountResume,
@@ -61,6 +62,22 @@ describe('ADR-0151 D6 judgeServiceAccountStopWrite', () => {
     expect(verdict({ banned: true, ban_reason: SUSPENDED.ban_reason, banReason: 'Relabelled' }, SUSPENDED)).toEqual(REFUSED);
     // CONTROL: both spellings, each one the rule admits.
     expect(verdict({ banned: true, ban_reason: SUSPENDED.ban_reason, banReason: SUSPENDED.ban_reason, ban_expires: null, banExpires: null }, SUSPENDED)).toBe('admitted');
+  });
+
+  it('refuses creating an account whose stop has an expiry, in either spelling; CONTROL: one with no expiry', () => {
+    const insertVerdict = (data: Record<string, unknown>) => {
+      try {
+        judgeServiceAccountStopInsert(data);
+        return 'admitted';
+      } catch (e) {
+        const err = e as { code?: string; status?: number };
+        return { code: err.code, status: err.status };
+      }
+    };
+    const later = new Date(Date.now() + 60_000);
+    expect(insertVerdict({ banned: true, ban_expires: later })).toEqual(REFUSED);
+    expect(insertVerdict({ banned: true, ban_expires: null, banExpires: later })).toEqual(REFUSED);
+    expect(insertVerdict({ banned: true, ban_reason: 'Cooling off', ban_expires: null })).toBe('admitted');
   });
 
   it('admits a write that names no ban column', () => {
