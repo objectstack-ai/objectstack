@@ -862,3 +862,69 @@ describe('InMemoryDriver', () => {
   });
 
 });
+
+/**
+ * A read on an object no schema sync has declared yet answers from an empty
+ * table and leaves the store as it found it. A boot guard probes the ledger
+ * before the schema sync runs; had that read allocated the table, the sync
+ * would count it as found rather than created, and a store born empty this
+ * boot would report history it does not have.
+ */
+describe('InMemoryDriver reads on an unsynced object', () => {
+  let driver: InMemoryDriver;
+  const ledger = 'sys_migration';
+
+  beforeEach(async () => {
+    driver = new InMemoryDriver({ persistence: false });
+    await driver.connect();
+  });
+
+  it('answers each read verb from an empty table', async () => {
+    expect(await driver.find(ledger, { where: { id: 'x' } })).toEqual([]);
+    expect(await driver.findOne(ledger, { where: { id: 'x' } })).toBeNull();
+    expect(await driver.count(ledger, { where: { id: 'x' } })).toBe(0);
+    expect(await driver.aggregate(ledger, { aggregations: [{ function: 'count', field: '*', alias: 'n' }] } as never)).toEqual([{ n: 0 }]);
+    expect(await driver.aggregate(ledger, [{ $match: { id: 'x' } }])).toEqual([]);
+    expect(await driver.distinct(ledger, 'id')).toEqual([]);
+  });
+
+  it('a read before the sync leaves the table one the sync creates, never one it found', async () => {
+    await driver.findOne(ledger, { where: { id: 'x' } });
+    await driver.find('sys_metadata', {});
+    await driver.count(ledger, { where: { id: 'x' } });
+    await driver.aggregate('sys_metadata', { aggregations: [{ function: 'count', field: '*', alias: 'n' }] } as never);
+    await driver.aggregate(ledger, [{ $match: { id: 'x' } }]);
+    await driver.distinct(ledger, 'id');
+
+    await driver.syncSchema(ledger, { fields: {} });
+    await driver.syncSchema('sys_metadata', { fields: {} });
+
+    expect(driver.getSchemaSyncStats()).toEqual({ created: 2, existing: 0 });
+  });
+
+  // Control: the fix is to reads only. A write still makes the table, so a
+  // store that held rows before the sync is still reported as found.
+  it('a write before the sync still makes the table, which the sync then counts as found', async () => {
+    await driver.findOne(ledger, { where: { id: 'x' } });
+    await driver.create(ledger, { id: 'earlier' });
+
+    await driver.syncSchema(ledger, { fields: {} });
+
+    expect(driver.getSchemaSyncStats()).toEqual({ created: 0, existing: 1 });
+    expect(await driver.findOne(ledger, { where: { id: 'earlier' } })).toMatchObject({ id: 'earlier' });
+  });
+
+  // Control: after the sync the read path serves the live table, not a copy
+  // taken when the object was first read.
+  it('a read after the sync sees the rows written since', async () => {
+    expect(await driver.count(ledger)).toBe(0);
+    await driver.syncSchema(ledger, { fields: {} });
+    await driver.create(ledger, { id: 'one' });
+    await driver.create(ledger, { id: 'two' });
+
+    expect((await driver.find(ledger, {})).map((r) => r.id)).toEqual(['one', 'two']);
+    expect(await driver.count(ledger)).toBe(2);
+    expect(await driver.distinct(ledger, 'id')).toEqual(['one', 'two']);
+    expect(driver.getSchemaSyncStats()).toEqual({ created: 1, existing: 0 });
+  });
+});

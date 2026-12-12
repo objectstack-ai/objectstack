@@ -32,6 +32,9 @@
  *     not) is refused before the schema sync: every table and index is as it
  *     was. A composition whose ledger a mapping could still move is judged in
  *     `start()` instead, after the sync.
+ * 13. over an in-memory store, the early ledger read leaves a fresh store one
+ *     the sync creates: it boots with the birth marker, and a store whose
+ *     ledger already held rows is still refused.
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -40,6 +43,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
+import { InMemoryDriver } from '@objectstack/driver-memory';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectQLPlugin } from '@objectstack/objectql';
 import { PlatformObjectsPlugin } from '@objectstack/platform-objects/plugin';
@@ -75,6 +79,7 @@ import {
 const dirs: string[] = [];
 const kernels: ObjectKernel[] = [];
 const MARKER = FORM_TYPE_SWITCH_MIGRATION_ID;
+const MARKER_OBJECT = 'sys_migration';
 const COMMAND = `os migrate protocol --to ${FORM_TYPE_SWITCH_PROTOCOL_MAJOR}`;
 
 /**
@@ -314,6 +319,49 @@ describe('the protocol-19 boot refusal on a real kernel (ADR-0159 D7)', () => {
     expect(refusalIn(error)?.reason, String(error)).toBe('absent');
     expect(kernel.getState()).not.toBe('running');
     expect(markerRows(file)).toEqual([]);
+  });
+});
+
+/**
+ * The same judgment over an in-memory store, the lone driver a development
+ * host registers. The early half reads the ledger before the schema sync; that
+ * read must leave the store one the sync creates, or a store born empty this
+ * boot is taken for one an earlier release created.
+ */
+describe('the protocol-19 boot guard over an in-memory store', () => {
+  const switchRow = (driver: InMemoryDriver) => driver.findOne(MARKER_OBJECT, { where: { id: MARKER } });
+
+  it('a fresh store boots, the guard writing the birth marker', async () => {
+    const driver = new InMemoryDriver({ persistence: false });
+    const { kernel, error } = await boot(null, { driver });
+    expect(error).toBeNull();
+    expect(kernel.getState()).toBe('running');
+    expect(driver.getSchemaSyncStats().existing).toBe(0);
+    const row = (await switchRow(driver)) as { verified_at?: unknown; details?: unknown } | null;
+    expect(row?.verified_at).toBeTruthy();
+    const details = JSON.parse(String(row?.details)) as { birth?: Record<string, unknown> };
+    expect(details.birth).toMatchObject({ protocol: FORM_TYPE_SWITCH_PROTOCOL_MAJOR });
+  });
+
+  it('a store that already holds a ledger without the switch row is refused, and no birth marker is written', async () => {
+    const driver = new InMemoryDriver({
+      persistence: false,
+      initialData: {
+        [MARKER_OBJECT]: [{
+          id: ORGANIZATION_OWNERSHIP_MIGRATION_ID,
+          last_run_at: '2026-06-01T00:00:00.000Z',
+          verified_at: '2026-06-01T00:00:00.000Z',
+          applied_at: null,
+          blocking: 0,
+        }],
+      },
+    });
+    const { kernel, error } = await boot(null, { driver });
+    const refusal = refusalIn(error);
+    expect(refusal?.code, String(error)).toBe(FORM_TYPE_SWITCH_BOOT_REFUSAL_CODE);
+    expect(refusal?.reason).toBe('absent');
+    expect(kernel.getState()).not.toBe('running');
+    expect(await switchRow(driver)).toBeNull();
   });
 });
 
