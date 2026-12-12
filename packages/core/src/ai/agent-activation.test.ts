@@ -9,13 +9,14 @@ import {
 
 const LEDGER = 'sys_metadata_activation';
 
-function engineWith(rows: Array<Record<string, unknown>>, opts: { ledger?: boolean; fail?: boolean } = {}) {
+function engineWith(rows: Array<Record<string, unknown>>, opts: { ledger?: boolean } = {}) {
     return {
         registry: { getObject: (name: string) => (name === LEDGER && opts.ledger !== false ? { name } : undefined) },
         async find(object: string, options: any) {
-            if (opts.fail) throw new Error('driver down');
-            if (object !== LEDGER) return [];
-            return rows.filter((r) => Object.entries(options?.where ?? {}).every(([k, v]) => r[k] === v));
+            const matched = object !== 'sys_metadata_activation'
+                ? []
+                : rows.filter((r) => Object.entries(options?.where ?? {}).every(([k, v]) => r[k] === v));
+            return typeof options?.limit === 'number' ? matched.slice(0, options.limit) : matched;
         },
     };
 }
@@ -57,6 +58,7 @@ describe('the agent disable switch, read off the activation ledger', () => {
     });
 
     it('a ledger read that fails throws: an outage is not "nothing switched off"', async () => {
-        await expect(agentSwitchedOff(engineWith([], { fail: true }), 'ticket_triage')).rejects.toThrow('driver down');
+        const down = { ...engineWith([]), find: () => Promise.reject(new Error('driver down')) };
+        await expect(agentSwitchedOff(down, 'ticket_triage')).rejects.toThrow('driver down');
     });
 });
