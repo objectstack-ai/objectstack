@@ -805,14 +805,16 @@ export function RelatedRecordActionsBridge({
         // own on a custom page, whose object is the relationship's target.
         const toolbarActions = deriveActions(childDef, localizeActionTexts, TOOLBAR_LOCATIONS);
         if (toolbarActions.length > 0) {
-          const linked = relationshipField && parentId != null && parentId !== '';
           const scopeObject = parentFromList
             ? (parentRelationshipFieldDef(childDef.fields, relationshipField) as { reference?: unknown } | undefined)?.reference
             : parentObjectName;
           const scopeId = parentFromList ? parentId : parentRecordId;
+          const link = relationshipField && parentId != null && parentId !== ''
+            ? { field: relationshipField, value: parentId }
+            : {};
           const parent: ParentInScope | undefined =
             inParentRecord && typeof scopeObject === 'string' && scopeObject && scopeId != null && scopeId !== ''
-              ? { objectName: scopeObject, recordId: String(scopeId), ...(linked ? { field: relationshipField, value: parentId } : {}) }
+              ? { objectName: scopeObject, recordId: String(scopeId), ...link }
               : undefined;
           handlers.toolbarActions = toolbarActions;
           handlers.onToolbarAction = (action) =>
