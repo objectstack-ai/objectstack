@@ -4458,8 +4458,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   ): Promise<void> {
     const name = String(object ?? '');
     let served: ReadonlyMap<string, string[] | undefined> | undefined;
+    // The column is `internal: true`, so no `find` serves it: read by id.
+    const ids = raws.filter((_, i) => actions[i]?.action === 'restore').map((r) => String(r?.id));
+    const stored = ids.length && this.engine.resolveInternalField
+      ? await this.engine.resolveInternalField('sys_approval_action', ids, RESTORE_OUTCOME_COLUMN).catch(() => new Map())
+      : undefined;
     for (let i = 0; i < actions.length; i++) {
-      const fields = actions[i]?.action === 'restore' ? storedRestoreFields(raws[i]?.[RESTORE_OUTCOME_COLUMN]) : undefined;
+      const raw = stored ? stored.get(String(raws[i]?.id)) : raws[i]?.[RESTORE_OUTCOME_COLUMN];
+      const fields = actions[i]?.action === 'restore' ? storedRestoreFields(raw) : undefined;
       if (!fields) continue;
       served ??= await this.display.servedFields([name], context);
       actions[i].restore = await this.servedRestoreFields(fields, name, context, served);

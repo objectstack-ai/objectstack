@@ -300,10 +300,35 @@ describe('#40399 the restore on a real engine and a real SQL driver', () => {
 
     const [trail] = await restoreRows(req.id);
     expect(trail.actor_id ?? null).toBeNull();
-    expect(JSON.parse(trail.restore_outcome)).toEqual({ amount: 'restored', at: 'restored', due: 'restored', tags: 'restored' });
+    const outcome = (await data.resolveInternalField('sys_approval_action', [trail.id], 'restore_outcome')).get(trail.id);
+    expect(JSON.parse(String(outcome))).toEqual({ amount: 'restored', at: 'restored', due: 'restored', tags: 'restored' });
 
     await sleep(300);
     expect((await readBack()).cascaded).toBe('yes');
+  });
+
+  it('#40399: the restore row\'s outcome is narrowed per reader, on every read and every query of the data door', async () => {
+    const req = await openOn(SAVED, BEFORE);
+    await reject(req.id);
+    const where = { request_id: req.id, action: 'restore' };
+    const MEMBER = { userId: 'approver', positions: [], permissions: [] } as any;
+    for (const context of [MEMBER, { isSystem: true }]) {
+      const rows: any[] = await data.find('sys_approval_action', {
+        where, fields: ['id', 'restore_outcome'], expand: { request_id: { object: 'sys_approval_request' } }, context,
+      } as any);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).not.toHaveProperty('restore_outcome');
+      expect(await data.findOne('sys_approval_action', { where, context } as any)).not.toHaveProperty('restore_outcome');
+    }
+    const refused = { code: 'INVALID_FIELD', status: 400 };
+    await expect(data.find('sys_approval_action', { where: { restore_outcome: { $ne: null } }, context: MEMBER } as any)).rejects.toMatchObject(refused);
+    await expect(data.find('sys_approval_action', { orderBy: [{ field: 'restore_outcome', order: 'asc' }], context: MEMBER } as any)).rejects.toMatchObject(refused);
+    await expect(data.aggregate('sys_approval_action', {
+      groupBy: ['restore_outcome'], aggregations: [{ function: 'count', alias: 'n' }],
+    } as any, { context: MEMBER } as any)).rejects.toMatchObject(refused);
+    // The approvals door still serves it, narrowed to the reader.
+    const [trail] = (await svc.listActions(req.id, APPROVER)).filter((a) => a.action === 'restore');
+    expect(trail.restore).toEqual({ amount: 'restored', at: 'restored', due: 'restored', tags: 'restored' });
   });
 
   it('N5: a value already there in another spelling is neither read as moved nor written again', async () => {
