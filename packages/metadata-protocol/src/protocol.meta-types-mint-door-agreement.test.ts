@@ -162,14 +162,18 @@ const SAMPLE: Array<{
         item: { name: 'probe_hook', object: 'task', events: ['beforeInsert'], body: { language: 'js', source: 'return;' } },
     },
     {
-        // The `false` direction of class 1, and it must be present: a listing
-        // that answered `true` for everything declared would otherwise pass.
+        // [ADR-0164 D1] `agent` left the `false` direction when a customer's
+        // administrator could author one: advertised and honoured. A body
+        // within the bounds every door judges (no reserved name, no `build`
+        // surface, no `access` / `permissions`).
         type: 'agent',
         klass: 'declared',
-        creatable: false,
-        item: { name: 'probe_agent', label: 'Probe' },
+        creatable: true,
+        item: { name: 'probe_agent', label: 'Probe', instructions: 'Classify the record.' },
     },
     {
+        // The `false` direction of class 1, and it must be present: a listing
+        // that answered `true` for everything declared would otherwise pass.
         // [ADR-0131 D6] `sharing_rule` left class 2 for class 1 when regime C gave
         // it a code-only registry entry: an organization authors its rules through
         // the sharing door, so the `/meta` door neither advertises nor honours a

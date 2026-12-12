@@ -184,15 +184,27 @@ skills** on the [AI Skills System](/docs/ai/skills) page, which teach a coding
 assistant to *write* your metadata and never run. Same word, two layers.
 </Callout>
 
-`*.agent.ts` is **closed to third parties** — the `agent` metadata type is
-`allowRuntimeCreate:false, allowEnvironmentOverlay:false`, reserved for the two platform
-agents and platform-owned subagents (ADR-0063 §2). To give the `ask` agent a new
-capability you author an agent **skill** (`*.skill.ts`). Every skill declares
-`surface: 'ask' | 'build' | 'both'`, and an agent's tool set is the **union of its
-surface-compatible skills' tools** — there is no global fall-through, so a skill
-reaches an agent only when their surfaces match
+A package may declare its own agent, within bounds
+([ADR-0164](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0164-customer-agents.md)
+D1). The `agent` type is `allowRuntimeCreate: true` and
+`allowEnvironmentOverlay: false`: an admin creates a new agent and publishes or
+rolls it back like other metadata, but no package's agent overrides a platform
+agent. A package's agent may not take a platform agent name (`ask`, `build`,
+`data_chat`, `metadata_assistant`), may not set `surface: 'build'`, and may not
+set `access` or `permissions`, since a run acts as the person who started it.
+Every skill it names must exist and be an `ask`-surface skill (`surface: 'ask'`
+or `'both'`). These bounds are refused (`agent-authoring-withdrawn`, an error)
+by `os validate` and the package build, by the publish door, and at install.
+The build cannot see skills the platform registers at runtime, so skill
+existence is judged at publish and install. A package with `scope: 'system'` or
+`'cloud'` is the platform's own and is exempt at build.
+
+To give the `ask` agent a new capability you author an agent **skill**
+(`*.skill.ts`). Every skill declares `surface: 'ask' | 'build' | 'both'`, and an
+agent's tool set is the **union of its surface-compatible skills' tools**. There
+is no global fall-through, so a skill reaches an agent only when their surfaces
+match
 ([ADR-0064](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0064-tool-scoping-to-agent.md)).
-`os validate` warns if a stack declares an agent (`agent-authoring-withdrawn`).
 
 ### A skill needs **no tool records** — name the Action
 

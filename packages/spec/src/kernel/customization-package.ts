@@ -359,7 +359,6 @@ export const OVERRIDE_TYPE_CLASSIFICATION = {
   hook: codeOnly,
   job: codeOnly,
   api: codeOnly,
-  agent: codeOnly,
   // ── D2's first sentence: not a package-shipped, runtime-authorable document
   external_catalog: { disposition: 'excluded', basis: 'not_package_shipped' },
   picklist: notRuntimeCreatable,
@@ -371,6 +370,11 @@ export const OVERRIDE_TYPE_CLASSIFICATION = {
   datasource: { disposition: 'excluded', basis: 'setup_owned_connection' },
   tool: behaviouralSwitchFirst,
   skill: behaviouralSwitchFirst,
+  // [ADR-0164 D2, point 5] An agent left the code-only class when D1 made it
+  // runtime-creatable (#40903): excluded on the `skill` row's basis. The
+  // disposition is the decision; the basis's "an override door opens later"
+  // is no promise of ADR-0164, which opens no override of an agent.
+  agent: behaviouralSwitchFirst,
   // [ADR-0160 D1] A context pack does not join D2's list ("an override of a
   // packaged pack" is later work): excluded on the `skill` row's basis.
   ai_context: behaviouralSwitchFirst,

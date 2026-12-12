@@ -9585,13 +9585,11 @@ export class ObjectStackProtocolImplementation implements
      *   'active'`. That branch is gone; the skip is what always kept this
      *   pass away from it.)
      *
-     *   Today that is exactly one type, `agent`, and its skip is **permanent
-     *   by design, not a to-do** (#4507): ADR-0063 §2 closes `*.agent.ts` to
-     *   third parties, so the only agent definitions in existence are the two
-     *   the platform ships from version control — where git, not
-     *   `sys_metadata_history`, is the change log. See the note beside the
-     *   `agent` entry in `metadata-plugin.zod.ts` before treating this branch
-     *   as a gap to close.
+     *   Today those are the code-only types, `job` and `api` among them (see
+     *   their entries in `metadata-plugin.zod.ts`). `agent` took this branch
+     *   until ADR-0164 D1 opened it to customer authoring (#40903): its rows
+     *   now have the ordinary write path and migrate like any
+     *   runtime-creatable type, `sys_metadata_history` included.
      * - **Rows that still fail the current schema after conversion.**
      *   `saveMetaItem` rejects them (422) and that rejection is correct: the
      *   body is a genuine contract violation, not chain-owned history. They

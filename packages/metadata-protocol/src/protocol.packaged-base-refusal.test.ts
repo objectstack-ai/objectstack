@@ -1095,9 +1095,16 @@ describe('[#30062] each excluded type\'s refusal names a remedy that works for i
     });
 
     it('a code-only type names a new version of the base that ships it', () => {
-        for (const type of ['job', 'api', 'agent', 'picklist', 'assignment_rule']) {
+        for (const type of ['job', 'api', 'picklist', 'assignment_rule']) {
             expect(refusalOf(type), type).toContain(`changes only with a new version of '${BASE_ID}'`);
         }
         expect(refusalOf('api')).toContain('but an api takes no override');
+    });
+
+    it('[ADR-0164 D2] a runtime-creatable agent names a create under a new name, not a base version', () => {
+        const message = refusalOf('agent');
+        expect(message).toContain('an agent takes no override (ADR-0146 D9)');
+        expect(message).toContain('create your own agent under a new name');
+        expect(message).not.toContain('changes only with a new version');
     });
 });

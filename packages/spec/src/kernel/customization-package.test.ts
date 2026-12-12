@@ -192,10 +192,16 @@ describe('the closed overridable-type list, pinned to the registry', () => {
   });
 
   it('D2: the code-only types stay outside', () => {
-    for (const type of ['field', 'hook', 'job', 'api', 'agent'] as const) {
+    for (const type of ['field', 'hook', 'job', 'api'] as const) {
       expect(OVERRIDE_TYPE_CLASSIFICATION[type].basis).toBe('adr_0126_code_only');
       expect(isOverridableMetadataType(type)).toBe(false);
     }
+  });
+
+  it('[ADR-0164 D2] a runtime-creatable agent stays excluded, on the `skill` row\'s basis', () => {
+    expect(OVERRIDE_TYPE_CLASSIFICATION.agent).toEqual(OVERRIDE_TYPE_CLASSIFICATION.skill);
+    expect(OVERRIDE_TYPE_CLASSIFICATION.agent.disposition).toBe('excluded');
+    expect(isOverridableMetadataType('agent')).toBe(false);
   });
 
   it('D9: flow carries its four conditions and action its ledger switch plus conditions 1–3, as data', () => {
