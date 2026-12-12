@@ -88,6 +88,22 @@ describe('[#40601] boot rehydration reports a stored package carrying a platform
     expect(reserved).toEqual([]);
   });
 
+  it("a kernel base's pair an earlier version's ensure door created is not reported (ADR-0146 D3 keeps it served)", async () => {
+    const kernel = { id: 'com.objectstack.plugin-auth', name: 'Auth', version: '18.3.0', type: 'plugin', namespace: 'sys', scope: 'system' };
+    const legacy = { id: 'com.objectstack.plugin-auth.custom', name: 'Auth (custom)', version: '0.1.0', type: 'module', namespace: 'sys_custom', dependencies: { 'com.objectstack.plugin-auth': '^18' } };
+    const { registry, reserved, errors } = await boot([legacy], [kernel]);
+    expect(registry.installPackage).toHaveBeenCalledWith(expect.objectContaining({ id: legacy.id }), 'authored');
+    expect(errors).not.toHaveBeenCalled();
+    expect(reserved).toEqual([]);
+  });
+
+  it('a pair-shaped id under the prefix whose base is not installed is still reported', async () => {
+    const orphan = { id: 'com.objectstack.nowhere.custom', name: 'Orphan', version: '0.1.0', type: 'module', namespace: 'nowhere_custom', dependencies: { 'com.objectstack.nowhere': '^1' }, engines: ENGINES };
+    const { reserved } = await boot([orphan]);
+    expect(reserved).toHaveLength(1);
+    expect(reserved[0]).toContain("id 'com.objectstack.nowhere.custom'");
+  });
+
   it('CONTROL: a package with its own namespace and id is not reported', async () => {
     const { reserved } = await boot([{ id: 'com.acme.helpdesk', name: 'Helpdesk', version: '1.0.0', type: 'app', namespace: 'helpdesk', engines: ENGINES } as any]);
     expect(reserved).toEqual([]);

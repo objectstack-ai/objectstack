@@ -931,8 +931,13 @@ export class PackageServicePlugin implements Plugin {
               // stored — refusing it here would drop an installed app — so it
               // is reported, one warning per row, naming its markers. The
               // registry is passed so a platform base's customization pair
-              // (ADR-0146 D3), which the doors admit, is not reported.
-              const reserved = platformReservedMarkerRefusal(rec.manifest, {
+              // (ADR-0146 D3), which the doors admit, is not reported; nor is
+              // any pair the platform's ensure door created (the App relation
+              // `platformCreatedPairBase` reads) — among them a kernel base's
+              // pair an earlier version created, which ADR-0146 D3 keeps
+              // installed and served, so the author's remedy is not its.
+              const platformPair = platformCreatedPairBase(rec.manifest, (pkg) => registry.getPackage(pkg)) !== undefined;
+              const reserved = platformPair ? undefined : platformReservedMarkerRefusal(rec.manifest, {
                 packageId: id,
                 installed: (pkg) => registry.getPackage(pkg),
               });

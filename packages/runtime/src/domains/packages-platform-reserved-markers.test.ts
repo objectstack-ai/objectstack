@@ -19,6 +19,7 @@ import { join } from 'node:path';
 // collection, never inside a clocked `it`.
 import '@objectstack/metadata';
 import { SchemaRegistry } from '@objectstack/objectql';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { HttpDispatcher } from '../http-dispatcher.js';
 
 const PKG_ADMIN = () => ({
@@ -137,5 +138,49 @@ describe('[#40601] POST /api/v1/packages refuses an author package carrying a pl
             const r = await install({ manifest: authored({ id, namespace: id.endsWith('stack') ? 'acme_os' : 'oss_help' }) });
             expect(r.response?.status, JSON.stringify(r.response?.body)).toBe(201);
         }
+    });
+});
+
+/** The composed door over a REAL protocol primitive and registry, its `sys_packages` publish recorded. */
+function protocolDoor() {
+    const registry = new SchemaRegistry({ multiTenant: false, collisionPolicy: 'error' });
+    (registry as any).logLevel = 'silent';
+    const manifests = new Map<string, unknown>();
+    const engine: any = { registry, find: async () => [], manifests };
+    const published: any[] = [];
+    const services = new Map<string, unknown>([
+        ['package', { publish: async ({ manifest }: { manifest: any }) => { published.push(structuredClone(manifest)); return { success: true }; } }],
+    ]);
+    const protocol = new ObjectStackProtocolImplementation(engine, () => services);
+    const named: Record<string, unknown> = { objectql: { registry, manifests }, protocol };
+    const resolve = (name: string): unknown => named[name] ?? null;
+    const kernel: any = { getService: resolve, getServiceAsync: async (name: string) => resolve(name), context: { getService: resolve } };
+    const dispatcher = new HttpDispatcher(kernel);
+    const install = (body: unknown) => dispatcher.handlePackages('', 'POST', body, {}, PKG_ADMIN());
+    return { registry, install, published };
+}
+
+describe('[#40601] POST /api/v1/packages judges the namespace the package ends up holding', () => {
+    for (const ns of ['sys', 'base', 'system']) {
+        it(`id 'com.acme.${ns}' with no namespace declared → 400 INVALID_REQUEST naming namespace '${ns}', nothing installed or persisted`, async () => {
+            const { registry, install, published } = protocolDoor();
+            const { namespace: _none, ...m } = authored({ id: `com.acme.${ns}` });
+            const r: any = await install({ manifest: m });
+            expect(r.response?.status, JSON.stringify(r.response?.body)).toBe(400);
+            expect(r.response?.body?.error?.code).toBe('INVALID_REQUEST');
+            expect(String(r.response?.body?.error?.message)).toContain(`namespace: '${ns}'`);
+            expect(String(r.response?.body?.error?.message)).toContain('Nothing was installed.');
+            expect(registry.getPackage(m.id)).toBeUndefined();
+            expect(published).toEqual([]);
+        });
+    }
+
+    it('CONTROL: an id whose default namespace is not reserved installs with it (201)', async () => {
+        const { registry, install, published } = protocolDoor();
+        const { namespace: _none, ...m } = authored({ id: 'com.acme.helpdesk' });
+        const r: any = await install({ manifest: m });
+        expect(r.response?.status, JSON.stringify(r.response?.body)).toBe(201);
+        expect((registry.getPackage(m.id)?.manifest as { namespace?: string }).namespace).toBe('helpdesk');
+        expect(published).toHaveLength(1);
     });
 });

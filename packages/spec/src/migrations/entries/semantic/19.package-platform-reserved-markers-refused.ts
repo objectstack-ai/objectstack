@@ -15,11 +15,13 @@ export const entry: SemanticMigration = {
     'manifest.namespace set to a platform-reserved namespace (base, system or sys), manifest.scope set to '
     + '\'system\', or manifest.id starting with \'com.objectstack.\' (com.objectstack.helpdesk), on a package that is '
     + 'installed through POST /api/v1/packages, copied through POST /api/v1/packages/:id/duplicate (its '
-    + 'targetPackageId and targetNamespace), installed through the local marketplace install (a bundled '
-    + 'packages[].manifest included), or published through POST /api/v1/packages/publish, os package publish or '
-    + 'os plugin publish. Not the shape: the paired customization package of an installed platform base that is '
-    + 'not a kernel package (com.objectstack.workbench.custom, ADR-0146 D3), whose id the ensure door derives from '
-    + 'the base; the install doors exempt it, the publish doors do not',
+    + 'targetPackageId and targetNamespace) or the unmanaged import (its targetPackageId), installed through the '
+    + 'local marketplace install (a bundled packages[].manifest included), or published through POST '
+    + '/api/v1/packages/publish, os package publish or os plugin publish. Not the shape: the paired customization package of an installed platform '
+    + 'base that is not a kernel package (com.objectstack.workbench.custom, ADR-0146 D3), whose id the ensure door '
+    + 'derives from the base; the install doors exempt it, the publish doors do not. ADR-0146 D3 also fixes '
+    + 'com.objectstack.organization-customization, the organization customization package; it is refused until '
+    + 'its own ensure door (card #40333) admits it',
   replacement:
     'Give the package a namespace, scope and id of its own: scope: \'project\', an id under your own reverse '
     + 'domain (com.acme.helpdesk), a namespace that is not base, system or sys; rebuild it, then install or '
@@ -32,8 +34,9 @@ export const entry: SemanticMigration = {
     + '/api/v1/packages and POST /api/v1/packages/publish answer 400 INVALID_REQUEST with the markers in '
     + 'details.markers (a scope \'system\' manifest is refused at POST /api/v1/packages by its install schema, '
     + '400 VALIDATION_ERROR, before this check); POST /api/v1/packages/:id/duplicate answers 400 INVALID_REQUEST '
-    + 'naming the marker in its message; the local marketplace install answers 400 INVALID_REQUEST, or 502 when '
-    + 'the marketplace\'s own snapshot carries the marker; os package publish and os plugin publish print the '
+    + 'naming the marker in its message; the unmanaged import is refused by the same install primitive; the '
+    + 'local marketplace install answers 400 INVALID_REQUEST, or 502 when the marketplace\'s own snapshot carries '
+    + 'the marker; os package publish and os plugin publish print the '
     + 'message and exit 1. A package installed before keeps loading; os doctor reports it under Installed '
     + 'packages and the boot logs a warning for its sys_packages row. No conversion is registered: which '
     + 'namespace and id a package takes is its author\'s choice. ADR-0087.',

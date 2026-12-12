@@ -357,11 +357,17 @@ export async function installPackage(
     // markers in `details`, before any write. Asked here, beside the pair
     // rule, so every caller of this primitive inherits it — the HTTP install
     // door (which asks it too, for its no-protocol limb), `duplicatePackage`
-    // (whose target id and namespace are the caller's), and the ensure door,
-    // whose derived pair of an installed platform package is the predicate's
-    // one exemption. (`scope: 'system'` never gets here: the declaration
-    // parse above refuses it.)
-    const reservedRefusal = platformReservedMarkerRefusal(manifest, {
+    // (whose target id and namespace are the caller's), the unmanaged
+    // import, and the ensure door, whose derived pair of an installed
+    // platform package the predicate exempts. (`scope: 'system'` never gets here: the declaration parse
+    // above refuses it.) Judged on the namespace the package ends up
+    // holding — the one the default below settles — not only on the key as
+    // sent.
+    const heldNamespace = typeof manifest.namespace === 'string' && manifest.namespace
+        ? manifest.namespace
+        : deriveNamespaceFromPackageId(manifest.id) ?? undefined;
+    const reservedRefusal = platformReservedMarkerRefusal({ ...manifest, namespace: heldNamespace }, {
+        packageId: manifest.id,
         installed: (id) => this.engine.registry.getPackage?.(id),
     });
     if (reservedRefusal !== undefined) {

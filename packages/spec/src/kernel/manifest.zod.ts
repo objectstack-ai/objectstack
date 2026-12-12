@@ -494,18 +494,23 @@ export const ManifestSchema = strictObject({
    * Ids under `com.objectstack.` are the platform's own packages', which load
    * with the runtime. An author's package that takes one is refused at every
    * door it arrives through — `POST /api/v1/packages` (and the install
-   * primitive under it, so `POST /api/v1/packages/:id/duplicate` too), the
-   * marketplace install-local door, `POST /api/v1/packages/publish`,
-   * `os package publish` and `os plugin publish` — and an installed one is
+   * primitive under it, so `POST /api/v1/packages/:id/duplicate` and the
+   * unmanaged import too), the marketplace install-local door,
+   * `POST /api/v1/packages/publish`, `os package publish` and
+   * `os plugin publish` — and an installed one is
    * reported by `os doctor` and by the boot's `sys_packages` hydration
    * (`platformReservedMarkerRefusal`, `@objectstack/metadata-core`).
-   * One exemption: the paired customization package (ADR-0146 D3) of an
-   * installed platform base the ensure door pairs (`com.objectstack.workbench`
-   * → `com.objectstack.workbench.custom`) — the base under the prefix itself,
+   * The exemption the doors compute: the paired customization package
+   * (ADR-0146 D3) of an installed platform base the ensure door pairs
+   * (`com.objectstack.workbench` → `com.objectstack.workbench.custom`) — the
+   * base under the prefix itself,
    * installed, not authored, and not a kernel package (scope `system` or
    * `cloud`). It is judged against the door's registry, so the install doors
    * exempt it and the publish doors and `os doctor`, which hold none, do not;
    * `com.objectstack.custom` (base `com.objectstack`) is never exempt.
+   * ADR-0146 D3 also fixes one more id under the prefix, the organization
+   * customization package `com.objectstack.organization-customization`
+   * (card #40333): refused until that card's own ensure door admits it.
    *
    * Both examples below are held against the pattern by `manifest.test.ts` via
    * {@link MANIFEST_ID_EXAMPLES}.

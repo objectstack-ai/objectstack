@@ -16,7 +16,8 @@
  *   import's `targetNamespace` refusal);
  * - `scope: 'system'` — cross-project shared identity, proxied to the control
  *   plane (`ManifestSchema.scope`);
- * - an `id` under {@link PLATFORM_PACKAGE_ID_PREFIX} — with ONE exemption: the
+ * - an `id` under {@link PLATFORM_PACKAGE_ID_PREFIX} — with one exemption
+ *   computed here (another id is ADR-0146 D3's, below): the
  *   paired customization package of an installed platform package
  *   (`com.objectstack.workbench.custom`, ADR-0146 D3). Its id is not the
  *   author's choice: the ensure door derives it from a base that the platform
@@ -27,7 +28,11 @@
  *   under the prefix itself, not authored and not a kernel package (scope
  *   `system` / `cloud`, which the ensure door never pairs). A door that holds
  *   no registry (a publish door, `os doctor`) exempts nothing. The pair's
- *   namespace and scope are judged like any other's.
+ *   namespace and scope are judged like any other's. ADR-0146 D3 also fixes
+ *   the organization customization package's id under the prefix
+ *   (`com.objectstack.organization-customization`, card #40333), created by
+ *   its own ensure door and exported and installed through these doors; no
+ *   door exists for it yet, so it is refused here until that card admits it.
  *
  * Readers trust these markers: the framework treats `namespace: 'sys'` as the
  * kernel's (permission-set holders), and the control plane keeps a platform
