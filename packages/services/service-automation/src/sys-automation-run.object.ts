@@ -352,6 +352,20 @@ export const SysAutomationRun = ObjectSchema.create({
       group: 'Trigger',
     }),
 
+    // [ADR-0138] Who the run began for, where its trigger user cannot say: a
+    // run fired by a guest's write names no user, and without this column
+    // reads as system work that began for no one. A column beside the other
+    // trigger attribution for the same reason they are columns: "which runs did
+    // a guest start?" is a filter.
+    trigger_origin: Field.text({
+      label: 'Trigger Origin',
+      required: false,
+      maxLength: 32,
+      description: "'guest' when the run began for the guest principal: a write a public form submission or an anonymous door made fired it. Null for every other run, whose trigger user (or its absence) says who it began for, and for rows written before run history recorded the origin.",
+      readonly: true,
+      group: 'Trigger',
+    }),
+
     // [#13909] The presence-discriminator named in this description lives in
     // ObjectStoreSuspendedRunStore.deserializeConsumedSuspension — one writer,
     // one reader, this column is the key for both. [#13937] The same column

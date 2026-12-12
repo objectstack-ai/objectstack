@@ -10,7 +10,7 @@
 // that imports `./engine.js` read what they read.
 
 import type { AutomationContext } from '@objectstack/spec/contracts';
-import { runTriggerUserId } from './runtime-identity.js';
+import { runOriginOf, runTriggerUserId } from './runtime-identity.js';
 
 /**
  * Build a run's trigger attribution block from its {@link AutomationContext} —
@@ -34,10 +34,17 @@ import { runTriggerUserId } from './runtime-identity.js';
  * nullish ids are dropped rather than persisted, mirroring
  * `FlowEvaluation#expandDeclaredLookups`'s guard on the same read — a
  * blank `recordId` would read as an attribution the row does not have.
+ *
+ * [ADR-0138] A run that began for the guest principal shows it, as
+ * `metadata.origin: 'guest'` (`ExecutionLogSchema.trigger.metadata`, the
+ * declared home of trigger context beyond the four fields above): such a run
+ * names no trigger user, and without it reads as system work that began for
+ * no one. Read off the run's context ({@link runOriginOf}), which keeps it
+ * through a pause and a decision, so every entry of the run shows it.
  */
 export function buildRunTrigger(
     context: AutomationContext | undefined,
-): { type: string; userId?: string; object?: string; recordId?: string } {
+): { type: string; userId?: string; object?: string; recordId?: string; metadata?: { origin: 'guest' } } {
     const rawId = (context?.record as Record<string, unknown> | undefined)?.id;
     const recordId =
         typeof rawId === 'string'
@@ -52,6 +59,7 @@ export function buildRunTrigger(
         userId: runTriggerUserId(context),
         object: context?.object,
         recordId,
+        ...(runOriginOf(context) ? { metadata: { origin: 'guest' as const } } : {}),
     };
 }
 

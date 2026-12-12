@@ -87,3 +87,34 @@ describe('a system run carries what the organization wall reads about its caller
     expect(runCallerOf(ctx)).toBe('u_alice');
   });
 });
+
+describe('a system run that began for the guest runs for the guest', () => {
+  const guest = (extra: Record<string, unknown> = {}) =>
+    system({ beganForGuest: true, tenantId: 'org_a', accessible_org_ids: [], ...extra });
+
+  it('its data context names the guest as the caller, with the guest’s organization facts, and no run-caller mark', () => {
+    const ctx = resolveRunDataContext(guest()) as unknown as Record<string, unknown>;
+    expect(ctx).toMatchObject({ isSystem: true, principalKind: 'guest', tenantId: 'org_a', accessible_org_ids: [], flowRunId: 'run_1' });
+    expect(ctx.userId).toBeUndefined();
+    expect(runCallerOf(ctx)).toBeUndefined();
+  });
+
+  it('a guest with no organization is named as the guest all the same', () => {
+    const ctx = resolveRunDataContext(system({ beganForGuest: true })) as unknown as Record<string, unknown>;
+    expect(ctx.principalKind).toBe('guest');
+    expect(ctx.tenantId).toBeUndefined();
+    expect(ctx.accessible_org_ids).toBeUndefined();
+  });
+
+  it('control: a run that began for no caller names no kind and carries no membership set', () => {
+    const ctx = resolveRunDataContext(system({ tenantId: 'org_a', accessible_org_ids: [] })) as unknown as Record<string, unknown>;
+    expect(ctx.principalKind).toBeUndefined();
+    expect(ctx.accessible_org_ids).toBeUndefined();
+  });
+
+  it("control: a runAs:'user' run that began for the guest still names no user, and is refused", () => {
+    expect(() => resolveRunDataContext({ ...(guest() as object), runAs: 'user' } as AutomationContext)).toThrow(
+      expect.objectContaining({ code: 'AUTOMATION_UNSCOPED_RUN_DATA_ACCESS' }),
+    );
+  });
+});

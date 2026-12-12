@@ -69,8 +69,10 @@
  * `requiredPermissions`, to:
  *
  *  - **a guest-origin run** — one that carries the `guest` position or the
- *    `guest` principal kind — and **a run that names no user and carries no
- *    system mark**, with {@link ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL};
+ *    `guest` principal kind, or that a guest's write began (`beganForGuest`,
+ *    in every segment, after a human decision too) — and **a run that names no
+ *    user and carries no system mark**, with
+ *    {@link ANONYMOUS_RUN_ELEVATED_CHILD_REFUSAL};
  *  - **an AI service account** (ADR-0151 D3: the run context's kind, or, for
  *    a run whose setup resolved no kind, the kind the grants resolver reports
  *    for the user), with the door's own rule 2,
@@ -111,7 +113,7 @@ import type { FlowInnerRefusal } from '@objectstack/spec/api';
 import type { AutomationEngine } from './engine.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import { isSlotKeySpelling } from './flow-slots.js';
-import { runOnBehalfOf, runPrincipalKind } from './runtime-identity.js';
+import { runBeganForGuest, runOnBehalfOf, runPrincipalKind } from './runtime-identity.js';
 import type { FlowSlotsModule } from './engine-flow-slots.js';
 
 /**
@@ -223,8 +225,14 @@ export async function childFlowStartRefusal(
     return gated ? requiredPermissionsStartRefusal(child, { systemPermissions }) : null;
 }
 
-/** Whether the run's caller is the guest principal: the `guest` position, or the `guest` kind. */
+/**
+ * Whether the run is guest-origin: the `guest` position, the `guest` kind, or
+ * a run a guest's write began ({@link runBeganForGuest}), whoever its segment
+ * names as its user: a run that began for a guest starts no elevated child,
+ * after a human decision too.
+ */
 function isGuestOrigin(context: AutomationContext | undefined): boolean {
+    if (runBeganForGuest(context)) return true;
     const positions = context?.positions;
     if (Array.isArray(positions) && positions.includes('guest')) return true;
     return (context as { principalKind?: unknown } | undefined)?.principalKind === 'guest';

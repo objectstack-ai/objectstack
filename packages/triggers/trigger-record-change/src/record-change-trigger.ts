@@ -597,6 +597,13 @@ export class RecordChangeTrigger implements FlowTrigger {
             // its own key, which only the organization wall reads, so a system
             // run is not judged by — nor scoped to — the writer's organizations.
             ...(runCallerOf(ctx.session) === null ? { beganForNoCaller: true } : {}),
+            // [ADR-0138] A write the guest principal made (a public form
+            // submission, a write through an anonymous door) starts a run that
+            // began for the guest, beside the guest's own organization facts:
+            // the run's elevated steps are judged at the organization wall the
+            // guest's elevated hook under the same write meets. See
+            // `guestOriginOf`.
+            ...guestOriginOf(ctx, session.organizationId),
             // No system-start mark (`AutomationContext.startedBySystem`) here,
             // whatever wrote the record: a record-change run that names no
             // user starts no gated or elevated child from a `subflow` or `map`
@@ -804,6 +811,60 @@ export class RecordChangeTrigger implements FlowTrigger {
         perWrite.set(cacheKey, pending);
         return pending;
     }
+}
+
+/** The caller facts a write's guest origin is read from: its hook session, or its own execution context. */
+interface GuestOriginCaller {
+  userId?: unknown;
+  principalKind?: unknown;
+  tenantId?: unknown;
+  accessible_org_ids?: unknown;
+}
+
+/**
+ * [ADR-0138] The guest origin of the write that fired a run: `beganForGuest`
+ * with the guest's own organization facts when that write's caller is the
+ * guest principal, and nothing otherwise.
+ *
+ * Read off both faces of the write's caller, because one of them can be
+ * absent by contract: the hook session (`session.principalKind`, copied from
+ * the write's execution context once a session exists) and the execution
+ * context itself, which every engine hook context hands on as its `api`'s
+ * context. A public form submission's own write carries the guest kind and
+ * nothing a session is built from, so the engine builds it no session (a kind
+ * alone never turns "no caller" into one); its execution context still names
+ * the guest. Either face naming the guest, with no user on either, is a guest
+ * write, and the run it fires is judged at the guest's organization boundary:
+ * the rule names who the run began for, not which face said so.
+ *
+ * The organization facts are the guest's as its execution context carries
+ * them: its organization (`tenantId`, which the hook session already forwards
+ * as `organizationId` where one exists) and its membership set. They are the
+ * facts the organization wall reads for the guest's elevated hook under the
+ * same write, so the run is judged as that hook is.
+ *
+ * Server-set: no request body, query or stored row spells a principal kind on
+ * an execution context, which the doors assemble. Kept with the run's context
+ * through a pause, and through a decision that moves the run to a decider.
+ */
+function guestOriginOf(
+  ctx: HookContext,
+  sessionOrganizationId: string | undefined,
+): { beganForGuest?: true; tenantId?: string; accessible_org_ids?: string[] } {
+  const session = ctx.session as GuestOriginCaller | undefined;
+  const envelope = (ctx.api as { executionContext?: unknown } | undefined)?.executionContext as GuestOriginCaller | undefined;
+  const namesUser = (c: GuestOriginCaller | undefined) => typeof c?.userId === 'string' && c.userId !== '';
+  if (namesUser(session) || namesUser(envelope)) return {};
+  if (session?.principalKind !== 'guest' && envelope?.principalKind !== 'guest') return {};
+  const tenantId = typeof envelope?.tenantId === 'string' && envelope.tenantId !== '' ? envelope.tenantId : undefined;
+  const orgIds = envelope?.accessible_org_ids;
+  return {
+    beganForGuest: true,
+    // The session's organization is forwarded as the run's `tenantId` above;
+    // a guest write with no session carries its organization here.
+    ...(!sessionOrganizationId && tenantId ? { tenantId } : {}),
+    ...(Array.isArray(orgIds) && orgIds.every((id) => typeof id === 'string') ? { accessible_org_ids: [...orgIds] } : {}),
+  };
 }
 
 /**
