@@ -1,0 +1,37 @@
+{
+  "number": 41043,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol, objectql): boot log names a stored row its own package serves truthfully (package sweep, week of 2026-12-01)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T23:38:07Z",
+  "updated_at": "2026-12-12T01:47:41Z",
+  "closed_at": "2026-12-12T01:47:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-12T01:47:40Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41043",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao8BY7W3nBRNtemnNU7gv8TM)_\n\nPart of #39769\nFixes #32692\n\nClause-②: no\nMetadata-protocol: none\n\n## What changes\n\nThis is the package sweep for the week of 2026-12-01 (claim 7637344831). It ships two rows.\n\n**Row 1: #32692, boot-log text for a stored row its own package serves** (narrowed by 6941653928: log text only, serving unchanged).\n\nA stored row bound to a package that ships its name, on a per-package slot type (`PACKAGE_SLOTTED_STORE_TYPES`, except `flow`), registers into that package's overlay slot, and the reads naming that package serve it. At boot, two lines misreported it. Measured on main d6060186 with the `webhook-stored-row-boot-hydration` harness (real `SchemaRegistry` through `loadMetaFromDb`, two holders, a row bound to beta):\n\n- `[metadata_sealed_overlay_unserved]` named the row with \"No read serves them … served by no read\". `protocol-diff-delete-load.ts` now holds back the census entry of such a row (`servedInOwnPackageSlot`: bound to an enabled holder of the name, on a slotted type). It names the row only when the hydration did not take it, threw on it, or the stored seam yielded no item of it (a retired-type `action` row, ADR-0160 D7; L1-a R1 7639667293). Every other row is judged as before.\n- `[Registry] Collision` (`registry.ts`, the cold-boot order) named the first-registered shipper, `com.acme.alpha` in alpha-first order, and said \"every read of webhook/task_changed serves the stored row\". For a row in its package's slot it now names that package's own shipped definition, and says that a read of the name in that package serves the row, while another package shipping the name keeps its own. The line for a bare-slot row is unchanged, and so are the pins in `registry-collision-order.test.ts`. The lookup and both texts move into `registry-top-level.ts` (`shadowedCodeArtifact`, `storedRowCollisionWarning`), because `registry.ts` is a facade at its line ceiling (`check:facade-delegation-only`). It shrinks by 14 lines.\n\n**Row 2: seat L2 N2 and N3 on PR #40686.** In `bareNameColdBootWarning`, \"a function is the exception: it installs\" becomes \"…: the package installs\" (N2), and \"they stay unbound\" becomes \"they stay unbound in this process\" (N3). The same \"in this process\" goes into the `hook-binder.ts` comment.\n\nNot in this PR. Each row rolls to the next sweep:\n- #39486 N5 was dropped by the claim. It touches `packages/spec/src/**` and would owe its own L2.\n- #38301 and #37993 are each a card of their own.\n\n## Verification\n\n- New pins in `webhook-stored-row-boot-hydration.test.ts`, both registration orders × both own holders: the census names no own-slot row, and the Collision line names the row's own holder and only its reads, never the other holder and never \"every read of\". Also a one-holder case: a row bound to the holder is not named by the census. For `action`, a retired `ask_ai` row bound to its own holder is still named, because nothing registers for it, and a CONTROL `url` action row bound to its holder is served by the slot and not named. With the R1 line removed the first fails; with the census at main the CONTROL fails. The existing stray-row and package-less-row census pins are unchanged and still green.\n- New pin in `registry-bare-name-one-holder.test.ts` for the N2/N3 wording.\n- Red first: with `registry.ts` reverted, the two two-holder cases fail. With the census edit absent (metadata-protocol dist at main), all three new hydration cases fail. With `registry-top-level.ts` reverted, the wording pin fails. With the change, the three files pass 170/170.\n- R1 delta at 3b5edb3b, one locked run (VERDICT command-exit 0): the 61 commands `dispatch-gates --commands` derives for the two touched files all exit 0; `tsc --noEmit` exit 0 for both packages; vitest `@objectstack/metadata-protocol` exit 0; vitest `@objectstack/objectql` 654 files, 14873 passed; eslint 0 errors; `overlap-check` clean.\n- Local, one locked run at 129817a2 (VERDICT command-exit 0): the 79 commands `dispatch-gates --commands` derives for the diff all exit 0 (`check-plugin-teardown-shape --self-test` needed its pinned fixture commit fetched into this shallow clone first, and is green after it); `tsc --noEmit` exit 0 for `@objectstack/metadata-protocol` and `@objectstack/objectql`; vitest `@objectstack/metadata-protocol` exit 0; vitest `@objectstack/objectql` 654 files, 14871 passed. eslint on the three touched sources: 0 errors. `overlap-check`: clean against origin/main 547ad54f and #40955.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibwpLS5y9yTozZNaggk\n\n<!-- signed: repo:objectstack@os-tesla · os-tesla · session_01L9qibwpLS5y9yTozZNaggk -->\n"
+}

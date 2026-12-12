@@ -13,7 +13,7 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:blocked",
+    "pm:queue",
     "priority:p3",
     "tooling"
   ],
@@ -21,11 +21,11 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-11T17:14:52Z",
-  "updated_at": "2026-12-11T19:15:55Z",
+  "updated_at": "2026-12-12T02:23:54Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40976",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFollow-up of PR #40943 (#38323), finding S4 in contract review 7628147973 (L1-a REWORK 7628170679). The PR keeps governed rule text out of its diff; this card carries it.\n\n#40943 makes the fleet-write relay dead-letter a run that starts late and print `NEVER STARTED` when a resend is safe. Two rule lines on main still teach the old reading:\n- `.claude/skills/pm-dispatch/references/rest-channel.md:20` — \"UNCONFIRMED 6: 只读, ⛔ 永不重试\" with no carve-out for a run the relay reports NEVER STARTED.\n- `.claude/skills/pm-dispatch/references/readings-channels.md:12` — the relay timing reading (\"上限 90 s / 5 min 不动\") with no word on what the writer prints once a run is dead-lettered.\n\nOwed, after #40943 merges: amend both lines to the merged behaviour (NEVER STARTED ⇒ the write never happened and one resend is safe; UNCONFIRMED stays never-retry). Rule text only; no other line moves. Governed surface ⇒ Tier H handoff.\n\nRe-check: `git grep -n \"UNCONFIRMED\" -- .claude/skills/pm-dispatch/references/rest-channel.md` and `git grep -n \"NEVER STARTED\" -- scripts/pm`\nBlocked-by: #40943\nResponsibility: rule text in objectstack (`.claude/**`) · no other text covers the new exit · every seat reading the relay's exit codes"

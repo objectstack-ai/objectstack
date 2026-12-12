@@ -21,11 +21,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-11T03:44:34Z",
-  "updated_at": "2026-12-11T20:19:49Z",
+  "updated_at": "2026-12-11T21:42:33Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40742",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ① product defect with a named location, measured. Class a, pre-existing. Grade: p3 — admins on a phone see an id instead of a name; desktop is right.\n\n## 维护者速读\n- 是什么：手机宽度下，设置 › 记录共享的卡片标题显示的是接收人的原始用户 ID,电脑上显示的是用户名。\n- 为什么：管理员在手机上看不出共享给了谁。\n- 要你做什么：无。\n\n## Defect\nSource: phone screenshots taken by zone data-1211 during PR #40720 (#39706), outside that card's scope. At 390 px, the Record Shares mobile card title is `sys_record_share`'s nameField `recipient_id`, rendered as the raw user id. The desktop list resolves the same reference to the user's name.\n\n## Expected\n- [ ] The phone card title resolves the recipient reference the way the desktop cell does (user's display name, with a sane fallback).\n- [ ] A 390 px pin.\n\nDedupe words: record share mobile card title raw recipient id.\n\nRe-check: open Setup › Record Shares at 390 px."

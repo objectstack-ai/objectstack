@@ -1,0 +1,36 @@
+{
+  "number": 41020,
+  "kind": "issue",
+  "title": "Standalone views with a disabled package's field: kanban lane totals refused, own date/coordinate binding unexplained, dropped search fields unnamed",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:ui",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T20:25:03Z",
+  "updated_at": "2026-12-11T22:30:54Z",
+  "closed_at": "2026-12-11T22:29:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41020",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nClose-out card for what #34989 (PR #40958) and #40991 (PR #41016) leave of the disabled-package withheld-field family in standalone views. Sources: PR #41016's contract review (dev out-of-scope flag, S1, N1) and L1-a ACCEPT 7633512405 N1.\n\n| # | Where | What a user meets while package P is off |\n|---|---|---|\n| 1 | Kanban lane statistic and swimlane reads (`ui/packages/plugin-kanban/src/ObjectKanban.tsx` ~L1837 / ~L1932, via `compileLaneReadQuery` → `queryGroupHeaders`) | they send the unpruned `queryFilter`; the server refuses them and the lanes show no totals |\n| 2 | A standalone calendar / gantt / timeline / map whose own date or coordinate binding is P's field | no notice line says why the view is empty or partial |\n| 3 | `ObjectGantt` (~L1100) and the grid row load (`ui/packages/plugin-grid/src/objectGridRowLoad.ts` ~L703) | they drop withheld `searchableFields` without naming them, so the notice lists fewer fields than the list view's |\n\nOwed: route the lane reads through the same pruning helpers (`@object-ui/core` withheld-fields) the main read uses; give each renderer's own withheld binding the same notice line; name dropped search fields. Pins per row with a package-on control.\n\nRe-check: `git grep -n \"compileLaneReadQuery\" -- ui/packages/plugin-kanban/src` and `git grep -n \"searchableFields\" -- ui/packages/plugin-gantt/src ui/packages/plugin-grid/src/objectGridRowLoad.ts`\nBlocked-by: #41016\nResponsibility: platform code in objectstack (ui view plugins) · the list view host covers its own case · anyone opening a standalone view while a package whose field it uses is disabled"
+}

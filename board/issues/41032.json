@@ -1,0 +1,30 @@
+{
+  "number": 41032,
+  "kind": "issue",
+  "title": "Action predicate fault face: the objectui skill and a ledger row still describe the pre-#11212 soft face",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T22:15:15Z",
+  "updated_at": "2026-12-11T23:17:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41032",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcW8mPa7aTSoYenvLNp\n\nFiling gate: ② out-of-scope finding from a dispatched PR, class b (named producer). Source: os-dev report 7636566325 on #41010 (PR #41031), routed by the L1 review of PR #41031 as one closure card for the family. ⛔ Not a claim.\nDedupe: `schema-expressions disabled fails soft`, `cel-action-block-visible-soft`, `ledger fault face stale 11212` → none open.\nIf-never-done: wrong guidance — a customer-published skill and a conformance ledger row still describe the pre-objectui#11212 fault face of action predicates, so agents writing metadata expect a faulting predicate to leave an action usable or visible when main disables or hides it.\n\n## Family: action-predicate fault face, stale after objectui#11212 / objectui#11242\nPR #41031 corrected the ledger row `cel-action-disabled` to fail-closed (measured on main at ed655452e9). Two more places carry the old face:\n\n1. `skills/objectui/guides/schema-expressions.md:332` tells agents a row action's `disabled` \"fails soft (not disabled, warns)\". Main: `ui/packages/plugin-grid/src/components/RowActionMenu.tsx:431` uses `fallback: true`, pinned by `ui/packages/app-shell/src/providers/__tests__/currentUserCan-disabledLegs-11242.render.test.tsx`. **Governed path (`skills/**`): this item's PR is Tier H.**\n2. Ledger row `cel-action-block-visible-soft` in `packages/qa/dogfood/test/expression-conformance.ledger.ts` (action:icon / action:group block `visible`, fail-soft-log) contradicts `action-record-predicate-root.test.tsx:245-249` and `:389-393` and `currentUserCan-failClosed-11212`, which assert those legs pass `throwOnError` and HIDE on a fault. **Measure first** (one render per leg with a faulting `visible`), then align the row; not a text-only edit.\n\nRe-check: `git grep -n \"fails soft\" -- skills/objectui/guides/schema-expressions.md` and `git grep -n \"cel-action-block-visible-soft\" -- packages/qa`\nResponsibility: platform docs and ledger in objectstack-ai/objectstack | none | agents and authors reading the objectui skill; readers of the ledger, today\nNote: the scope question in the same report (should non-permission faults stay soft?) is about already-landed objectui#11212, not this card; it rides the zone's report to the seat.\n"
+}

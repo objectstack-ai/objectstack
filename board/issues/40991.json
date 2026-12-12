@@ -2,8 +2,8 @@
   "number": 40991,
   "kind": "issue",
   "title": "Standalone views (page or dashboard element) drop a disabled package's filter clause with no notice, so they can show more records than the author's filter selects",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:package",
     "domain:ui",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-11T18:02:00Z",
-  "updated_at": "2026-12-11T19:58:54Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T20:46:55Z",
+  "closed_at": "2026-12-11T20:45:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40991",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFollow-up of #34989 (PR #40958), L1-a N1, carried in that PR's Acceptance notes.\n\n## What a user meets\nWhile package P is disabled, a standalone view — kanban, calendar, gallery, gantt, timeline, map or grid rendered outside a list view (a page element or a dashboard element) — drops a comparison on P's withheld field from an AND filter, per the #34901 route A2 rule. It then shows more records than its author's filter selects, and says nothing. The list view host already shows a notice line for the same drop; the standalone renderers have no such line.\n\n## Owed\nEach standalone renderer that drops a withheld comparison or sort shows the same notice the list view shows (naming the disabled package), using the `@object-ui/core` helpers #40958 adds. No change to what is queried. Pins: per renderer, notice shown when a clause is dropped, absent with P on (control).\n\nRe-check: `git grep -n \"withoutWithheldFilterFields\" -- ui/packages` (present once #40958 merges)\nBlocked-by: #40958\nResponsibility: platform code in objectstack (ui plugins) · the list view host covers its own case only · anyone opening a standalone view while a package whose field it filters on is disabled\nDedupe: searched open issues for `withheld`, `standalone view notice` — only #34989/#40959."

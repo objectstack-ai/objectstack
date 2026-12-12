@@ -1,0 +1,31 @@
+{
+  "number": 41021,
+  "kind": "issue",
+  "title": "measure(knowledge): sweep the hybrid vector weight on the BrightRule question set at 19.0.0 — does vectorWeight have a usable range (gate of #38692 phase 1b)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:awaiting-maintainer",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-11T20:40:29Z",
+  "updated_at": "2026-12-11T21:16:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41021",
+  "body": "repo:objectstack@baozhoutao · baozhoutao · session_01RKKVngFfp7HBk6JUUr5vfN\n\n**Filing gate ③: a task the maintainer directed.** Source: topic #38711. Ruling 7270218011 on #38692 (分期 第 3 条) places phase 1b, `vectorWeight`, 「排在 #38671 修好切词之后，修好后实测，确认权重有可用的区间」. #38671 is closed (completed, 2026-12-11) on the #39853 re-measure; this card is the 「实测，确认权重有可用的区间」 step, which only the question-set holder can run. ⛔ Not a claim.\n\n## 维护者速读\n- 中文分词修好后重测(#39853):混合检索前 3 条命中 80.0%,已高于只用向量的 75.4%。这是等权(0.5)的结果。\n- 裁决要求在做「向量占比」(#38692 一期 b)之前,先实测确认这个比例有可用的区间。这张卡就是那一步:同一套 132 题,换几个向量占比各跑一遍混合检索。\n- 要你做什么:由持有题库的人跑一遍,把表贴在这里。结果决定一期 b 是照做,还是因为等权已经最好而由你决定收起。\n\nMaintainer-action: the BrightRule question-set holder runs the 132 questions in hybrid mode at vectorWeight 0.5, 0.6, 0.7 and 0.8 on 19.0.0 with the dictionary segmenter — done when the per-weight hit@1/3/8 table is posted on this card\n\n## How to run it\n- Same setup as #39853's re-measure (7624013760): published `@objectstack/knowledge-turso@19.0.0`, `@objectstack/service-segmenter@19.0.0`, `@objectstack/core@19.0.0`; the adapter's `search()` over the local libSQL copy; each question scoped to the asker's unit chain; topK 40, dedupe by `clause_hash`, top 8.\n- 19.0.0 does not ship `vectorWeight` (phase 1b is what this card gates), so the weights are applied offline to the two legs' ranks with the ruling's formula (§五): `score = (w/(60+v) + (1−w)/(60+k)) / (w/61 + (1−w)/61)`, where `v` and `k` are a passage's vector and keyword ranks (a passage missing from a leg contributes 0 for it); ties by vector rank, then passage id. At `w = 0.5` this must reproduce the re-measure's hybrid row (75.4% / 80.0% / 87.7%) — say so if it does not.\n- If cheap, add 0.4 as a control below equal weight.\n\n## Pass line and what follows\n- A usable range exists if some `w > 0.5` raises hybrid hit@3 clearly above 80.0% (more than a few points) without lowering hit@1 below 75.4%: #38692 phase 1b proceeds on these numbers, and the table goes into its claim.\n- If 0.5 is at or within a few points of the best at every weight: the measured reason for 1b is gone on this source. Whether 1b still ships (app authors' control over the mix) or rests is the maintainer's word on #38692; this seat does not dispatch it on its own reading.\n- Either way, also the ruling's 第七节: 「#38671 修好后重新实测，再议是否改默认」 — the default stays `hybrid` unless the maintainer says otherwise.\n\n## Acceptance\n- [ ] Per-weight table (hit@1 right policy n=118, hit@3 and hit@8 right clause n=65) posted here, with the `w = 0.5` row matching 7624013760.\n- [ ] A one-line result on #38711.\n\nBlocks: #38692 (phase 1b). Dedupe (open issues): `vectorWeight` 2 hits (#38692 the card it gates, #38711 the topic); `hybrid weight` 2 (#38692, #39853 the equal-weight re-measure); `向量占比` 2 cards (#38692, #38711) plus seat posts; `BrightRule` 25 hits — seat posts, epics and other knowledge topics, none a weight sweep."
+}

@@ -1,0 +1,29 @@
+{
+  "number": 41053,
+  "kind": "issue",
+  "title": "`os generate object` names the permission set a new object needs but not the translations: in a zh-Hans project the new object's menu entry, list and form stay English and `i18n:check` fails",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-12T01:48:40Z",
+  "updated_at": "2026-12-12T01:48:54Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41053",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (first-time-user walkthrough re-run on main e460caf084 on the maintainer's order of 2026-12-12 「更新最新的代码，重新开始测试」: tarballs packed from main → `create-objectstack` in a clean directory (Starter, default language zh-Hans + en) → `pnpm run dev` → Console → `os generate object ticket` / `os generate view ticket` → follow the generator's own hint (member set entry) and add the app nav entry → `pnpm run validate|lint|i18n:check`).\nDedupe: `generate object translation`, `os generate i18n check`, `generator translation bundle locale` — no open card. #40627 (CLI paper cuts) covers the index line and export-name shape, not translations; #39320/#39323 are closed and about the template's bundles.\n\nIf-never-done: shipped-text — a developer who picks Chinese at create time adds their first object, follows every hint the CLI prints, and finds the new menu entry, list title and form in English, with `pnpm run i18n:check` red and nothing on the screen that says why.\n\nGrading: area:build · Bug · p3 · reach: every `os generate object` in a project whose default or extra locale is not `en` (create-objectstack offers zh-Hans and others at create time) · evidence: measured on main e460caf084 from packed tarballs.\n\n## What happens\n\n- `os generate object ticket` prints `✓ Created`, `✓ Updated src/objects/index.ts`, `✓ Reaches the stack`, and a `⚠ No permission set grants acme_crm_ticket yet` note with the exact line to paste into the member set (`packages/cli/src/utils/scaffold-permission-note.ts:90`). It says nothing about translations.\n- After following that hint, the Console in zh-Hans shows the new nav entry, list title and form as English `Ticket(s)`.\n- `pnpm run i18n:check` (`objectstack i18n check --strict`) fails: 5 errors for zh-Hans — `objects.acme_crm_ticket.label`, `.pluralLabel`, field labels, `_views.default.label`, `_sections.details.label`.\n- `pnpm run lint` passes with one summary line (`1 locale has untranslated keys (5 missing) — run os i18n check`), and the template's CI does not run `i18n:check`, so nothing blocks; the gap is only visible in the UI.\n\n## Fix (either, or both)\n\n- Next to the permission note, print a translation note: the locales the stack declares that now lack the object's keys, and the file to add them to (`src/translations/<locale>.translation.ts`), as the permission note names the set.\n- Or scaffold the keys: write the object's entries into each declared locale's bundle, the source locale filled from the labels, other locales with the source text marked for translation (what `os i18n extract` already does for a whole stack).\n\n## Acceptance\n\n- After `os generate object <name>` in a zh-Hans + en Starter, the CLI output tells the developer which translation entries to add and where (or adds them), and following it makes `pnpm run i18n:check` green."
+}

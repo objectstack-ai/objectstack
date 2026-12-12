@@ -1,0 +1,34 @@
+{
+  "number": 41028,
+  "kind": "pull_request",
+  "title": "fix(console): the Console reads book patterns and reach as the server does",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:system",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T21:23:13Z",
+  "updated_at": "2026-12-12T02:02:33Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41028",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs18J1geoumET2FJdyJJ7Pta)_\n\nClause-②: no\nMetadata-protocol: none\n\nLands after #40928 and #40997 (this branch is cut from the second, which contains both).\n\n## 维护者速读\n\n- 用户能看到什么变化:控制台文档导航对书的目录规则与公开书的收录范围，读法与服务端完全一致。\n- 为什么做：服务端规则已收紧，控制台本地的书目解析须保持同一读法，避免导航与服务端答案不一致。\n- 出错会怎样：只影响控制台文档侧栏的显示，服务端已决定读者能拿到哪些文档；可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe Console reads book patterns and reach as the server does.\n\n- A doc-name pattern matches only what its `*` wildcards spell: every other character is literal, so no pattern the server accepts fails to resolve in docs navigation.\n- A public book reaches only the docs it owns, or names: its rules, its `...` rest and a doc's own `group` placement reach only the docs owned as the book is owned (its own package's; for a package-less book, package-less docs). Any other doc appears only where a group pins its exact name. Org and gated books are unchanged.\n\nThe Console keeps its local port of the resolver rather than importing the spec's: the port's types and its name-prefix package fallback differ from the spec resolver's, and the Console bundle constrains how `@objectstack/spec` is reached. The new tests pin the port against the spec resolver on shared fixtures instead.\n\nRead first: `ui/apps/console/src/pages/book-nav.ts` (`globToRegExp`, the `reaches` test inside `resolveBookTree`), then the two new `describe` blocks in `book-nav.test.ts`.\n\n## Tests\n\n<details><summary>Rule tests: red before the fix, green after (head d8a86f477c)</summary>\n\n- `a doc-name pattern matches only what its * wildcards spell` (3 cases) and `a public book reaches only the docs it owns, or names` (3 cases), each case asserting the port and the spec resolver agree.\n- Before the fix: 4 of the 6 new cases red (`book-nav.test.ts`: 4 failed, 46 passed): the two wildcard cases and the two public-book reach cases. The other two (`crm*` and the org-book case) are controls whose behaviour does not change, green before and after.\n- After the fix: the six Console book-nav suites (`book-nav*.test.*`, `BookSidebar.test.tsx`, `docs-portal.bookLocale-26690.test.tsx`): 77 tests passed.\n\n</details>\n\n## Acceptance notes\n\n- The port still reads an unstamped doc's package from its name prefix, where the spec resolver reads a doc with no stamp as in every scope; the fixtures pin stamped docs for the org-book case so this pre-existing difference is not what they measure.\n\n## Verification\n\nTwo-minute check: `pnpm --dir ui exec vitest run apps/console/src/pages/book-nav.test.ts` — expect all tests passing, including the two new rule-named blocks.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcVL8jMGPyveB9X896v\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcVL8jMGPyveB9X896v -->\n\n"
+}

@@ -1,0 +1,31 @@
+{
+  "number": 41041,
+  "kind": "issue",
+  "title": "email template form: the Subject field is declared `widget: 'textarea'`, so an empty or short subject now opens as a multi-line box that accepts line breaks",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T23:30:59Z",
+  "updated_at": "2026-12-12T02:17:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41041",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwqW3EwSLxd5KaLSfZ\n\nFiling gate: ① a user-visible form defect with a named location, found by L1-a on PR #41030 (REWORK 7637933183, item 3) and the os-dev of #40936 (report 7636484510, out-of-scope finding). Source: fleet.\nGrading: area:ux · Bug · p3 · reach: Studio, every email template's edit form.\nIf-never-done: customer-visible — an admin editing an email template gets a multi-line Subject box and can type line breaks into a subject line, which mail clients do not show as written.\n\n## 维护者速读\n- 是什么：邮件模板表单的「主题」字段在表单定义里写成了多行文本框；#40936 修好之后，空的或很短的主题也会显示成多行框，可以输入换行。\n- 为什么：邮件主题只能是一行，多行框会让管理员写出带换行的主题。\n- 要你做什么：无（p3）。\n\n## Defect\n`packages/spec/src/system/email-template.metadata-form.ts` (~line 39) declares `{ field: 'subject', required: true, widget: 'textarea' }`. After PR #41030 (#40936) the metadata-admin form mounts a declared `textarea` whatever the value, so the subject row is a multi-line box even when empty or short. Before it, a short value happened to render a single-line input.\n\n## Expected\n- [ ] The Subject row declares a single-line input (drop `widget: 'textarea'`, or the single-line widget the form spec uses), so the form renders one line.\n- [ ] The registry walk in the #40936 test (`ui/packages/app-shell/src/views/metadata-admin/__tests__/skill-instructions-textarea-40936.test.tsx`, every row that declares a textarea renders one when unset) drops `email_template.subject` from its textarea set in the same PR.\n- [ ] Regenerated form records and translation bundles follow, as the spec's `check:generated` asks. This edits a published form declaration, so the PR owes the contract-tier review its surface derives.\n\nBlocked-by: #40936 (PR #41030 adds the test row this card changes)\nDedupe: `email_template subject textarea` 0 open.\nRe-check: `grep -n \"field: 'subject'\" packages/spec/src/system/email-template.metadata-form.ts`"
+}

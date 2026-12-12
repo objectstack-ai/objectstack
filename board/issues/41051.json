@@ -1,0 +1,31 @@
+{
+  "number": 41051,
+  "kind": "pull_request",
+  "title": "fix(first-touch-sweep): judge ⑤ by a 60 s filing window, not equal minute strings",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-12T01:34:39Z",
+  "updated_at": "2026-12-12T02:21:52Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41051",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao4Ri9T3L5WxkzmE1vmu5rQ2)_\n\nFixes #40999\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 分诊扫新卡时,建卡在某分钟第 59 秒、标签在下一分钟第 0 秒才打上的卡不再被漏掉。\n- 为的是让每张新卡都得到首触审计(分诊工具修复,用户无感)。\n- 只影响分诊工具的判定,可直接撤回。\n- 无。\n\n## What changes\n`sameMinuteLabelled` in `scripts/pm/first-touch-sweep.mjs` no longer compares `created_at.slice(0, 16)` minute strings. It now judges a `pm:queue` or `priority:*` `labeled` event as applied at filing when `0 <= event.created_at - issue.created_at <= 60 s` (`FILING_WINDOW_S`). A card filed at hh:mm:59 and labelled at hh:(mm+1):00 is therefore listed under ⑤; a label stamped before `created_at` does not count; an unparseable `created_at` is never ⑤.\n\n## Tests\n- `node scripts/pm/first-touch-sweep.mjs --self-test` on the fix: 105 cases pass, exit 0.\n- Red before: the new rows run against the old predicate fail 4 of 105 (59-to-00 shape, hour boundary, label before created_at, 60 s edge), exit 1.\n- `check-closing-keyword-parity`, `check-self-test-wired` (+ `--self-test`), `check:closing-target-claim`, `check:partof-closing-keyword`: exit 0. `check-nul-bytes`: exit 0.\n\n## Acceptance notes\n- One existing control row changed: \"a priority applied a minute later\" (created 21:10:07, labelled 21:11:00, 53 s later) is inside the new 60 s window by the card's own definition, and sits beside the same-minute row at 52 s that must stay ⑤, so no interval can separate them. It now reads \"applied minutes later\" (21:13:00) and still expects not-⑤. That is the card's stated control.\n- Window of 60 s per the card's example; tooling only, no published package, `skip-changeset`.\n\n<details><summary>Verification</summary>\n\nRun `node scripts/pm/first-touch-sweep.mjs --self-test`; expect `105 cases pass across 8 batteries`.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibwYWBmooYvRWocVyrY\n\n<!-- signed: repo:objectstack@os-tesla · os-tesla · session_01L9qibwYWBmooYvRWocVyrY -->\n"
+}

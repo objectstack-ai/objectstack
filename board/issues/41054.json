@@ -1,0 +1,29 @@
+{
+  "number": 41054,
+  "kind": "issue",
+  "title": "Sign-in page: the invitation hint appears after first paint and pushes the \"Sign in as dev admin\" button down mid-click",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-12T01:48:44Z",
+  "updated_at": "2026-12-12T01:48:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41054",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (first-time-user walkthrough re-run on main e460caf084 on the maintainer's order of 2026-12-12 「更新最新的代码，重新开始测试」: fresh Starter project → `pnpm run dev` → open `/_console/` signed out).\nDedupe: `login invitation hint layout shift`, `login page shift dev admin button` — no card (only QA run records match).\n\nIf-never-done: shipped-text — on every fresh sign-in page the card grows by a line a moment after it draws, so the first click on the dev-admin button (or the footer links) can land on empty space.\n\nGrading: area:ux · Bug · p3 · reach: the sign-in page of every deployment whose sign-up offer is `by-invitation` (a fresh `os dev` project included) · evidence: measured on main e460caf084 in the Console from packed tarballs.\n\n## What happens\n\n- The page first draws the form, then the `invitation-link-hint` line (「收到了邀请？请打开邀请邮件中的链接接受邀请。」 / \"Have an invitation? …\") once the sign-up offer is known (`ui/packages/app-shell/src/console/auth/invitationArrival.tsx:88-99`, `InvitationLinkHint` returns `null` until `offer === 'by-invitation'`).\n- The line is inserted above the footer, so the dev-admin button and the footer move down by about 10px after first paint; a click aimed at the button from the first frame missed it in the walkthrough and had to be repeated.\n\n## Fix\n\n- Reserve the line's space while the offer is unknown (render the paragraph invisible / with a fixed min-height until the offer resolves), or place it where its arrival moves nothing below it.\n\n## Acceptance\n\n- On a fresh sign-in page, the dev-admin button and the footer do not move between first paint and the auth config resolving (a test or a layout-shift measurement pins it)."
+}

@@ -1,0 +1,30 @@
+{
+  "number": 41042,
+  "kind": "issue",
+  "title": "a returned approval request that a later round superseded still offers Recall and Resubmit on its page",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T23:31:32Z",
+  "updated_at": "2026-12-12T00:14:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41042",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\n**Observed** (dev report 7636184473 on #40399, PR #41023; seat contract review 7638740586 ③). After a resubmit has opened the next round of an approval, the page of the earlier, returned request still offers Recall and Resubmit.\n\n**Read from the code, not measured at a door:** the service refuses both verbs on such a request (`assertLatestForRun`, `packages/plugins/plugin-approvals/src/approval-service.ts`, called by resubmit and by recall-from-window), on `main` as on #41023's head. What is left is an affordance that offers an action the server will refuse. Which file decides the page's action list was not read.\n\nOwed: measure what the page offers and what the server answers for each verb on a superseded returned request; then hide the actions where the server refuses them, from the same predicate (one source, no second rule in the console).\nRe-check: `git grep -n \"assertLatestForRun\" packages/plugins/plugin-approvals/src/approval-service.ts`\nBlocked-by: none\nResponsibility: platform approvals plugin / console, objectstack | the server refusal covers the data, not the affordance | any submitter who resubmitted a returned request and opens the old one\nDedupe: searched open issues for \"superseded resubmit recall\" and \"returned request resubmit button\": only #40399 (different scope)"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 41044,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): metadata read paths fold an inherited type name by own key (#40481 slice)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-12T00:25:26Z",
+  "updated_at": "2026-12-12T01:49:31Z",
+  "closed_at": "2026-12-12T01:49:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-12T01:49:30Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41044",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DPYrQUnwRkGH1AvuxxnzToS)_\n\nPart of #40481\n\nClause-②: no\nMetadata-protocol: none\nThis slice covers the metadata read paths inside `packages/metadata-protocol`. The rest of the card's sweep is left for the slices that follow; see Acceptance notes.\n\n## Summary\n\n- The metadata read paths now look up the type spelling maps by own key, using the `pluralToSingular` / `otherCollectionSpelling` helper from PR #40863. The paths covered are the draft-preview list reads (`getMetaItems`, `getMetaItemsPerPackage`, `getMetaItemsForExecution`), the layered read (`GET /meta/:type/:name/layers`, including its ambiguity check and the overlay lock layer in `overlayLockLayerAt`), the artifact lookup and the served-override check.\n- Before this change, a type name that `Object.prototype` also carries (`constructor`, `toString`) turned into a store filter value, and those doors answered 503 SERVICE_UNAVAILABLE. They now give the answer they give for any other unknown word such as `fieldz`: an empty list, or the empty layered item, and no refusal.\n- Changeset: patch, `@objectstack/metadata-protocol`.\n\n## Test plan\n\n- New `packages/metadata-protocol/src/protocol.inherited-type-name-read-paths-40481.test.ts`. It runs the real protocol over a read-only engine double whose `find` and `findOne` apply the real engine's comparand verdict to `where`, so a filter the real store refuses is refused here too. Each door is asserted to answer for `constructor` / `toString` / `__proto__` what it answers for `fieldz`.\n- Ablation of the layered-door row: with `overlayLockLayerAt` reverted on disk to the raw index, both `getMetaItemLayered` rows fail (`expected 'SERVICE_UNAVAILABLE' to be undefined`, 2 failed / 13 passed). With the fix restored, 15 of 15 pass.\n- `pnpm --filter @objectstack/metadata-protocol test` passes, 407 files / 24265 tests (51 skipped). `typecheck` passes.\n- Two-minute check: `cd packages/metadata-protocol && pnpm exec vitest run --maxWorkers=2 src/protocol.inherited-type-name-read-paths-40481.test.ts` should report 15 passed.\n\n## Acceptance notes\n\n- Left unchanged: the docblock in `packages/metadata-protocol/src/protocol.ts` (around line 7554) that quotes the retired raw-index code word for word. It is a historical quote, not a live index.\n- Left unchanged: the raw-index sweep sites outside this slice, as enumerated in PR #40863. The later slices of #40481 carry them.\n- Also in the diff, outside the five claimed sources: `scripts/engine-double-contract.pinned.json` (+5), the generated, grow-only coverage ledger row that `check:engine-double-contract` requires for the new test double's `findOne` (regenerated with `--write`). Claimed by amendment on #40481.\n- Files to read first: `protocol-stored-row-bindings.ts` (`overlayLockLayerAt`, the layered door's last raw index), `protocol-meta-layered-reads.ts`, `protocol-meta-list-reads.ts`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cwY352krPiaPztJaJ3\n\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cwY352krPiaPztJaJ3\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxFj4rX5dYLkZz16Vj -->\n\n"
+}

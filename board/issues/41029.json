@@ -1,0 +1,36 @@
+{
+  "number": 41029,
+  "kind": "pull_request",
+  "title": "fix(ui): kanban lane reads leave withheld comparisons out; standalone notices name withheld bindings and search fields",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T21:39:08Z",
+  "updated_at": "2026-12-11T22:29:47Z",
+  "closed_at": "2026-12-11T22:29:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T22:29:45Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41029",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6Jao8BY7W3nBRNtemnNU7gv8TM)_\n\nFixes #41020\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:包停用期间，单独放在页面或仪表盘上的看板，筛选用到这个包的字段时泳道合计照常显示(之前被拒、合计空白);独立的日历、甘特、时间线、地图、画廊、看板绑定的字段，以及甘特和表格的搜索字段被停用时，提示行也会写出来，和列表视图一致。\n- 为什么做:#40991 审核留下的三项收尾(L1-a N1、L2 S1/N1)。\n- 出错会怎样:最坏是泳道合计少套用一条筛选，或提示行多/少一个字段名;不写任何数据或元数据。\n- 要你做什么:无。\n\n## What changes\n\nRoute A2 from #34901 (seat ruling 6958114040), carried to the reads and lines #41016 left:\n\n- Row 1, `ObjectKanban` lane reads: `laneStatisticQuestion` and `swimlaneQuestion` read `readWithheldFieldNames(objectDef)`. A withheld lane field (or swimlane field) asks nothing, and the filter goes through `withoutWithheldFilterFields`. A withheld statistic or header-total field was already not asked, because neither is in the served `fields` (`statisticFieldDrawable` / `summarizeTotalDrawable`); the comment says so instead of adding a second check.\n- Row 2, own bindings on the notice (`refs` of the existing `withheldNamesLeftOut` call, read with `viewBindingFieldRefs` as `ListView` reads the drawn kind's block):\n  - calendar: `calendarConfig` (the `calendar` block)\n  - gantt: `ganttConfig`\n  - timeline: the resolved start/end/group/colour fields plus the `timeline` block; the memo moved below where those resolve, before any early return\n  - map: the flattened `mapConfig`\n  - gallery: the `gallery` block plus the flat `imageField` / `titleField` it falls back to\n  - kanban: the node's flat bindings (`viewBindingFieldRefs(schema)`: `swimlaneField`, `titleField`, `summarizeField`, `cardFields`…), plus `summary.field` and the first grouping level\n- Row 3, search fields: gantt and grid add `schema.searchableFields` to `refs`, always (term or not), as `ListView` does (L3374).\n- Not touched: `objectGridRowLoad.ts`, `KanbanLaneStatistic.ts`, `ListView.tsx`, `@object-ui/core`, `@object-ui/components`, locale files.\n\n## Tests\n\nAppended to each renderer's `-34989` pin file, reusing its refusing data source:\n- `ObjectKanban` lane statistic read (`queryGroupHeaders` refusing any query naming the withheld field): package off, the read keeps `amount` and drops the withheld comparison; package on (control), it names it; package off with a withheld lane field, no lane read is asked.\n- Own binding (calendar start date, gantt start date, timeline start date, map latitude, gallery cover, kanban `cardFields`): package off, the line names it with no filter or sort naming it; package on (control), the read is issued and no line is drawn.\n- Search fields (gantt, grid): the same pair.\n\nRed first: the seven sources reverted to `origin/main` c6788584 with the tests kept, all 10 package-off cases go red and all 45 others (controls and the #34989/#40991 pins) stay green; restored.\n\n<details><summary>Local runs</summary>\n\n- `dispatch-gates --commands` on the final tree: 40 derived (the same 40 as #41016); 39 run in one batch, all exit 0; `pnpm --dir ui exec vitest run scripts/`: 5216 passed, 2 skipped.\n- `tsc --noEmit`: plugin-kanban, plugin-list, plugin-calendar, plugin-gantt, plugin-timeline, plugin-map, plugin-grid, all exit 0.\n- `vitest run` the seven plugin packages: 882 files, 7898 passed, 246 skipped.\n- All of the above in one `os-verify-lock` run: VERDICT command-exit 0.\n- `eslint` on the touched ui files: 0 errors.\n- `overlap-check.mjs`: merges cleanly into `origin/main` ed655452.\n\n</details>\n\n## Acceptance notes\n\n- A kanban's withheld statistic or `summarizeField` gets no lane figure and is named on the line; it was already not asked (not in the served `fields`).\n- Naming withheld `searchableFields` with no term typed follows the list view; the read sends no `$searchFields` until a term is typed.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibwpLS5y9yTozZNaggk\n\n<!-- signed: repo:objectstack@os-tesla · os-tesla · session_01L9qibwpLS5y9yTozZNaggk -->\n"
+}

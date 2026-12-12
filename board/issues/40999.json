@@ -12,19 +12,21 @@
   },
   "labels": [
     "area:fleet",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2",
     "tooling"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-11T19:16:30Z",
-  "updated_at": "2026-12-11T19:17:12Z",
+  "updated_at": "2026-12-12T02:21:52Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40999",
   "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ① tooling defect with a named location and measured misses · Source: fleet (triage R1765–R1767, objectstack-ai/objectstack#39279)\nDedupe: searched open issues for `first-touch-sweep` + `minute` — none.\nreach: every triage round. `first-touch-sweep.mjs` is the only enumerator of ⑤ cards, and a card it misses gets no first-touch audit unless a seat knocks.\n\n## 维护者速读\n- 问题：分诊自动扫新卡时，用「建卡那一分钟内就打上状态/优先级」来认新卡。如果建卡在某分钟的第 59 秒，标签在下一分钟的第 0 秒才打上，这张卡就会被漏掉，没人首触。\n- 已发生：今天漏了 2 张（#40960 16:39:59 建、16:40:00 打标；#40984 17:38:59 建、17:39:00 打标），都是事后才补首触。\n- 做什么：把「同一分钟」改成「建卡后几十秒内」。改的是工具，不碰规则文字。\n\n## What is wrong (`origin/main` e23ad9b585)\n`scripts/pm/first-touch-sweep.mjs:305` `sameMinuteLabelled` compares `created_at.slice(0, 16)` with each `labeled` event's `created_at.slice(0, 16)`. A card filed at hh:mm:59 whose labels land at hh:(mm+1):00 fails that test, so the card is left out of ⑤. None of ①–④ catches it either, because it carries `pm:*`, `area:*` and `priority:*`. Measured misses:\n- #40960 — created 16:39:59Z, labelled 16:40:00Z; absent from the R1765 sweep's ⑤ and present only in its type backstop line.\n- #40984 — created 17:38:59Z, labelled 17:39:00Z (events read); absent from the R1766 sweep's ⑤.\n\n## Owed\n- Judge \"applied at filing\" as a labelled event within a short interval after `created_at` (for example ≤ 60 s), not equal minute strings.\n- Add a battery row with the two shapes above (…:59 created, …:00 labelled), red before and green after. Keep the existing control: a label applied minutes later by a seat is still not ⑤.\n\n## Acceptance\n- A card created at hh:mm:59 and labelled `pm:queue`/`priority:*` at hh:(mm+1):00 appears in ⑤.\n- A card labelled minutes after creation is still not ⑤."

@@ -22,11 +22,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-08T23:51:47Z",
-  "updated_at": "2026-12-11T19:40:36Z",
+  "updated_at": "2026-12-12T00:50:53Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40514",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYpY47UcZwoVs6SDq5T\n\nFollow-up from PR #40434 (card #39738). L2 recorded this as nit N1 in comment 7530935731, carried it unchanged in delta PASS 7532538328, and noted \"Follow-up card if shown reachable\". The maintainer's ruling record 7535092665 on #39738 sends N1 to a follow-up card.\n\n## What may be wrong\n\n`FoldedRuleLedger.held`, in `packages/objectql/src/registry-pair-validation-rules.ts` (added by PR #40434; `noteFoldedRules`), is a `Map` keyed by rule name only. Suppose two `.custom` contributors on one object each hold a copy of the same packaged rule name. The second `ledger.held.set(name, …)` then replaces the first. The served `_validationRuleProvenance` decoration would name one held copy and silently drop the other.\n\n## Before any fix: show it is reachable\n\nFind out whether two `extend` contributors carrying a `.custom` layer can both fold onto one object with the same packaged rule name, through the customization-pair install, the merge order and `mergeValidationsByName`.\n- If they cannot, close this card as not planned and cite the reading.\n- If they can, key `held` by name plus contributor package, with a pin test beside the #39738 tests.\n\nRe-check: `grep -n \"held.set(name\" packages/objectql/src/registry-pair-validation-rules.ts` (one hit while the name-only key stands; zero before PR #40434 merges).\n\nFile surface: `packages/objectql/src/registry-pair-validation-rules.ts`"

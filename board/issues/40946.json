@@ -13,18 +13,18 @@
   "labels": [
     "area:data",
     "domain:spec",
-    "pm:blocked",
+    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-11T16:11:10Z",
-  "updated_at": "2026-12-11T17:16:21Z",
+  "updated_at": "2026-12-12T02:24:54Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40946",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxDA3QkfH2LfB1jkfZ\ncarries item 3 of #40873; #40873 keeps items 1-2 (PR #40937)\n\nFiling gate: ① shipped schema text that contradicts the publish judge, with a named landing. It was split off #40873 because the dispatch's file surface excluded `packages/spec/src/**` (claim 7623348417, PR #40937 Acceptance notes). · Source: fleet (#40873 \"Folded in\" section; os-dev report 7626315237)\nIf-never-done: shipped-text — the published schema description of `globalFilters[].defaultValue` tells an author (or an AI reading the JSON schema or the generated reference) that a non-date filter accepts only `{current_iso_week}`. So they never write `{current_user_id}` / `{current_org_id}` or a date macro there, although publish accepts both and the dashboard resolves both.\nreach: the `.describe()` string ships in `@objectstack/spec` and its generated JSON schema and reference docs, a surface outside the repo's radius. The publish judge `judgeGlobalFilterDefaults` (`packages/lint/src/validate-filter-tokens.ts`, #35396) accepts context tokens and date macros on a non-date default. After PR #40937 the renderer resolves both in the filter bar, as the widget query already does.\n\n## What is wrong (`origin/main` 80c4f2f3)\n`packages/spec/src/ui/dashboard.zod.ts` line 1676, `GlobalFilterSchema.defaultValue`:\n`.describe('Default filter value. On a date filter: a preset name, an ISO date or a date-macro token. On a text filter keyed by ISO week, {current_iso_week} resolves to the current week key (e.g. 2026-W47) each time the dashboard opens')` (backticks removed here). The TSDoc block above it (lines ~1662-1675) says the same thing. Neither names the context tokens (`CONTEXT_TOKENS`, `context-tokens.zod.ts`) or the date macros as accepted defaults on a non-date filter.\n\n## Where it lands\n- `packages/spec/src/ui/dashboard.zod.ts`: the `defaultValue` `.describe()` string and its TSDoc. Name the three vocabularies that the judge accepts on a non-date filter (the period key, the context tokens, the date macros) and what the filter bar shows for each (the resolved value, editable). Prose only, with no schema change.\n- Regenerate whatever the describe text feeds (`pnpm --filter @objectstack/spec build && pnpm --filter @objectstack/spec check:generated`, per AGENTS.md \"Touched packages/spec? Regenerate its artifacts\").\n\n## Done when\nThe describe text and TSDoc name the accepted vocabularies, the generated artifacts are regenerated, and `check:generated` is green.\n\n## Business rationale\nWho benefits: dashboard authors and AI agents that read the schema description to choose a filter default. The most common case is a \"my records\" dashboard whose owner filter defaults to the signed-in user. If not done, the schema keeps telling them that this default is not allowed, while publish accepts it and the screen resolves it.\nReader who acts: an em-data or `domain:spec` seat, once PR #40937 merges, so the text describes the renderer as merged. It is a size XS prose change.\n\nBlocked-by: #40873\nOrder: after PR #40937 merges (it `Fixes #40873`, the renderer half the text describes).\nDedupe: `repo:objectstack-ai/objectstack is:issue GlobalFilterSchema defaultValue describe` → 7 hits, open: #40873 (the source, items 1-2 in PR #40937) and #40809 (N1/N2: filter-bar display and lint pins, not the describe text), plus seat posts; `is:issue current_iso_week describe` → 4 hits, the same two open; `is:issue is:open dashboard.zod.ts defaultValue` → 3 hits (#40873 and two seat posts); `is:issue \"PR #40937\"` → 1 hit (#40873). No card covers the describe text.\n\nGrade: p3 · area:data · domain:spec · Task — a describe-text correction carried out of #40873. No runtime change."

@@ -1,0 +1,31 @@
+{
+  "number": 41033,
+  "kind": "issue",
+  "title": "after an app is uninstalled, a list or form of a kept view container under a name the app shipped still reads as the gone app's until the next restart",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T22:19:23Z",
+  "updated_at": "2026-12-12T01:33:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41033",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\n**Measured** (PR #40978 head `50a6f81d`, CI `Test Core (10/14)`, `packages/objectql/src/package-uninstall-lent-envelope-heal.test.ts`, case \"a kept view container…\", real `SchemaRegistry` over the built protocol). A package-less stored `view` container row `account` holds a default list, `listViews.all_accounts` and `listViews.admin_added`. App A ships a container `account` with a default list and `all_accounts`. After a list read, `account.all_accounts` carries the row's body and `_packageId: A`. After `registry.uninstallPackage(A)` in the same process, `account` and `account.admin_added` equal a fresh boot without A and carry no `_packageId`. `account.all_accounts` still carries `_packageId: A`; a fresh boot reads it `_provenance: 'org'`. On `main` before #40978 the container and both lists stayed stamped.\n\n**Not measured:** the default list (`account.default`), a form (`account.form`, a `formViews` member), a container row bound to the app by its `package_id` column, and what the five doors answer for a shipped list name after the uninstall (by-name read, `/layers`, `/meta/view/_env/NAME`, `?package=APP`, the list). The pin reads the registry's bare slot only.\n\n**Cause** (read from the code). The uninstall heal hands the container row back to `hydrateOverlayIntoRegistry`, and the reconcile's step 1 (`protocol-registry-hydration.ts:1473-1478`) asks `anotherPackageShips` for each expansion name. For a name the app shipped, the old expansion entry still wears the app's `_packageId` and `_provenance: 'package'`, so `getArtifactItem`'s bare-key fallback (`registry-package-addressing.ts:630-636`) answers it as the gone app's artifact. Step 1 skips the name, and the per-name walk ends in `removeOverlayEntry`, which refuses a body that reads as code (`:731`). The heal steps round the same fallback for the container itself by registering the row with no envelope first (`protocol-lent-envelope-heal.ts:171`); nothing does so for the expansions.\n\n**To do.** Choose one:\n(a) In `objectql`, the bare-key artifact fallback does not answer a plain-key entry whose `_packageId` names a package that is no longer installed. This also removes the need for the heal's first registration and its two mirrors of hydrator guards, and the cause of the two-uninstall gap (S5 of the seat's delta review at `50a6f81d`, L1-a 7636542743 R2).\n(b) In `metadata-protocol`, the heal clears the envelope of each recorded expansion of a handed-back container before the reconcile runs.\n\n**Acceptance.**\n- The `KNOWN GAP` assertion in the unit case flips: `account.all_accounts`, `account.default` and a form equal the restart after the uninstall.\n- One dogfood case reads a shipped list name of a kept container at the five doors, same process against a restart, and after a same-process reinstall.\n- The changeset \"Not moved\" line of #37500 and the heal docblock (`protocol-lent-envelope-heal.ts:25-32`) are taken out by the fix's own changeset.\n- The moved answers are a narrowing of the same kind as ruling 7626610023 (A) on #37500: the uninstalling process answers what the restart already answers. Cite that ruling, or ask for one if (a) moves any other reader of `getArtifactItem`.\n\nOwed: fix + pins above, after #40978 merges.\nRe-check: `grep -n \"KNOWN GAP\" packages/objectql/src/package-uninstall-lent-envelope-heal.test.ts`\nBlocked-by: #40978\nResponsibility: platform code (`objectql` registry fallback / `metadata-protocol` uninstall heal), objectstack | none | any admin who uninstalls an app that shipped a list name a kept org view container also holds; same process until restart\nDedupe: searched open issues for \"kept view container\" / \"uninstall heal\" — #40984 covers residual holder doors, not expansions of a kept container"
+}

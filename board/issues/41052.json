@@ -1,0 +1,31 @@
+{
+  "number": 41052,
+  "kind": "issue",
+  "title": "the control plane's package publish and marketplace-submission door refuses platform-reserved markers (com.objectstack.* ids, base/system/sys namespaces, system scope)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "domain:cloud",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-12T01:35:41Z",
+  "updated_at": "2026-12-12T01:35:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41052",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\n**Origin.** #40601 (PR #41039) makes every door in this repo refuse a package that carries a platform-reserved marker: an id under `com.objectstack.` (except a customization pair of a platform base), a namespace in `base` / `system` / `sys`, or `scope: 'system'`. The shared predicate is `platformReservedMarkerRefusal` (exported from `@objectstack/metadata-protocol`; may move to `@objectstack/metadata-core` per the seat's review 7641228542 S3). The CLI `os package publish` asks it only as an advisory mirror; the hunk says \"The control plane's own publish door is the authority\". That door lives in the cloud repo and is not built (seat review 7641228542, S2).\n\n**Owed (cloud side).**\n- The control plane's publish door (`/api/v1/cloud/packages` registration and version upload) and the marketplace review submission refuse the same three markers, with the same predicate (imported, not re-implemented), answering 400 `INVALID_REQUEST` with `details.markers`.\n- The pair exemption is the one #41039 lands after its F2 fix: only a `.custom` pair whose base is itself under the prefix, and not a pair a cloud reader would take as a platform package by prefix alone (the cloud reader's `.custom` rule).\n- Already-registered marked packages are reported to the platform operator, not silently kept.\n\nRe-check: `git grep -n \"platformReservedMarkerRefusal\" packages/` (objectstack; the predicate exists once #41039 merges)\nBlocked-by: #41039\nResponsibility: cloud control plane (cloud repo) | the objectstack doors and the CLI advisory mirror cover in-environment installs, not the control plane | any author publishing through the control plane or submitting to the marketplace\nDedupe: searched open issues for \"reserved markers publish control plane\": none"
+}

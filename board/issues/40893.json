@@ -13,21 +13,19 @@
   "labels": [
     "area:data",
     "domain:server",
-    "pm:dispatched",
+    "pm:blocked",
     "priority:p2"
   ],
-  "assignees": [
-    "sunhaolin"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-11T14:48:38Z",
-  "updated_at": "2026-12-11T17:11:14Z",
+  "updated_at": "2026-12-11T23:27:26Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40893",
-  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjPQeypjbtkCCsLNdRY\n\nFiling gate: ③ maintainer direct order · Source: topic #35947 — the maintainer, 2026-12-11, asked whether AI may read tasks and notes and whether members may delete the ones they created, answered 「能」.\n\nDedupe: `sys_task delete` 13 hits (12 closed; the open one is QA run #40602, unrelated); none grants delete.\nGrading: `area:data` · Feature · p2 (the topic's grade) · evidence: read from code at `256e4107`.\nParent: #35947.\n\n## Today\n`member_default` grants both objects `allowDelete: false` (`packages/plugins/plugin-security/src/objects/default-permission-sets.ts:1018-1019`), under maintainer ruling 7131539862 (「1. #36942 任务/备忘默认权限： A。」). A member cannot remove a task or note they created by mistake. `sys_*` rows also skip the recycle bin (`recycleBinTakesObject`, `packages/objectql/src/recycle-bin/capture.ts:86`), so an administrator's delete is permanent.\n\n## Asked\n- A member deletes a task or note they own (`owner_id`, the creator unless transferred). Not one they only read (through the primary record) or are assigned to.\n- Decide in the PR, and state in its acceptance notes, whether these deletes reach the recycle bin; if they stay permanent, the delete confirmation says so.\n- This narrows ruling 7131539862's \"no delete\" by the 2026-12-11 answer quoted above; update the comment and `task-note-objects-36942.test.ts`.\n\n## Business reason\n「能」 — a to-do list a person cannot clean up fills with mistakes and tests.\n\nReader: the `domain:server` lane seat (plugin-security)."
+  "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjPQeypjbtkCCsLNdRY\n\nFiling gate: ③ maintainer direct order · Source: topic #35947 — the maintainer, 2026-12-11, asked whether AI may read tasks and notes and whether members may delete the ones they created, answered 「能」.\n\nDedupe: `sys_task delete` 13 hits (12 closed; the open one is QA run #40602, unrelated); none grants delete.\nGrading: `area:data` · Feature · p2 (the topic's grade) · evidence: read from code at `256e4107`.\nParent: #35947.\nBlocked-by: #40996 (the console delete control; the server doors landed in PR #40973)\n\n## Today\n`member_default` grants both objects `allowDelete: false` (`packages/plugins/plugin-security/src/objects/default-permission-sets.ts:1018-1019`), under maintainer ruling 7131539862 (「1. #36942 任务/备忘默认权限： A。」). A member cannot remove a task or note they created by mistake. `sys_*` rows also skip the recycle bin (`recycleBinTakesObject`, `packages/objectql/src/recycle-bin/capture.ts:86`), so an administrator's delete is permanent.\n\n## Asked\n- A member deletes a task or note they own (`owner_id`, the creator unless transferred). Not one they only read (through the primary record) or are assigned to.\n- Decide in the PR, and state in its acceptance notes, whether these deletes reach the recycle bin; if they stay permanent, the delete confirmation says so.\n- This narrows ruling 7131539862's \"no delete\" by the 2026-12-11 answer quoted above; update the comment and `task-note-objects-36942.test.ts`.\n\n## Business reason\n「能」 — a to-do list a person cannot clean up fills with mistakes and tests.\n\nReader: the `domain:server` lane seat (plugin-security).\n"
 }

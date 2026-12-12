@@ -1,0 +1,31 @@
+{
+  "number": 41026,
+  "kind": "issue",
+  "title": "AI service account grant refusal: judge every definition both catalog readers give for the name while a catalog read fails",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-11T21:16:15Z",
+  "updated_at": "2026-12-12T02:19:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41026",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFollow-up of #32600 (PR #40947), left by its contract review (records on that PR, the S7 finding) and named in its changeset.\n\nRule to hold: while the security catalog cannot be read whole, the AI service account grant refusal judges every definition of the name that either catalog reader (the engine registry and the metadata service) gives — served or held by a disabled package — and refuses on any breach; it proceeds at `warn` only when nothing it could read breaches. #40947 holds this for the engine registry and for disabled holders in both readers; this card extends it to served holders the metadata service keeps.\n\nOwed: the extension in `packages/plugins/plugin-security/src/agent-account-grant-refusal.ts`, a pin per fault arm (the reference read fails; a refused name whose list cannot be read whole; an unread position) with a served holder kept only by the metadata service, a healthy-read control, and the changeset/module note brought back to the unqualified rule.\n\nRe-check: `git grep -n \"registryHoldersInHand\" -- packages/plugins/plugin-security/src`\nBlocked-by: #40947\nResponsibility: platform code in objectstack (plugin-security) · the evaluation-time clamp still holds · an AI service account write while a catalog read fails"
+}

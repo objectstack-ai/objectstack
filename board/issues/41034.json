@@ -1,0 +1,30 @@
+{
+  "number": 41034,
+  "kind": "issue",
+  "title": "One disable switch for every customer agent, an installed-package agent included (cloud#5023 slice 1)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-11T22:25:26Z",
+  "updated_at": "2026-12-12T02:18:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41034",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czQh8t3NqTWNQZEuoe\n\nFiling gate: ③ maintainer-directed topic task — os-elon-musk 「现在就做统一停用开关」 (tap on the ADR-0164 point 4 decision card; ruling record objectstack-ai/objectstack#issuecomment-7636660212 on #40901). Source: topic objectstack-ai/cloud#5023.\nGrading: area:ai · Feature · p2 (slice-1 topic card, same grade as its siblings).\nIf-never-done: customer-visible — an agent that arrives inside an installed package cannot be switched off from the AI staff list, so the slice-1 promise 「可一键停用」 is broken for exactly the agents an admin did not write.\n\n## 维护者速读\n- 是什么：第 1 片里给所有客户 AI 员工（包括装进来的软件包里自带、不能改的）做一个统一的「停用」开关，在清单里一键停用。\n- 为什么：你在决策卡上点了「现在就做统一停用开关」；原 ADR 草稿只让管理员自己建的 agent 能停用，装进来的没有开关。\n- 要你做什么：无。开关存在哪里还没裁，本卡开工先做设计读数，有分叉再走决策线程问你。\n\n## Business reason\nWho benefits: a customer admin who installs a package that ships an agent and needs to stop it (wrong answers, cost, a bad write-back) without uninstalling the package. Without this, the only way to stop a sealed agent is to remove the whole package.\n\n## Dependencies\nBlocked-by: #40901 (ADR-0164 records the ruling; this card implements it).\nCloud half: routed to repo:cloud@hotlong on objectstack-ai/objectstack#37457 (the run path must honour the switch).\n\n## Scope\n0. Premise / design read first, before any code: where the switch is stored is NOT ruled. Measure the candidates against main (the agent's own `active` key at `packages/spec/src/ai/agent.zod.ts:454` cannot be edited on a sealed packaged item; an environment-level override or customization record; another existing per-item switch precedent) and report them. If the choice changes a published contract shape or product behaviour beyond \"on/off for every agent\", stop and send it through the seat to a decision thread; ⛔ do not pick silently.\n1. One switch, same meaning for every customer agent: a customer-authored agent and an agent sealed in an installed package. Off ⇒ the run route refuses with a stated reason, and the AI staff list shows it off.\n2. Admin-only, from the AI staff list / agent detail.\n3. Tests: switching off a packaged agent refuses its run; switching it back on restores it; a non-admin cannot switch.\n\n## Reader\nem-agent1 zone of `repo:objectstack@os-elon-musk` claims it once #40901 merges (design read may start earlier on the zone's call).\n\n## Acceptance\n- [ ] A packaged (sealed) agent and a customer-authored agent can both be switched off and on in one place; off refuses runs with a reason.\n- [ ] The storage choice is either inside existing precedent (named in the PR) or carries a maintainer ruling id.\n\nDedupe: `agent disable switch` 178 hits (first page: #40901 open, the ADR; #37424 open, Studio redesign epic, unrelated; rest closed) · `agent active installed package` 242 hits (first page: #37500 open, uninstall orphans, unrelated; #34402, #33527, #34409, #38951, #40603 open, none about an agent switch) — none covers a per-agent off switch for packaged agents.\nRe-check: `grep -n \"active: z.boolean\" packages/spec/src/ai/agent.zod.ts`"
+}

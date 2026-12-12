@@ -1,0 +1,37 @@
+{
+  "number": 41035,
+  "kind": "pull_request",
+  "title": "docs(agents): delete the stale layout and protocol-domain sections (AGENTS.md slimming PR 1)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T22:26:04Z",
+  "updated_at": "2026-12-12T01:24:32Z",
+  "closed_at": "2026-12-12T01:24:31Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-12T01:24:31Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41035",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoK2uApYQgQayQbo3VvQZ4e6)_\n\nPart of #39728 — PR 1 of the eight-PR batch plan; the card stays open for PR 2 onward.\nrepo:objectstack@os-tesla · os-tesla · session_01L9qibxF7wZy9hqJDoCAKTT\n\nClause-②: no\nMetadata-protocol: none\nRuling-ref: 7415367635 — the maintainer chose 「B: dupes+stale+moves (Rec.)」 and 「Delete (Rec.)」 on analysis 7414104837; Tesla 2026-12-11T14:52Z 「39728 留，其他同意」 kept the card.\n\n## 维护者速读\n- 用户无感:只删掉开发说明文件里四处过时内容(目录结构、协议分区两节,收尾清单里「更新路线图」一条,以及导入规则里一个已不存在的写法),文件小了约百分之三。\n- 为什么做:执行你选定的瘦身方案,这是八个小改动里的第一个;过时内容会把开发助手引向已经不存在的目录和写法。\n- 出错会怎样:只影响开发助手读到的说明,不碰产品代码;有问题直接撤回这一个改动即可。\n- 要你做什么:审核通过后批准合并(这个文件属于受管面)。\n\n## What changes\n- `AGENTS.md` (79,175 → 76,748 bytes, 1,059 → 1,005 lines), the plan's PR-1 rows, all four classified **stale** and deleted per the ruling:\n  - **Monorepo Layout** deleted with its Contents entry. Evidence it is stale: it lists `plugins/` as \"Official plugins & drivers\", but `packages/plugins` holds no driver and `packages/drivers/` holds six; it names 14 of the directories under `packages/`. The Skills section already states the principle (\"the filesystem is the catalog\").\n  - **Protocol Domains** deleted with its Contents entry and its \"Root also exports\" line. Its \"Namespace\" column describes namespace exports that `packages/spec/src/index.ts` records as REMOVED and `eslint.config.mjs` (`no-restricted-imports`) refuses; several rows name schemas that are not where it says.\n  - **Post-task item 6** (\"Update `ROADMAP.md` if user-facing or architectural\") deleted, item 7 renumbered 6. `ROADMAP.md:3-7` says the page is a short public summary of the North Star and \"decides nothing on its own\".\n  - **Prime Directive 4**: \"Use `@objectstack/spec` namespaces or subpaths.\" → \"Use `@objectstack/spec` or its subpaths.\" (the namespace form is the removed one).\n- `scripts/pm/check-skill-line-ratchet.mjs`: the `AGENTS.md` `CEILINGS` row lowered 79,188 → 76,761, exactly the 2,427 bytes freed (headroom 13 kept); the `MAX_TABLE_ROW_BYTES` pin lowered 768 → 751, the ratchet's own hint (the widest row is now the Documentation Guardrails CHANGELOG row, 751 bytes).\n- Nothing else. No heading another file cites by anchor was removed (`git grep` for `#monorepo-layout` / `#protocol-domains` outside AGENTS.md and changelogs: 0 hits); nothing cites post-task item 7 by number.\n\n## Tests\n- No product code changed; no test pins this text.\n- `node scripts/pm/check-skill-line-ratchet.mjs` exit 0: \"AGENTS.md is 76748 bytes (ceiling 76761; headroom 13)\", \"widest table row is 751 bytes (pin 751; headroom 0)\".\n\n## Acceptance notes\n- The plan priced PR-1 at 1,953 bytes net. The measured 2,427 is higher because the plan's \"net\" subtracted a pointer sentence per item, and a stale-row delete leaves none, plus about 130 bytes of Contents entries the plan left uncounted. The ceiling is lowered by the measured figure, as the card requires.\n- Out of the four classes, noted in the plan and not filed: `packages/spec/src/index.ts:9` still shows the removed namespace-import style in its own header comment.\n\n## Verification\n- Read first: the PD4 line in `AGENTS.md` (the only reworded rule), then the two ratchet rows.\n- Two-minute check: `node scripts/pm/check-skill-line-ratchet.mjs` — expect the two AGENTS.md lines above and exit 0.\n\n<details><summary>Local gates at 692d592b</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands` (no paths) derived 37 families on this branch; all 37 ran exit 0 at 692d592b. `pnpm check:pm-dispatch-gates` timed out once at a 280 s cap and was re-run exit 0 (fast tier, 3,087 cases, 416.6 s on this box).\n- `dispatch-gates --ran` with recorded exit codes: 37 derived, 37 run, 0 NOT-MEASURED, 0 unrun (a derived zero).\n- Every family CI runs is read off this PR's check-runs, not re-run locally.\n- `overlap-check.mjs`: VERDICT clean exit 0 (merges cleanly with main, no open PR head overlaps).\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibxF7wZy9hqJDoCAKTT)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibxF7wZy9hqJDoCAKTT\n"
+}

@@ -2,8 +2,8 @@
   "number": 39730,
   "kind": "issue",
   "title": "skills: a customer's validation rule on an installed package's object ends in __c and may not reuse a package rule's name",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -23,9 +23,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-04T15:10:40Z",
-  "updated_at": "2026-12-11T13:03:08Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T23:05:33Z",
+  "closed_at": "2026-12-11T23:05:33Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 3,
   "locked": false,

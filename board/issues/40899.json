@@ -2,8 +2,8 @@
   "number": 40899,
   "kind": "issue",
   "title": "Showcase default currency is locked to USD on a fresh instance by demo rows",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -23,11 +23,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-11T14:55:53Z",
-  "updated_at": "2026-12-11T20:06:33Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-11T22:44:33Z",
+  "closed_at": "2026-12-11T22:44:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40899",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbQiSesMrPGtaAe1HK\n\nFiling gate: ② review follow-up with a named location (PR #40878 for #39802, Acceptance notes item 2). Grade: p3.\n\n## 维护者速读\n- 是什么：全新实例上 showcase 的默认币种被示例数据锁死在 USD，改不了。\n- 要你做什么：无。\n\n## What\nOn a fresh showcase instance, the server's currency lock counts the demo rows as real data, so the default currency cannot be changed before any real record exists.\n\n## Done when\n1. Demo or sample rows do not count toward the currency lock, or the lock explains how to clear them.\n2. A pin covers a fresh instance with samples installed."

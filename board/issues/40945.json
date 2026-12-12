@@ -13,18 +13,18 @@
   "labels": [
     "area:build",
     "domain:skills",
-    "pm:blocked",
+    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-11T16:09:38Z",
-  "updated_at": "2026-12-11T16:18:16Z",
+  "updated_at": "2026-12-12T02:25:28Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40945",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1abisz9NvuRwKqwRc\n\nFiling gate: ③ — the maintainer's ruling on #38277 (comment 7622193602, recorded 2026-12-11T13:35Z): 「做,只写大版本时加提示」 · Source: maintainer\nCategory: Task (governed-text half of #38277, split from the product PRs by the `domain:skills` rule: skills record landed behaviour only)\nGrade: p3, the parent card's grade. A missed upgrade note still refuses at validate or publish; there are no production customers.\nIf-never-done: shipped-text — the upgrade skill keeps telling an agent to pass only the major (`'^18'` → `--from 18`), so an app on an early minor skips the notes first shipped after N.0 and the hint is the only guard.\n\nBlocked-by: #40926\n\n## What\n\nRuling 7622193602 on #38277 (evaluation 7619750872):\n- Q1 A: build a minor-aware `--from` (`N`, `N.m`, `N.m.p`). From `N.m`, step N is replayed, filtered to what an app on `N.m` could still hold, then every later step in full.\n- Q2 A: a bare `--from N` keeps today's meaning (step N skipped) and prints one hint line: how many entries may have been missed, and to rerun with the minor.\n\nThe product half is two PRs: PR 1 #40926 (spec: first-shipped census and the from-version filter in the chain, open) and PR 2 (cli: the `--from N.m` flag and the hint, follows PR 1). This card is the governed text that must say the same thing:\n\n1. **ADR-0087 D3 addendum** (`docs/adr/0087-metadata-protocol-upgrade-contract.md`, D3 at :179). D3 states `--from N` composes steps N+1 → current. The addendum records: the `N.m` spelling and its step-N filter (conversions with `retiredAfter` ≥ `N.m.0`; semantic entries first shipped after `N.m`, read from the census, with an id the census has not seen replayed for any minor); bare `N` unchanged plus the hint; and the filing rule unchanged (entries stay under the package major, `build-schemas.ts`).\n2. **Upgrade skill** (`skills/objectstack-upgrade/**`): \"First checks\" step 1 (SKILL.md:49-53) today takes only the floor's major. It must pass the minor (`'^18.2.0'` → `--from 18.2`), and say what the hint line means if an agent ever sees it. Evals under `skills/objectstack-upgrade/evals/` follow.\n3. **Docs**: `content/docs/upgrading.mdx` and the CLI reference. The evaluation places these in PR 2; this card checks they agree with the addendum and the skill, and takes them only if PR 2 lands without them.\n\n## Order and approvals\n\n- The skill and docs text records landed behaviour only: written after PR 2 merges. The ADR addendum may be drafted beside PR 1 but merges no earlier than it.\n- `docs/adr/**` and `skills/**` are governed (Tier H): draft PR, the maintainer's approval before merge. The ruling answers direction only and is not that approval (7622193602, last paragraph).\n- Build tier: `dispatch-gates.mjs --tier` on these paths at dispatch (mandatory clause ① for the fleet-rule surface), not from memory.\n\n## Acceptance\n\n- The addendum, the skill and the docs give one rule for `--from N` and `--from N.m`, matching the merged chain and CLI.\n- The skill's first check passes the minor whenever the manifest's floor names one.\n- Skill byte budget and `check:skill-top-level-keys` green; the ADR anchor check resolves `ADR-0087 D3`.\n\nDedupe: issue search on `minor-aware` (2 hits: #38277, a seat card), `D3 addendum` (25, none on ADR-0087's chain), `ADR-0087 D3` (302, none on a minor-aware `--from`), `objectstack-upgrade minor` (7, all closed and unrelated). No open card covers this.\nReader: the em-build seat dispatches it after PR 2 merges; the `domain:skills` taker writes it."

@@ -13,18 +13,18 @@
   "labels": [
     "area:ai",
     "documentation",
-    "pm:blocked",
+    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-11T15:47:16Z",
-  "updated_at": "2026-12-11T16:18:10Z",
+  "updated_at": "2026-12-12T02:25:57Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40932",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\n**What a user hits.** An AI agent or app author who follows `skills/objectstack-formula/SKILL.md` rule 5 (the list of date expressions the build refuses) writes a date-against-number ordering (`today() > 5`, a date field compared with a number) and only learns at `os validate` / publish that it is refused: the skill teaches an incomplete list, so the agent's first draft fails where the skill could have steered it.\n\n**Where.** `skills/objectstack-formula/SKILL.md` rule 5 lists the date refusals and does not name the date-number ordering family that #39585 added (ADR-0087 entries `19.flow-condition-date-number-ordering-refused` and `19.record-site-date-number-ordering-refused`). This was item N4 of #39598, folded into #39105 for its code half; the skills half is governed text and leaves as this card.\n\n**Ask.** Name the date-number ordering refusal in rule 5 (one sentence, with the refused shape and the accepted rewrite), after the code PR for #39105 + #40734 lands so the wording matches the refusal text it ships. Eval: the formula skill eval case that writes a date comparison should exercise it.\n\n**Re-check.** `grep -n \"date\" skills/objectstack-formula/SKILL.md` — rule 5 still lists no number-ordering family.\n\nBlocked-by: #39105\n\nDedupe words: objectstack-formula SKILL.md rule 5 date refusals, date-number-ordering, flow condition date verdicts."

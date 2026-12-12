@@ -13,21 +13,19 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:dispatched",
+    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [
-    "sunhaolin"
-  ],
+  "assignees": [],
   "milestone": null,
-  "type": "Bug",
+  "type": "Feature",
   "created_at": "2026-12-11T16:39:59Z",
-  "updated_at": "2026-12-11T19:37:46Z",
+  "updated_at": "2026-12-11T23:17:07Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40960",
-  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFound while building #40711 (webhook \"Send test\", PR #40931), recorded in its Acceptance notes and L1-b ACCEPT 7627343310.\n\n## What a user meets\nAn action that answers a named outcome gets its text from `outcomeMessages`, and ActionRunner always renders that text in the SUCCESS toast (`ui/packages/core/src/actions/ActionRunner.ts`, `composeSuccessMessage` ~:2149, read by `handlePostExecution`). So the webhook test's \"Test not delivered … Reason: HTTP 500\" and \"… EGRESS_REFUSED\" show green with a check mark. Shots: `/mnt/project-files/card-40711/screenshots/` desktop-http500-toast, desktop-refused-toast, mobile-refused-toast (on PR #40931's head).\n\nThe action schema declares no tone per outcome, so the runner cannot tell a failure outcome from a success one.\n\n## Owed\nThe dev reads the outcome contract first (the action schema's `outcomeMessages` in `packages/spec` and every action on main that declares one) and reports which shape fits: the outcome result carrying its own tone, or a tone declared beside each outcome message. A new authorable key is a public surface: if that is the only fit, the card comes back to the seat for a decision before any build.\n\nAcceptance: a failure outcome renders as a failure toast (not green, no check mark); success outcomes unchanged; the webhook test's not-delivered outcome is the live example.\n\nRe-check: `git grep -n \"outcomeMessages\" -- packages/spec/src ui/packages/core/src`\nResponsibility: platform code in objectstack (ActionRunner, action schema) · no platform path covers it · every user who presses an action whose outcome can fail; first live case is the webhook test (#40711)\nDedupe: searched open issues for `outcomeMessages`, `composeSuccessMessage`, `success toast tone` — none."
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\n## 维护者速读\n- 问题：管理员在 Webhook 页面点「发送测试」，对方系统没收到时，弹出的提示写着「测试未送达」，样子却是绿色带对勾的成功提示；点测试的时候往往正是对方还没调通的时候，所以调试对接的管理员基本都会碰到。邀请成员而服务器没配邮件时，「没有发出任何邮件」的提示也是同样的绿色。发送测试今天刚合入，还没有随版本发给客户。\n- 选项：一是让后台程序在返回结果时自己带上「这是坏消息」的标记，约 1 到 2 个 PR；二是让应用作者在写每种结果的提示文字时，顺手从「信息、成功、警告、错误」四种里标一个语气，不标就还是绿色，约 2 到 3 个 PR；三是把「未送达」改成按请求失败来报，走现成的红色报错，约 1 个小 PR，但提示会变成后台写的句子，已经翻好的十一种语言文案用不上，邀请那类「办成了但要留意」的情况仍是绿色；四是不改，文字说失败、颜色是成功。\n- 推荐：第二项。提示文字本来就是应用作者写的，语气跟文字放在一起，红、黄、中性三种情况一次解决，写错时发布会被拒；代价是平台的公开约定里多一项，工作量是第三项的三倍以上。\n- 不定会怎样：功能不受影响，只是「失败消息显示成成功」会随下一个版本发到客户手里；这张卡留在待裁列表里不开工。\n\nBrief refreshed 2026-12-11T20:30Z by repo:objectstack#8 · sunhaolin · session_017xRBcUrstvgcrCmPdH5Ee3 from the decision analysis in comment 7633806928. It sets out four options (the dev report's three, plus leave it) and recommends the tone declared beside each outcome message. PR #40931 has merged since this card was filed, so the first live case is on main; it is in no published release. Nothing is built until a ruling is recorded here.\n\nFound while building #40711 (webhook \"Send test\", PR #40931), recorded in its Acceptance notes and L1-b ACCEPT 7627343310.\n\n## What a user meets\nAn action that answers a named outcome gets its text from `outcomeMessages`, and ActionRunner always renders that text in the SUCCESS toast (`ui/packages/core/src/actions/ActionRunner.ts`, `composeSuccessMessage` ~:2149, read by `handlePostExecution`). So the webhook test's \"Test not delivered … Reason: HTTP 500\" and \"… EGRESS_REFUSED\" show green with a check mark. Shots: `/mnt/project-files/card-40711/screenshots/` desktop-http500-toast, desktop-refused-toast, mobile-refused-toast (on PR #40931's head).\n\nThe action schema declares no tone per outcome, so the runner cannot tell a failure outcome from a success one.\n\n## Owed\nThe dev reads the outcome contract first (the action schema's `outcomeMessages` in `packages/spec` and every action on main that declares one) and reports which shape fits: the outcome result carrying its own tone, or a tone declared beside each outcome message. A new authorable key is a public surface: if that is the only fit, the card comes back to the seat for a decision before any build.\n\nAcceptance: a failure outcome renders as a failure toast (not green, no check mark); success outcomes unchanged; the webhook test's not-delivered outcome is the live example.\n\nRe-check: `git grep -n \"outcomeMessages\" -- packages/spec/src ui/packages/core/src`\nResponsibility: platform code in objectstack (ActionRunner, action schema) · no platform path covers it · every user who presses an action whose outcome can fail; first live case is the webhook test (#40711)\nDedupe: searched open issues for `outcomeMessages`, `composeSuccessMessage`, `success toast tone` — none.\n"
 }

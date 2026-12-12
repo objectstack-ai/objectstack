@@ -1,0 +1,31 @@
+{
+  "number": 41048,
+  "kind": "issue",
+  "title": "i18n(agent form): the AI Agent form's surface help text shows the internal 'ADR-0063 §1' in English and all ten locales",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-12T00:53:17Z",
+  "updated_at": "2026-12-12T01:14:33Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41048",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwqW3EwSLxd5KaLSfZ\n\nFiling gate: ① a user-visible text defect with a named location, found by the #40935 card thread (report 7640504231, out-of-scope finding) while fixing the same defect on the skill form. Source: fleet.\nGrading: area:ai · Bug · p3 · reach: Studio › AI Agent edit form, every locale.\nIf-never-done: customer-visible — an admin editing an AI agent reads an internal design-record number (\"ADR-0063 §1\") in the Surface help text, in every language.\n\n## 维护者速读\n- 是什么：Studio 里 AI 智能体表单「Surface」那一栏的说明文字带着内部编号「ADR-0063 §1」，英文和其他十种语言都有。\n- 为什么：客户看到的是内部设计文档编号，和 #40935 在技能表单上修掉的是同一个问题。\n- 要你做什么：无（p3）。\n\n## Defect\n`packages/spec/src/ai/agent.metadata-form.ts:29` — the `surface` row's `helpText`: \"Product surface this agent binds (ADR-0063 §1). …\". The generated translation bundles carry the same reference in each locale (per the #40935 report).\n\n## Expected\n- [ ] The `surface` helpText says what the choice does in words a customer reads, with no ADR number or implementation term, the way PR #41047 rewrote the skill form's `surface` helpText.\n- [ ] Every locale bundle follows (regenerated, or hand-fixed where the bundle is hand-kept, as #41047 did).\n\nDedupe: `agent surface helpText ADR-0063` 1 hit (#40935, the skill form only).\nRe-check: `grep -n \"ADR-0063 §1\" packages/spec/src/ai/agent.metadata-form.ts`"
+}

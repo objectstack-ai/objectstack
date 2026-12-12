@@ -1,0 +1,35 @@
+{
+  "number": 41031,
+  "kind": "pull_request",
+  "title": "fix(qa): the expression ledger records a faulting action `disabled` as fail-closed",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-11T22:10:44Z",
+  "updated_at": "2026-12-11T23:10:29Z",
+  "closed_at": "2026-12-11T23:10:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-11T23:10:26Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41031",
+  "body": "Fixes #41010\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:只改了一份内部的表达式一致性台账,界面与运行行为都不变。\n- 为什么做:台账说按钮的「禁用条件」算不出来时按钮仍可点,而控制台实际是把按钮置灰;台账写错了,还被检查提示引用。\n- 出错会怎样:只影响读台账的人和代理的判断,不影响任何应用;可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nThe `cel-action-disabled` row of `packages/qa/dogfood/test/expression-conformance.ledger.ts` said a registered action whose `disabled` predicate FAULTS stays enabled (`fail-soft-log`). Main does the opposite on every surface, and a record says why:\n\n- **Measured on main (ed655452e9)**, one render per surface with a predicate that faults on an unbound root (`nope.deep == 1`, bare string and `{dialect:'cel'}` envelope): record header, grid row menu, data-table row action, `action:button`, `action:icon`, `action:group` inline and dropdown member all render the action DISABLED, and the runner's re-check refuses it.\n- **Record**: the objectui#4421 Rider 1 ruling (\"permission-shaped bindings are fail-closed while the permissions payload has not loaded\"), carried out per KEY rather than as a `can()` special case in objectui#11212 (record header) and objectui#11242 (row menu, data table, runner). Their pins in `ui/packages/app-shell/src/providers/__tests__/` assert the unbound-root (non-permission) case too.\n- **Why the old row was wrong**: the CHANGELOG entries it cited (objectui#3842, #3848, #3849, \"is no longer greyed out forever\") concern an EMPTY `disabled: ''`, which now counts as no gate. They never said anything about a faulting predicate.\n\nThe row is now `fail-closed`, names each surface and its fallback, and carries `proof:` pointing at the 11242 pin (the ledger test checks the file exists). Its note names the header pin too, and says the declared actions bar was read, not run. Two sibling notes (`cel-action-block-disabled`, `cel-action-member-disabled`) that contrasted themselves with a soft `cel-action-disabled` now say the faces agree. No renderer file is touched.\n\nRead first:\n1. `packages/qa/dogfood/test/expression-conformance.ledger.ts`, the `cel-action-disabled` row: the only risk is a mis-stated surface or fallback in the enforcement string.\n2. `ui/packages/app-shell/src/providers/__tests__/currentUserCan-disabledLegs-11242.render.test.tsx`: the new `proof:`. Its per-key block is the measured half.\n\n## Tests\n\n<details><summary>Ledger test at 6bfa6a6a42</summary>\n\n`pnpm --filter @objectstack/dogfood exec vitest run --maxWorkers=2 test/expression-conformance.test.ts` (under `os-verify-lock`, after building `@objectstack/verify`): `Test Files 1 passed (1)`, `Tests 8 passed (8)`, VERDICT command-exit 0.\n</details>\n\n<details><summary>Fault-face measurement on main (scratch, not committed)</summary>\n\nA throwaway render test ran beside the two existing pins. `Test Files 3 passed (3)`, `Tests 59 passed (59)`, VERDICT command-exit 0:\n\n```\nMEASURE action:button bare: disabled=true companion.disabled=false\nMEASURE action:icon bare: disabled=true companion.disabled=false\nMEASURE action:group-inline bare: disabled=true companion.disabled=false\nMEASURE action:group-dropdown bare: aria-disabled=true data-disabled=true companion.aria-disabled=null\n(the four envelope readings are identical)\n```\n\nThe record header, row menu, data-table and runner readings come from the per-key blocks of the 11212 and 11242 pins, all green in the same run.\n</details>\n\n<details><summary>Typecheck</summary>\n\n`pnpm typecheck` in `packages/qa/dogfood`: exit 2 with 81 errors, none in the ledger file. All are TS2307 on unbuilt workspace packages (`@objectstack/cloud-connection`, `@objectstack/workbench` and others), plus two TS7006 that follow from them. NOT MEASURED, reason: the dependency closure was not built in this container. CI's type-check lane owns it.\n</details>\n\n## Acceptance notes\n\n- No skill text changes in this PR. `skills/objectui/guides/schema-expressions.md` still says \"`disabled` fails soft (not disabled, warns)\" for a row action. That is the same stale face in a published skill, reported to the seat as a same-family finding.\n- The `cel-action-block-visible-soft` row (`action:icon` / `action:group` block `visible`, fail-soft) looks stale the same way: the ui pins say those legs pass `throwOnError` and hide since objectui#11212. Reported, not changed here.\n- Residual open question for the seat: the ruling's literal scope is permission-shaped bindings. Applying the closed face to every fault is the implementing changes' choice, pinned there on purpose. This row records that choice; it does not widen or narrow it.\n- `@objectstack/dogfood` is private, so no changeset (`skip-changeset`).\n\n## Verification\n\n`pnpm --filter @objectstack/dogfood exec vitest run test/expression-conformance.test.ts` should show 8 tests passing. Then `git grep -n \"id: 'cel-action-disabled'\" -A3 -- packages/qa` should show `failPolicy: 'fail-closed'`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcW8mPa7aTSoYenvLNp\n"
+}

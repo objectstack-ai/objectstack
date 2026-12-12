@@ -13,18 +13,18 @@
   "labels": [
     "area:ai",
     "domain:skills",
-    "pm:blocked",
+    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Task",
   "created_at": "2026-12-11T19:20:39Z",
-  "updated_at": "2026-12-11T20:19:41Z",
+  "updated_at": "2026-12-11T23:32:02Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41003",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d18nwBi1oGxG58ZjXV\n\nCarries the `Skills-docs: follow-up owed — skills/objectstack-formula/SKILL.md` line of PR #40953 (card #34196).\nSource: L1 REWORK objectstack-ai/objectstack#issuecomment-7631592603 (item 2: \"trap 1 there still teaches that a validation or `requiredWhen` predicate reads over the declared fields only\").\nFiling gate: ④ landed-work follow-up (outcome 4); `skills/**` is governed · Source: fleet\n\nBlocked-by: #40953\n\n## Problem\n\nPR #40953 makes the null-guard check judge validation-rule predicates and field `requiredWhen` over the injected system columns a write holds null in (`organization_id`, `owner_id`, `created_by`, `updated_by`, `owning_business_unit_id`, `queue`), at `os build`, the `object` / `object_extension` publish gate and MCP `validate_expression` at a validation site; the `_sync_` columns are left out at these sites. `skills/objectstack-formula/SKILL.md` trap 1 (`## Traps`, ~line 76) says such a predicate \"reads a record total over the declared fields\", so an AI author is not told that an unguarded ordering over `record.owner_id` or `record.organization_id` is now refused.\n\n## Work items\n\n- [ ] Trap 1: say that validation and `requiredWhen` predicates also see the injected system columns, that the listed ones can be null when the rule runs, and that an ordering or arithmetic read of one needs `!= null` in the same branch; equality and `in` are not judged.\n- [ ] Match the merged column list and doors exactly (read the merged changeset and ADR-0087 entry `19.validation-rule-required-when-injected-column-null-guard`).\n- [ ] ⛔ No card numbers, comment ids or dated quotations in skill text.\n\n## Acceptance\n\n- Every sentence is true of the code merged from PR #40953 (read at head `e44f611e`).\n\nRe-check: `grep -n \"over the declared fields\" skills/objectstack-formula/SKILL.md` (one hit today).\n\nBusiness rationale: AI authors writing validation rules over ownership or tenancy columns; the skill tells them those predicates read declared fields only, so they write an unguarded ordering and `os build` refuses it under a rule the skill never named.\nReader who acts: a `domain:skills` lane seat after PR #40953 merges; lands through the maintainer handoff.\nDedupe: `is:issue is:open \"objectstack-formula\" SKILL.md trap` → 6 (#40988 daysFromNow trap, #40293 option-label, #31112 one-home sweep, #34196 source card, seat posts; none on injected columns); `is:issue is:open \"PR #40953\"` → 4 (#34196; #40816, #39105, #33529 unrelated).\nGrade: priority:p3 · area:build · domain:skills · Task — shipped skill text."
