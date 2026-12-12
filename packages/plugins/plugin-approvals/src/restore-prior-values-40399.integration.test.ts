@@ -27,6 +27,7 @@ import { describe, it, expect, beforeEach, afterEach, afterAll } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
+import type { EngineAggregateOptions, EngineQueryOptions } from '@objectstack/spec/data';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
 import { RecordChangeTriggerPlugin } from '@objectstack/trigger-record-change';
 import { ApprovalService } from './approval-service.js';
@@ -311,21 +312,21 @@ describe('#40399 the restore on a real engine and a real SQL driver', () => {
     const req = await openOn(SAVED, BEFORE);
     await reject(req.id);
     const where = { request_id: req.id, action: 'restore' };
-    const MEMBER = { userId: 'approver', positions: [], permissions: [] } as any;
+    const MEMBER: EngineQueryOptions['context'] = { userId: 'approver' };
     for (const context of [MEMBER, { isSystem: true }]) {
       const rows: any[] = await data.find('sys_approval_action', {
         where, fields: ['id', 'restore_outcome'], expand: { request_id: { object: 'sys_approval_request' } }, context,
-      } as any);
+      } satisfies EngineQueryOptions);
       expect(rows).toHaveLength(1);
       expect(rows[0]).not.toHaveProperty('restore_outcome');
-      expect(await data.findOne('sys_approval_action', { where, context } as any)).not.toHaveProperty('restore_outcome');
+      expect(await data.findOne('sys_approval_action', { where, context })).not.toHaveProperty('restore_outcome');
     }
     const refused = { code: 'INVALID_FIELD', status: 400 };
-    await expect(data.find('sys_approval_action', { where: { restore_outcome: { $ne: null } }, context: MEMBER } as any)).rejects.toMatchObject(refused);
-    await expect(data.find('sys_approval_action', { orderBy: [{ field: 'restore_outcome', order: 'asc' }], context: MEMBER } as any)).rejects.toMatchObject(refused);
+    await expect(data.find('sys_approval_action', { where: { restore_outcome: { $ne: null } }, context: MEMBER })).rejects.toMatchObject(refused);
+    await expect(data.find('sys_approval_action', { orderBy: [{ field: 'restore_outcome', order: 'asc' }], context: MEMBER })).rejects.toMatchObject(refused);
     await expect(data.aggregate('sys_approval_action', {
       groupBy: ['restore_outcome'], aggregations: [{ function: 'count', alias: 'n' }],
-    } as any, { context: MEMBER } as any)).rejects.toMatchObject(refused);
+    } satisfies EngineAggregateOptions, { context: MEMBER })).rejects.toMatchObject(refused);
     // The approvals door still serves it, narrowed to the reader.
     const [trail] = (await svc.listActions(req.id, APPROVER)).filter((a) => a.action === 'restore');
     expect(trail.restore).toEqual({ amount: 'restored', at: 'restored', due: 'restored', tags: 'restored' });
