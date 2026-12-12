@@ -96,6 +96,14 @@ describe('#40905 AgentRunsPanel — full list (frame 5)', () => {
     expect(screen.getByTestId('agent-runs-reason').textContent).toBe('Why: You may not edit the field ai_summary.');
   });
 
+  it('carries the same runs as stacked rows for phone width, a failed one with its reason', () => {
+    render(<AgentRunsPanel state={ready(RUNS)} variant="full" />);
+    const items = within(screen.getByTestId('agent-runs-stacked-list')).getAllByRole('listitem');
+    expect(items).toHaveLength(RUNS.length);
+    expect(items[2].textContent).toContain('Why: You may not edit the field ai_summary.');
+    expect(items[0].textContent).not.toContain('Why:');
+  });
+
   it('offers the next page when the read has one, and refreshes on request', () => {
     const onLoadMore = vi.fn();
     const onRefresh = vi.fn();

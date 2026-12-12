@@ -154,7 +154,15 @@ export function AgentRunsPanel({ state, variant, onRefresh, onLoadMore, onShowAl
             {tr('engine.agentRun.runs.filteredEmpty', locale)}
           </EmptyDescription>
         ) : (
-          <RunsTable runs={shown} locale={locale} />
+          <>
+            {/* A seven-column table does not fit a phone: the same runs as stacked rows there. */}
+            <div className="hidden sm:block">
+              <RunsTable runs={shown} locale={locale} />
+            </div>
+            <div className="rounded-xl border bg-card px-4 sm:hidden">
+              <RecentRuns runs={shown} locale={locale} detailed />
+            </div>
+          </>
         )}
         {state.nextCursor && (
           <div>
@@ -297,10 +305,10 @@ function RunsTable({ runs, locale }: { runs: AiAgentRun[]; locale?: string }) {
   );
 }
 
-function RecentRuns({ runs, locale }: { runs: AiAgentRun[]; locale?: string }) {
+function RecentRuns({ runs, locale, detailed = false }: { runs: AiAgentRun[]; locale?: string; detailed?: boolean }) {
   const displayLocale = useDisplayLocale();
   return (
-    <ul className="divide-y" data-testid="agent-runs-recent-list">
+    <ul className="divide-y" data-testid={detailed ? 'agent-runs-stacked-list' : 'agent-runs-recent-list'}>
       {runs.map((run) => (
         <li key={run.id} className="flex items-start justify-between gap-2 py-2.5 text-[13px]">
           <div className="min-w-0">
@@ -316,6 +324,16 @@ function RecentRuns({ runs, locale }: { runs: AiAgentRun[]; locale?: string }) {
             >
               {versionText(run, locale)} · {writeText(run, locale)}
             </div>
+            {detailed && (
+              <div className="mt-0.5 text-xs text-muted-foreground">
+                {run.startedBy.name || run.startedBy.id} · {durationText(run, locale)}
+              </div>
+            )}
+            {detailed && run.status === 'failed' && run.error?.message && (
+              <div className="mt-1 text-xs text-rose-700 dark:text-rose-400">
+                {tFormat('engine.agentRun.runs.reason', locale, { message: run.error.message })}
+              </div>
+            )}
           </div>
           <span className="shrink-0 text-xs text-muted-foreground">{fmtStart(run.startedAt, displayLocale)}</span>
         </li>

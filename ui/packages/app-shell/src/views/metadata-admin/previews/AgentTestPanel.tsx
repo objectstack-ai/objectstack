@@ -107,11 +107,14 @@ export function AgentTestPanel({ agentName, writeBack, runsState, onRunEnded, lo
           {tr('engine.agentRun.version.label', locale)}
         </div>
         <div role="group" aria-labelledby="agent-test-version" className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+          {/* Phone width carries the short label (frame 6), so two buttons share one row. */}
           <PickButton pressed={!isDraft} onClick={() => setVersion('published')}>
-            {tr('engine.agentRun.version.published', locale)}
+            <span className="sm:hidden">{tr('engine.agentRun.runs.version.published', locale)}</span>
+            <span className="hidden sm:inline">{tr('engine.agentRun.version.published', locale)}</span>
           </PickButton>
           <PickButton pressed={isDraft} onClick={() => setVersion('draft')}>
-            {tr('engine.agentRun.version.draft', locale)}
+            <span className="sm:hidden">{tr('engine.agentRun.runs.version.draft', locale)}</span>
+            <span className="hidden sm:inline">{tr('engine.agentRun.version.draft', locale)}</span>
           </PickButton>
         </div>
         {isDraft && (
