@@ -130,8 +130,8 @@ ADR-0118 refused a seeded "system" pseudo-user for two reasons: seeding writes t
   The sibling room on `performedBy` stays reserved, for the run id the 2026-09-20 note names.
   > **Amendment note (2026-12-11, [#40913](https://github.com/objectstack-ai/objectstack/issues/40913) — [ADR-0165](./0165-an-agents-record-trigger-a-background-run-as-its-ai-service-account-and-the-agent-chain-that-bounds-hand-overs.md#d5) D5): a run the platform makes as an account names the agent and the run.**
   > The refusal above stands: no `performedBy` key names the account. The third producer of `performedBy`, an
-  > agent run, first arrives with the test-panel run of the customer-agent topic's first slice
-  > ([#40904](https://github.com/objectstack-ai/objectstack/issues/40904)), where the subject is the signed-in
+  > agent run, first arrives with the test-panel run of [ADR-0164](./0164-customer-agents.md) (built by
+  > [#40904](https://github.com/objectstack-ai/objectstack/issues/40904)), where the subject is the signed-in
   > person. ADR-0165 adds the account as a subject of that producer. When the platform runs a named agent
   > definition as an account, in process and with no key, the account's writes carry
   > `performedBy: { agentId, runId }`: the agent definition's name and the id of the run. Neither is the account,
@@ -143,8 +143,8 @@ ADR-0118 refused a seeded "system" pseudo-user for two reasons: seeding writes t
   >   id beside an OAuth client's. A background run adds no third kind.
   > - Reason 3 is untouched. The subject is the account, and nothing is delegated.
   >
-  > The sibling room this bullet reserves is the one the slice-1 record of the same topic names `runId` (card
-  > #40901, built by #40904). ADR-0165 reuses that key and names none of its own. Read the next bullet with this
+  > The sibling room this bullet reserves is the one [ADR-0164](./0164-customer-agents.md#d6) names `runId`
+  > (built by #40904). ADR-0165 reuses that key and names none of its own. Read the next bullet with this
   > note: an agent that is its own subject records itself as `user_id`, and when the platform ran a named agent
   > definition as that account, the row also names the definition and the run. A write an account makes with one of
   > its keys still carries no `performedBy`. Until the cards that build this ship (#40904, #40916), no code stamps
