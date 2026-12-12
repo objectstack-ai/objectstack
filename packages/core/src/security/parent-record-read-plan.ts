@@ -33,8 +33,12 @@ import { canServeApiOperation, type EnableLike } from '@objectstack/spec/data';
  * composable parent from one the engine refuses a leaf over.
  */
 export type ParentReadPlanEngine = {
-  /** The registry the parent objects are enumerated from. */
-  registry?: Pick<EngineSchemaRegistryView, 'getAllObjects'>;
+  /**
+   * The registry the parent objects are enumerated from
+   * (`EngineSchemaRegistryView.getAllObjects`). The member is optional here so
+   * a consumer's narrower engine slice is assignable; it is probed before use.
+   */
+  registry?: { getAllObjects?: EngineSchemaRegistryView['getAllObjects'] };
 } & Partial<Pick<IObjectQLEngine, 'hasObjectMiddleware'>> &
   Partial<Pick<IDataEngine, 'resolveEffectiveDatasource'>>;
 
