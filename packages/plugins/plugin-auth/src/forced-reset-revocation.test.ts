@@ -193,6 +193,23 @@ describe('a forced reset ends every way back in before it ends sessions, without
     expect(outcome).toMatchObject({ apiKeys: 5, signInAccounts: 5, failed: 0, complete: true });
   }, 30_000);
 
+  it('a forced reset with no page option ends every API key and linked sign-in past one default page', async () => {
+    const engine = await rig();
+    // More rows of each kind than two default pages hold: past the first page, and more than the
+    // revocation's later passes would reach a page at a time, so only a walk that pages ends them all.
+    const rows = 1001;
+    for (let i = 0; i < rows; i += 1) {
+      const n = String(i).padStart(4, '0');
+      await apiKey(engine, `key_${n}`);
+      await link(engine, `lnk_${n}`);
+    }
+
+    const outcome = await revokeSessionsAndApiKeys(engine as never, RESET);
+
+    expect({ keys: (await liveKeys(engine)).length, links: (await links(engine)).length }).toEqual({ keys: 0, links: 0 });
+    expect(outcome).toMatchObject({ apiKeys: rows, signInAccounts: rows, failed: 0, complete: true });
+  }, 60_000);
+
   it('a forced reset ends every way back in before it ends sessions', async () => {
     const engine = await rig();
     await link(engine, 'lnk_provider');

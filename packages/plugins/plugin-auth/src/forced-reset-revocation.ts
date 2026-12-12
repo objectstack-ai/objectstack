@@ -606,13 +606,11 @@ export async function revokeSessionsAndApiKeys(
   const grants = resetOAuthGrantStore(engine, opts.oauthFallback);
   const ended: EndedByKind = { keys: noEndedRows(), links: noEndedRows(), sessions: noEndedRows() };
 
-  // Every way back in is ended before any session is: a session an unended
-  // way in opens after the session read is past it would outlive the reset.
-  // A session live while the ways in are read can add one back before it is
-  // ended, so the ways in are read again after the sessions, and only a read
-  // of them that ends nothing, taken after the last read of the sessions,
-  // settles the revocation. The latest pass of each stands: a refusal an
-  // earlier pass met and a later pass landed is not a failure.
+  // The ways back in are ended first, then the sessions. The ways in are read
+  // again after each read of the sessions, and the revocation settles only on
+  // a read of them that ends nothing, taken after the last read of the
+  // sessions. The latest pass of each kind stands: a refusal one pass met and
+  // a later pass landed is not a failure.
   let settled = false;
   let waysIn: ArmPass | undefined;
   let sessions: EndedSessions | undefined;
