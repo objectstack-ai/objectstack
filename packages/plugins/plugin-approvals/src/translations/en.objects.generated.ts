@@ -314,7 +314,8 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           revise: "Revise",
           resubmit: "Resubmit",
           ooo_substitute: "Out-of-Office Substitution",
-          cancel: "Cancel"
+          cancel: "Cancel",
+          restore: "Restore"
         }
       },
       actor_id: {
@@ -343,6 +344,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       reassign_to: {
         label: "Reassigned To",
         help: "The pending-approver address the slot was handed to, in its stored spelling: a user id, an email, or a position address (reassign actions only)."
+      },
+      restore_outcome: {
+        label: "Restore Outcome",
+        help: "On a restore row: each field the request held a value from before submission for, and whether it was put back or why it was skipped (moved, closed value, did not land)."
       },
       attachments: {
         label: "Attachments",

@@ -319,6 +319,24 @@ export const SysApprovalAction = ObjectSchema.create({
         + 'or a position address (reassign actions only).',
     }),
 
+    // [ADR-0019 amendment R5, #40399] On a `restore` row: what became of each
+    // field the request held a prior value for, by field name — `restored`, or
+    // why it was skipped (`moved`, `closed_value`, `not_landed`). JSON written
+    // by the approvals plugin (`prior-values-restore.ts`). `internal: true`:
+    // the generic data door never serves it and refuses a query on it; the
+    // approvals door reads it by id (`resolveInternalField`) and serves it
+    // narrowed to the fields the reader may read, as the snapshot.
+    restore_outcome: Field.textarea({
+      label: 'Restore Outcome',
+      required: false,
+      readonly: true,
+      internal: true,
+      group: 'Action',
+      description:
+        'On a restore row: each field the request held a value from before submission for, and whether it was '
+        + 'put back or why it was skipped (moved, closed value, did not land).',
+    }),
+
     attachments: Field.file({
       label: 'Attachments',
       required: false,

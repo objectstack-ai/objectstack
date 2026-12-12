@@ -1128,6 +1128,14 @@ const FLOW_NODE_CONFIG: Record<string, FlowConfigField[]> = {
       defaultValue: 'true',
       help: 'Lock the triggering record from edits while this node is pending.',
     }),
+    // [ADR-0019 amendment R6, #40399] `defaultValue` mirrors the spec's
+    // `.default(true)`, as `lockRecord` above does: a node that omits the key
+    // restores, so an unchecked box would tell the author the opposite of
+    // what the runtime does. Held by the spec-reconciliation test.
+    cfg('restorePriorValues', 'Restore prior values', 'boolean', {
+      defaultValue: 'true',
+      help: 'When a request of this step is rejected, recalled or abandoned, put the record back to its values before the save that started the approval. Only an approval started by an update of the record has values to put back.',
+    }),
     cfg('approvalStatusField', 'Status field', 'reference', {
       ref: { kind: 'object-field', objectSource: '$trigger' },
       placeholder: 'approval_status',

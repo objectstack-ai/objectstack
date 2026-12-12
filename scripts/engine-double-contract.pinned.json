@@ -3947,6 +3947,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-approvals/src/approval-service/prior-values-restore-40399.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-approvals/src/approval-tenant-positions-name-authority.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -4078,6 +4083,16 @@
     },
     {
       "file": "packages/plugins/plugin-approvals/src/record-reader-visibility.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/restore-prior-values-40399.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/restore-prior-values-40399.test.ts",
       "verb": "update",
       "pinned": 1
     },
@@ -4395,6 +4410,11 @@
       "file": "packages/plugins/plugin-auth/src/first-session-membership-ordering.test.ts",
       "verb": "findOne",
       "pinned": 2
+    },
+    {
+      "file": "packages/plugins/plugin-auth/src/forced-reset-revocation.test.ts",
+      "verb": "delete",
+      "pinned": 1
     },
     {
       "file": "packages/plugins/plugin-auth/src/idp-locale-claim.test.ts",

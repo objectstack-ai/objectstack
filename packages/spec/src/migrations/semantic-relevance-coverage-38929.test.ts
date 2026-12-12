@@ -437,6 +437,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     site: 'flows[]',
     stack: { flows: [{ name: 'f' }] },
     entries: [
+      'approval-restore-prior-values-default-on',
       'flow-concurrent-branch-durable-pause-refused',
       'flow-condition-bare-ordering-before-record-date-arithmetic-refused',
       'flow-condition-date-number-ordering-refused',

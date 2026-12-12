@@ -1,0 +1,472 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0019 amendment R1, R4, R5, R7, #40399] The restore: a request that ends
+ * without its approval puts the record back to its values before the save
+ * that started the approval.
+ *
+ * {@link restorePriorValues} is called by the approvals service at each
+ * transition R1 names, with the status mirror's write of that transition and
+ * before the run is resumed or cancelled: a reject at any step (an approver,
+ * the revision limit's automatic reject, an escalation's `auto_reject`), a
+ * recall (the submitter's, an administrator's override, a recall from the
+ * revise window) and an approval the platform abandons (the dead-run sweep,
+ * the close of a request whose run the engine ended, an approval abandoned
+ * between two steps). Never on an approve, a send-back or a cancel.
+ *
+ * What it writes (R4): every field of the approval's held set, with three
+ * exceptions, each recorded:
+ *  - a value that MOVED: the field no longer holds what the record held as
+ *    the request opened (its `opening_reading`). Tested for every request
+ *    closed while `pending` and for an abandonment with no request open,
+ *    whatever `lockRecord` says; not for a recall from the revise window;
+ *  - a CLOSED value (R7): a prior value the object declares closed for that
+ *    field (`closedStates`) is never written;
+ *  - a value ALREADY THERE: not written, and counted as put back.
+ * The comparisons are on canonical values (`stored-value-equality.ts`), so a
+ * value a driver hands back in another spelling neither reads as moved nor is
+ * written again.
+ *
+ * How it writes: one update of the record, in the context the status mirror
+ * writes under (the person who rejected or recalled, as the system; the
+ * system alone for the platform). The pending-approval lock and a closed
+ * state do not bind that context; no rule and no hook of the app is set
+ * aside, and `skipTriggers` is not set. The write is marked as the
+ * approval's own (R4 ▲5): it carries the request's id and the approval's own
+ * flow, read off its root run, so the record-change trigger does not start
+ * that flow off it; every other flow sees an ordinary update. **No edit
+ * lands unseen between the moved-value read and the write**: the update is CONDITIONAL on what was
+ * read (compare-and-set): it names the row by id AND by its `updated_at`
+ * stamp as read (or, on an object without the stamp, by the values read of
+ * the fields it writes). An edit in between changes the stamp, the update
+ * matches no row, and the restore reads the record again and decides again.
+ * Without the stamp, a field whose value as read is not a primitive (JSON,
+ * an array) cannot be named in the condition: the restore then writes
+ * nothing and ends refused, saying why, rather than write it unguarded.
+ *
+ * A refusal undoes nothing (R4 ▲6): the transition stands, no field is put
+ * back, and the refusal is recorded. After a write that landed,
+ * the record is read again and compared with the prior values: a field that
+ * does not hold its prior value (a `readonlyWhen` that holds drops the value
+ * without refusing) is recorded as not landed.
+ *
+ * What it reads: the approval's set as stored, with the system read
+ * (`carriedPriorValues` over every request of the approval), never the shape
+ * a reader is served. A set that is not recorded restores nothing, from no
+ * guess, and the outcome says why (N8).
+ *
+ * What it tells (R5): one `restore` row on the request's trail with no actor,
+ * the fields put back and skipped with their reasons in `restore_outcome`,
+ * on a refusal a fixed sentence in `comment`; and the outcome, which the caller hands
+ * to the person at the door, or, where nobody is, to the administrators
+ * (`restore-refused-notice.ts`). A request that holds no prior values, or an
+ * empty set, leaves no row and answers no outcome. No verb runs a restore
+ * again: a request whose trail already holds a `restore` row is not restored
+ * twice.
+ *
+ * A leaf module: it imports nothing from `../approval-service.ts`.
+ */
+
+import type {
+  ApprovalRestoreOutcome,
+  ApprovalRestoreSkipReason,
+} from '@objectstack/spec/contracts';
+import type { ExecutionContext } from '@objectstack/spec/kernel';
+import { HELD_READINGS_COLUMN } from '../payload-redaction-middleware.js';
+import {
+  carriedPriorValues,
+  grownPriorValues,
+  heldFieldKindOf,
+  storedHeldReadings,
+} from './held-readings-store.js';
+import { uid } from './ids.js';
+import type { ApprovalEngine, ApprovalServiceOptions } from './options.js';
+import { parseJson } from './parse-json.js';
+import { fieldTypesOf, sameFieldValue } from './stored-value-equality.js';
+
+/** The `sys_approval_action` column a `restore` row records its fields in. */
+export const RESTORE_OUTCOME_COLUMN = 'restore_outcome';
+
+/** The audit kind of the restore's row. */
+export const RESTORE_ACTION_KIND = 'restore';
+
+/** How many times a restore whose conditional update met an edit reads and decides again. */
+const RESTORE_ATTEMPTS = 3;
+
+/** How many requests of one approval the restore reads its set from (the newest). */
+const APPROVAL_SCAN_LIMIT = 500;
+
+type Logger = ApprovalServiceOptions['logger'];
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** What the restore needs of the approvals service. */
+export interface PriorValuesRestoreHost {
+  readonly engine: ApprovalEngine;
+  readonly logger?: Logger;
+  readonly systemContext: ExecutionContext;
+  now(): string;
+  /** The audit row as every row of the trail is written (`ApprovalDisplay.actionRow`). */
+  actionRow(request: any, row: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** The context the status mirror writes under for `actorId` (the system's for `null`). */
+  writeContext(object: string, recordId: string, actorId: string | null, requestOrg: string | null): Promise<ExecutionContext>;
+  /** The values `object` declares closed on `field` (`closedStates[field]`). */
+  closedValuesOf(object: string, field: string): string[];
+  /**
+   * The flow a run ran (`ExecutionLog.flowName`, through the automation
+   * engine's `getRun`); `undefined` where the run cannot be read.
+   */
+  flowNameOfRun?(runId: string): Promise<string | undefined>;
+}
+
+/** One transition's restore. */
+export interface RestoreAt {
+  /**
+   * The request whose end restores, as it now stands (its held column after
+   * any growth the transition wrote): the request that closed, or, where the
+   * platform abandons an approval with no request open, its latest request.
+   */
+  readonly request: Record<string, any>;
+  /**
+   * Make the moved-value test: a request closed while `pending`, and an
+   * abandonment with no request open (against the latest request's opening
+   * reading). Not on a recall from the revise window (R8 ▲9).
+   */
+  readonly movedTest: boolean;
+  /** The person who rejected or recalled; `null` where the platform did. */
+  readonly actorId: string | null;
+}
+
+/** The field-keyed record of a restore, as `restore_outcome` stores it. */
+export type RestoreFieldOutcomes = Record<string, 'restored' | ApprovalRestoreSkipReason>;
+
+/** Whether `request`'s node switches the restore off (`restorePriorValues: false`); read on the request's own node snapshot. */
+export function restoreSwitchedOff(request: Record<string, any>): boolean {
+  const config = parseJson<Record<string, unknown>>(request?.node_config_json, {});
+  return isPlainObject(config) && config.restorePriorValues === false;
+}
+
+/** The requests of `request`'s approval on its record, oldest first, read as the system. */
+async function approvalRequests(host: PriorValuesRestoreHost, request: Record<string, any>): Promise<unknown[]> {
+  const scope = request.root_run_id
+    ? { root_run_id: request.root_run_id }
+    : request.flow_run_id ? { flow_run_id: request.flow_run_id } : { id: request.id };
+  const rows = await host.engine.find('sys_approval_request', {
+    where: { object_name: request.object_name, record_id: request.record_id, ...scope },
+    fields: ['id', 'created_at', HELD_READINGS_COLUMN],
+    orderBy: [{ field: 'created_at', order: 'desc' }],
+    limit: APPROVAL_SCAN_LIMIT,
+    context: host.systemContext,
+  });
+  const list = Array.isArray(rows) ? [...rows].reverse() : [];
+  // The closing request as it now stands, never as an earlier read had it.
+  const own = list.findIndex((r: any) => String(r?.id) === String(request.id));
+  if (own >= 0) list[own] = { ...(list[own] as object), [HELD_READINGS_COLUMN]: request[HELD_READINGS_COLUMN] };
+  else list.push(request);
+  return list;
+}
+
+async function readRecord(host: PriorValuesRestoreHost, object: string, recordId: string): Promise<Record<string, any> | undefined> {
+  const rows = await host.engine.find(object, { where: { id: recordId }, limit: 1, context: host.systemContext });
+  const row = Array.isArray(rows) ? rows[0] : rows;
+  return isPlainObject(row) ? row : undefined;
+}
+
+async function hasRestoreRow(host: PriorValuesRestoreHost, requestId: string): Promise<boolean> {
+  const rows = await host.engine.find('sys_approval_action', {
+    where: { request_id: requestId, action: RESTORE_ACTION_KIND }, fields: ['id'], limit: 1, context: host.systemContext,
+  });
+  return Array.isArray(rows) && rows.length > 0;
+}
+
+/** The decision for one reading of the record: what to write, and what each field becomes. */
+function decide(
+  prior: Record<string, unknown>,
+  live: Record<string, any>,
+  opening: Record<string, unknown> | undefined,
+  movedTest: boolean,
+  types: Record<string, string>,
+  closed: (field: string) => string[],
+): { write: Record<string, unknown>; fields: RestoreFieldOutcomes } {
+  const write: Record<string, unknown> = {};
+  const fields: RestoreFieldOutcomes = {};
+  for (const [field, value] of Object.entries(prior)) {
+    const type = types[field];
+    if (value != null && closed(field).includes(String(value))) {
+      fields[field] = 'closed_value';
+      continue;
+    }
+    if (sameFieldValue(type, live[field], value)) {
+      fields[field] = 'restored';
+      continue;
+    }
+    // No reading of the field as the request opened: a change since cannot be
+    // told apart, so it is not discarded.
+    if (movedTest && (!opening || !(field in opening) || !sameFieldValue(type, live[field], opening[field]))) {
+      fields[field] = 'moved';
+      continue;
+    }
+    write[field] = value;
+    fields[field] = 'restored';
+  }
+  return { write, fields };
+}
+
+/**
+ * The guard a conditional update names its row by, beside the id: the stamp
+ * as read, else the written fields as read; `undefined` where there is no
+ * stamp and a written field's value as read is not a primitive, which no
+ * condition can name.
+ */
+function guardOf(live: Record<string, any>, write: Record<string, unknown>): Record<string, unknown> | undefined {
+  if (live.updated_at != null) return { updated_at: live.updated_at };
+  const guard: Record<string, unknown> = {};
+  for (const field of Object.keys(write)) {
+    const v = live[field];
+    if (v === null || v === undefined || ['string', 'number', 'boolean'].includes(typeof v)) guard[field] = v ?? null;
+    else return undefined;
+  }
+  return guard;
+}
+
+/** The refusal of a write {@link guardOf} cannot condition. */
+const UNGUARDED_WRITE_REFUSAL =
+  'the record has no updated_at stamp and a field to put back holds a value no condition can name, so it was not written unguarded';
+
+/**
+ * The outcome a written trail row and the answer carry, from the field record
+ * as the read-back left it: `restored` only where a field holds its prior
+ * value, so a write the read-back finds landed nowhere answers `unchanged`.
+ */
+function outcomeOf(fields: RestoreFieldOutcomes, refusal?: string): ApprovalRestoreOutcome {
+  const restored = Object.entries(fields).filter(([, o]) => o === 'restored').map(([f]) => f);
+  const skipped = Object.entries(fields)
+    .filter(([, o]) => o !== 'restored')
+    .map(([field, reason]) => ({ field, reason: reason as ApprovalRestoreSkipReason }));
+  if (refusal !== undefined) return { status: 'refused', restored: [], skipped, refusal };
+  return { status: restored.length > 0 ? 'restored' : 'unchanged', restored, skipped };
+}
+
+/** A refused `restore` row's English `comment`: a fixed sentence, never the refusal's message; the rule's name only where the refusal names one (`constraint.rule`). */
+export function restoreRefusedNoteText(err?: any): string {
+  const rule = [err?.constraint, ...(Array.isArray(err?.fields) ? err.fields : []).map((f: any) => f?.constraint)].find((c) => typeof c?.rule === 'string' && c.rule)?.rule;
+  return `The values before submission were not put back: the write was refused${rule ? ` by rule '${rule}'` : ''}.`;
+}
+
+/**
+ * [R4 ▲5] The approval's own flow: the flow the triggering save started,
+ * which is the flow of the approval's root run, read through the automation
+ * engine as the restore is written (the request keeps the root run's id, not
+ * its flow). `undefined` where the request names no root run or the run
+ * cannot be read: then the restore holds back no flow, and says so.
+ */
+async function ownFlowOf(
+  host: PriorValuesRestoreHost,
+  request: Record<string, any>,
+  log: Record<string, unknown>,
+): Promise<string | undefined> {
+  const root = String(request.root_run_id ?? '');
+  if (!root || !host.flowNameOfRun) return undefined;
+  let flow: string | undefined;
+  try {
+    flow = await host.flowNameOfRun(root);
+  } catch (err: any) {
+    host.logger?.warn?.('[approvals] the approval\'s own flow could not be read off its root run: the restore holds back no flow, and may start a run of it', {
+      ...log, rootRun: root, error: err?.message ?? String(err),
+    });
+    return undefined;
+  }
+  if (!flow) {
+    host.logger?.warn?.('[approvals] the approval\'s root run names no flow: the restore holds back no flow, and may start a run of it', {
+      ...log, rootRun: root,
+    });
+  }
+  return flow || undefined;
+}
+
+/**
+ * [R4 ▲5] `context` marked as the approval's own write: the restore of
+ * `requestId`, and the approval's own flow beside it, which the record-change
+ * trigger does not start off this write. Provenance, not authorization: the
+ * mark grants nothing, and the engine surfaces it only from the system
+ * context the restore writes under, on this write alone.
+ */
+function markedAsOwnWrite(context: ExecutionContext, requestId: string, ownFlow: string | undefined): ExecutionContext {
+  return {
+    ...context,
+    approvalRestoreRequestId: requestId,
+    ...(ownFlow ? { approvalRestoreFlowName: ownFlow } : {}),
+  };
+}
+
+/**
+ * Restore the record of `at.request` (see the header). Answers the outcome,
+ * or `undefined` where the transition restores nothing: the node switches the
+ * restore off, the request holds no prior values or an empty set, or a
+ * `restore` row is already on its trail.
+ */
+export async function restorePriorValues(
+  host: PriorValuesRestoreHost,
+  at: RestoreAt,
+): Promise<ApprovalRestoreOutcome | undefined> {
+  const request = at.request;
+  const requestId = String(request.id ?? '');
+  const object = String(request.object_name ?? '');
+  const recordId = String(request.record_id ?? '');
+  const log = { request: requestId, object, record: recordId };
+  if (!requestId || !object || !recordId || restoreSwitchedOff(request)) return undefined;
+
+  let prior: Record<string, unknown> | null | undefined;
+  try {
+    if (await hasRestoreRow(host, requestId)) return undefined;
+    const carry = carriedPriorValues(await approvalRequests(host, request));
+    if (!carry || carry.carried === undefined) {
+      const notRecorded = carry?.unrecorded ?? 'opened_before_recording';
+      host.logger?.warn?.('[approvals] the request ended without its approval and its prior values are not recorded: the record was not put back', {
+        ...log, reason: notRecorded,
+      });
+      return { status: 'not_recorded', restored: [], skipped: [], notRecorded };
+    }
+    prior = carry.carried;
+  } catch (err: any) {
+    host.logger?.warn?.('[approvals] the request ended without its approval and its prior values could not be read: the record was not put back', {
+      ...log, error: err?.message ?? String(err),
+    });
+    return { status: 'not_recorded', restored: [], skipped: [], notRecorded: 'unreadable' };
+  }
+  if (!isPlainObject(prior)) return undefined;
+
+  const held = storedHeldReadings(request) ?? {};
+  const config = parseJson<Record<string, unknown>>(request.node_config_json, {});
+  const statusField = typeof config?.approvalStatusField === 'string' ? config.approvalStatusField : null;
+  const types = fieldTypesOf(host.engine, object);
+  const closedCache = new Map<string, string[]>();
+  const closed = (field: string): string[] => {
+    if (!closedCache.has(field)) closedCache.set(field, host.closedValuesOf(object, field));
+    return closedCache.get(field)!;
+  };
+
+  let fields: RestoreFieldOutcomes = {};
+  // The set the last decision was made on: the held set, grown in the window.
+  let set: Record<string, unknown> = prior;
+  let wrote = false;
+  let refusal: string | undefined;
+  let refusedBy: unknown;
+  try {
+    const context = markedAsOwnWrite(
+      await host.writeContext(object, recordId, at.actorId, request.organization_id ?? null),
+      requestId,
+      await ownFlowOf(host, request, log),
+    );
+    for (let attempt = 1; ; attempt++) {
+      const live = await readRecord(host, object, recordId);
+      if (!live) {
+        refusal = 'the record could not be read';
+        break;
+      }
+      set = prior;
+      // [R8 ▲9] A request that ends in its revise window grows the set by the
+      // window's first changes, as a recall from the window grew it.
+      if (request.status === 'returned' && held.send_back_reading) {
+        const kind = heldFieldKindOf(host.engine, object, statusField) ?? Object.keys(live);
+        set = (grownPriorValues(prior, held.send_back_reading, live, kind) as Record<string, unknown>) ?? prior;
+      }
+      // [R5] An empty set (the save changed only the status mirror field or
+      // stamped fields) restores nothing: no row, no outcome.
+      if (Object.keys(set).length === 0) return undefined;
+      const decided = decide(set, live, held.opening_reading, at.movedTest, types, closed);
+      fields = decided.fields;
+      if (Object.keys(decided.write).length === 0) break;
+      const guard = guardOf(live, decided.write);
+      if (!guard) {
+        refusal = UNGUARDED_WRITE_REFUSAL;
+        break;
+      }
+      const changed = await host.engine.update(object, decided.write, {
+        where: { id: recordId, ...guard }, multi: true, context,
+      });
+      if (typeof changed !== 'number' || changed > 0) {
+        wrote = true;
+        break;
+      }
+      if (attempt >= RESTORE_ATTEMPTS) {
+        refusal = 'the record kept changing while it was being put back';
+        break;
+      }
+    }
+  } catch (err: any) {
+    refusal = String(err?.message ?? err);
+    refusedBy = err;
+  }
+
+  if (refusal !== undefined) {
+    for (const [f, o] of Object.entries(fields)) if (o === 'restored') delete fields[f];
+    host.logger?.warn?.('[approvals] the record was not put back to its values before submission: the write was refused; the request keeps its outcome', {
+      ...log, error: refusal,
+    });
+  } else if (wrote) {
+    try {
+      const after = await readRecord(host, object, recordId);
+      for (const [field, value] of Object.entries(set)) {
+        if (fields[field] !== 'restored') continue;
+        if (!after || !sameFieldValue(types[field], after[field], value)) fields[field] = 'not_landed';
+      }
+    } catch (err: any) {
+      host.logger?.warn?.('[approvals] the restored record could not be read back: what landed is not checked', {
+        ...log, error: err?.message ?? String(err),
+      });
+    }
+  }
+
+  const outcome = outcomeOf(fields, refusal);
+  try {
+    await host.engine.insert('sys_approval_action', await host.actionRow(request, {
+      id: uid('aact'),
+      request_id: requestId, organization_id: request.organization_id ?? null,
+      step_name: request.flow_node_id ?? request.current_step ?? null, step_index: 0,
+      action: RESTORE_ACTION_KIND,
+      // The platform wrote it: the row above carries who rejected or recalled.
+      actor_id: null,
+      comment: refusal !== undefined ? restoreRefusedNoteText(refusedBy) : null,
+      [RESTORE_OUTCOME_COLUMN]: JSON.stringify(fields),
+      created_at: host.now(),
+    }), { context: host.systemContext });
+  } catch (err: any) {
+    host.logger?.warn?.('[approvals] the restore was not recorded on the request\'s trail', {
+      ...log, error: err?.message ?? String(err),
+    });
+  }
+  return outcome;
+}
+
+/** A stored `restore_outcome` value, parsed; `undefined` for anything else. */
+export function storedRestoreFields(raw: unknown): RestoreFieldOutcomes | undefined {
+  const parsed = parseJson<unknown>(raw, undefined);
+  return isPlainObject(parsed) ? (parsed as RestoreFieldOutcomes) : undefined;
+}
+
+/** The field-keyed record of an outcome: each field it names, with what became of it. */
+export function restoreFieldsOfOutcome(outcome: ApprovalRestoreOutcome): RestoreFieldOutcomes {
+  const fields: RestoreFieldOutcomes = {};
+  for (const f of outcome.restored) fields[f] = 'restored';
+  for (const s of outcome.skipped) fields[s.field] = s.reason;
+  return fields;
+}
+
+/**
+ * `outcome` naming only the fields `kept` holds: the reader's narrowing of
+ * {@link restoreFieldsOfOutcome} (the approvals service narrows it exactly as
+ * it narrows the request's prior values). A withheld field and a field never
+ * held are the same absent member.
+ */
+export function restoreOutcomeNarrowedTo(
+  outcome: ApprovalRestoreOutcome,
+  kept: RestoreFieldOutcomes,
+): ApprovalRestoreOutcome {
+  return {
+    ...outcome,
+    restored: outcome.restored.filter((f) => f in kept),
+    skipped: outcome.skipped.filter((s) => s.field in kept),
+  };
+}

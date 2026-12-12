@@ -647,6 +647,13 @@ export interface ApprovalRequestRow {
  *                  that would file a submitter withdrawal nobody performed.
  *                  The cause rides `sys_approval_request.cancel_reason`
  *                  ({@link APPROVAL_CANCEL_REASONS}).
+ *   restore        ADR-0019 amendment R5: the platform put the record back to
+ *                  its values before the save that started the approval, as a
+ *                  request ended without its approval (a reject, a recall, an
+ *                  abandonment). No actor (the row above it carries the person
+ *                  who rejected or recalled); the fields put back and skipped
+ *                  ride {@link ApprovalActionRow.restore}; on a refusal,
+ *                  `comment` holds a fixed sentence.
  *
  * `reassign` / `remind` / `request_info` / `comment` / `ooo_substitute` are
  * thread interactions and never move the flow; `revise` / `resubmit` do.
@@ -667,6 +674,7 @@ export const APPROVAL_ACTION_KINDS = [
   'resubmit',
   'ooo_substitute',
   'cancel',
+  'restore',
 ] as const;
 
 /** Kinds of entries on a request's audit trail — derived from {@link APPROVAL_ACTION_KINDS}. */
@@ -701,6 +709,7 @@ export const APPROVAL_ACTION_KIND_LABELS = {
   resubmit: 'Resubmit',
   ooo_substitute: 'Out-of-Office Substitution',
   cancel: 'Cancel',
+  restore: 'Restore',
 } as const satisfies Record<ApprovalActionKind, string>;
 
 /**
@@ -825,6 +834,79 @@ export interface ApprovalActionRow {
    * proves that no slot was involved: "not recorded" is not the same claim.
    */
   acted_as?: string;
+  /**
+   * On a `restore` row (ADR-0019 amendment R5): what became of each field the
+   * request held a prior value for, by field name. `restored` — the record
+   * holds its value from before the triggering save; otherwise why it was
+   * skipped ({@link ApprovalRestoreSkipReason}). Served by the approvals door
+   * alone, narrowed to the fields the reader may read, as the snapshot is: a
+   * withheld field and a field never held are the same absent member. Absent
+   * on every other kind.
+   */
+  restore?: Record<string, 'restored' | ApprovalRestoreSkipReason>;
+}
+
+/**
+ * Why a restore did not put a field back (ADR-0019 amendment R4, R5, R7):
+ *  - `moved`: the field no longer held what the record held as the request
+ *    opened; someone changed it while the request was pending, and the
+ *    restore does not discard a change no approval judged;
+ *  - `closed_value`: its prior value is one the object declares closed for
+ *    that field (`closedStates`), which a restore never writes;
+ *  - `not_landed`: the write ran and the field still does not hold its prior
+ *    value (a `readonlyWhen` that holds drops the value without refusing).
+ */
+export const APPROVAL_RESTORE_SKIP_REASONS = ['moved', 'closed_value', 'not_landed'] as const;
+
+/** One of {@link APPROVAL_RESTORE_SKIP_REASONS}. */
+export type ApprovalRestoreSkipReason = (typeof APPROVAL_RESTORE_SKIP_REASONS)[number];
+
+/**
+ * Why a request's prior values are not recorded (ADR-0019 amendment R3), so
+ * that a transition restores nothing from a guess:
+ *  - `opened_before_recording`: the request, or an earlier request of its
+ *    approval, was opened before requests recorded prior values;
+ *  - `unreadable`: they could not be read as the request opened.
+ */
+export const APPROVAL_RESTORE_NOT_RECORDED_REASONS = ['opened_before_recording', 'unreadable'] as const;
+
+/** One of {@link APPROVAL_RESTORE_NOT_RECORDED_REASONS}. */
+export type ApprovalRestoreNotRecordedReason = (typeof APPROVAL_RESTORE_NOT_RECORDED_REASONS)[number];
+
+/**
+ * What a transition that ended a request without its approval did to the
+ * record (ADR-0019 amendment R4, R5): the outcome a decision, a recall or a
+ * send-back that auto-rejects answers with, so the person at the door can be
+ * told in one message that the request ended and whether the values were put
+ * back. Field names are narrowed to the fields the caller may read, as the
+ * request's snapshot is: a withheld field and a field never held are the same
+ * absent member.
+ *
+ * Absent from the answer where the transition restores nothing: an approve, a
+ * send-back, a request whose node switches the restore off
+ * (`restorePriorValues: false`), and a request that holds no prior values (a
+ * create, a manual submit, a schedule start) or an empty set.
+ */
+export interface ApprovalRestoreOutcome {
+  /**
+   * - `restored`: the write landed, or every field already held its prior
+   *   value; {@link skipped} may still name fields;
+   * - `refused`: a rule or a hook of the app refused the write, the record
+   *   could not be read, or it kept changing through three attempts; no field
+   *   was put back and the transition stands. {@link refusal} says why;
+   * - `unchanged`: every field was skipped; nothing was put back;
+   * - `not_recorded`: the request records no prior values, so nothing was put
+   *   back; {@link notRecorded} says why.
+   */
+  status: 'restored' | 'refused' | 'unchanged' | 'not_recorded';
+  /** The fields that hold their value from before the triggering save. */
+  restored: string[];
+  /** The fields that were not put back, each with its reason. */
+  skipped: Array<{ field: string; reason: ApprovalRestoreSkipReason }>;
+  /** On `refused`: the refusing rule's or hook's own message, or the platform's sentence for the other two causes. */
+  refusal?: string;
+  /** On `not_recorded`: why the prior values are not recorded. */
+  notRecorded?: ApprovalRestoreNotRecordedReason;
 }
 
 /** Input for a decision on an approval request. */
@@ -1170,6 +1252,11 @@ export interface ApprovalRecallResult {
    * health. Presence is the signal; absence is not its negation.
    */
   resumeFailure?: ResumeFailureReport;
+  /**
+   * What the recall did to the record (ADR-0019 amendment R5): additive,
+   * absent where it restores nothing ({@link ApprovalRestoreOutcome}).
+   */
+  restore?: ApprovalRestoreOutcome;
 }
 
 /** Input for sending a pending request back for revision (ADR-0044). */
@@ -1199,6 +1286,12 @@ export interface ApprovalSendBackResult {
    * `output.autoRejected = true`).
    */
   autoRejected?: boolean;
+  /**
+   * On an auto-reject, what the reject did to the record (ADR-0019 amendment
+   * R5): additive, absent where it restores nothing ({@link ApprovalRestoreOutcome}).
+   * A send-back itself never restores.
+   */
+  restore?: ApprovalRestoreOutcome;
 }
 
 /** Input for resubmitting a returned request after rework (ADR-0044). */
@@ -1307,6 +1400,12 @@ export interface ApprovalDecisionResult {
    * health. Presence is the signal; absence is not its negation.
    */
   resumeFailure?: ResumeFailureReport;
+  /**
+   * On a finalising reject, what it did to the record (ADR-0019 amendment
+   * R5): additive, absent where it restores nothing ({@link ApprovalRestoreOutcome}).
+   * An approve never restores.
+   */
+  restore?: ApprovalRestoreOutcome;
 }
 
 /**

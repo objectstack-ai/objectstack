@@ -1156,26 +1156,44 @@ describe('set-user-password: the revoke-sessions-and-keys switch (#23287)', () =
   const FUTURE = () => new Date(Date.now() + 86_400_000).toISOString();
   const PAST = () => new Date(Date.now() - 86_400_000).toISOString();
 
-  /** The data engine with a read surface over the user's sessions and keys. */
-  function withCredentials(m: ReturnType<typeof makeDeps>) {
-    const find = vi.fn(async (object: string, q: any) => {
+  /**
+   * The data engine with a read surface over the user's sessions and keys;
+   * an update that lands is written onto the row it names, so a later read
+   * answers the row as written. `refuse` names the writes that throw instead.
+   */
+  function withCredentials(
+    m: ReturnType<typeof makeDeps>,
+    refuse: (object: string, doc: any) => boolean = () => false,
+  ) {
+    const rows: Record<string, Array<Record<string, any>>> = {
       // The user's own sessions; it opened none acting as another account.
+      sys_session: [
+        { id: 'sess_live', expires_at: FUTURE() },
+        { id: 'sess_no_expiry' },
+        { id: 'sess_already_revoked', expires_at: FUTURE(), revoked_at: PAST() },
+        { id: 'sess_expired', expires_at: PAST() },
+      ],
+      sys_api_key: [{ id: 'key_1' }, { id: 'key_2' }],
+    };
+    const find = vi.fn(async (object: string, q: any) => {
       if (object === 'sys_session') {
         if (q?.where?.user_id !== 'user-9') return [];
-        return [
-          { id: 'sess_live', expires_at: FUTURE() },
-          { id: 'sess_no_expiry' },
-          { id: 'sess_already_revoked', expires_at: FUTURE(), revoked_at: PAST() },
-          { id: 'sess_expired', expires_at: PAST() },
-        ];
+        return rows.sys_session.map((row) => ({ ...row }));
       }
       // Every key the admission seam would admit: a `revoked` flag false or null.
       if (object === 'sys_api_key') {
         const live = JSON.stringify(q?.where?.$or) === JSON.stringify([{ revoked: false }, { revoked: null }]);
-        return live && q?.where?.user_id === 'user-9' ? [{ id: 'key_1' }, { id: 'key_2' }] : [];
+        if (!live || q?.where?.user_id !== 'user-9') return [];
+        return rows.sys_api_key.filter((row) => row.revoked !== true).map((row) => ({ ...row }));
       }
       return [];
     });
+    m.engineUpdate.mockImplementation((async (object: string, doc: any) => {
+      if (refuse(object, doc)) throw new Error('write refused');
+      const row = rows[object]?.find((r) => r.id === doc?.id);
+      if (row) Object.assign(row, doc);
+      return {};
+    }) as any);
     m.deps.getDataEngine = () => ({ update: m.engineUpdate, insert: m.engineCreate, find });
     return find;
   }
@@ -1248,11 +1266,7 @@ describe('set-user-password: the revoke-sessions-and-keys switch (#23287)', () =
 
   it('a refused write is reported, never silent: complete false, the reset still succeeds', async () => {
     const m = makeDeps();
-    withCredentials(m);
-    m.engineUpdate.mockImplementation((async (object: string, doc: any) => {
-      if (object === 'sys_api_key' && doc?.id === 'key_2') throw new Error('write refused');
-      return {};
-    }) as any);
+    withCredentials(m, (object, doc) => object === 'sys_api_key' && doc?.id === 'key_2');
     const res = await runAdminSetUserPassword(
       m.deps,
       makeRequest({ userId: 'user-9', newPassword: 'Str0ng!Pass' }),

@@ -314,7 +314,8 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           revise: "退回修改",
           resubmit: "重新提交",
           ooo_substitute: "外出代理改派",
-          cancel: "作廢"
+          cancel: "作廢",
+          restore: "還原"
         }
       },
       actor_id: {
@@ -343,6 +344,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       reassign_to: {
         label: "轉入方",
         help: "槽位被移交到的待核准位址，依其儲存的寫法記錄：使用者 ID、電子郵件或職位位址（僅轉簽動作）。"
+      },
+      restore_outcome: {
+        label: "還原結果",
+        help: "在還原記錄上：審批請求持有提交前值的每個欄位，以及它是否被還原、或因何被略過（已變動、關閉值、未寫入）。"
       },
       attachments: {
         label: "附件",

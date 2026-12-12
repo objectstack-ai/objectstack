@@ -33,6 +33,7 @@ import type {
   ApprovalSendBackResult,
   ApprovalResubmitInput,
   ApprovalResubmitResult,
+  ApprovalRestoreOutcome,
   ApprovalStatus,
   ResumeFailureReport,
 } from '@objectstack/spec/contracts';
@@ -229,6 +230,16 @@ import { ApproverResolver } from './approval-service/approver-resolver.js';
 import { ApprovalRuns } from './approval-service/approval-runs.js';
 import { ApprovalDisplay } from './approval-service/approval-display.js';
 import { ApprovalNotifier } from './approval-service/approval-notifier.js';
+import {
+  restoreFieldsOfOutcome,
+  restoreOutcomeNarrowedTo,
+  type RestoreFieldOutcomes,
+  restorePriorValues,
+  storedRestoreFields,
+  RESTORE_OUTCOME_COLUMN,
+  type RestoreAt,
+} from './approval-service/prior-values-restore.js';
+import { noticeRefusedRestore } from './approval-service/restore-refused-notice.js';
 import {
   type ApprovalJudgement,
   type ApprovalRunRead,
@@ -2089,6 +2100,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           : `The record's ${field} was put back to '${String(value)}'.`;
       }
     }
+
+    // [ADR-0019 amendment R1 ▲11, R4, #40399] Abandoned between two steps:
+    // put back off the latest request (a retry restores nothing twice).
+    await this.noticeRefusedRestore(latest, await this.restoreAt({ request: latest, movedTest: true, actorId: null }));
 
     try {
       // A put-back the reconciler tries again leaves its line once.
@@ -3965,7 +3980,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     requestId: string,
     input: { decision: 'approve' | 'reject'; actorId: string; comment?: string; attachments?: string[]; outputs?: Record<string, unknown> },
     context: ExecutionContext,
-  ): Promise<{ request: ApprovalRequestRow; runId: string | null; nodeId: string | null; finalized: boolean; decision: 'approve' | 'reject'; outputs?: Record<string, unknown> }> {
+  ): Promise<{ request: ApprovalRequestRow; runId: string | null; nodeId: string | null; finalized: boolean; decision: 'approve' | 'reject'; outputs?: Record<string, unknown>; restore?: ApprovalRestoreOutcome }> {
     if (!requestId) throw new Error('VALIDATION_FAILED: requestId is required');
     // [ADR-0090 D10] A decision whose delegation link names no person, or
     // that names no acting user beside its delegation, cannot be bounded as
@@ -4283,8 +4298,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         actingUserId(context), org, undefined, { request: raw, step: nodeId },
       );
     }
+    // [ADR-0019 amendment R1 ▲1, #40399] A reject puts the record back, with
+    // the mirror's write and before the run is resumed.
+    const restore = finalStatus === 'rejected'
+      ? await this.restoreAt({ request: raw, movedTest: true, actorId: actingUserId(context) ?? null })
+      : undefined;
     const fresh = await this.readBackRequest(requestId, context);
-    return { request: fresh, runId, nodeId, finalized: true, decision: input.decision, outputs: mergedOutputs };
+    return { request: fresh, runId, nodeId, finalized: true, decision: input.decision, outputs: mergedOutputs, ...(restore ? { restore } : {}) };
   }
 
   /**
@@ -4340,6 +4360,88 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       rows.filter((r) => r?.owner_id != null && String(r.owner_id) === userId).map((r) => String(r.id)),
     );
     if (!wanted.every((id) => uploadedByCaller.has(id))) refuse();
+  }
+
+  /** [ADR-0019 amendment R1, R4, #40399] The restore at a transition (`prior-values-restore.ts`). */
+  private restoreAt(at: RestoreAt): Promise<ApprovalRestoreOutcome | undefined> {
+    return restorePriorValues({
+      engine: this.engine,
+      logger: this.logger,
+      systemContext: SYSTEM_CTX,
+      now: () => this.clock.now().toISOString(),
+      actionRow: (request, row) => this.display.actionRow(request, row),
+      // The status mirror's attribution: the person as the system, else the system.
+      writeContext: async (object, recordId, actorId, org) => (
+        actorId ? this.attributedMirrorContext(object, recordId, actorId, org) : SYSTEM_CTX
+      ),
+      closedValuesOf: (object, field) => this.closedValuesOf(object, field),
+      // [R4 ▲5] The approval's own flow is its root run's, read as the restore is written.
+      flowNameOfRun: async (runId) => {
+        if (typeof this.automation?.getRun !== 'function') return undefined;
+        const run = await this.automation.getRun(runId, { strict: true });
+        return typeof run?.flowName === 'string' && run.flowName ? run.flowName : undefined;
+      },
+    }, at);
+  }
+
+  /** [ADR-0019 amendment R5] A refused restore where nobody is at the door (`restore-refused-notice.ts`). */
+  private noticeRefusedRestore(request: any, outcome: ApprovalRestoreOutcome | undefined): Promise<void> {
+    return noticeRefusedRestore({ holders: this.holders, notifier: this.notifier, logger: this.logger }, request, outcome);
+  }
+
+  /**
+   * [ADR-0019 amendment R5] The fields a restore names, as `context` may be
+   * served them: narrowed exactly as the approval's prior values are, through
+   * the one seam that narrows those (`ApprovalDisplay.redactPayloads` over the
+   * reader's field answer). The names are the prior-value set's own keys, so a
+   * withheld field and a field never held are the same absent member.
+   */
+  private async servedRestoreFields(
+    fields: RestoreFieldOutcomes,
+    object: unknown,
+    context: ExecutionContext,
+    served?: ReadonlyMap<string, string[] | undefined>,
+  ): Promise<RestoreFieldOutcomes> {
+    const name = String(object ?? '');
+    const answer = served ?? await this.display.servedFields([name], context);
+    const row: Record<string, unknown> = { object_name: name, prior_values: { ...fields } };
+    this.display.redactPayloads([row as any], answer, context);
+    const kept = row.prior_values;
+    return kept && typeof kept === 'object' && !Array.isArray(kept) ? (kept as RestoreFieldOutcomes) : {};
+  }
+
+  /** [ADR-0019 amendment R5] The answer's `restore`, narrowed to the caller's readable fields; `{}` when there is none. */
+  private async servedRestore(
+    outcome: ApprovalRestoreOutcome | undefined,
+    object: unknown,
+    context: ExecutionContext,
+  ): Promise<{ restore?: ApprovalRestoreOutcome }> {
+    if (!outcome) return {};
+    const kept = await this.servedRestoreFields(restoreFieldsOfOutcome(outcome), object, context);
+    return { restore: restoreOutcomeNarrowedTo(outcome, kept) };
+  }
+
+  /** [ADR-0019 amendment R5] Each `restore` row's fields, narrowed to the reader, as `restore`. */
+  private async attachRestoreFields(
+    actions: ApprovalActionRow[],
+    raws: readonly any[],
+    object: unknown,
+    context: ExecutionContext,
+  ): Promise<void> {
+    const name = String(object ?? '');
+    let served: ReadonlyMap<string, string[] | undefined> | undefined;
+    // The column is `internal: true`, so no `find` serves it: read by id.
+    const ids = raws.filter((_, i) => actions[i]?.action === 'restore').map((r) => String(r?.id));
+    const stored = ids.length && this.engine.resolveInternalField
+      ? await this.engine.resolveInternalField('sys_approval_action', ids, RESTORE_OUTCOME_COLUMN).catch(() => new Map())
+      : undefined;
+    for (let i = 0; i < actions.length; i++) {
+      const raw = stored ? stored.get(String(raws[i]?.id)) : raws[i]?.[RESTORE_OUTCOME_COLUMN];
+      const fields = actions[i]?.action === 'restore' ? storedRestoreFields(raw) : undefined;
+      if (!fields) continue;
+      served ??= await this.display.servedFields([name], context);
+      actions[i].restore = await this.servedRestoreFields(fields, name, context, served);
+    }
   }
 
   /**
@@ -4475,6 +4577,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (result.finalized && submitterToldBy === 'outcome' && judgement !== 'abandoned') {
       await this.notifier.notifyDecisionOutcome(result.request, result.decision, input.comment, context);
     }
+    // [ADR-0019 amendment R5] The clock's reject has nobody at the door.
+    if (submitterToldBy === 'escalation') await this.noticeRefusedRestore(result.request, result.restore);
 
     return {
       request: result.request,
@@ -4488,6 +4592,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // than `undefined`, so a consumer that merely checks `'resumeFailure'
       // in result` reads presence correctly.
       ...(resumeFailure ? { resumeFailure } : {}),
+      ...(await this.servedRestore(result.restore, result.request?.object_name, context)),
     };
   }
 
@@ -4626,6 +4731,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         actingUserId(context), org, { payloadJson: raw.payload_json }, { request: raw, step: nodeId },
       );
     }
+    // [ADR-0019 amendment R1 ▲1, R8 ▲9, #40399] A recall puts the record back,
+    // before the run is resumed or cancelled; from the revise window, with
+    // the grown set and without the moved-value test.
+    const restore = await this.restoreAt({
+      request: windowHeld !== undefined ? { ...raw, prior_values_json: windowHeld } : raw,
+      movedTest: !inReviseWindow,
+      actorId: actingUserId(context) ?? null,
+    });
     // [ADR-0162 Execution item 8] The recall abandons the approval at its open
     // request: the marks its earlier decisions left are cleared.
     await this.clearEarlierMarks(raw);
@@ -4759,6 +4872,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // `undefined` — the same spelling `decide` uses — so a consumer that
       // reads presence with `'resumeFailure' in result` reads it correctly.
       ...(resumeFailure ? { resumeFailure } : {}),
+      ...(await this.servedRestore(restore, raw.object_name, context)),
     };
   }
 
@@ -5045,6 +5159,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           actingUserId(context), org, undefined, { request: raw, step: nodeId },
         );
       }
+      // [ADR-0019 amendment R1, #40399] The revision limit's reject is a reject.
+      const restore = await this.restoreAt({ request: raw, movedTest: true, actorId: actingUserId(context) ?? null });
       let resumed = false;
       let resumeError: string | undefined;
       if (runId) {
@@ -5083,7 +5199,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         });
       }
       const fresh = await this.readBackRequest(requestId, context);
-      return { request: fresh, runId, resumed, autoRejected: true, ...(resumeError ? { resumeError } : {}) };
+      return {
+        request: fresh, runId, resumed, autoRejected: true, ...(resumeError ? { resumeError } : {}),
+        ...(await this.servedRestore(restore, raw.object_name, context)),
+      };
     }
 
     // [ADR-0019 R8, #40399] The reading of the record as the revise window opens.
@@ -7185,6 +7304,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const org = raw.organization_id ?? null;
     const nodeId: string | null = raw.flow_node_id ?? raw.current_step ?? null;
     const now = this.clock.now().toISOString();
+    // [ADR-0019 R8 ▲9, #40399] A request swept in its revise window grows the
+    // held set as a recall from the window does, and the restore reads it.
+    const windowHeld = raw.status === 'returned'
+      ? await heldReadingsAtWindowClose(this.engine, raw, parseJson<any>(raw.node_config_json, {})?.approvalStatusField ?? null, this.logger)
+      : undefined;
 
     await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
       id: uid('aact'), request_id: raw.id, organization_id: org,
@@ -7200,6 +7324,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     await this.engine.update('sys_approval_request', {
       id: raw.id, status: 'recalled', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
+      ...(windowHeld !== undefined ? { prior_values_json: windowHeld } : {}),
     }, { context: SYSTEM_CTX });
     await this.syncApproverIndex(raw.id, [], org, now);
 
@@ -7216,6 +7341,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         { payloadJson: raw.payload_json }, { request: raw, step: raw.current_step ?? null },
       );
     }
+    // [ADR-0019 amendment R1 ▲11, #40399] The platform abandons the approval:
+    // the record is put back, a request in its revise window as a recall from
+    // the window puts it back. Nobody is at the door.
+    await this.noticeRefusedRestore(raw, await this.restoreAt({
+      request: windowHeld !== undefined ? { ...raw, prior_values_json: windowHeld } : raw, movedTest: raw.status !== 'returned', actorId: null,
+    }));
     // [ADR-0162 Execution item 8] The sweep abandons the approval at its open
     // request: the marks its earlier decisions left are cleared.
     await this.clearEarlierMarks(raw);
@@ -7311,6 +7442,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         { payloadJson: latest.payload_json }, { request: latest, step: latest.current_step ?? null },
       );
     }
+    // [ADR-0019 amendment R1 ▲11, R4, #40399] Abandoned with no request open:
+    // put back off the latest request, its opening reading the moved test's.
+    await this.noticeRefusedRestore(latest, await this.restoreAt({ request: latest, movedTest: true, actorId: null }));
     await this.clearEarlierMarks(latest);
     this.logger?.info?.('[approvals] an approval step on an ended run opened no request: the approval was abandoned', {
       request: latest.id, run: input.runId, runStatus: input.runStatus, node: input.nodeId,
@@ -9006,6 +9140,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       context: SYSTEM_CTX,
     });
     const actions = Array.isArray(rows) ? rows.map(rowFromAction) : [];
+    // [ADR-0019 amendment R5, #40399] A `restore` row names its fields
+    // narrowed to the reader, as the snapshot.
+    await this.attachRestoreFields(actions, Array.isArray(rows) ? rows : [], req.object_name, context);
     // Timeline display: resolve the PERSON in `actor_id` to a name so the
     // audit trail never shows a raw identifier. The slot the action was taken
     // as travels beside it in `acted_as`, as stored — the "acting as" half of

@@ -309,9 +309,12 @@ export function registerApprovalNode(
           submitterId: runTriggerUser(context),
           record,
           // [ADR-0019 R3 ▲3, #40399] The pre-image of the save that started
-          // the run, as the run holds it: a `subflow` child run inherits its
-          // parent's, a `map` item's names another record and holds none.
-          previous: variables.get('previous') ?? context?.previous ?? null,
+          // the run, as the ENGINE holds it on the run's context (N3): never
+          // the `previous` variable, which an `assignment` node may set, so
+          // no node of the flow changes the set the restore writes back. A
+          // `subflow` child run inherits its parent's; a `map` item's names
+          // another record, and the store holds none for it (the id test).
+          previous: context?.previous ?? null,
           organizationId: context?.organizationId ?? context?.tenantId ?? null,
           // #3447 P2: flow variables (nested, as CEL conditions see them) — the
           // `vars.*` root for `expression` approvers; `record` above doubles as

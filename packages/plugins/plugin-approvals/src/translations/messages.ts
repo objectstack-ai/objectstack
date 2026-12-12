@@ -120,6 +120,11 @@
  * for revision`) a `…Step` twin whose `{{step}}` is the step's label. The `en`
  * sentence, rendered, is the `summary` the row stores; a reader with a locale
  * is served it re-composed in that locale on read, the step label included.
+ * [ADR-0019 amendment R5, #40399] `approvalActivityRestored` is the line of a
+ * `restore` row, 「已恢复为提交前的值」, and `approvalActivityRestoreRefused`
+ * the line of one whose write a rule or a hook of the app refused.
+ * `approvalRestoreRefused*` is the notice the administrators get of a refused
+ * restore where nobody is at the door (`restore-refused-notice.ts`).
  *
  * `approvalPlatformAdminSlotLabel` is not a sentence: it is the display label
  * of the platform administrators' slot (`platform_admin:*`), which names no
@@ -140,6 +145,8 @@ const enSentences = {
   approvalSlaBreachedBody: 'A decision on {{object}} {{record}} is overdue.',
   approvalStatusMirrorRefusedTitle: 'Approval status not written',
   approvalStatusMirrorRefusedBody: 'The approval status of {{object}} {{record}} was refused by a rule or hook of the app: {{reason}} Change that rule or hook so the status can be written.',
+  approvalRestoreRefusedTitle: 'Values not put back',
+  approvalRestoreRefusedBody: '{{object}} {{record}} was not put back to its values before submission: a rule or hook of the app refused the write: {{reason}} The request keeps its outcome; change that rule or hook, then edit the record.',
   approvalOpeningRefusedLead: 'The approval of {{object}} {{record}} was not started: the object closes on its approval field, and the approval cannot show itself in progress there.',
   approvalOpeningRefusedClosedStatesLead: 'The approval of {{object}} {{record}} was not started: it can act on an object that declares closedStates.',
   approvalOpeningNoPendingOption: 'Field {{field}} of {{object}} (step {{step}} of flow {{flow}}) does not declare the value pending; add it to the field\'s options.',
@@ -233,6 +240,8 @@ const enSentences = {
   approvalActivitySentBackStep: 'Sent back for revision · {{step}}',
   approvalActivityResubmitted: 'Resubmitted for approval',
   approvalActivityCancelled: 'Approval request cancelled',
+  approvalActivityRestored: 'Restored to the values before submission',
+  approvalActivityRestoreRefused: 'The values before submission were not put back',
 } as const satisfies Messages;
 
 /** An authored sentence's id: one every pack below spells by hand. */
@@ -307,6 +316,8 @@ export const zhCNMessages: ApprovalMessages = {
   approvalSlaBreachedBody: '{{object}} {{record}} 的审批决定已逾期。',
   approvalStatusMirrorRefusedTitle: '审批状态未能写入',
   approvalStatusMirrorRefusedBody: '{{object}} {{record}} 的审批状态被应用自己的规则或钩子拒绝：{{reason}} 请修改该规则或钩子，使状态可以写入。',
+  approvalRestoreRefusedTitle: '未能恢复提交前的值',
+  approvalRestoreRefusedBody: '{{object}} {{record}} 未能恢复为提交前的值：应用自己的规则或钩子拒绝了这次写入：{{reason}} 审批请求的结果不变；请修改该规则或钩子，再编辑这条记录。',
   approvalOpeningRefusedLead: '{{object}} {{record}} 的审批没有发起：该对象会在审批字段上关闭，而这次审批无法在该字段上显示「审批中」。',
   approvalOpeningRefusedClosedStatesLead: '{{object}} {{record}} 的审批没有发起：它可能作用到一个声明了 closedStates 的对象。',
   approvalOpeningNoPendingOption: '{{object}} 的字段 {{field}}（流程 {{flow}} 的步骤 {{step}}）没有声明值 pending；请把它加入该字段的选项。',
@@ -400,6 +411,8 @@ export const zhCNMessages: ApprovalMessages = {
   approvalActivitySentBackStep: '已退回修改 · {{step}}',
   approvalActivityResubmitted: '已重新提交审批',
   approvalActivityCancelled: '审批请求已取消',
+  approvalActivityRestored: '已恢复为提交前的值',
+  approvalActivityRestoreRefused: '未能恢复为提交前的值',
 };
 
 export const jaJPMessages: ApprovalMessages = {
@@ -411,6 +424,8 @@ export const jaJPMessages: ApprovalMessages = {
   approvalSlaBreachedBody: '{{object}} {{record}} の承認判断が期限を過ぎています。',
   approvalStatusMirrorRefusedTitle: '承認ステータスを書き込めませんでした',
   approvalStatusMirrorRefusedBody: '{{object}} {{record}} の承認ステータスは、アプリのルールまたはフックに拒否されました：{{reason}} ステータスを書き込めるよう、そのルールまたはフックを変更してください。',
+  approvalRestoreRefusedTitle: '提出前の値に戻せませんでした',
+  approvalRestoreRefusedBody: '{{object}} {{record}} を提出前の値に戻せませんでした。アプリのルールまたはフックが書き込みを拒否しました：{{reason}} 申請の結果は変わりません。そのルールまたはフックを変更してから、レコードを編集してください。',
   approvalOpeningRefusedLead: '{{object}} {{record}} の承認は開始されませんでした：このオブジェクトは承認フィールドでクローズしますが、この承認はそのフィールドに承認中を表示できません。',
   approvalOpeningRefusedClosedStatesLead: '{{object}} {{record}} の承認は開始されませんでした：この承認は closedStates を宣言するオブジェクトに作用する可能性があります。',
   approvalOpeningNoPendingOption: '{{object}} のフィールド {{field}}（フロー {{flow}} のステップ {{step}}）は値 pending を宣言していません。フィールドの選択肢に追加してください。',
@@ -504,6 +519,8 @@ export const jaJPMessages: ApprovalMessages = {
   approvalActivitySentBackStep: '修正のため差し戻しました · {{step}}',
   approvalActivityResubmitted: '承認を再申請しました',
   approvalActivityCancelled: '承認申請がキャンセルされました',
+  approvalActivityRestored: '提出前の値に戻しました',
+  approvalActivityRestoreRefused: '提出前の値に戻せませんでした',
 };
 
 export const esESMessages: ApprovalMessages = {
@@ -515,6 +532,8 @@ export const esESMessages: ApprovalMessages = {
   approvalSlaBreachedBody: 'La decisión sobre {{object}} {{record}} está vencida.',
   approvalStatusMirrorRefusedTitle: 'No se escribió el estado de aprobación',
   approvalStatusMirrorRefusedBody: 'Una regla o un hook de la aplicación rechazó el estado de aprobación de {{object}} {{record}}: {{reason}} Cambie esa regla o ese hook para que el estado pueda escribirse.',
+  approvalRestoreRefusedTitle: 'Valores no restablecidos',
+  approvalRestoreRefusedBody: 'No se restablecieron los valores anteriores al envío de {{object}} {{record}}: una regla o un hook de la aplicación rechazó la escritura: {{reason}} La solicitud conserva su resultado; cambie esa regla o ese hook y luego edite el registro.',
   approvalOpeningRefusedLead: 'No se inició la aprobación de {{object}} {{record}}: el objeto se cierra en su campo de aprobación y la aprobación no puede mostrarse en curso en él.',
   approvalOpeningRefusedClosedStatesLead: 'No se inició la aprobación de {{object}} {{record}}: puede actuar sobre un objeto que declara closedStates.',
   approvalOpeningNoPendingOption: 'El campo {{field}} de {{object}} (paso {{step}} del flujo {{flow}}) no declara el valor pending; añádalo a las opciones del campo.',
@@ -608,6 +627,8 @@ export const esESMessages: ApprovalMessages = {
   approvalActivitySentBackStep: 'Devuelto para revisión · {{step}}',
   approvalActivityResubmitted: 'Reenviado para aprobación',
   approvalActivityCancelled: 'Solicitud de aprobación cancelada',
+  approvalActivityRestored: 'Restablecido a los valores anteriores al envío',
+  approvalActivityRestoreRefused: 'No se restablecieron los valores anteriores al envío',
 };
 
 export const zhHantMessages: ApprovalMessages = {
@@ -619,6 +640,8 @@ export const zhHantMessages: ApprovalMessages = {
   approvalSlaBreachedBody: '{{object}} {{record}} 的核准決定已逾期。',
   approvalStatusMirrorRefusedTitle: '核准狀態未能寫入',
   approvalStatusMirrorRefusedBody: '{{object}} {{record}} 的核准狀態被應用程式自己的規則或掛鉤拒絕：{{reason}} 請修改該規則或掛鉤，讓狀態可以寫入。',
+  approvalRestoreRefusedTitle: '未能還原提交前的值',
+  approvalRestoreRefusedBody: '{{object}} {{record}} 未能還原為提交前的值：應用程式自己的規則或掛鉤拒絕了這次寫入：{{reason}} 審批請求的結果不變；請修改該規則或掛鉤，再編輯這筆記錄。',
   approvalOpeningRefusedLead: '{{object}} {{record}} 的核准沒有發起：該物件會在核准欄位上關閉，而這次核准無法在該欄位上顯示「核准中」。',
   approvalOpeningRefusedClosedStatesLead: '{{object}} {{record}} 的核准沒有發起：它可能作用到一個宣告了 closedStates 的物件。',
   approvalOpeningNoPendingOption: '{{object}} 的欄位 {{field}}（流程 {{flow}} 的步驟 {{step}}）沒有宣告值 pending；請把它加入該欄位的選項。',
@@ -712,6 +735,8 @@ export const zhHantMessages: ApprovalMessages = {
   approvalActivitySentBackStep: '已退回修改 · {{step}}',
   approvalActivityResubmitted: '已重新提交審批',
   approvalActivityCancelled: '審批請求已取消',
+  approvalActivityRestored: '已還原為提交前的值',
+  approvalActivityRestoreRefused: '未能還原為提交前的值',
 };
 
 export const arMessages: ApprovalMessages = {
@@ -723,6 +748,8 @@ export const arMessages: ApprovalMessages = {
   approvalSlaBreachedBody: 'القرار بشأن {{object}} {{record}} متأخر.',
   approvalStatusMirrorRefusedTitle: 'لم تُكتب حالة الموافقة',
   approvalStatusMirrorRefusedBody: 'رفضت قاعدة أو خطّاف في التطبيق حالة الموافقة على {{object}} {{record}}: {{reason}} غيّر تلك القاعدة أو ذلك الخطّاف لكي تُكتب الحالة.',
+  approvalRestoreRefusedTitle: 'لم تُستعد القيم',
+  approvalRestoreRefusedBody: 'لم تُستعد القيم السابقة للإرسال في {{object}} {{record}}: رفضت قاعدة أو خطّاف في التطبيق الكتابة: {{reason}} يحتفظ الطلب بنتيجته؛ غيّر تلك القاعدة أو ذلك الخطّاف ثم عدّل السجل.',
   approvalOpeningRefusedLead: 'لم تبدأ الموافقة على {{object}} {{record}}: الكائن يُغلَق على حقل الموافقة، والموافقة لا تستطيع أن تُظهر فيه أنها جارية.',
   approvalOpeningRefusedClosedStatesLead: 'لم تبدأ الموافقة على {{object}} {{record}}: قد تعمل على كائن يُعلن closedStates.',
   approvalOpeningNoPendingOption: 'الحقل {{field}} في {{object}} (الخطوة {{step}} من التدفق {{flow}}) لا يصرّح بالقيمة pending؛ أضفها إلى خيارات الحقل.',
@@ -816,6 +843,8 @@ export const arMessages: ApprovalMessages = {
   approvalActivitySentBackStep: 'أُعيد للمراجعة · {{step}}',
   approvalActivityResubmitted: 'أُعيد إرساله للموافقة',
   approvalActivityCancelled: 'أُلغي طلب الموافقة',
+  approvalActivityRestored: 'أُعيدت القيم السابقة للإرسال',
+  approvalActivityRestoreRefused: 'لم تُستعد القيم السابقة للإرسال',
 };
 
 export const frMessages: ApprovalMessages = {
@@ -827,6 +856,8 @@ export const frMessages: ApprovalMessages = {
   approvalSlaBreachedBody: 'La décision sur {{object}} {{record}} est en retard.',
   approvalStatusMirrorRefusedTitle: 'Statut d’approbation non écrit',
   approvalStatusMirrorRefusedBody: 'Une règle ou un hook de l’application a refusé le statut d’approbation de {{object}} {{record}} : {{reason}} Modifiez cette règle ou ce hook pour que le statut puisse être écrit.',
+  approvalRestoreRefusedTitle: 'Valeurs non rétablies',
+  approvalRestoreRefusedBody: 'Les valeurs d’avant la soumission de {{object}} {{record}} n’ont pas été rétablies : une règle ou un hook de l’application a refusé l’écriture : {{reason}} La demande garde son résultat ; modifiez cette règle ou ce hook, puis modifiez l’enregistrement.',
   approvalOpeningRefusedLead: 'L\'approbation de {{object}} {{record}} n\'a pas été lancée : l\'objet se ferme sur son champ d\'approbation, et l\'approbation ne peut pas s\'y afficher en cours.',
   approvalOpeningRefusedClosedStatesLead: 'L\'approbation de {{object}} {{record}} n\'a pas été lancée : elle peut agir sur un objet qui déclare closedStates.',
   approvalOpeningNoPendingOption: 'Le champ {{field}} de {{object}} (étape {{step}} du flux {{flow}}) ne déclare pas la valeur pending ; ajoutez-la aux options du champ.',
@@ -920,6 +951,8 @@ export const frMessages: ApprovalMessages = {
   approvalActivitySentBackStep: 'Renvoyé pour révision · {{step}}',
   approvalActivityResubmitted: 'Soumis à nouveau pour approbation',
   approvalActivityCancelled: 'Demande d’approbation annulée',
+  approvalActivityRestored: 'Rétabli aux valeurs d’avant la soumission',
+  approvalActivityRestoreRefused: 'Les valeurs d’avant la soumission n’ont pas été rétablies',
 };
 
 export const ptBRMessages: ApprovalMessages = {
@@ -931,6 +964,8 @@ export const ptBRMessages: ApprovalMessages = {
   approvalSlaBreachedBody: 'A decisão sobre {{object}} {{record}} está atrasada.',
   approvalStatusMirrorRefusedTitle: 'Status de aprovação não gravado',
   approvalStatusMirrorRefusedBody: 'Uma regra ou um hook do aplicativo recusou o status de aprovação de {{object}} {{record}}: {{reason}} Altere essa regra ou esse hook para que o status possa ser gravado.',
+  approvalRestoreRefusedTitle: 'Valores não restaurados',
+  approvalRestoreRefusedBody: 'Os valores anteriores ao envio de {{object}} {{record}} não foram restaurados: uma regra ou um hook do aplicativo recusou a gravação: {{reason}} A solicitação mantém o resultado; altere essa regra ou esse hook e depois edite o registro.',
   approvalOpeningRefusedLead: 'A aprovação de {{object}} {{record}} não foi iniciada: o objeto é fechado no seu campo de aprovação, e a aprovação não consegue se mostrar em andamento nele.',
   approvalOpeningRefusedClosedStatesLead: 'A aprovação de {{object}} {{record}} não foi iniciada: ela pode agir sobre um objeto que declara closedStates.',
   approvalOpeningNoPendingOption: 'O campo {{field}} de {{object}} (etapa {{step}} do fluxo {{flow}}) não declara o valor pending; adicione-o às opções do campo.',
@@ -1024,6 +1059,8 @@ export const ptBRMessages: ApprovalMessages = {
   approvalActivitySentBackStep: 'Devolvido para revisão · {{step}}',
   approvalActivityResubmitted: 'Reenviado para aprovação',
   approvalActivityCancelled: 'Solicitação de aprovação cancelada',
+  approvalActivityRestored: 'Restaurado aos valores anteriores ao envio',
+  approvalActivityRestoreRefused: 'Os valores anteriores ao envio não foram restaurados',
 };
 
 export const ruMessages: ApprovalMessages = {
@@ -1035,6 +1072,8 @@ export const ruMessages: ApprovalMessages = {
   approvalSlaBreachedBody: 'Решение по {{object}} {{record}} просрочено.',
   approvalStatusMirrorRefusedTitle: 'Статус согласования не записан',
   approvalStatusMirrorRefusedBody: 'Правило или хук приложения отклонили статус согласования для {{object}} {{record}}: {{reason}} Измените это правило или хук, чтобы статус можно было записать.',
+  approvalRestoreRefusedTitle: 'Значения не восстановлены',
+  approvalRestoreRefusedBody: 'Значения {{object}} {{record}} до отправки не восстановлены: правило или хук приложения отклонили запись: {{reason}} Запрос сохраняет свой результат; измените это правило или хук, затем отредактируйте запись.',
   approvalOpeningRefusedLead: 'Согласование {{object}} {{record}} не запущено: объект закрывается по своему полю согласования, а согласование не может показать в нём, что оно идёт.',
   approvalOpeningRefusedClosedStatesLead: 'Согласование {{object}} {{record}} не запущено: оно может действовать на объект, который объявляет closedStates.',
   approvalOpeningNoPendingOption: 'Поле {{field}} объекта {{object}} (шаг {{step}} процесса {{flow}}) не объявляет значение pending; добавьте его в варианты поля.',
@@ -1128,6 +1167,8 @@ export const ruMessages: ApprovalMessages = {
   approvalActivitySentBackStep: 'Возвращено на доработку · {{step}}',
   approvalActivityResubmitted: 'Повторно отправлено на согласование',
   approvalActivityCancelled: 'Запрос на согласование отменён',
+  approvalActivityRestored: 'Восстановлены значения до отправки',
+  approvalActivityRestoreRefused: 'Значения до отправки не восстановлены',
 };
 
 export const deMessages: ApprovalMessages = {
@@ -1139,6 +1180,8 @@ export const deMessages: ApprovalMessages = {
   approvalSlaBreachedBody: 'Die Entscheidung zu {{object}} {{record}} ist überfällig.',
   approvalStatusMirrorRefusedTitle: 'Genehmigungsstatus nicht geschrieben',
   approvalStatusMirrorRefusedBody: 'Eine Regel oder ein Hook der App hat den Genehmigungsstatus von {{object}} {{record}} abgelehnt: {{reason}} Ändern Sie diese Regel oder diesen Hook, damit der Status geschrieben werden kann.',
+  approvalRestoreRefusedTitle: 'Werte nicht wiederhergestellt',
+  approvalRestoreRefusedBody: 'Die Werte von {{object}} {{record}} vor der Einreichung wurden nicht wiederhergestellt: Eine Regel oder ein Hook der App hat den Schreibvorgang abgelehnt: {{reason}} Die Anfrage behält ihr Ergebnis; ändern Sie diese Regel oder diesen Hook und bearbeiten Sie dann den Datensatz.',
   approvalOpeningRefusedLead: 'Die Genehmigung von {{object}} {{record}} wurde nicht gestartet: Das Objekt schließt auf seinem Genehmigungsfeld, und die Genehmigung kann sich dort nicht als laufend zeigen.',
   approvalOpeningRefusedClosedStatesLead: 'Die Genehmigung von {{object}} {{record}} wurde nicht gestartet: Sie kann auf ein Objekt wirken, das closedStates deklariert.',
   approvalOpeningNoPendingOption: 'Das Feld {{field}} von {{object}} (Schritt {{step}} des Flows {{flow}}) deklariert den Wert pending nicht; fügen Sie ihn den Optionen des Feldes hinzu.',
@@ -1232,6 +1275,8 @@ export const deMessages: ApprovalMessages = {
   approvalActivitySentBackStep: 'Zur Überarbeitung zurückgesendet · {{step}}',
   approvalActivityResubmitted: 'Erneut zur Genehmigung eingereicht',
   approvalActivityCancelled: 'Genehmigungsanfrage storniert',
+  approvalActivityRestored: 'Auf die Werte vor der Einreichung zurückgesetzt',
+  approvalActivityRestoreRefused: 'Die Werte vor der Einreichung wurden nicht wiederhergestellt',
 };
 
 export const koMessages: ApprovalMessages = {
@@ -1243,6 +1288,8 @@ export const koMessages: ApprovalMessages = {
   approvalSlaBreachedBody: '{{object}} {{record}}에 대한 결정이 기한을 넘겼습니다.',
   approvalStatusMirrorRefusedTitle: '승인 상태를 기록하지 못했습니다',
   approvalStatusMirrorRefusedBody: '앱의 규칙 또는 훅이 {{object}} {{record}}의 승인 상태를 거부했습니다: {{reason}} 상태를 기록할 수 있도록 해당 규칙 또는 훅을 변경하세요.',
+  approvalRestoreRefusedTitle: '제출 전 값으로 복원하지 못함',
+  approvalRestoreRefusedBody: '{{object}} {{record}}을(를) 제출 전 값으로 복원하지 못했습니다. 앱의 규칙 또는 훅이 쓰기를 거부했습니다: {{reason}} 요청의 결과는 유지됩니다. 해당 규칙 또는 훅을 변경한 뒤 레코드를 편집하세요.',
   approvalOpeningRefusedLead: '{{object}} {{record}}의 승인이 시작되지 않았습니다: 이 개체는 승인 필드에서 닫히는데, 이 승인은 그 필드에 진행 중임을 표시할 수 없습니다.',
   approvalOpeningRefusedClosedStatesLead: '{{object}} {{record}}의 승인이 시작되지 않았습니다: 이 승인은 closedStates를 선언한 개체에 작용할 수 있습니다.',
   approvalOpeningNoPendingOption: '{{object}}의 필드 {{field}}(흐름 {{flow}}의 단계 {{step}})는 값 pending을 선언하지 않습니다. 필드의 옵션에 추가하세요.',
@@ -1336,6 +1383,8 @@ export const koMessages: ApprovalMessages = {
   approvalActivitySentBackStep: '수정 요청됨 · {{step}}',
   approvalActivityResubmitted: '승인 재요청됨',
   approvalActivityCancelled: '승인 요청 취소됨',
+  approvalActivityRestored: '제출 전 값으로 복원됨',
+  approvalActivityRestoreRefused: '제출 전 값으로 복원하지 못함',
 };
 
 /** The shipped locales, keyed as the bundle beside this file keys them. */
