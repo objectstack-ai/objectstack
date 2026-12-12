@@ -4868,7 +4868,7 @@ function collectRelatedListNameErrors(
       if (fieldDef && isRecordPointerRelationship(fieldDef)) {
         // Its object half must be another field of the child (ADR-0052 §5).
         const via = fieldDef.referenceVia as string;
-        if (isPointerRelatedListChild(child) && via !== field && asRecord(fields[via])) {
+        if (isPointerRelatedListChild(child) && via !== field && hasOwnKey(fields, via) && asRecord(fields[via])) {
           pointers.push({ child, field, def: fieldDef });
         }
         continue;

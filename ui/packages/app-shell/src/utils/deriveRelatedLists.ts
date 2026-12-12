@@ -416,8 +416,10 @@ function isDeclaredFilter(value: unknown): value is Record<string, any> {
 export function resolveRelatedListOrder<T extends { childObject: string; referenceField: string }>(
   lists: readonly T[],
   declared: readonly unknown[] | null | undefined,
+  /** Does an entry's name name this list? `relatedListEntryNames` unless the caller reads pointers too. */
+  names: (name: string, list: T) => boolean = relatedListEntryNames,
 ): T[] {
-  const naming = relatedListNamingEntries(lists, declared);
+  const naming = relatedListNamingEntries(lists, declared, names);
   if (!naming) return [...lists];
   const head = [...naming.keys()];
   return [...head, ...lists.filter((list) => !naming.has(list))];
@@ -440,6 +442,7 @@ interface RelatedListEntryObjectLike {
 function relatedListNamingEntries<T extends { childObject: string; referenceField: string }>(
   lists: readonly T[],
   declared: readonly unknown[] | null | undefined,
+  names: (name: string, list: T) => boolean = relatedListEntryNames,
 ): Map<T, unknown> | null {
   if (!Array.isArray(declared) || declared.length === 0) return null;
   const naming = new Map<T, unknown>();
@@ -447,7 +450,7 @@ function relatedListNamingEntries<T extends { childObject: string; referenceFiel
     const name = relatedListEntryName(entry);
     if (name === undefined || isRecordPageBuiltinTab(name)) continue;
     for (const list of lists) {
-      if (naming.has(list) || !relatedListEntryNames(name, list)) continue;
+      if (naming.has(list) || !names(name, list)) continue;
       naming.set(list, entry);
     }
   }
@@ -526,7 +529,21 @@ export function deriveRelatedLists(
   // Working entries carry the FK label and the list's name so we can
   // disambiguate multi-FK children after the full sweep; both are stripped
   // from the returned descriptors.
-  type Working = DerivedRelatedList & { _fkLabel: string; _listLabel: string; _otherPackage: boolean };
+  type Working = DerivedRelatedList & {
+    _fkLabel: string;
+    _listLabel: string;
+    _otherPackage: boolean;
+    /** objectstack#40888 — a pointer list of a child with an FK here: only `child.field` names it. */
+    _pointerByField?: boolean;
+  };
+  // objectstack#40888 — the ONE reading of "this entry names this list" for
+  // the derivation: the gate, the naming entry (title, columns), the order
+  // and the arrangement's hides. A bare name of a child with an FK to this
+  // object names those FK lists alone; its pointer list is `child.field`.
+  const entryNames = (name: string, list: Working): boolean =>
+    list._pointerByField === true
+      ? name === `${list.childObject}.${list.referenceField}`
+      : relatedListEntryNames(name, list);
   const owned: Working[] = [];
   const referenced: Working[] = [];
 
@@ -575,12 +592,12 @@ export function deriveRelatedLists(
         const childHasFk = childFields.some(([name, def]) =>
           !!def && (def.type === 'lookup' || def.type === 'master_detail')
           && def.reference === parentName && !AUDIT_FK_FIELDS.has(name));
-        const exact = `${child.name}.${fieldName}`;
+        const candidate = { ...pointer, _pointerByField: childHasFk } as Working;
         if (
           !isPointerRelatedListChild(child.name)
           || via === fieldName
           || !childFields.some(([name]) => name === via)
-          || !declaredNames.some((name) => (childHasFk ? name === exact : relatedListEntryNames(name, pointer)))
+          || !declaredNames.some((name) => entryNames(name, candidate))
         ) continue;
         referenced.push({
           childObject: child.name,
@@ -596,6 +613,7 @@ export function deriveRelatedLists(
           _listLabel: childListLabel,
           // Named by this parent's own list, so never "another package's" list.
           _otherPackage: false,
+          ...(childHasFk ? { _pointerByField: true } : {}),
         });
         continue;
       }
@@ -668,16 +686,16 @@ export function deriveRelatedLists(
   // entry names still shows. `undefined` (no such arrangement) changes nothing.
   const arrangement = readRelatedListsArrangement(objectDef);
   const hiddenByArrangement = (list: Working): boolean =>
-    arrangement !== undefined && arrangement.hidden.some((name) => relatedListEntryNames(name, list));
+    arrangement !== undefined && arrangement.hidden.some((name) => entryNames(name, list));
   const unlistedShown = arrangement?.unlisted === 'shown';
   const derived = [...owned, ...referenced];
   // An empty `relatedLists` reads as "none declared". Beside `unlisted:
   // 'hidden'` it is a declared list whose every tab the environment hid: no
   // entry names a list, so the declared rule decides each one.
-  const naming = relatedListNamingEntries(derived, objectDef.relatedLists)
+  const naming = relatedListNamingEntries(derived, objectDef.relatedLists, entryNames)
     ?? (arrangement?.unlisted === 'hidden' ? new Map<Working, unknown>() : null);
   const all: Working[] = [];
-  for (const list of resolveRelatedListOrder(derived, objectDef.relatedLists)) {
+  for (const list of resolveRelatedListOrder(derived, objectDef.relatedLists, entryNames)) {
     if (hiddenByArrangement(list)) {
       // The environment hides this list's tab: a body table stays at its
       // group with no tab, a side list is not derived, whichever package
@@ -736,7 +754,7 @@ export function deriveRelatedLists(
   const counts: Record<string, number> = {};
   for (const r of all) counts[r.childObject] = (counts[r.childObject] || 0) + 1;
 
-  return all.map(({ _fkLabel, _listLabel, _otherPackage, ...rest }) => {
+  return all.map(({ _fkLabel, _listLabel, _otherPackage, _pointerByField: _byField, ...rest }) => {
     if (!rest.title && counts[rest.childObject] > 1) {
       return { ...rest, title: `${_listLabel} · ${_fkLabel}` };
     }

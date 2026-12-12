@@ -415,6 +415,9 @@ describe('defineStack — relatedLists names a child that points here through a 
     expect(refusal?.issues?.[0]).toContain("'rlo_memo' matches no inbound relationship");
     const self = refusalOf(() => defineStack(pointerStack(lead({ relatedLists: ['rlo_memo'] }), memo({ referenceVia: 'record_id' }))));
     expect(self?.issues?.[0]).toContain("'rlo_memo' matches no inbound relationship");
+    // An inherited key is no declared field either.
+    const proto = refusalOf(() => defineStack(pointerStack(lead({ relatedLists: ['rlo_memo'] }), memo({ referenceVia: '__proto__' }))));
+    expect(proto?.issues?.[0]).toContain("'rlo_memo' matches no inbound relationship");
   });
 
   it('keeps the built-in names: a child named like the activity stream gives no pointer list', () => {

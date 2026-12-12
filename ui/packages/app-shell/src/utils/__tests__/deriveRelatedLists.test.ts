@@ -446,6 +446,36 @@ describe('deriveRelatedLists — record pointer lists (objectstack#40888)', () =
       .toEqual(['call.project', 'call.record_id']);
   });
 
+  it('gives a child.field pointer entry its own title, columns and position when a bare FK entry comes first', () => {
+    const call = {
+      name: 'call',
+      label: 'Call',
+      fields: {
+        project: { type: 'lookup', reference: 'project' },
+        subject: { type: 'text' },
+        object_name: { type: 'text' },
+        record_id: { type: 'text', referenceVia: 'object_name' },
+      },
+    };
+    const ids = (out: Array<{ childObject: string; referenceField: string }>) => out.map((l) => `${l.childObject}.${l.referenceField}`);
+    // An object-form pointer entry written after the bare one, with an entry between them.
+    const labelled = { ...project, relatedLists: ['call', 'line', { list: 'call.record_id', label: 'Linked calls', columns: ['subject'] }] };
+    const out = deriveRelatedLists(labelled, [labelled, call, lineItem]);
+    expect(ids(out)).toEqual(['call.project', 'line.project', 'call.record_id']);
+    expect(out[2]).toMatchObject({ title: 'Linked calls', columns: ['subject'], pointerVia: 'object_name' });
+    expect(out[0].title).not.toBe('Linked calls');
+    // The bare entry's label titles the FK list alone.
+    const titled = { ...project, relatedLists: [{ list: 'call', label: 'Calls' }, 'call.record_id'] };
+    const both = deriveRelatedLists(titled, [titled, call]);
+    expect(both[0].title).toBe('Calls');
+    expect(both[1].title).not.toBe('Calls');
+    // A pointer entry between two others keeps its declared position.
+    const between = { ...project, relatedLists: ['call', 'line', 'call.record_id'] };
+    expect(ids(deriveRelatedLists(between, [between, call, lineItem]))).toEqual(['call.project', 'line.project', 'call.record_id']);
+    const pointerFirst = { ...project, relatedLists: ['call.record_id', 'line', 'call'] };
+    expect(ids(deriveRelatedLists(pointerFirst, [pointerFirst, call, lineItem]))).toEqual(['call.record_id', 'line.project', 'call.project']);
+  });
+
   it('drops a pointer whose referenceVia names the field itself', () => {
     const parent = { ...project, relatedLists: ['sys_note'] };
     const selfVia = { ...sysNote, fields: { object_name: { type: 'text' }, record_id: { type: 'text', referenceVia: 'record_id' } } };
