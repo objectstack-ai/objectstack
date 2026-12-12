@@ -1,0 +1,283 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * #40905 — the test-run panel against a fake run endpoint. Every fake body is
+ * parsed by the contract's own schema first (`@objectstack/spec/api`
+ * `ai-agent-run.zod.ts`), so a fixture the producer could never send fails
+ * here rather than passing a panel that reads a made-up shape.
+ *
+ * States pinned: a write that lands (frame 1), a draft run forced to preview
+ * (frame 2), a write refused after the model ran and a run refused before it
+ * (frame 3), no AI service (frame 4), and no write-back field (ruling F6).
+ */
+
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import {
+  AiAgentRunErrorSchema,
+  AiAgentRunRequestSchema,
+  AiAgentRunResponseSchema,
+  type AiAgentRun,
+} from '@objectstack/spec/api';
+import { AgentTestPanel, buildRunRequest } from './AgentTestPanel';
+import type { AgentRunsState } from './agent-run-api';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const WRITE_BACK = { object: 'support_ticket', field: 'ai_summary' };
+const READY: AgentRunsState = { status: 'ready', runs: [], loadingMore: false };
+
+const baseRun = (over: Partial<AiAgentRun> = {}): AiAgentRun => ({
+  id: 'run_8f2a',
+  agentName: 'ticket_summarizer',
+  version: 'published',
+  definitionVersion: '3',
+  object: 'support_ticket',
+  recordId: 'T-1024',
+  field: 'ai_summary',
+  startedBy: { id: 'usr_1', name: 'Elon' },
+  startedAt: '2026-12-12T10:41:00.000Z',
+  endedAt: '2026-12-12T10:41:04.200Z',
+  durationMs: 4200,
+  status: 'succeeded',
+  dryRun: false,
+  writeBack: 'written',
+  ...over,
+});
+
+/** A fake `POST .../run`: answers `status` with `body`, and records each request. */
+function fakeRunEndpoint(status: number, body: unknown) {
+  const calls: Array<{ url: string; method: string; body: unknown }> = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    }),
+  );
+  return calls;
+}
+
+function ok(data: unknown) {
+  return { success: true, data: AiAgentRunResponseSchema.parse(data) };
+}
+
+function fail(error: unknown) {
+  return { success: false, error: AiAgentRunErrorSchema.parse(error) };
+}
+
+function renderPanel(props: Partial<React.ComponentProps<typeof AgentTestPanel>> = {}) {
+  const onRunEnded = vi.fn();
+  render(
+    <AgentTestPanel
+      agentName="ticket_summarizer"
+      writeBack={WRITE_BACK}
+      runsState={READY}
+      onRunEnded={onRunEnded}
+      {...props}
+    />,
+  );
+  return { onRunEnded };
+}
+
+const runButton = () => screen.getByTestId('agent-test-run') as HTMLButtonElement;
+const typeRecord = (id: string) => fireEvent.change(screen.getByLabelText(/record of support_ticket/i), { target: { value: id } });
+
+describe('#40905 AgentTestPanel — the request it sends', () => {
+  it('sends dryRun always, and the draft arm only as a preview, each a body the contract accepts', () => {
+    const bodies = [
+      buildRunRequest('published', 'T-1', true),
+      buildRunRequest('published', 'T-1', false),
+      buildRunRequest('draft', 'T-1', false),
+    ];
+    expect(bodies).toEqual([
+      { recordId: 'T-1', dryRun: true, version: 'published' },
+      { recordId: 'T-1', dryRun: false, version: 'published' },
+      { recordId: 'T-1', dryRun: true, version: 'draft' },
+    ]);
+    for (const b of bodies) expect(AiAgentRunRequestSchema.safeParse(b).success).toBe(true);
+  });
+
+  it('opens on preview only, and names a write before the button says so', () => {
+    renderPanel();
+    expect(runButton().textContent).toMatch(/preview run/i);
+    expect(screen.queryByTestId('agent-test-write-warning')).toBeNull();
+    fireEvent.click(screen.getByRole('switch'));
+    expect(screen.getByTestId('agent-test-write-warning').textContent).toContain('ai_summary');
+    expect(runButton().textContent).toMatch(/run and write/i);
+  });
+
+  it('keeps the run button off until a record is given', () => {
+    renderPanel();
+    expect(runButton().disabled).toBe(true);
+    typeRecord('T-1024');
+    expect(runButton().disabled).toBe(false);
+  });
+});
+
+describe('#40905 AgentTestPanel — success (frame 1)', () => {
+  it('runs the published version with the write on, and shows where the reply went and the reply', async () => {
+    const reply = 'The printer cannot join the new Wi-Fi.\nCategory: hardware / network.';
+    const calls = fakeRunEndpoint(200, ok({ run: baseRun(), reply }));
+    const { onRunEnded } = renderPanel();
+    typeRecord('T-1024');
+    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.click(runButton());
+
+    const box = await screen.findByTestId('agent-run-written');
+    expect(calls).toHaveLength(1);
+    expect(calls[0].method).toBe('POST');
+    expect(calls[0].url).toMatch(/\/api\/v1\/ai\/agents\/ticket_summarizer\/run$/);
+    expect(calls[0].body).toEqual({ recordId: 'T-1024', dryRun: false, version: 'published' });
+    expect(box.textContent).toContain('Run complete');
+    expect(box.textContent).toContain('T-1024');
+    expect(box.textContent).toContain('ai_summary');
+    expect(box.textContent).toContain('Published v3');
+    expect(box.textContent).toContain('run_8f2a');
+    expect(screen.getByTestId('agent-run-reply').textContent).toBe(reply);
+    expect(onRunEnded).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('#40905 AgentTestPanel — a draft is preview only (frame 2)', () => {
+  it('locks the switch on, says the saved draft runs, and sends the draft arm', async () => {
+    const calls = fakeRunEndpoint(
+      200,
+      ok({
+        run: baseRun({ id: 'run_77c1', version: 'draft', definitionVersion: undefined, dryRun: true, writeBack: 'preview' }),
+        reply: 'Invoice header shows the old company name.',
+      }),
+    );
+    renderPanel();
+    fireEvent.click(screen.getByRole('switch')); // write on for the published version…
+    fireEvent.click(screen.getByRole('button', { name: /draft/i })); // …then the draft forces preview
+
+    const sw = screen.getByRole('switch');
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    expect((sw as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId('agent-test-draft-hint').textContent).toMatch(/saved draft/i);
+    expect(screen.queryByTestId('agent-test-write-warning')).toBeNull();
+
+    typeRecord('T-1019');
+    fireEvent.click(runButton());
+    const box = await screen.findByTestId('agent-run-preview');
+    expect(calls[0].body).toEqual({ recordId: 'T-1019', dryRun: true, version: 'draft' });
+    expect(box.textContent).toContain('Draft · nothing was written');
+    expect(box.textContent).toMatch(/run history too/i);
+  });
+});
+
+describe('#40905 AgentTestPanel — refused (frame 3)', () => {
+  it('a write refused after the model ran: the run failed, the record is unchanged, the model was billed', async () => {
+    fakeRunEndpoint(
+      200,
+      ok({
+        run: baseRun({
+          id: 'run_5d0e',
+          status: 'failed',
+          writeBack: 'refused',
+          error: { code: 'PERMISSION_DENIED', message: 'You may not edit the field ai_summary of this record.' },
+        }),
+        reply: 'Refund lands in 3 to 5 days.',
+      }),
+    );
+    renderPanel();
+    typeRecord('T-0998');
+    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.click(runButton());
+    const box = await screen.findByTestId('agent-run-failed');
+    expect(box.textContent).toContain('Run failed: write refused');
+    expect(box.textContent).toMatch(/record is unchanged/i);
+    expect(screen.getByTestId('agent-run-error-message').textContent).toMatch(/may not edit/);
+    expect(box.textContent).toMatch(/counts toward usage/);
+  });
+
+  it('a run refused before the model call: named reason in words, no cost', async () => {
+    fakeRunEndpoint(
+      409,
+      fail({ code: 'RESOURCE_CONFLICT', message: 'Agent is disabled', details: { reason: 'agent_disabled' } }),
+    );
+    const { onRunEnded } = renderPanel();
+    typeRecord('T-0990');
+    fireEvent.click(runButton());
+    const box = await screen.findByTestId('agent-run-refused');
+    expect(box.textContent).toContain('Not run: this agent is switched off');
+    expect(box.textContent).toMatch(/model was not called/i);
+    expect(onRunEnded).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists the skills a draft names that do not resolve', async () => {
+    fakeRunEndpoint(
+      422,
+      fail({
+        code: 'VALIDATION_ERROR',
+        message: 'Draft names unresolved skills',
+        details: { reason: 'draft_skill_unresolved', skills: ['ticket_reader_v2'] },
+      }),
+    );
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: /draft/i }));
+    typeRecord('T-1');
+    fireEvent.click(runButton());
+    expect((await screen.findByTestId('agent-run-refused')).textContent).toMatch(/skills that cannot be found/);
+    expect(screen.getByTestId('agent-run-refused-list').textContent).toContain('ticket_reader_v2');
+  });
+
+  it('a refusal the contract does not name shows the producer sentence', async () => {
+    fakeRunEndpoint(400, fail({ code: 'VALIDATION_ERROR', message: 'recordId must not be blank' }));
+    renderPanel();
+    typeRecord('T-1');
+    fireEvent.click(runButton());
+    const box = await screen.findByTestId('agent-run-refused');
+    expect(box.textContent).toContain('the request was refused');
+    expect(box.textContent).toContain('recordId must not be blank');
+  });
+});
+
+describe('#40905 AgentTestPanel — no AI service (frame 4)', () => {
+  it('greys the button and explains, from the probe, before anyone presses it', () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    renderPanel({ runsState: { status: 'not_configured' } });
+    typeRecord('T-1024');
+    expect(runButton().disabled).toBe(true);
+    expect(screen.getByTestId('agent-run-not-configured').textContent).toMatch(/no AI service/);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [501, { success: false, error: { code: 'NOT_IMPLEMENTED', message: 'AI service is not configured' } }],
+    [404, { success: false, error: { code: 'ROUTE_NOT_FOUND', message: 'Route Not Found' } }],
+  ])('reads a %i from the run itself the same way', async (status, body) => {
+    fakeRunEndpoint(status, body);
+    renderPanel();
+    typeRecord('T-1024');
+    fireEvent.click(runButton());
+    expect(await screen.findByTestId('agent-run-not-configured')).toBeTruthy();
+    expect(screen.queryByTestId('agent-run-refused')).toBeNull();
+  });
+});
+
+describe('#40905 AgentTestPanel — no write-back field (ruling F6)', () => {
+  it('asks for a write-back field and offers no run, preview included', () => {
+    renderPanel({ writeBack: undefined });
+    expect(screen.getByTestId('agent-test-no-write-back').textContent).toMatch(/set a write-back field first/i);
+    expect(screen.queryByTestId('agent-test-run')).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+});
+
+describe('#40905 AgentTestPanel — offline', () => {
+  it('says the server could not be reached, and does not refresh the lists', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    const { onRunEnded } = renderPanel();
+    typeRecord('T-1');
+    fireEvent.click(runButton());
+    expect(await screen.findByTestId('agent-run-offline')).toBeTruthy();
+    await waitFor(() => expect(runButton().disabled).toBe(false));
+    expect(onRunEnded).not.toHaveBeenCalled();
+  });
+});
