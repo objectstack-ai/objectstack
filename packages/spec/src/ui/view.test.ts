@@ -3386,19 +3386,29 @@ describe('FormViewSchema sharing', () => {
     expect(form.sharing?.allowAnonymous).toBe(true);
   });
 
-  it('should accept form with sharing password and expiration', () => {
+  it('should accept form with sharing expiration', () => {
     const form = FormViewSchema.parse({
       type: 'simple',
       sections: [{ fields: ['name'] }],
       sharing: {
         enabled: true,
-        password: 'formpass',
         expiresAt: '2027-12-31T23:59:59Z',
       },
     });
 
-    expect(form.sharing?.password).toBe('formpass');
     expect(form.sharing?.expiresAt).toBe('2027-12-31T23:59:59Z');
+  });
+
+  it('refuses a form sharing password at the form view door (ADR-0049 retirement)', () => {
+    const result = FormViewSchema.safeParse({
+      type: 'simple',
+      sections: [{ fields: ['name'] }],
+      sharing: { enabled: true, password: 'formpass' },
+    });
+    expect(result.success).toBe(false);
+    expect(result.success ? '' : result.error.issues.map((i) => i.message).join('\n')).toMatch(
+      /`sharing\.password` was removed/,
+    );
   });
 
   it('should accept form without sharing (backward compatibility)', () => {

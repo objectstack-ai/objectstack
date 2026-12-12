@@ -1267,6 +1267,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.inherited-type-name-read-paths-40481.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.injected-system-columns.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -3442,6 +3447,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/objectql/src/package-scoped-heal-on-install.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/objectql/src/plugin-governance-scoped-metadata.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -5157,6 +5167,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-security/src/share-link-public-answer-field-security.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/share-link-public-answer-field-security.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-security/src/share-link-public-answer-field-security.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-security/src/share-link-tenant-wall.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -6013,6 +6038,21 @@
     },
     {
       "file": "packages/runtime/src/domains/share-links-enforcement-context.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/runtime/src/domains/share-links-public-answer-field-shape.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/runtime/src/domains/share-links-public-answer-field-shape.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/runtime/src/domains/share-links-public-answer-field-shape.test.ts",
       "verb": "update",
       "pinned": 1
     },

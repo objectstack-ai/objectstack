@@ -3302,6 +3302,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Возможности",
         description: "Навыки и источники знаний, которые может использовать агент."
       },
+      write_back: {
+        label: "Write-back",
+        description: "Where a run writes its answer on the record it ran against."
+      },
       access: {
         label: "Доступ и безопасность",
         description: "Кто может использовать этого агента и какие меры защиты действуют."
@@ -3320,6 +3324,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Роль",
         helpText: "Персона агента (например, \"Специалист поддержки клиентов\")"
       },
+      description: {
+        label: "Description",
+        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+      },
       avatar: {
         label: "Аватар",
         helpText: "URL изображения аватара"
@@ -3327,14 +3335,6 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       active: {
         label: "Активен",
         helpText: "Включить/отключить этого агента"
-      },
-      surface: {
-        label: "Поверхность",
-        helpText: "Поверхность продукта, к которой привязан этот агент (ADR-0063 §1). Подключаются только навыки, собственная поверхность которых совпадает или равна 'both', а набор инструментов агента — объединение инструментов этих навыков. По умолчанию 'ask'.",
-        options: {
-          ask: "Ask (диалоговые поверхности)",
-          build: "Build (поверхности разработки)"
-        }
       },
       instructions: {
         label: "Инструкции",
@@ -3360,13 +3360,9 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Навыки",
         helpText: "Имена навыков (архитектура Агент→Навык→Инструмент)"
       },
-      access: {
-        label: "Доступ",
-        helpText: "ID пользователей или имена ролей, которые могут общаться с этим агентом"
-      },
-      permissions: {
-        label: "Разрешения",
-        helpText: "Разрешения, необходимые для использования этого агента"
+      writeBack: {
+        label: "Write Back",
+        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
       },
       guardrails: {
         label: "Меры защиты",
@@ -3463,7 +3459,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       surface: {
         label: "Поверхность",
-        helpText: "Поверхность агента, к которой привязан этот навык (ADR-0063 §3). Привязка к агенту с другой поверхностью — жёсткая ошибка при разрешении, а не тихий пропуск. По умолчанию 'ask'.",
+        helpText: "Какой агент может использовать этот навык: Ask отвечает на вопросы в диалоге, Build создаёт и изменяет приложение, или выберите «Оба». По умолчанию — Ask.",
         options: {
           ask: "Ask (диалоговые поверхности)",
           build: "Build (поверхности разработки)",
@@ -3638,6 +3634,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "source.expand.window": {
         label: "Neighbouring passages",
         helpText: "Optional. How many passages on each side of a hit's passage, in the same document, the hit brings with it (1 to 9). They do not count toward the number of hits, and a passage already in the answer is not brought twice. Not allowed with the whole split, where a document is one passage."
+      },
+      "source.expand.follow": {
+        label: "Related records",
+        helpText: "Optional. Lookup or master-detail fields, each also listed in Filter fields: a hit brings the record each one points at, by its object, id and display name, read as the person asking. A record they may not read brings nothing. A multi-value lookup brings its first 10 records. One step only."
       },
       "source.where": {
         label: "Records to index",

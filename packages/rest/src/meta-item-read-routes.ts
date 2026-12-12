@@ -780,7 +780,11 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                         // [ADR-0159, card ② item 2] …and a `form`, whose own
                         // `requiredPermissions` (a projected item carries its
                         // view item's) the gate judges as the `view` arm does.
-                        const audienceFolds = metaType === 'view' || metaType === 'object' || metaType === 'form';
+                        // [#40942] …and a `skill`, served without its
+                        // `instructions` to a caller who may not author
+                        // metadata (`withheldSkillInstructions` folds it).
+                        const audienceFolds = metaType === 'view' || metaType === 'object' || metaType === 'form'
+                            || metaType === 'skill';
                         // [ADR-0106 D1] And for an `action`: it is withheld
                         // from a caller who cannot read a field it binds, and
                         // that caller is answered as for a name with nothing
@@ -905,9 +909,10 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                                 verdict.send(res);
                                 return;
                             }
-                            audienceFingerprint = objectFieldVisibilityFingerprint(
-                                metaReadGate.withheldListViewNames(cachedDocument, verdict.document),
-                            );
+                            audienceFingerprint = objectFieldVisibilityFingerprint([
+                                ...metaReadGate.withheldListViewNames(cachedDocument, verdict.document),
+                                ...metaReadGate.withheldSkillInstructions(cachedDocument, verdict.document),
+                            ]);
                             cachedDocument = verdict.document;
                         }
                         let visibilityFingerprint = '';

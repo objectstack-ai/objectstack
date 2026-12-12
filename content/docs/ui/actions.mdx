@@ -687,55 +687,44 @@ action of `type: 'flow'` runs as the invoking user so the
 delegated-administration gate judges that user, and change invitations and
 memberships through the organization endpoints the refusal names
 ([row 1b](/docs/permissions/system-context#1-authorization-and-scoping)). The
-other consequence is that any caller-specific rule has to be re-established **inside**
-your handler — and the predicate most people reach for first does not work:
+other consequence is that any caller-specific rule beyond reading the row has
+to be re-established **inside** your handler.
 
-```js
-if (!ctx.record?.id) return refuse();   // ❌ always false — never refuses anything
-```
+Reading the row is the one rule the platform establishes for you. Before
+dispatch, it loads the subject row (the call's `recordId`) in **your caller's
+own scope**. If that read comes back empty — the row is invisible to them under
+row-level security, or the id names nothing — the call is refused
+`404 RECORD_NOT_FOUND` before anything runs: a script body and a registered
+handler never start, a `type: 'flow'` action creates no run, and nothing is
+written. Every invocation door makes this check at the same point —
+`POST /api/v1/actions/...`, the MCP `run_action` tool, and a host's own door.
 
-Before dispatch, the platform loads the subject row in **your caller's own
-scope**. If that read comes back empty — the row is invisible to them under
-row-level security, or the id names nothing — the dispatcher still puts the
-`recordId` from the request onto `ctx.record.id`, because a **new-record /
-record-less** action legitimately needs it there. So `ctx.record.id` is present
-either way, and the guard above passes for a caller who cannot see the row.
-
-The signal that *does* distinguish them is `ctx.recordLoadDenied`:
-
-```js
-// ✅ the caller-scope load did not deliver the row — do not act on it
-if (ctx.recordLoadDenied) {
-  throw Object.assign(new Error('Record not available'), { code: 'RECORD_NOT_FOUND' });
-}
-```
-
-| | `ctx.record.id` | `ctx.recordLoadDenied` |
-|:---|:---|:---|
-| Caller **can** read the row | the id | absent |
-| Caller **cannot** read the row | the id (stamped) | `true` |
-| New-record / record-less action | the id, if one was passed | absent |
+So a body never sees a denied load. Inside a body or handler, `ctx.record` is a
+row this caller can read, or carries no loaded row when the call named no
+`recordId` (a new-record or record-less action). `ctx.recordLoadDenied`, which
+the handler context still declares, is never `true` there: a guard on it is
+dead code, not an authorization check. Decide what this caller may *do* to the
+row from `ctx.user` and the row itself, and refuse if not.
 
 <Callout type="info">
-Read it as `ctx.recordLoadDenied === true`. The key is **absent**, never
-`false`, when nothing was refused — so an action that never loads a row (no
-`recordId`, or an object-less action) never trips the guard.
-
-It reports **"the row did not resolve for this caller"**, not "the platform saw
-an authorization error". A row hidden by row-level security and an id that names
-nothing both arrive as `RECORD_NOT_FOUND`, deliberately — the platform does not
-disclose whether a record you cannot see exists — and the flag does not pretend
-to separate what that read fuses. For an authorization decision they are the
-same answer: this caller has not demonstrated read access to that row.
-
-Both invocation doors set it — `POST /api/v1/actions/...` and the MCP
-`run_action` tool — and it reaches inline `body` sandboxes and registered
-handlers alike.
+A row hidden by row-level security and an id that names nothing get the same
+`404 RECORD_NOT_FOUND`, deliberately — the platform does not disclose whether a
+record you cannot see exists. For an authorization decision they are the same
+answer: this caller has not demonstrated read access to that row.
 </Callout>
 
-Set `ctx.recordLoadDenied` aside only when your action is *meant* to run without
-a readable subject row (an "import this id from elsewhere" action, say). The
-default for a row-scoped action on a `private` object is to refuse.
+Two kinds of action answer a denied load differently, and neither runs a body:
+
+- A declarative `operation: 'update'` action first asks whether the caller may
+  update the object at all, as the data door does: a caller with no edit grant
+  gets `403 PERMISSION_DENIED`; any other caller gets the same `404`.
+- A same-origin `type: 'api'` action whose request needs no field of the row
+  (no `{field}` token other than `{id}` in its `target`, no `recordIdParam`
+  seeded from a `recordIdField` other than `id`) and that does not declare
+  `execution: 'perRecord'` is the one arm that proceeds. It builds no elevated context: it forwards the request
+  to its `target` with the caller's own credentials, built from the `recordId`
+  and the params only, and relays what the target answers — the target
+  authorizes the caller itself.
 
 **A selection is read the same way.** A record-less call that carries
 `params._selectedIds` (an aggregate bulk dispatch) has every id in it read in
@@ -776,17 +765,12 @@ the platform: an input the flow's own definition reads as a record id is loaded
 in the caller's own scope before the run starts
 ([Run a flow via API](/docs/automation/flows#run-a-flow-via-api)).
 
-**Flow actions.** A `type: 'flow'` action hands its target flow the same
-`record` — `record.id` stamped the same way — and the flow run's context
-(`AutomationContext`, the `@objectstack/spec` contract) declares the same key
-in the same spelling, `recordLoadDenied?: true`, so a `runAs: 'system'` flow
-has something to guard on before it acts on a row its invoker could not read.
-On the flow face the key is **populated** since #15168: `dispatchFlowAction`
-takes the producer's load outcome and spreads the signal into the context it
-hands `automation.execute`, on both doors — the REST `/actions` endpoint and
-the MCP `run_action` bridge — so a flow run receives this key exactly when a
-handler would. A `runAs: 'user'` flow needs no guard — it re-derives the
-caller's scope on its own reads, and the stub resolves to nothing.
+**Flow actions.** A `type: 'flow'` action is refused at the same point, so its
+target flow never starts on a row its invoker could not read. The flow run's
+context (`AutomationContext`, the `@objectstack/spec` contract) still declares
+`recordLoadDenied?: true`, but no run an action starts carries it, so a
+`runAs: 'system'` flow needs no guard on it. A `runAs: 'user'` flow
+re-derives the caller's scope on its own reads as well.
 
 ## Call it over REST
 

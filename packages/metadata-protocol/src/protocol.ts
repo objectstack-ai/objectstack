@@ -7459,7 +7459,7 @@ export class ObjectStackProtocolImplementation implements
      * limbs do not read it the same way — which is the whole defect:
      *
      *  - the ARTIFACT limb folds. {@link lookupArtifactItem} resolves
-     *    `PLURAL_TO_SINGULAR[type] ?? type` and then tries the raw spelling as
+     *    `pluralToSingular(type)` (by own key, #40481) and then tries the raw spelling as
      *    a second lookup, so a plural found the packaged `_lock` anyway.
      *  - the OVERLAY limb did not. It queried `sys_metadata` with the raw
      *    `type`, and `SysMetadataRepository.whereFor` emits the canonical
@@ -8857,6 +8857,7 @@ export class ObjectStackProtocolImplementation implements
         name: string,
         owner: string | null | undefined,
         verb: 'save' | 'publish' | 'restore',
+        body?: unknown,
     ): Promise<(Error & { code: 'NAMESPACE_CONFLICT'; status: 422 }) | undefined> {
         const readEngine = () => this.engine;
         const host: ThisParameterType<typeof permissionSetNameCollisionRefusal> = {
@@ -8865,7 +8866,7 @@ export class ObjectStackProtocolImplementation implements
             rethrowUnlessMetadataStoreUnprovisioned: (...a) => this.rethrowUnlessMetadataStoreUnprovisioned(...a),
             storedOverlayEntries: (...a) => this.storedOverlayEntries(...a),
         };
-        return permissionSetNameCollisionRefusal.call(host, singularType, name, owner, verb);
+        return permissionSetNameCollisionRefusal.call(host, singularType, name, owner, verb, body);
     }
 
     /**

@@ -4,6 +4,8 @@
   "exports": {
     "ACTION_TOOL_OBJECT_SEPARATOR": "src/ai/action-tool-name.ts#ACTION_TOOL_OBJECT_SEPARATOR (const)",
     "ACTION_TOOL_PREFIX": "src/ai/action-tool-name.ts#ACTION_TOOL_PREFIX (const)",
+    "AGENT_DEFAULT_ROLE": "src/ai/agent.zod.ts#AGENT_DEFAULT_ROLE (const)",
+    "AGENT_WRITE_BACK_FIELD_TYPES": "src/ai/agent.zod.ts#AGENT_WRITE_BACK_FIELD_TYPES (const)",
     "AIModelConfigSchema": "src/ai/agent.zod.ts#AIModelConfigSchema (const)",
     "AIUsageRecord": "src/ai/usage.zod.ts#AIUsageRecord (type)",
     "AIUsageRecordSchema": "src/ai/usage.zod.ts#AIUsageRecordSchema (const)",
@@ -133,6 +135,7 @@
     "GetRecordContextOutputSchema": "src/ai/record-context-tools.zod.ts#GetRecordContextOutputSchema (const)",
     "ImageContentSchema": "src/ai/conversation.zod.ts#ImageContentSchema (const)",
     "KNOWLEDGE_AFFINITY_MAX_PLACES": "src/ai/knowledge-source.zod.ts#KNOWLEDGE_AFFINITY_MAX_PLACES (const)",
+    "KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS": "src/ai/knowledge-source.zod.ts#KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS (const)",
     "KNOWLEDGE_EXPAND_MAX_WINDOW": "src/ai/knowledge-source.zod.ts#KNOWLEDGE_EXPAND_MAX_WINDOW (const)",
     "KNOWLEDGE_RETRIEVAL_MODES": "src/ai/knowledge-source.zod.ts#KNOWLEDGE_RETRIEVAL_MODES (const)",
     "KnowledgeAffinityCaller": "src/ai/knowledge-source.zod.ts#KnowledgeAffinityCaller (type)",

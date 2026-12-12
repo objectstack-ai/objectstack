@@ -129,3 +129,55 @@ describe('ObjectCalendar over a field a disabled package withholds (objectstack#
     expect(everyRead(ds)).toContain(`"${WITHHELD}"`);
   });
 });
+
+/**
+ * objectstack#40991 — the same drop, said on screen. The list view draws a
+ * notice line when its request leaves a withheld name out; a standalone view
+ * left its filter comparison and sort entry out silently and showed more
+ * records than its author's filter selects. It now draws the list view's line
+ * (`role="status"`, the `list.withheldFieldsLeftOut` words) naming the field.
+ */
+describe('ObjectCalendar says what its read left out (objectstack#40991)', () => {
+  afterEach(() => cleanup());
+  const notice = () => document.querySelector('[data-testid="view-withheld-fields-notice"]');
+
+  it('package off: the notice line names the withheld field', async () => {
+    const ds = makeDataSource(true);
+    render(<ObjectCalendar schema={block({ startDateField: 'spent_on' })} dataSource={ds} />);
+    await waitFor(() => expect(notice()).not.toBeNull());
+    expect(notice()!.getAttribute('role')).toBe('status');
+    expect(notice()!.textContent).toContain(WITHHELD);
+    expect(notice()!.textContent).toContain('the package that adds it is disabled');
+  });
+
+  it('control: with the package on, the read names the field and no notice is drawn', async () => {
+    const ds = makeDataSource(false);
+    render(<ObjectCalendar schema={block({ startDateField: 'spent_on' })} dataSource={ds} />);
+    await waitFor(() => expect(JSON.stringify(ds.find.mock.calls)).toContain(WITHHELD));
+    expect(notice()).toBeNull();
+  });
+});
+
+/**
+ * objectstack#41020 — A calendar whose start date field is withheld places no event. The view's filter and sort name no withheld
+ * field here, so only the binding can put the name on the line.
+ */
+describe('ObjectCalendar names its own withheld binding (objectstack#41020)', () => {
+  afterEach(() => cleanup());
+  const notice = () => document.querySelector('[data-testid="view-withheld-fields-notice"]');
+
+  it('package off: the notice line names the withheld binding', async () => {
+    const ds = makeDataSource(true);
+    render(<ObjectCalendar schema={{ type: 'object-calendar', objectName: OBJECT, calendar: { startDateField: WITHHELD, titleField: 'name' } } as any} dataSource={ds} />);
+    await waitFor(() => expect(notice()).not.toBeNull());
+    expect(notice()!.textContent).toContain(WITHHELD);
+  });
+
+  it('control: with the package on, the read is issued and no notice is drawn', async () => {
+    const ds = makeDataSource(false);
+    render(<ObjectCalendar schema={{ type: 'object-calendar', objectName: OBJECT, calendar: { startDateField: WITHHELD, titleField: 'name' } } as any} dataSource={ds} />);
+    await waitFor(() => expect(ds.find).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(notice()).toBeNull();
+  });
+});

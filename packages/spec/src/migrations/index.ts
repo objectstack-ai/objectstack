@@ -7,7 +7,8 @@
  *
  * The permanent, replayable chain that carries metadata from the support floor
  * (`MIGRATION_SUPPORT_FLOOR`, below which `--from` refuses) to current in one
- * command (`objectstack migrate meta --from N`), and the machine-readable
+ * command (`objectstack migrate meta --from N`; `applyMetaMigrations` also takes
+ * a from-version naming a minor), and the machine-readable
  * `spec-changes.json` manifest every other release artifact is a projection
  * of. See {@link ./types} and {@link ./spec-changes} for rationale.
  */
@@ -15,9 +16,11 @@
 export type {
   MigrationApplication,
   MigrationChainResult,
+  MigrationFromVersion,
   MigrationHopResult,
   MigrationStep,
   MigrationTodo,
+  MinorReplayCount,
   SemanticMigration,
   SemanticRelevance,
   SemanticRelevanceKey,
@@ -33,6 +36,7 @@ export {
 export {
   applyMetaMigrations,
   composeMigrationChain,
+  countMinorReplay,
   MigrationFloorError,
 } from './chain.js';
 export {

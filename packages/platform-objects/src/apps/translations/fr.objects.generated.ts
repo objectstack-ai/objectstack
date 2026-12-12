@@ -5031,6 +5031,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Terminée le",
         help: "Renseigné par la plateforme quand le statut passe à Terminée, et effacé quand il ne l'est plus."
       },
+      object_name: {
+        label: "Objet associé",
+        help: "Nom technique de l’objet de l’enregistrement concerné par cette tâche. À renseigner avec « Associé à », ou aucun des deux."
+      },
+      record_id: {
+        label: "Associé à",
+        help: "ID de l’enregistrement concerné par cette tâche, dans l’objet indiqué par « Objet associé »."
+      },
       owner_id: {
         label: "Propriétaire"
       }
@@ -5069,6 +5077,14 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "Intitulé",
         help: "Le titre, ou la première ligne du corps quand le titre est vide. Tenu à jour par la plateforme."
+      },
+      object_name: {
+        label: "Objet associé",
+        help: "Nom technique de l’objet de l’enregistrement concerné par cette note. À renseigner avec « Associé à », ou aucun des deux."
+      },
+      record_id: {
+        label: "Associé à",
+        help: "ID de l’enregistrement concerné par cette note, dans l’objet indiqué par « Objet associé »."
       },
       owner_id: {
         label: "Propriétaire"
