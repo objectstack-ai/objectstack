@@ -83,9 +83,12 @@ const duplicate = (d: Door, body: Record<string, unknown>) =>
     d.dispatcher.handlePackages(`/${SOURCE.id}/duplicate`, 'POST', body, {}, ADMIN) as Promise<any>;
 
 /**
- * The door rethrows the primitive's refusal with its sentence (the copy names
- * what was not installed), so the marker is read from the message here; the
- * `details` the primitive attaches are pinned at the install door.
+ * The refusal comes first from `duplicatePackage`'s own check, beside the pair
+ * rule (the install primitive asks the same predicate behind it). This door
+ * answers it through the shared thrown-error resolver, which keeps the
+ * sentence and drops the carrier's `details`, so the marker is read from the
+ * message here; the `details` are pinned at the install door and on the verb
+ * (`protocol-duplicate-platform-reserved-markers.test.ts`).
  */
 function expectReserved(r: any, phrase: string) {
     expect(r.handled).toBe(true);
