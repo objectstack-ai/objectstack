@@ -342,6 +342,27 @@ describe('ADR-0139 D7: a reader of the primary record reads the task or note, an
     expect(await listedAs(CREATOR, 'sys_task')).toContain('t_project_gone');
   });
 
+  it('security/explain gives each row the verdict the read gives it, and publishes no leaf', async () => {
+    const security = kernel!.getService<{ explain: (input: unknown, context: unknown) => Promise<any> }>('security');
+    const cases: Array<[string, string, string]> = [
+      [READER, 'sys_task', 't_acc_readable'], [STRANGER, 'sys_task', 't_acc_readable'],
+      [READER, 'sys_task', 't_acc_unreadable'], [READER, 'sys_task', 't_acc_absent'], [READER, 'sys_task', 't_plain'],
+      [STRANGER, 'sys_task', 't_project'], [READER, 'sys_note', 'n_acc_readable'], [STRANGER, 'sys_note', 'n_acc_readable'],
+      [CREATOR, 'sys_task', 't_acc_unreadable'],
+    ];
+    for (const [who, object, id] of cases) {
+      const read = (await ql.findOne(object, { where: { id }, context: as(who) } as never)) != null;
+      const decision = await security.explain({ object, operation: 'read', recordId: id }, as(who));
+      expect(decision?.record?.visible, `${who} ${object} ${id}`).toBe(read);
+      const published = JSON.stringify(decision);
+      // The arm that admits the row names the record; an arm that holds nothing is left out.
+      if (who !== CREATOR) expect(published.includes(`"record_id":{"$in":["`), `${who} ${id}`).toBe(read);
+      expect(published).not.toContain('"$in":{');
+    }
+    expect((await security.explain({ object: 'sys_task', operation: 'read', recordId: 't_acc_readable' }, as(READER))).record.visible).toBe(true);
+    expect((await security.explain({ object: 'sys_task', operation: 'update', recordId: 't_acc_readable' }, as(READER))).record.visible).toBe(false);
+  });
+
   it('an external principal derives nothing', async () => {
     const external = { ...as(STRANGER), audience: 'external', posture: 'EXTERNAL' };
     const seen = ((await ql.find('sys_task', { context: external } as never)) as Array<{ id: string }>).map((r) => r.id);

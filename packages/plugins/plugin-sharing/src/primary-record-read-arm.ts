@@ -71,7 +71,10 @@ export type PrimaryRecordArmEngine = ParentReadPlanEngine & {
  * [ADR-0139 D7.5] The object names the `object_name` column of `object`
  * holds, as of this read: one grouped read under the system context, over
  * the `(object_name, record_id)` index both objects declare. Never cut at a
- * bound, and complete for the rows stored when it runs. It reads across
+ * bound, and complete for the rows stored when it runs (ADR-0139 O6: a name
+ * set the pointer's writer keeps would have to be stored to hold across
+ * nodes; the read is an index scan, about 2 ms per hundred thousand pointed
+ * rows on SQLite). It reads across
  * organizations: a superset is correct, because an arm for a name no row of
  * the caller's holds selects nothing.
  *
@@ -90,7 +93,10 @@ export async function heldPrimaryRecordObjects(engine: PrimaryRecordArmEngine, o
     {
       where: { [POINTER_OBJECT_COLUMN]: { $ne: null } },
       groupBy: [POINTER_OBJECT_COLUMN],
-      aggregations: [{ function: 'count', field: 'id', alias: HELD_COUNT_ALIAS }],
+      // Counted over the pointer column itself, so the index alone answers:
+      // counting `id` reads every pointed row's table page (measured on
+      // SQLite at one million rows: 180 ms against 22 ms).
+      aggregations: [{ function: 'count', field: POINTER_OBJECT_COLUMN, alias: HELD_COUNT_ALIAS }],
     },
     { context: SYSTEM_CTX },
   );
@@ -161,6 +167,61 @@ export function primaryRecordArmReport(engine: PrimaryRecordArmEngine): PrimaryR
       continue;
     }
     reports.push({ object, withheld: withheldPrimaryRecordParents(engine, object) ?? [] });
+  }
+  return reports;
+}
+
+/** The boot report's log. */
+export interface PrimaryRecordArmBootLog {
+  info?: (message: string, meta?: Record<string, unknown>) => void;
+  warn?: (message: string, meta?: Record<string, unknown>) => void;
+}
+
+/** Why an object is never a parent, as the boot report words it. */
+const WITHHELD_BECAUSE: Readonly<Record<string, string>> = {
+  'work-object': 'a task or a note is never read through a task or a note',
+  'reaches-work-object': 'its own read access is derived from a task or a note',
+  'chain-depth': 'its chain of derived read access is too deep to compose once a task is read through it',
+  'object-middleware': 'it, or an object its read access is derived from, is narrowed by an object-scoped read middleware',
+  'federated-parent': 'it, or an object its read access is derived from, is stored on another datasource',
+  'cannot-classify': 'it, or an object its read access is derived from, cannot be classified',
+};
+
+/**
+ * [ADR-0139 D7.2, D7.3, D7.4] Say once, at `kernel:bootstrapped`, where a task
+ * or a note derives no read access from its primary record: on a driver that
+ * compiles no leaf, and through each object that is never a parent. A
+ * functional narrowing the deployment can see (a row there is read by its
+ * creator, its assignee and a share), so `warn` for the driver and `info` for
+ * the objects, and ⛔ never a refusal: a detail mastered by `sys_task` is
+ * legal metadata, and only the derivation through it is withheld. Returns
+ * what it read.
+ */
+export function reportPrimaryRecordArmAtBoot(
+  engine: PrimaryRecordArmEngine | undefined,
+  log?: PrimaryRecordArmBootLog,
+): PrimaryRecordArmReport[] {
+  if (!engine) return [];
+  const reports = primaryRecordArmReport(engine);
+  for (const report of reports) {
+    if (report.driverWithoutLeaf !== undefined) {
+      log?.warn?.(
+        `SharingServicePlugin: '${report.object}' is stored by driver '${report.driverWithoutLeaf}', which compiles no ` +
+          'readable-ids subquery (its supports.readableIdsLeaf is not declared), so a row there is not read through ' +
+          'its primary record: it is read by its creator, its assignee and a share, as before (ADR-0139 D7.4). ' +
+          `Store '${report.object}' on a driver that declares it (the SQL drivers do) to have a reader of the ` +
+          'record read the row.',
+        { object: report.object, driver: report.driverWithoutLeaf },
+      );
+      continue;
+    }
+    if (report.withheld.length === 0) continue;
+    log?.info?.(
+      `SharingServicePlugin: a row of '${report.object}' whose primary record is of one of these objects is not ` +
+        'read through that record; it is read by its creator, its assignee and a share (ADR-0139 D7.2, D7.3): ' +
+        report.withheld.map((r) => `'${r.object}' (${WITHHELD_BECAUSE[r.why] ?? r.why})`).join('; ') + '.',
+      { object: report.object, withheld: report.withheld },
+    );
   }
   return reports;
 }

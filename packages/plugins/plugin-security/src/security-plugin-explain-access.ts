@@ -67,7 +67,7 @@
  *
  * Nothing re-exports this module, so the published surface does not move.
  */
-import { resolveUserAuthzGrants, vetOrganizationClaim } from '@objectstack/core';
+import { resolveUserAuthzGrants, vetOrganizationClaim, withoutOperationPrivateKeys } from '@objectstack/core';
 import { fixedInnerReadOf } from '@objectstack/spec/data';
 import { OWNERSHIP_QUEUE_SERVICE, type AuthoredRowWriteOperation, type IOwnershipQueueService } from '@objectstack/spec/contracts';
 import type { ExplainDecision, ExplainOperation, PermissionSet } from '@objectstack/spec/security';
@@ -528,6 +528,19 @@ export async function explainAccessForCaller(
         where[read.column] = { $in: [...ids] };
         const rows = await this.ql.find(read.table, { where, fields: [read.column], context: { isSystem: true } });
         return new Set((Array.isArray(rows) ? rows : []).map((row: Record<string, unknown>) => String(row[read.column])));
+      },
+      // [ADR-0139 D7] A primary-record arm in that filter, resolved at the
+      // record: one read of the parent object by id under the EXPLAINED
+      // context, so the parent's own sharing, RLS and object permissions
+      // decide, as the engine composes them into the read. ⛔ No scope restated.
+      resolveReadableParentRecord: async (parentObject, ids, c) => {
+        const rows = await this.ql.find(parentObject, {
+          where: { id: { $in: [...ids] } },
+          fields: ['id'],
+          limit: ids.length,
+          context: withoutOperationPrivateKeys((c ?? {}) as Record<string, unknown>),
+        });
+        return new Set((Array.isArray(rows) ? rows : []).map((row: Record<string, unknown>) => String(row.id)));
       },
       fixedReadLeafRefusalLog: this.logger,
       // [#26188 · ADR-0057] Asked by the depth layer's record cell: with no
