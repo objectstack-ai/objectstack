@@ -620,6 +620,37 @@ Studio's package list leaves out — form one suite, and the suite has one pair,
   heuristics to retire; and `customizable` is judged at every write into the platform pair, by the package of the
   overridden object, not only at the ensure door.
 
+> **Note (2026-12-12, [#40894](https://github.com/objectstack-ai/objectstack/issues/40894), ruling record
+> [`7652307414`](https://github.com/objectstack-ai/objectstack/issues/40894#issuecomment-7652307414)).** Two objects the
+> platform ships are **not kernel objects: `sys_task` and `sys_note`**, tasks and notes. The list is closed at these
+> two names. They are business objects, the records an organization keeps of its own work, and they sit outside the
+> kernel suite: their package, `com.objectstack.platform-objects.work` (Tasks and Notes), is a business package the
+> platform delivers, as Workbench is a business app it delivers. Maintainer, verbatim, on the decision card that
+> record carries: 「改成平台自带业务包」; and before it, as topic card
+> [#35947](https://github.com/objectstack-ai/objectstack/issues/35947) records his words: 「Twenty 的 notes tasks
+> 我觉得就是两个内置对象，也都是可以自定义字段的」. So the package declares manifest `scope` `project`, never `system`,
+> and the namespace `work`, the word that record carries. It declares no App, so it is its own unit, and everything
+> this decision says of a pair holds for its pair, `com.objectstack.platform-objects.work.custom` in `work_custom`:
+> the ensure door creates it on an administrator's first customization of a task or a note, Studio lists the package,
+> and the bullet above does not read on these two objects. The platform still registers the package as code at boot.
+> It is read-only, no environment disables or uninstalls it, and nobody authors a new object into it.
+>
+> **Their `sys_` names are an exception to the namespace sentence** in the pair properties above ("A `sys_` object
+> name is admitted only from a package whose namespace is `sys`"). These two names, and no others, are admitted from
+> the namespace `work`. The names stay as shipped. This note does not rest on the pass-through that sentence closes:
+> `validateObjectNamespacePrefix` still admits every `sys_` name from every namespace on `origin/main` `63416b13`,
+> and when it is closed as ruling record 6691022506 asks, these two names are what it admits from `work`. Nor does the
+> exception reach the pair: an object an administrator authors into it is `work_custom_<short>`, and the rule that no
+> pair authors a bare `sys_<short>` reads on this pair as on every other. A third business object the platform ships
+> under a `sys_` name is a new entry in this note first, by the maintainer's ruling, never a reading of it.
+>
+> **What this note does not move.** No other platform object leaves the kernel suite. The kernel whitelist stays the
+> next version's, Users and Organizations only, and the platform pair is still not created. The heuristics that
+> test a `sys_` prefix still answer "system object" for these two names until the declared reading replaces them.
+> Whether another App's pair may put a `__c` field on a kernel object was ruled in the same record as a separate
+> narrowing card. It does not narrow these two: an App's pair may still extend a task or a note
+> ([D10](#d10)), and only the pair named here declares their whole arrangement.
+
 **The organization customization package** (amended 2026-12-09, card #40333, ruling record [`7541385016`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7541385016)). A position
 or a permission set holds one name per deployment ([D6](#d6); ADR-0048's 2026-10-08 addendum), and one that an
 administrator creates in Setup is the deployment's own, not an App's. Until this date that create asked the person to
