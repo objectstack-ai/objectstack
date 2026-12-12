@@ -1499,7 +1499,11 @@ export class ProtocolDiffDeleteLoadFacet {
                     );
                     // The stored seam yields no item of this row (ADR-0160 D7: a stored action
                     // row of the retired type): nothing is registered or served for it.
-                    if (data === undefined) continue;
+                    if (data === undefined) {
+                        // [#32692] Nothing registers for this row, so a held census entry is named.
+                        if (ownSlotCensus !== undefined) sealedOverlays.push(ownSlotCensus);
+                        continue;
+                    }
                     // [#39401] A stored extension row the current schema refuses
                     // (a `FieldSchema` narrowing landed after it was stored) is
                     // registered anyway (`registrableStoredObjectExtension`). Its
