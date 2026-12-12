@@ -3302,6 +3302,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Capacidades",
         description: "Skills y fuentes de conocimiento que puede usar el agente."
       },
+      write_back: {
+        label: "Escritura de resultado",
+        description: "Dónde escribe una ejecución su respuesta en el registro sobre el que se ejecutó."
+      },
       access: {
         label: "Acceso y seguridad",
         description: "Quién puede usar este agente y qué salvaguardas se aplican."
@@ -3318,7 +3322,11 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       role: {
         label: "Rol del agente",
-        helpText: "Persona del agente (p. ej., \"Customer Support Specialist\")"
+        helpText: "Persona del agente que se muestra en el selector de agentes (p. ej., \"Especialista en atención al cliente\"). Opcional; por defecto, \"A helpful assistant.\""
+      },
+      description: {
+        label: "Descripción",
+        helpText: "Qué hace este agente, para los administradores que lo eligen, revisan o desactivan"
       },
       avatar: {
         label: "Avatar del agente",
@@ -3327,14 +3335,6 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       active: {
         label: "Activo",
         helpText: "Activa/desactiva este agente"
-      },
-      surface: {
-        label: "Superficie",
-        helpText: "Superficie de producto a la que se vincula este agente (ADR-0063 §1). Solo se adjuntan las habilidades cuya propia superficie coincide — o es 'both' — y el conjunto de herramientas del agente es la unión de las de esas habilidades. 'ask' por defecto.",
-        options: {
-          ask: "Ask (superficies conversacionales)",
-          build: "Build (superficies de creación)"
-        }
       },
       instructions: {
         label: "Instrucciones",
@@ -3360,13 +3360,9 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Habilidades",
         helpText: "Nombres de skill (arquitectura Agent→Skill→Tool)"
       },
-      access: {
-        label: "Acceso",
-        helpText: "IDs de usuario o nombres de rol que pueden chatear con este agente"
-      },
-      permissions: {
-        label: "Permisos",
-        helpText: "Permisos necesarios para usar este agente"
+      writeBack: {
+        label: "Destino de escritura",
+        helpText: "El objeto y el campo de texto, área de texto o markdown donde se escribe la respuesta de una ejecución. La publicación rechaza un objeto o campo que no existe, y un campo de cualquier otro tipo."
       },
       guardrails: {
         label: "Reglas de protección",

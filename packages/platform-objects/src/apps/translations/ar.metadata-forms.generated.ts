@@ -3302,6 +3302,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "القدرات",
         description: "المهارات ومصادر المعرفة التي يمكن للوكيل استخدامها."
       },
+      write_back: {
+        label: "Write-back",
+        description: "Where a run writes its answer on the record it ran against."
+      },
       access: {
         label: "الوصول والأمان",
         description: "من يستطيع استخدام هذا الوكيل وما الضمانات التي تنطبق."
@@ -3320,6 +3324,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الدور",
         helpText: "شخصية الوكيل (مثل \"أخصائي دعم العملاء\")"
       },
+      description: {
+        label: "Description",
+        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+      },
       avatar: {
         label: "الصورة الرمزية",
         helpText: "عنوان URL لصورة الصورة الرمزية"
@@ -3327,14 +3335,6 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       active: {
         label: "نشط",
         helpText: "تفعيل/تعطيل هذا الوكيل"
-      },
-      surface: {
-        label: "الواجهة",
-        helpText: "واجهة المنتج التي يرتبط بها هذا الوكيل (ADR-0063 §1). لا تُرفق إلا المهارات التي تطابق واجهتها — أو تكون 'both' — ومجموعة أدوات الوكيل هي اتحاد أدوات تلك المهارات. الافتراضي 'ask'.",
-        options: {
-          ask: "Ask (واجهات المحادثة)",
-          build: "Build (واجهات التأليف)"
-        }
       },
       instructions: {
         label: "التعليمات",
@@ -3360,13 +3360,9 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "المهارات",
         helpText: "أسماء المهارات (بنية Agent←Skill←Tool)"
       },
-      access: {
-        label: "الوصول",
-        helpText: "معرّفات المستخدمين أو أسماء الأدوار التي يمكنها الدردشة مع هذا الوكيل"
-      },
-      permissions: {
-        label: "الأذونات",
-        helpText: "الأذونات المطلوبة لاستخدام هذا الوكيل"
+      writeBack: {
+        label: "Write Back",
+        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
       },
       guardrails: {
         label: "حواجز الحماية",

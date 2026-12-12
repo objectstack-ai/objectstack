@@ -3302,6 +3302,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "能力設定",
         description: "代理可使用的技能與知識來源"
       },
+      write_back: {
+        label: "Write-back",
+        description: "Where a run writes its answer on the record it ran against."
+      },
       access: {
         label: "存取與安全",
         description: "誰能使用此代理以及防護措施"
@@ -3320,6 +3324,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "人設角色",
         helpText: "代理人設（如：「客戶支援專家」）"
       },
+      description: {
+        label: "Description",
+        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+      },
       avatar: {
         label: "頭像",
         helpText: "頭像圖片 URL"
@@ -3327,14 +3335,6 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       active: {
         label: "啟用",
         helpText: "啟用或停用此代理"
-      },
-      surface: {
-        label: "繫結產品介面",
-        helpText: "該 AI 代理繫結的產品介面（ADR-0063 §1）。只有自身介面與之相符、或宣告為 'both' 的技能才會掛載，而該 AI 代理的工具集就是這些技能工具的並集。預設 'ask'。",
-        options: {
-          ask: "Ask（對話介面）",
-          build: "Build（創作介面）"
-        }
       },
       instructions: {
         label: "指令",
@@ -3360,13 +3360,9 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "技能",
         helpText: "技能名稱（Agent→Skill→Tool 架構）"
       },
-      access: {
-        label: "存取",
-        helpText: "可以與此代理對話的使用者 ID 或角色名"
-      },
-      permissions: {
-        label: "權限",
-        helpText: "使用此代理所需的權限"
+      writeBack: {
+        label: "Write Back",
+        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
       },
       guardrails: {
         label: "護欄",

@@ -3302,6 +3302,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Capabilities",
         description: "Skills and knowledge sources the agent can use."
       },
+      write_back: {
+        label: "Write-back",
+        description: "Where a run writes its answer on the record it ran against."
+      },
       access: {
         label: "Access & Security",
         description: "Who can use this agent and what safeguards apply."
@@ -3318,7 +3322,11 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       role: {
         label: "Role",
-        helpText: "Agent persona (e.g., \"Customer Support Specialist\")"
+        helpText: "Agent persona shown in the agent picker (e.g., \"Customer Support Specialist\"). Optional; defaults to \"A helpful assistant.\""
+      },
+      description: {
+        label: "Description",
+        helpText: "What this agent does, for the administrators who choose, review or switch it off"
       },
       avatar: {
         label: "Avatar",
@@ -3327,14 +3335,6 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       active: {
         label: "Active",
         helpText: "Enable/disable this agent"
-      },
-      surface: {
-        label: "Surface",
-        helpText: "Product surface this agent binds (ADR-0063 §1). Only skills whose own surface matches — or is 'both' — attach, and the agent's tool set is the union of those skills' tools. Default 'ask'.",
-        options: {
-          ask: "Ask (conversational surfaces)",
-          build: "Build (authoring surfaces)"
-        }
       },
       instructions: {
         label: "Instructions",
@@ -3360,13 +3360,9 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Skills",
         helpText: "Skill names (Agent→Skill→Tool architecture)"
       },
-      access: {
-        label: "Access",
-        helpText: "User IDs or role names who can chat with this agent"
-      },
-      permissions: {
-        label: "Permissions",
-        helpText: "Required permissions to use this agent"
+      writeBack: {
+        label: "Write Back",
+        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
       },
       guardrails: {
         label: "Guardrails",

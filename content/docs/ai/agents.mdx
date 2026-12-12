@@ -345,7 +345,9 @@ own `ask` / `build` records use exactly these fields):
 | Field | Meaning |
 |------|---------|
 | `surface` | `'ask'` \| `'build'` — the product surface this agent binds (ADR-0063 §1) |
-| `role` | Free-text **persona** string (e.g. `"Senior Support Engineer"`) — not an enum |
+| `role` | Free-text **persona** string (e.g. `"Senior Support Engineer"`) — not an enum. Optional: an agent that leaves it out reads as `"A helpful assistant."`. Shown in the agent picker, never sent to the model |
+| `description` | Optional display text: what the agent does, for the administrators who choose, review or switch it off. Never part of the prompt |
+| `writeBack` | Optional `{ object, field }`: where a run writes its final answer on the record it ran against. The field must be a `text`, `textarea` or `markdown` field the object declares; `os validate` and publish refuse any other target with the reason (`agent-write-back-object-unknown`, `agent-write-back-field-unknown`, `agent-write-back-field-not-text`) |
 | `instructions` | System prompt / prime directives |
 | `model` | Model config: `model` (the model name, optional — absent means the deployment's default model), `temperature`, `maxTokens`, `topP`. There is no `provider`: it was **removed in protocol 19 (#37712)** because no runtime read it — the deployment's AI settings choose the provider, and resolve the model name among the providers they turn on |
 | `skills` | Skill names to attach (the primary Agent → Skill → Tool capability model) |

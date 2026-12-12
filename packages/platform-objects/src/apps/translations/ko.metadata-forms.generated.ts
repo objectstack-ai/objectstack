@@ -3302,6 +3302,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "기능",
         description: "에이전트가 사용할 수 있는 스킬과 지식 출처."
       },
+      write_back: {
+        label: "Write-back",
+        description: "Where a run writes its answer on the record it ran against."
+      },
       access: {
         label: "액세스 및 보안",
         description: "이 에이전트를 사용할 수 있는 사람과 적용되는 보호 장치."
@@ -3320,6 +3324,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "역할",
         helpText: "에이전트 페르소나(예: \"고객 지원 전문가\")"
       },
+      description: {
+        label: "Description",
+        helpText: "What this agent does, for the administrators who choose, review or switch it off"
+      },
       avatar: {
         label: "아바타",
         helpText: "아바타 이미지 URL"
@@ -3327,14 +3335,6 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       active: {
         label: "활성",
         helpText: "이 에이전트 사용/사용 안 함"
-      },
-      surface: {
-        label: "화면",
-        helpText: "이 에이전트가 바인딩되는 제품 화면입니다(ADR-0063 §1). 자체 화면이 일치하거나 'both'인 스킬만 연결되며, 에이전트의 도구 세트는 그 스킬들의 도구를 합친 것입니다. 기본값 'ask'.",
-        options: {
-          ask: "Ask(대화형 화면)",
-          build: "Build(작성 화면)"
-        }
       },
       instructions: {
         label: "지침",
@@ -3360,13 +3360,9 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "스킬",
         helpText: "스킬 이름(에이전트→스킬→도구 아키텍처)"
       },
-      access: {
-        label: "액세스",
-        helpText: "이 에이전트와 채팅할 수 있는 사용자 ID 또는 역할 이름"
-      },
-      permissions: {
-        label: "권한",
-        helpText: "이 에이전트를 사용하는 데 필요한 권한"
+      writeBack: {
+        label: "Write Back",
+        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
       },
       guardrails: {
         label: "보호 장치",
