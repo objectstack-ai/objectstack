@@ -1421,7 +1421,7 @@ describe('validateStackExpressions (ADR-0032 build-time)', () => {
       }
       const formula = found.filter(i => !/validation/.test(i.where));
       expect(formula).toHaveLength(1);
-      expect(formula[0]!.message).toContain('this faults at runtime, so the field silently evaluates to null');
+      expect(formula[0]!.message).toContain('a formula field silently evaluates to null, and a display condition');
     });
 
     // [#30494] An advisory (`warning` / `info`) validation rule fails open: a
@@ -1454,7 +1454,7 @@ describe('validateStackExpressions (ADR-0032 build-time)', () => {
       }
       const formula = found.filter(i => !/validation/.test(i.where));
       expect(formula).toHaveLength(1);
-      expect(formula[0]!.message).toContain('this faults at runtime, so the field silently evaluates to null');
+      expect(formula[0]!.message).toContain('a formula field silently evaluates to null, and a display condition');
     });
 
     // [#29959] `seedRunVariables` seeds the flow's declared variables before it
@@ -4601,6 +4601,10 @@ describe('validateStackExpressions — reads only keys the spec declares (meta-t
       // `'./validate-working-day-sites.js'` import specifier, the same artefact
       // as `templates` above. That pass reads its metadata in that module.
       'sites',
+      // [#33529] NOT a receiver either — the tail of the
+      // `'./validate-hook-read-event-reads.js'` import specifier, the same
+      // artefact as `templates` above. That pass reads its metadata in that module.
+      'reads',
       // [#19939] The spec's value-slot template judge, one refusal at a time.
       // Its keys are that helper's own `{ path, label, message, source }` —
       // never metadata keys — and it is named to stay clear of the `message` /
@@ -4665,6 +4669,10 @@ describe('validateStackExpressions — reads only keys the spec declares (meta-t
       // Map / Set methods, never metadata keys; the injected columns are read
       // off the spec's `injectedSystemColumnDefs` over the tabled `obj`.
       'flowHookNullableIndex', 'preStampIndex', 'carriedFieldNames', 'joinedNullable', 'joinedFields',
+      // [#34196] The column-name set the validation-rule and `requiredWhen`
+      // sites leave out of that index (the unmeasured `_sync_` columns). Its
+      // keys are Set methods, never metadata keys.
+      'leftOut',
       // [#29926] The fault-outcome ledger's own site descriptor (`kind`,
       // `severity`, `triggerKind`, `sweepsTypedObject`), built at each call site from the
       // tabled receivers (`rule.severity`) — never read off metadata itself.
@@ -4696,6 +4704,11 @@ describe('validateStackExpressions — reads only keys the spec declares (meta-t
       // to the formula package. Their keys are Array / Map methods, never
       // metadata keys; the reference is read off the tabled `def` receiver.
       'ownLists', 'leaves', 'listLeaves',
+      // [#39598 N1] The inert-node date grade: the messages of the shared
+      // validator's date-family findings (a Set, whose one "key" is
+      // `Set.prototype.has`), never metadata keys; the condition is read off
+      // the tabled `cfg` receiver.
+      'dateVerdicts',
     ]);
     expect(receivers.filter((r) => !tabled.has(r) && !PLUMBING.has(r))).toEqual([]);
   });

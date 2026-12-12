@@ -217,7 +217,7 @@ export function bindHooksToEngine(
     // not caught here: the runtime's `bindAppArtifactHandlers` catches it per
     // owner group and logs "Failed to bind declarative hooks" at `error`, so
     // the package still installs and every function and hook of that owner
-    // group stays unbound. The engine keeps every holder of a name
+    // group stays unbound in this process. The engine keeps every holder of a name
     // (`functionHoldersOf`) and a flow `script` node resolves it in the
     // calling flow's package (#32073).
     const claimable = Object.entries(opts.functions)

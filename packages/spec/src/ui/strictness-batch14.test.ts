@@ -141,7 +141,6 @@ describe('批 14 — curated prescriptions', () => {
       ['allowGuest', 'allowAnonymous'],
       ['url', 'publicLink'],
       ['slug', 'publicLink'],
-      ['domains', 'allowedDomains'],
       ['expires', 'expiresAt'],
       ['isPublic', 'enabled'],
     ] as const) {

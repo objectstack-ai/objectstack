@@ -268,7 +268,7 @@ describe('anonymousFormIntakeWithdrawnIn — an explicit withdrawal of the same 
     });
 
     it('a schema-parsed sharing with no public link is not a withdrawal, as its raw body is not', () => {
-        for (const raw of [{ password: 'secret' }, { allowedDomains: ['example.com'] }, { enabled: true }]) {
+        for (const raw of [{ expiresAt: '2030-01-01T00:00:00Z' }, { allowAnonymous: true }, { enabled: true }]) {
             const parsed = SharingConfigSchema.parse(raw);
             expect(parsed.enabled === true && parsed.allowAnonymous === true).toBe(false);
             expect(anonymousFormIntakeWithdrawnIn([view(parsed)], openView, candidate)).toBe(false);

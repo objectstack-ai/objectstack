@@ -27,7 +27,7 @@ base's place, keeps the base's name and its one activation switch
 (`POST /api/v1/automation/:name/toggle`, `{ enabled: false }` = off for this
 deployment), and a run suspended on the old body finishes on that body. An
 undeclared same-named flow in the pair or in a dependent is refused at publish.
-A flow *beside* it is "new similar": `POST /api/v1/automation/:name/clone`
+A flow *beside* it is "Save as new": `POST /api/v1/automation/:name/clone`
 `{ name, label, package? }` lands the copy switched off in the pair, never
 package-less; a flow holding a `secret` / `signingSecret` is refused (`409`): author
 it anew.

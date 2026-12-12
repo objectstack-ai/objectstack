@@ -10,8 +10,10 @@
  *
  *   { record, link, redactFields, fields }
  *
- * - `record` — the shared row with the link's effective `redactFields` (object
- *   default ∪ per-link) stripped, exactly as both mounts stripped it before.
+ * - `record` — the shared row in the link's field shape
+ *   (`share-link-field-shape.ts`: capped to what the link's owner may read,
+ *   shaped for a reader who holds nothing), then with the link's effective
+ *   `redactFields` (object default ∪ per-link) stripped.
  * - `link` — the nine link columns a holder may read; never the password hash,
  *   the email allowlist or the creator. Beside them, `object_label`: the shared
  *   object's label in the request's locale (see "The object label" below), so
@@ -86,6 +88,7 @@
 import type { ResolveShareLinkResult, ShareLink } from '@objectstack/spec/contracts';
 import { preferredLocaleFromHeader, translateObject, type TranslationBundle } from '@objectstack/spec/system';
 import { SHARE_PASSWORD_VARY } from './share-password-header.js';
+import { declaredShareLinkFieldShape, shapeSharedRecord, type ShareLinkFieldShape } from './share-link-field-shape.js';
 
 /**
  * The `Vary` value both public share-link routes (`/resolve` and `/messages`)
@@ -316,16 +319,20 @@ export function sharedObjectLabel(schema: unknown, request?: ShareLinkAnswerLoca
 /**
  * The resolve answer both mounts serve, from the record they read with a system
  * context, the token's resolution, the shared object's schema
- * (`engine.getSchema(link.object_name)`), and the request facts the object's
- * label is read in.
+ * (`engine.getSchema(link.object_name)`), the request facts the object's
+ * label is read in, and the link's field shape (`readShareLinkFieldShape`).
+ * Handed no shape, the shape the object's declarations alone give is applied
+ * (`declaredShareLinkFieldShape`), never none.
  */
 export function buildShareLinkResolveAnswer(
   record: unknown,
   resolved: ResolveShareLinkResult,
   schema: unknown,
   request?: ShareLinkAnswerLocale,
+  shape?: ShareLinkFieldShape,
 ): ShareLinkResolveAnswer {
-  const served = redactSharedRecord(record, resolved.redactFields);
+  const shaped = shapeSharedRecord(record, shape ?? declaredShareLinkFieldShape(schema));
+  const served = redactSharedRecord(shaped, resolved.redactFields);
   const link = resolved.link;
   const objectLabel = sharedObjectLabel(schema, request);
   return {

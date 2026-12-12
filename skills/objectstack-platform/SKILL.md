@@ -34,7 +34,7 @@ metadata:
 ## Traps
 
 1. **No driver in `plugins:`.** `os dev` / `os serve` / `os start` resolve the driver from the database URL (`@objectstack/driver-sql` for SQL) and register `DriverPlugin` themselves. Construct one only when you own the runtime ([Driver Selection Guide](./references/operations.md#driver-selection-guide)).
-2. **An installed package is customized from its pair, never edited.** In `hotcrm`'s paired writable `hotcrm.custom`, a same-named item with `overrides: { package: 'hotcrm', basedOn: '3.2.0' }` replaces the base's document whole (a view, flow, action, page, dataset, …); `DELETE …?package=hotcrm.custom` serves the base's again. Only the pair declares: a dependent's same-named item is refused, and its one fix is a new name. A permission set, position or capability is never overridden: copy it under a new name ("new similar"). An action override never widens who runs it: dropping a `requiredPermissions` entry is refused `declared_action_widens_access` ([the rest](./references/bootstrap.md#customizing-an-installed-package)).
+2. **An installed package is customized from its pair, never edited.** In `hotcrm`'s paired writable `hotcrm.custom`, a same-named item with `overrides: { package: 'hotcrm', basedOn: '3.2.0' }` replaces the base's document whole (a view, flow, action, page, dataset, …); `DELETE …?package=hotcrm.custom` serves the base's again. Only the pair declares: a dependent's same-named item is refused, and its one fix is a new name. A permission set, position or capability is never overridden: copy it under a new name ("Save as new"). An action override never widens who runs it: a dropped `requiredPermissions` entry is refused `declared_action_widens_access`. `PATCH /packages/:id` refuses an unread body key (`400`) ([the rest](./references/bootstrap.md#customizing-an-installed-package)).
 3. **You own the server: `createHonoApp({ kernel })` from `@objectstack/hono`** (`prefix` defaults to `/api`). `HonoServerPlugin` is for when ObjectStack owns the socket; there are no `@objectstack/adapter-*` packages. `prefix` does not move auth: `/auth/*` follows the auth service's `basePath`, and a `prefix` that `basePath` is not inside refuses at boot ([HTTP Layer](./references/operations.md#http-layer-hono)).
 4. **`manifest.engines.protocol`** (`engines: { protocol: '^19' }`) is checked before the runtime loads anything, and an out-of-range app is refused: change it when you move to a new protocol major, never to silence a mismatch.
 5. **`manifest.namespace` is enforced once set**: with `namespace: 'crm'` every `object.name` must start with `crm_` or `defineStack` errors. Object and doc names, capabilities (`crm.export_data`) and positions carry it; every other name stays short (`send_email`). The object `name` is the table name: never set `tableName` or the retired object-level `namespace` field (refused at load), and never add a `sys_metadata` object ([Manifest](./references/bootstrap.md#manifest)).
@@ -55,9 +55,9 @@ are `manifest`, `packages`, `objects`, `objectExtensions`, `picklists`,
 There is **no** top-level `workflows` or `approvals` collection:
 an approval is a flow with Approval nodes, and record
 state machines are a `state_machine` validation rule on each object.
-A phantom key (`roles:`, `policies:`) is no silent no-op:
+A phantom key (`roles:`, `policies:`) is no no-op:
 the top level refuses it and the stack fails to load.
-Each `objects[]` entry and field refuses an undeclared key too (`TS2353`). A surface not
+Each `objects[]` entry or field refuses an undeclared key (`TS2353`). A surface not
 closed yet (`connectors` is one) only warns that the key's
 `value is dropped at load`.
 
@@ -68,7 +68,7 @@ without it the boot is refused.
 
 ### `requires:` — which service plugins boot
 
-Tokens marked ° are always-on: every boot mounts them, and only `--preset minimal` drops them. Every other service plugin is opt-in (`requires: [...]`), except the host defaults `mcp` and, for a `zh-*` locale in `i18n`, `pinyin-search`. Providers (`CAPABILITY_PROVIDERS`):
+Tokens marked ° are always-on: only `--preset minimal` drops them. Every other is opt-in (`requires: [...]`), except the host defaults `mcp` and, for a `zh-*` locale in `i18n`, `pinyin-search`. Providers (`CAPABILITY_PROVIDERS`):
 
 | Token | Provider package |
 |:--|:--|

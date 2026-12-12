@@ -286,6 +286,15 @@ export type {
   EnvironmentMembershipInput,
 } from './environment-membership.js';
 
+// The evaluation context of a user who is not the caller, resolved through
+// `resolveUserAuthzGrants` as enforcement resolves it.
+export {
+  contextOfUserGrants,
+  resolveUserSecurityContext,
+  resolveFoundUserSecurityContext,
+  type ResolveUserSecurityContextOptions,
+} from './user-security-context.js';
+
 export {
   resolveAuthzContext,
   resolveUserAuthzGrants,

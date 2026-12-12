@@ -52,6 +52,7 @@ import {
   withoutWithheldSort,
   withheldNamesLeftOut,
   NO_WITHHELD_NAMES_LEFT_OUT,
+  viewBindingFieldRefs,
   type NonGridCeilingResult,
 } from '@object-ui/core';
 import MapGL, { NavigationControl, Marker, Popup } from 'react-map-gl/maplibre';
@@ -937,9 +938,15 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
   // prunes its own request and says so itself.
   const withheldLeftOut = useMemo(
     () => (fetchesForItself
-      ? withheldNamesLeftOut(readWithheldFieldNames(objectSchema), { filter: queryFilter, sort: schema.sort })
+      ? withheldNamesLeftOut(readWithheldFieldNames(objectSchema), {
+          filter: queryFilter,
+          sort: schema.sort,
+          // objectstack#41020 — and its own flattened map bindings (a
+          // withheld coordinate places no marker), as the list view names them.
+          refs: viewBindingFieldRefs(mapConfig),
+        })
       : NO_WITHHELD_NAMES_LEFT_OUT),
-    [fetchesForItself, objectSchema, queryFilter, schema.sort],
+    [fetchesForItself, objectSchema, queryFilter, schema.sort, mapConfig],
   );
 
   // Fetch data based on provider

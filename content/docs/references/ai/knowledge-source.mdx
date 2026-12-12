@@ -73,6 +73,7 @@ const result = KnowledgeAffinityCallerSchema.parse(data);
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **window** | `integer` | optional | Passages on each side of a hit, in the same document, that the hit brings with it, 1 to 9 |
+| **follow** | `string[]` | optional | Lookup or master_detail fields listed in metadataFields: a hit brings the record each points at (object, id, display title), one hop; a multiple lookup brings its first 10 |
 
 
 ---
@@ -150,7 +151,7 @@ const result = KnowledgeAffinityCallerSchema.parse(data);
 | **split** | `{ strategy: Enum<'whole' \| 'recursive' \| 'markdown'>; maxChars?: integer; minChars?: integer }` | optional | How the service cuts this object's documents into passages; omitted means recursive |
 | **affinity** | `{ field: string; caller: Enum<'user' \| 'business_unit'>; mode: Enum<'boost' \| 'nearest'>; places?: integer }[]` | optional | How this source's hits are ordered for the caller: boost (by places) or nearest (own business unit first), by position, never by score |
 | **retrieval** | `{ mode?: Enum<'vector' \| 'keyword' \| 'hybrid'> }` | optional | How this source is searched: mode vector, keyword or hybrid; omitted means the store's default, and changing it rebuilds nothing |
-| **expand** | `{ window?: integer }` | optional | What a hit brings with it: window, the passages on each side of its passage; adding it rebuilds nothing |
+| **expand** | `{ window?: integer; follow?: string[] }` | optional | What a hit brings with it: window, the passages on each side of its passage; follow, the record each listed lookup points at; adding it rebuilds nothing |
 
 ### Nested Shape: `KnowledgeSource.refresh`
 
@@ -202,7 +203,7 @@ const result = KnowledgeAffinityCallerSchema.parse(data);
 | **split** | `{ strategy: Enum<'whole' \| 'recursive' \| 'markdown'>; maxChars?: integer; minChars?: integer }` | optional | How the service cuts this object's documents into passages; omitted means recursive |
 | **affinity** | `{ field: string; caller: Enum<'user' \| 'business_unit'>; mode: Enum<'boost' \| 'nearest'>; places?: integer }[]` | optional | How this source's hits are ordered for the caller: boost (by places) or nearest (own business unit first), by position, never by score |
 | **retrieval** | `{ mode?: Enum<'vector' \| 'keyword' \| 'hybrid'> }` | optional | How this source is searched: mode vector, keyword or hybrid; omitted means the store's default, and changing it rebuilds nothing |
-| **expand** | `{ window?: integer }` | optional | What a hit brings with it: window, the passages on each side of its passage; adding it rebuilds nothing |
+| **expand** | `{ window?: integer; follow?: string[] }` | optional | What a hit brings with it: window, the passages on each side of its passage; follow, the record each listed lookup points at; adding it rebuilds nothing |
 
 ### Nested Shape: `ObjectKnowledgeSource.split`
 
@@ -232,6 +233,7 @@ const result = KnowledgeAffinityCallerSchema.parse(data);
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **window** | `integer` | optional | Passages on each side of a hit, in the same document, that the hit brings with it, 1 to 9 |
+| **follow** | `string[]` | optional | Lookup or master_detail fields listed in metadataFields: a hit brings the record each points at (object, id, display title), one hop; a multiple lookup brings its first 10 |
 
 
 ---

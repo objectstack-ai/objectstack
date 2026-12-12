@@ -8,7 +8,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useContext } from 'react';
 import { useDataScope, SchemaRendererContext, useNavigationOverlay, useSafeFieldLabel, useSettledSchema, useDataInvalidation, useFilterScope, useResolvedFilter, usePredicateScope } from '@object-ui/react';
-import { ComponentRegistry, buildExpandFields, getRecordDisplayName, referencedRecordTitle, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, readWithheldFieldNames, withoutWithheldFilterFields, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, type SchemaLike } from '@object-ui/core';
+import { ComponentRegistry, buildExpandFields, getRecordDisplayName, referencedRecordTitle, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, readWithheldFieldNames, withoutWithheldFilterFields, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs, type SchemaLike } from '@object-ui/core';
 import { cn, Card, CardContent, NavigationOverlay, WithheldFieldsNotice } from '@object-ui/components';
 import { usePermissions } from '@object-ui/permissions';
 import type { DataSource, GalleryConfig, ObjectGallerySchema, QueryParams } from '@object-ui/types';
@@ -486,9 +486,15 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
     // says so itself.
     const withheldLeftOut = useMemo(
         () => (fetchesForItself
-            ? withheldNamesLeftOut(readWithheldFieldNames(objectDef), { filter: authoredFilter })
+            ? withheldNamesLeftOut(readWithheldFieldNames(objectDef), {
+                filter: authoredFilter,
+                // objectstack#41020 — and its own bindings (a withheld cover
+                // draws no image), the `gallery` block and the flat pair it
+                // falls back to, as the list view names them.
+                refs: [...viewBindingFieldRefs(schema.gallery), schema.imageField, schema.titleField],
+            })
             : NO_WITHHELD_NAMES_LEFT_OUT),
-        [fetchesForItself, objectDef, authoredFilter],
+        [fetchesForItself, objectDef, authoredFilter, schema.gallery, schema.imageField, schema.titleField],
     );
 
     useEffect(() => {
