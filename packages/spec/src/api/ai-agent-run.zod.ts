@@ -39,8 +39,8 @@ import { DispatcherErrorCode } from './dispatcher.zod';
  * **One answer for every run that started.** A run that reached the model is
  * answered 200 with its record, {@link AiAgentRunSchema}, whether it succeeded
  * or failed; a refused write is a failed run (ADR-0164 D6). A request refused
- * before the model was called is answered with an error and a named reason,
- * {@link AiAgentRunRefusalReasonSchema}, and costs nothing.
+ * before the model was called is answered with an error, and with a named
+ * reason where {@link AiAgentRunRefusalReasonSchema} names one; it costs nothing.
  */
 
 // ── Which definition a run executes ───────────────────────────────────────
@@ -143,7 +143,7 @@ export const AiAgentRunSchema = lazySchema(() => z.object({
   definitionVersion: z.string().optional().describe(
     'Which published definition ran, as the history of the agent numbers it; absent for a draft run',
   ),
-  object: z.string().describe('Object of the record the run was given (the writeBack object at run time)'),
+  object: z.string().describe('Object of the record the run was given (for an agent that declares a writeBack, its object at run time)'),
   recordId: z.string().describe('The record the run was given'),
   field: z.string().optional().describe(
     'The writeBack field at run time: where a write goes, or went. Always set for an agent that declares a '
@@ -164,7 +164,7 @@ export const AiAgentRunSchema = lazySchema(() => z.object({
     message: z.string().max(500).describe(
       'Why the run failed, in words the panel shows. A sentence that holds no field value and no reply text '
       + '(ADR-0164 point 7): a failing step\'s own message can quote record content, so it is never copied here '
-      + 'verbatim; if wanted, it goes only on the run route\'s own answer to the person who ran it. At most 500 characters',
+      + 'verbatim. At most 500 characters',
     ),
   }).optional().describe('Present when status is failed'),
 }));
@@ -225,7 +225,8 @@ export const AiAgentRunErrorCodeSchema = lazySchema(() => z.union([StandardError
 /**
  * `error.details.reason` on a run refused before the model was called. The
  * draft reasons answer the questions ADR-0164 point 2 leaves to this contract
- * (the decision thread's reading 7643814747 on card #40905, F2 and F3);
+ * (the decision thread's reading 7643814747 on card #40905: `draft_not_found`
+ * follows from F1, the other two are F2 and F3);
  * `agent_disabled` is point 4's switch and `record_not_of_write_back_object` is
  * D6's target.
  *
