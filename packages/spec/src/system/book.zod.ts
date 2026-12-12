@@ -755,7 +755,9 @@ function claimedByBooks(books: readonly AudienceBook[], docs: ResolverDoc[]): Se
 
 /**
  * Effective audience of every doc NAME = the union over the books that claim
- * a doc of that name (ADR-0046 §6.7). A name claimed by no authored book
+ * a doc of that name (ADR-0046 §6.7), each doc judged by its own books — its
+ * package's and the environment's — wherever one claims it, a book of another
+ * package never opening it wider ({@link audiencesOf}). A name claimed by no authored book
  * falls back to `'org'` — the §3.6 package-grant default (equivalently: the
  * implicit per-package book, §6.4, whose audience is `'org'`). Exposure is
  * therefore always an authored decision: nothing becomes `public` or
@@ -774,21 +776,67 @@ export function resolveDocAudiences(
 }
 
 /**
+ * Whether `book` is one of `doc`'s own books (ADR-0046 §6.7): a book of the
+ * doc's own package, or one of the environment's own books (bound to no
+ * package), which govern every doc of the environment.
+ */
+function ownsDoc(book: AudienceBook, doc: ResolverDoc): boolean {
+  const bookPackage = book.packageId || undefined;
+  return bookPackage === undefined || (doc.packageId || undefined) === bookPackage;
+}
+
+/**
  * One claim pass ({@link claimsPerBook}) read two ways: each doc's effective
  * audience by the doc itself, and by its name (the union over the docs of
  * the name). Both §6.7 unions; unclaimed → `'org'`.
+ *
+ * A doc's audience is judged by its OWN books ({@link ownsDoc}) wherever one
+ * of them claims it. A book of another package may still PLACE the doc in its
+ * tree (an ADR-0048 cross-package group, a pinned page, an explicit
+ * `doc.group`), but it never opens the doc wider than its own books do: where
+ * an own book claims the doc, another package's claim is not counted, and
+ * where none does, another package's claim may gate the doc but never makes
+ * it `public` — that claim reads as `'org'`, the default the doc already has.
  */
 function audiencesOf(
   books: readonly AudienceBook[],
   docs: ResolverDoc[],
 ): { byName: Map<string, BookAudience[]>; byDoc: Map<ResolverDoc, BookAudience[]> } {
+  // Every claim of every book on every doc, in book order, split by owner.
+  const own = new Map<ResolverDoc, number[]>(docs.map((d) => [d, []]));
+  const foreign = new Map<ResolverDoc, number[]>(docs.map((d) => [d, []]));
+  const claims = [...claimsPerBook(books, docs)];
+  claims.forEach(([book, claimed], i) => {
+    for (const doc of claimed) (ownsDoc(book, doc) ? own : foreign).get(doc)?.push(i);
+  });
+  const audienceOf = (i: number, owned: boolean): BookAudience => {
+    const audience: BookAudience = claims[i]![0].audience ?? 'org';
+    return !owned && isPublicAudience(audience) ? 'org' : audience;
+  };
+  // The books whose claim counts for each doc, with the audience it reads as.
+  const counted = new Map<ResolverDoc, Map<number, BookAudience>>();
+  for (const doc of docs) {
+    const owned = (own.get(doc) ?? []).length > 0;
+    const indices = owned ? own.get(doc)! : foreign.get(doc) ?? [];
+    counted.set(doc, new Map(indices.map((i) => [i, audienceOf(i, owned)])));
+  }
   const byName = new Map<string, BookAudience[]>(docs.map((d) => [d.name, []]));
   const byDoc = new Map<ResolverDoc, BookAudience[]>(docs.map((d) => [d, []]));
-  for (const [book, claimed] of claimsPerBook(books, docs)) {
-    const audience: BookAudience = book.audience ?? 'org';
-    for (const doc of claimed) byDoc.get(doc)?.push(audience);
-    for (const name of new Set([...claimed].map((d) => d.name))) byName.get(name)?.push(audience);
-  }
+  claims.forEach(([, claimed], i) => {
+    // One book can read two docs of one name differently (its own doc as its
+    // audience, another package's as `'org'`): every distinct reading enters
+    // the name's list, so the name stays the union over its docs, whatever
+    // order the book places them in.
+    const names = new Map<string, Set<BookAudience>>();
+    for (const doc of claimed) {
+      const audience = counted.get(doc)?.get(i);
+      if (audience === undefined) continue;
+      byDoc.get(doc)?.push(audience);
+      const readings = names.get(doc.name) ?? new Set<BookAudience>();
+      names.set(doc.name, readings.add(audience));
+    }
+    for (const [name, readings] of names) byName.get(name)?.push(...readings);
+  });
   for (const map of [byName, byDoc] as Map<unknown, BookAudience[]>[]) {
     for (const [key, list] of map) if (list.length === 0) map.set(key, ['org']);
   }
@@ -804,7 +852,8 @@ export interface DocIdentity {
 /**
  * THE per-doc audience verdicts of one caller over one doc corpus
  * (ADR-0046 §6.7). Every verdict is the union over the books that claim the
- * doc, unclaimed → `'org'`, and none ever admits a caller the name's union
+ * doc, judged by its own books wherever one claims it ({@link audiencesOf}),
+ * unclaimed → `'org'`, and none ever admits a caller the name's union
  * ({@link resolveDocAudiences}) refuses.
  */
 export interface DocAudienceReader {
