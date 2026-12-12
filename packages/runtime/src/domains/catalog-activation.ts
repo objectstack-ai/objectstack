@@ -12,7 +12,11 @@
  * the ruling that retired the declared-webhook seeder); and, since ADR-0142,
  * `queue`, a queue a stack declares (`queues`), read from the `ownership-queue`
  * service, and `assignment_rule`, a rule a stack declares (`assignmentRules`),
- * read from the engine's metadata registry, where the evaluator reads it.
+ * read from the engine's metadata registry, where the evaluator reads it; and,
+ * since ADR-0164 point 4, `agent`, a customer agent, packaged or authored, read
+ * from the same registry (`catalog-activation-agent.ts`), the platform's own
+ * `ask` / `build` refused 400 `PLATFORM_AGENT_NOT_SWITCHABLE` in either
+ * direction.
  *
  * ## Why it exists
  *

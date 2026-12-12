@@ -769,7 +769,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     catalog_activation_noun_webhook: '声明的 webhook',
     catalog_activation_noun_queue: '声明的队列',
     catalog_activation_noun_assignment_rule: '声明的分配规则',
-    catalog_activation_noun_agent: 'AI 员工',
+    catalog_activation_noun_agent: '智能体',
     permission_set_clone_pair_unsupported:
       "权限集 '{{name}}' 由只读软件包 '{{packageId}}' 提供，因此它的副本应存入该软件包配对的定制包，而此部署的元数据协议无法确保该定制包存在。",
     permission_set_clone_no_protocol: '此部署没有可用于保存副本的元数据协议，因此无法在这里复制权限集。',

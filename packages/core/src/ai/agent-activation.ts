@@ -28,6 +28,16 @@
  * ⛔ Until that consult point reads this reader, a row switches nothing at
  * run time: the switch is recorded, and the agent still runs.
  *
+ * ## ⛔ A name two packages hold has no switch yet (#41117)
+ *
+ * The row is addressed by `(metadata_type, name)` and this reader answers by
+ * name, so one row would switch every holder of a name. The door therefore
+ * refuses a name two packages hold (`409`, naming both) and has no
+ * `?package=` address for an agent yet: such an agent cannot be switched
+ * until the `(package, name)` row, the door's package address and a package
+ * parameter here land, as they did for permission sets and webhooks
+ * (ADR-0150 D4). A package parameter here is additive.
+ *
  * ## The platform's own agents have no switch
  *
  * `ask` and `build` (ADR-0063 §1), and the retired spellings that resolve to
@@ -105,5 +115,9 @@ export async function readDisabledAgentNames(engine: unknown): Promise<Set<strin
  */
 export async function agentSwitchedOff(engine: unknown, name: string): Promise<boolean> {
     if (isPlatformAgentName(name)) return false;
-    return (await readDisabledAgentNames(engine)).has(name);
+    const ql = engine as LedgerEngine | null | undefined;
+    if (!ql || typeof ql.find !== 'function' || ledgerUnregistered(ql)) return false;
+    // The name is pushed down: one consult reads its own row(s), never the whole type.
+    const store = new ObjectStoreMetadataActivationStore(ql as MetadataActivationStoreEngine, AGENT_ACTIVATION_TYPE);
+    return (await store.listNamed(name)).some((row) => !row.active);
 }

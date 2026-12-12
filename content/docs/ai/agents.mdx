@@ -411,6 +411,9 @@ runs.
 - **What else answers.** `404` for a name no published agent carries, `409` naming
   every holder when two packages hold the name, `503` when the published agents cannot
   be read, `501` when the deployment has no activation ledger.
+- **A name two packages hold has no switch yet.** The door refuses it with the `409`
+  above and takes no package address for an agent, so such an agent cannot be switched
+  until the switch is addressed by package as well as by name.
 - **The reader for the run route.** `agentSwitchedOff(engine, name)` from
   `@objectstack/core` answers the ledger's half (`readDisabledAgentNames` lists every
   agent switched off). The definition's own `active` key is the other half: a consult

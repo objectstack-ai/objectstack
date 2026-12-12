@@ -18,6 +18,12 @@
  * every holder (`409`), never the first one listed, exactly as the
  * assignment-rule arm does (ADR-0150 D3/D5).
  *
+ * ⛔ That leaves such an agent with no switch (#41117): the refusal's "address
+ * it by its package" names an address this arm does not take yet (its query
+ * set is empty), and the row is addressed by name. The `(package, name)` row
+ * and a `?package=` address, as permission sets and webhooks have (ADR-0150
+ * D4), are owed before the run route consults this switch.
+ *
  * ## The platform's agents
  *
  * `ask` and `build` (ADR-0063 §1), and the retired spellings that resolve to

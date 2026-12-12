@@ -57,6 +57,14 @@ describe('the agent disable switch, read off the activation ledger', () => {
         expect(isPlatformAgentName('ticket_triage')).toBe(false);
     });
 
+    it('one consult pushes the name down: the read is keyed by type AND name', async () => {
+        const wheres: unknown[] = [];
+        const base = engineWith([{ metadata_type: 'agent', name: 'ticket_triage', active: false }]);
+        const spy = { ...base, find: (object: string, options: any) => { wheres.push(options?.where); return base.find(object, options); } };
+        expect(await agentSwitchedOff(spy, 'ticket_triage')).toBe(true);
+        expect(wheres).toEqual([{ metadata_type: 'agent', name: 'ticket_triage' }]);
+    });
+
     it('a composition with no ledger, or no engine, switches nothing off', async () => {
         expect(await readDisabledAgentNames(engineWith([], { ledger: false }))).toEqual(new Set());
         expect(await readDisabledAgentNames(undefined)).toEqual(new Set());
