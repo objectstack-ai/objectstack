@@ -2280,9 +2280,9 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // [ADR-0164 D1, point 1 「三处都拦」] What a customer agent may declare:
   // no platform-reserved name, no `surface: 'build'`, no `access` /
   // `permissions`, `ask`-surface skills only. GATING on all three commands
-  // (the package build) and on the runtime `agent` door (publish); the
-  // install door asks the same judgement through
-  // `@objectstack/metadata-protocol`. A platform package's stack (manifest
+  // (the package build) and on the runtime `agent` door (publish); the same
+  // judgement is exported for the install door as
+  // `customerAgentBoundViolations` (`@objectstack/lint/runtime`). A platform package's stack (manifest
   // scope `system` / `cloud`) is not judged. The `app.defaultAgent` limb of
   // the same module stays in the reference-integrity suite at `warning`.
   {

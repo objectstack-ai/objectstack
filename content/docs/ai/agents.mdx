@@ -194,9 +194,9 @@ agent. A package's agent may not take a platform agent name (`ask`, `build`,
 set `access` or `permissions`, since a run acts as the person who started it.
 Every skill it names must exist and be an `ask`-surface skill (`surface: 'ask'`
 or `'both'`). These bounds are refused (`agent-authoring-withdrawn`, an error)
-by `os validate` and the package build, by the publish door, and at install.
-The build cannot see skills the platform registers at runtime, so skill
-existence is judged at publish and install. A package with `scope: 'system'` or
+by `os validate` and the package build, and by the publish door. The install
+door does not judge them yet. The build cannot see skills the platform
+registers at runtime, so skill existence is judged at publish. A package with `scope: 'system'` or
 `'cloud'` is the platform's own and is exempt at build.
 
 To give the `ask` agent a new capability you author an agent **skill**

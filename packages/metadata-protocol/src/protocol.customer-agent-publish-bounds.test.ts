@@ -39,6 +39,9 @@ interface Row { type: string; name: string; package_id: string | null; state: st
 
 function harness(options: { canList?: boolean } = {}) {
     const rows = new Map<string, Row>();
+    /** Every other table's rows, appended as written (history, commits, audit). */
+    const side = new Map<string, Rec[]>();
+    const sideOf = (table: string) => side.get(table) ?? (side.set(table, []), side.get(table)!);
     let nextId = 0;
     const keyOf = (w: Rec) => `${w.type}|${w.name}|${w.state ?? 'active'}|${w.package_id ?? '__nopkg__'}`;
     const matches = (r: Row, where: Rec): boolean => Object.entries(where).every(([k, v]) => {
@@ -74,17 +77,23 @@ function harness(options: { canList?: boolean } = {}) {
         manifests: new Map([[PLATFORM, {}]]),
         async findOne(table: string, opts: { where: Rec }) {
             assertEngineFindOnePredicate(table, opts);
-            if (table !== 'sys_metadata') return null;
+            if (table !== 'sys_metadata') return sideOf(table).find((r) => matches(r as Row, opts.where)) ?? null;
             return findRow(opts.where)?.row ?? null;
         },
         async find(table: string, opts?: { where?: Rec; limit?: number }) {
-            if (table !== 'sys_metadata') return [];
+            if (table !== 'sys_metadata') {
+                const hits = sideOf(table).filter((r) => matches(r as Row, opts?.where ?? {}));
+                return typeof opts?.limit === 'number' ? hits.slice(0, opts.limit) : hits;
+            }
             const hits = Array.from(rows.values()).filter((r) => matches(r, opts?.where ?? {}));
             return typeof opts?.limit === 'number' ? hits.slice(0, opts.limit) : hits;
         },
         async insert(table: string, data: Rec) {
-            if (table !== 'sys_metadata') return { id: 'side_effect_skip' };
             nextId += 1;
+            if (table !== 'sys_metadata') {
+                sideOf(table).push({ ...data, id: `s_${nextId}` });
+                return { id: `s_${nextId}` };
+            }
             const row = { ...(data as Row), id: `r_${nextId}` };
             rows.set(keyOf(data), row);
             return { id: row.id };
@@ -113,7 +122,13 @@ function harness(options: { canList?: boolean } = {}) {
     };
     const protocol = new ObjectStackProtocolImplementation(engine as any, () => new Map(), 'env_1') as any;
     const stored = () => Array.from(rows.values()).map((r) => ({ type: r.type, name: r.name, state: r.state }));
-    return { protocol, stored };
+    const history = () => sideOf('sys_metadata_history').map((r) => ({ type: r.type, name: r.name, version: r.version }));
+    /** The active row's stored body of an item. */
+    const activeBody = (type: string, name: string): Rec | undefined => {
+        const row = Array.from(rows.values()).find((r) => r.type === type && r.name === name && r.state === 'active');
+        return row ? JSON.parse(row.metadata) : undefined;
+    };
+    return { protocol, stored, history, activeBody };
 }
 
 const agent = (extra: Rec = {}): Rec => ({
@@ -148,12 +163,23 @@ describe('[ADR-0164 D1] a customer agent is judged at publish against the bounds
         });
     }
 
-    it('an ask agent naming a platform skill the registry lists publishes, with history', async () => {
-        const { protocol, stored } = harness();
+    it('an ask agent naming a platform skill the registry lists publishes, with a history row per version, and rolls back', async () => {
+        const { protocol, stored, history, activeBody } = harness();
         const item = agent({ skills: ['record_summary'] });
         const result = await protocol.saveMetaItem({ type: 'agent', name: item.name, packageId: APP, item });
         expect(result.success).toBe(true);
         expect(stored()).toEqual([{ type: 'agent', name: 'triage_helper', state: 'active' }]);
+        await protocol.saveMetaItem({ type: 'agent', name: item.name, packageId: APP, item: { ...item, label: 'Triage v2' } });
+        expect(history()).toEqual([
+            { type: 'agent', name: 'triage_helper', version: 1 },
+            { type: 'agent', name: 'triage_helper', version: 2 },
+        ]);
+        expect(activeBody('agent', item.name)?.label).toBe('Triage v2');
+        // Rollback is the generic door, and an agent now has the history it reads.
+        const rolled = await protocol.rollbackMetaItem({ type: 'agent', name: item.name, packageId: APP, toVersion: 1 });
+        expect(rolled).toMatchObject({ success: true, restoredFromVersion: 1 });
+        expect(activeBody('agent', item.name)?.label).toBe('Triage helper');
+        expect(history().map((h) => h.version)).toEqual([1, 2, 3]);
     });
 
     it('saved as a draft it lands, and its publish is refused the same way', async () => {

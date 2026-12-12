@@ -84,6 +84,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:cel-list-equality-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:compose-stacks-job-name-across-packages-refused': ['jobs'],
+  '19:customer-agent-bounds-refused': ['agents'],
   '19:dashboard-compare-date-key-undeclared-refused': ['dashboards'],
   '19:dashboard-global-filter-default-placeholder-refused': ['dashboards'],
   '19:dataset-record-mode-measure-ungrouped-refused': ['datasets'],

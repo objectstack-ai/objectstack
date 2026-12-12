@@ -4,8 +4,8 @@
  * [ADR-0164 D1, point 1] What a CUSTOMER agent may declare, judged where a
  * package is built (`os build`, `os validate`, `os lint`) and where an agent
  * is published (the runtime publish gate, `agent` writes) — one judgement,
- * {@link customerAgentBoundViolations}, which the install door asks too
- * (`@objectstack/metadata-protocol`, `agentDeclarationInstallRefusal`).
+ * {@link customerAgentBoundViolations}, exported for the install door
+ * (install-local, `@objectstack/cloud-connection`), which does not ask it yet.
  *
  * ## History: from "withdrawn" to "bounded"
  *
@@ -41,8 +41,9 @@
  * already take. A stack whose own manifest is a platform package's is not
  * judged here. A per-write snapshot at the publish gate carries no manifest
  * and is judged: the save door writes only into a writable package, which is
- * never a platform one. The scope is the author's own word at build time; the
- * install door, where a package arrives from elsewhere, judges every package.
+ * never a platform one. The scope is the author's own word at build time, so
+ * the install door, where a package arrives from elsewhere, is to judge every
+ * package.
  *
  * ## What the build can and cannot see
  *
@@ -50,7 +51,7 @@
  * in any stack (the `validate-ai-surface-affinity.ts` scope note gives the same
  * reason), so at build a skill name the stack does not declare is not judged:
  * it may be a platform skill. A skill the stack declares with `surface:
- * 'build'` is refused. At publish and at install the host states the skills
+ * 'build'` is refused. At publish the host states the skills
  * the deployment holds ({@link AgentSkillCatalog}, `complete: true`), and a
  * name none of them carries is refused there too.
  *
@@ -137,9 +138,11 @@ export interface AiAgentAuthoringFinding {
 /**
  * The skills an agent's `skills[]` names are judged against.
  *
- * `complete: true` says `skills` is every skill the deployment holds — the
- * publish gate and the install door state it from the registry and the
- * stored rows — so a name none of them carries does not exist and is refused.
+ * `complete: true` says `skills` is every skill the host could list — the
+ * publish gate states it from the registry and the stored rows — so a name
+ * none of them carries is refused as not existing.
+ * A list that fails partway is still stated complete (the `toolRecordReach`
+ * convention), so the failure mode is a loud refusal, never a silent pass.
  * `complete: false` (a build, which cannot see the skills the AI runtime
  * registers) judges only the names it can resolve.
  */
@@ -206,7 +209,8 @@ function present(v: unknown): boolean {
 
 /**
  * The bounds of ADR-0164 D1 a customer agent breaks, in declaration order —
- * the one judgement the build, the publish gate and the install door share.
+ * the one judgement the build and the publish gate share, exported for the
+ * install door.
  * Empty when the agent is within them.
  */
 export function customerAgentBoundViolations(

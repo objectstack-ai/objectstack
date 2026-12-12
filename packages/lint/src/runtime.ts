@@ -104,8 +104,8 @@ export type { UserTextEntry } from './finding-user-text.js';
 // the check and the run cannot disagree about a wrapper.
 export { actionBodyFunctionExpression, hookBodyFunctionExpression } from './action-body-wrapper.js';
 // [ADR-0164 D1, point 1 「三处都拦」] The bounds of a customer agent, for the
-// install door outside this package (`@objectstack/metadata-protocol`'s
-// `agentDeclarationInstallRefusal`), so the door judges by the same function
+// install door outside this package (install-local, in
+// `@objectstack/cloud-connection`), so that door can judge by the same function
 // the build and the publish gate run and the bounds are spelled once.
 export { customerAgentBoundViolations } from './validate-ai-agent-authoring.js';
 export type { AgentSkillCatalog, CustomerAgentBoundViolation } from './validate-ai-agent-authoring.js';

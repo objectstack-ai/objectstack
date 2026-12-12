@@ -59,12 +59,13 @@ export const AGENT_AUTHORING_WITHDRAWN_EXPLANATION: RuleExplanation = {
       'bounded: no platform agent name (an alias included), no `surface: \'build\'` (the authoring ' +
       'product is the platform\'s), no `access` or `permissions` (a run acts as the person who started ' +
       'it, ADR-0164 D5, so those keys would decide nothing), and only `ask`-surface skills that exist.',
-    'The bounds are refused wherever an agent enters (ADR-0164 point 1): at publish, at package build ' +
-      'and at install. That overturns the earlier ruling that kept this rule a warning, for the ' +
+    'ADR-0164 point 1 holds the bounds wherever an agent enters: at publish, at package build and at ' +
+      'install. Publish and the package build refuse them; the install door does not judge them yet. ' +
+      'That overturns the earlier ruling that kept this rule a warning, for the ' +
       'declaration of an agent only; the `app.defaultAgent` rules are untouched. A platform package, whose manifest declares ' +
       '`scope: \'system\'` or `scope: \'cloud\'`, is not judged: `ask` and `build` are its own.',
     'A build cannot see the skills the AI runtime registers, so it judges only the skills the stack ' +
-      'declares and leaves an unknown name to publish and install, where the environment\'s skills are ' +
+      'declares and leaves an unknown name to publish, where the environment\'s skills are ' +
       'read and a name none of them carries is refused.',
   ],
 };

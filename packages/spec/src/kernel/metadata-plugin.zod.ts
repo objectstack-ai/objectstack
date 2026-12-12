@@ -1395,11 +1395,12 @@ export const DEFAULT_METADATA_TYPE_REGISTRY: MetadataTypeRegistryEntryParsed[] =
   // ADR-0063 §1 stands: a customer agent is not a chat agent. It is not in the
   // chat catalog and is not what `app.defaultAgent` names. What a customer
   // agent may declare is narrower than `AgentSchema`, and the same bounds are
-  // refused at publish (`@objectstack/metadata-protocol`), at package build
-  // (`@objectstack/lint`, `agent-declaration-refused`) and at install (the
-  // install-local door): no platform-reserved name, no `surface: 'build'`, no
-  // `access` / `permissions`, and every skill an `ask`-surface skill that
-  // exists (ADR-0164 point 1, 「三处都拦」).
+  // refused at publish (`@objectstack/metadata-protocol`) and at package build
+  // (`@objectstack/lint`, `agent-authoring-withdrawn`): no platform-reserved
+  // name, no `surface: 'build'`, no `access` / `permissions`, and every skill
+  // an `ask`-surface skill that exists. ADR-0164 point 1 (「三处都拦」) holds
+  // the same bounds at install too; the install-local door does not ask them
+  // yet.
   //
   // OPENING THE TYPE AND GIVING IT A HISTORY ARE ONE PIECE OF WORK (#4507).
   // Until ADR-0164 this note said the code is the record for agents: the type

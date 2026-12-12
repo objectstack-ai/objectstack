@@ -319,7 +319,8 @@ describe('[#22161] one-line verdicts — the three agent-authoring ids', () => {
   it('`os explain` carries what the verdicts no longer say', () => {
     const facts: Record<string, string[]> = {
       [AGENT_AUTHORING_WITHDRAWN]: ['ADR-0164 D1', 'at publish, at package build and at install', 'kept this rule a warning',
-        "`scope: 'system'`", 'ADR-0164 D5', 'leaves an unknown name to publish and install'],
+        "`scope: 'system'`", 'ADR-0164 D5', 'leaves an unknown name to publish',
+        'the install door does not judge them yet'],
       [DEFAULT_AGENT_OUTSIDE_ROSTER]: ['ADR-0063 §1', 'snake_case identifier', 'walked back once',
         'by `surface` affinity', 'not through a custom agent or a custom `defaultAgent` value'],
       [DEFAULT_AGENT_LEGACY_ALIAS]: ['persisted `agent_id`s', 'the weaker pin', 'in-process alias registration'],
