@@ -963,34 +963,20 @@ describe('objectui#9109: the form states no default the installed spec does not 
 
 describe('the declaration surface this card names', () => {
   /**
-   * The ten declaring fields, as `<node type>.<field id>`. Triage named
-   * this list the acceptance surface, so it is pinned: a PR that retires the
-   * property, or that adds a tenth declaration, moves this line.
+   * The declaring fields, as `<node type>.<field id>`. Triage named this list
+   * the acceptance surface, so it is pinned: a PR that retires the property,
+   * or that adds a declaration, moves this list.
    *
-   * ⭐ It was THIRTEEN until objectui#9109 deleted the four declarations the
-   * installed spec applies none of (`http_request.method`, `screen.mode`,
-   * `wait.waitEventConfig.eventType`, `boundary_event.boundaryConfig.eventType`)
-   * — triage's direction B, on the ground that the `defaultValue` doc comment
-   * defines the property AS the spec default for its key, so a declaration with
-   * no spec counterpart is false by that definition. The nine that remained were
-   * the nine the installed spec applied; `@objectstack/spec` 17.5.0 began
-   * applying `screen.mode`'s, so the declaration returned and there are ten
-   * (objectui#11073), each reconciled key by key in
+   * A field declares a default only where the installed spec applies one: the
+   * `defaultValue` doc comment defines the property AS the spec default for
+   * its key, so a declaration with no spec counterpart is false by that
+   * definition (objectui#9109), and each is reconciled key by key in
    * `flow-node-config.spec-reconciliation.test.ts`.
    *
-   * ⚠️ The number is NOT a constant to copy, and it is not one card's
-   * arithmetic either. objectui#9278 and objectui#9277 were both in flight
-   * against this line from the same base of TEN, each written assuming the
-   * other does not exist: #9278 landed first and wrote eleven (`end.outcome`,
-   * select-kind), then #9277 merged it and wrote THIRTEEN after adding two
-   * boolean-kind declarations (`approval.lockRecord`,
-   * `boundary_event.boundaryConfig.interrupting`).
-   *
-   * That thirteen was RE-DERIVED on the merged tree — swept off
-   * `FLOW_NODE_CONFIG` through `fieldsForNodeType`, exactly as the body below
-   * does it — and not obtained by adding `11 + 2`. The two happened to agree
-   * here; that is a result, not a method. Whoever lands next re-reads the
-   * number the same way rather than trusting this sentence.
+   * The list states no count (AGENTS.md: volatile counts are deleted, not
+   * synced). Whoever lands next re-derives it on the merged tree, swept off
+   * `FLOW_NODE_CONFIG` through `fieldsForNodeType` as the body below does it,
+   * and never by adding to another branch's list.
    *
    * Swept over every group the table holds (`FLOW_NODE_CONFIG_TYPES`, the
    * table's own keys), so a new node type cannot slip a declaration past it.
@@ -1001,7 +987,7 @@ describe('the declaration surface this card names', () => {
    */
   const OFF_PICKER_TYPES = ['boundary_event', 'parallel_gateway', 'join_gateway', 'legacy_action', 'notify'];
 
-  it('exactly eleven fields declare a defaultValue, and these are they', () => {
+  it('the fields that declare a defaultValue are these, and only these', () => {
     const swept = FLOW_NODE_CONFIG_TYPES;
     expect(
       swept,
@@ -1016,7 +1002,7 @@ describe('the declaration surface this card names', () => {
     }
     expect([...declaring].sort()).toEqual([
       'approval.escalation.action',
-      // The eleventh: ADR-0157 D5's `clock`, whose spec default is 'wall_clock'.
+      // ADR-0157 D5's `clock`, whose spec default is 'wall_clock'.
       'approval.escalation.clock',
       'approval.escalation.enabled',
       'approval.escalation.notifySubmitter',
@@ -1024,9 +1010,11 @@ describe('the declaration surface this card names', () => {
       'approval.lockRecord',
       'approval.maxRevisions',
       'approval.onEmptyApprovers',
+      // ADR-0019 amendment R6: the restore, on unless the node turns it off.
+      'approval.restorePriorValues',
       'boundary_event.boundaryConfig.interrupting',
       'end.outcome',
-      // The tenth since `@objectstack/spec` 17.5.0 applies `'create'` to an
+      // Since `@objectstack/spec` 17.5.0 applies `'create'` to an
       // omitted mode (objectui#11073) — the declaration objectui#9109 deleted
       // while the spec applied none, back now that it does.
       'screen.mode',
