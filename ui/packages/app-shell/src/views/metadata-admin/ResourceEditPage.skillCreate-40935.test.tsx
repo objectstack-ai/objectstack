@@ -18,6 +18,7 @@ import '@testing-library/jest-dom/vitest';
 // case's clocked window.
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
