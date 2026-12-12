@@ -268,6 +268,18 @@ that column. A `count` column never carries `currencyField`. See the
   judging each object as the server serves it, extensions included. The object itself
   refuses one that names no child field, one that names a currency code, and a `count` in
   every mode, at every door.
+- **A dataset `sum`, `avg`, `min` or `max` measure over a record-mode amount** is refused
+  at compile with **`DATASET_INVALID` / 400** when the dataset declares no dimension over
+  the amount's code field, and always when the code follows the parent
+  (`PARENT_FIELD.CODE_FIELD`), since no dimension of the child groups by it. Every query of
+  such a measure would be refused at the cube door, so the dataset is refused when it is
+  written instead: `os validate`, `os build`, `os lint` and a dataset save report
+  `measure-record-mode-ungrouped-refused`. Add a dimension over the code field and select it
+  with the measure, or, for one total in the home currency, point the measure at the
+  amount's home field (`homeAmount.field`). A measure along an `include` path is judged on
+  the object the path reaches: a sum of `order.amount` needs a dimension over
+  `order.currency_code` (a dimension over the line's own code does not group it), or the
+  measure over `order.amount_home`. A `count` and a `count_distinct` are not judged.
 - **A dataset measure that declares `currency` over a record-mode amount** is refused at
   compile with **`DATASET_INVALID` / 400**, and so is a `currency` on a derived measure that
   sums record-mode amounts. One code cannot label amounts in several currencies: delete

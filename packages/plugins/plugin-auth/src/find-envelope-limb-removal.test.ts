@@ -50,6 +50,8 @@
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
+// The auth manager reaches `import('@objectstack/core/egress')`; pay that load at collection, not in a test's clock.
+import '@objectstack/core/egress';
 import { FIND_HOOK_RESULT_NOT_ARRAY_CODE, ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AuthManager } from './auth-manager.js';
@@ -242,8 +244,9 @@ const BLOCKS: Array<{
   {
     id: 'B10 canonicalizeStoredMemberRoles',
     site: 'member-role-canonical.ts',
-    populated: (e) => (e as never as { find: Function }).find('sys_member', { limit: 5000 }, { context: SYSTEM_CTX }),
-    empty: (e) => (e as never as { find: Function }).find('sys_member', { where: { user_id: 'ghost' }, limit: 5000 }, { context: SYSTEM_CTX }),
+    // The pass reads in keyset pages since #40957: this is its first page's read.
+    populated: (e) => (e as never as { find: Function }).find('sys_member', { orderBy: [{ field: 'id', order: 'asc' }], limit: 1000 }, { context: SYSTEM_CTX }),
+    empty: (e) => (e as never as { find: Function }).find('sys_member', { where: { user_id: 'ghost' }, orderBy: [{ field: 'id', order: 'asc' }], limit: 1000 }, { context: SYSTEM_CTX }),
   },
   {
     id: 'B11 decideDevAdminSeedGate.asRows',

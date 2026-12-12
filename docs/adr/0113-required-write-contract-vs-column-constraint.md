@@ -4,6 +4,7 @@
 **Amended (2026-11-17)** — D1 and D5: a field that declares `required: true` together with its own `visibleWhen` is required **when shown** (maintainer ruling A on #34905, recorded in comment 6956761249). See [Amendment — required when shown](#amendment-2026-11-17--required-when-shown).
 **Amended (2026-11-20)** — the author-time fence: a dated note ([#35731](https://github.com/objectstack-ai/objectstack/issues/35731)) records that the formula warning fires only for a formula the form cannot compute (PR #35475). The paragraph is left as written.
 **Amended (2026-12-05)** — the author-time fence: a dated note ([#39852](https://github.com/objectstack-ai/objectstack/issues/39852)) records that the gated-section fence left Studio with PR #39783 and that its future is an open question. The paragraph is left as written.
+**Amended (2026-12-11)** — the author-time fence: a dated note ([#40770](https://github.com/objectstack-ai/objectstack/issues/40770)) records that the gated-section case is refused by a gating `@objectstack/lint` rule, at the CLI and at the `form` publish door (maintainer ruling C on #39852, recorded in comment 7450818763; PR #40788). The paragraph and the 2026-12-05 note are left as written.
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0049](./0049-no-unenforced-security-properties.md) (enforce-or-remove), [ADR-0078](./0078-no-silently-inert-metadata.md) (no silently inert metadata), the #3896/#3929 sharing-criteria case study, `driver-sql/schema-drift.ts` (the drift classifier whose `destructive` class this ADR exists to route around)
 **Consumers**: `@objectstack/spec` (`FieldSchema`), `@objectstack/objectql` (`validation/record-validator.ts`), `@objectstack/driver-sql` (`sql-driver.ts` column DDL, `schema-drift.ts`), `@objectstack/lint`, objectui form renderers (the required marker)
@@ -417,6 +418,63 @@ older `required` field; for those fields this amendment changes nothing on creat
 > designer refuses nothing of the kind, and `@objectstack/lint` has no rule for it. The
 > paragraph is left as written. The open question (re-home the fence on the form item, or
 > retire it) is carried by [#39852](https://github.com/objectstack-ai/objectstack/issues/39852).
+
+> **Note (2026-12-11, #40770) — the section case is refused by a gating lint rule; the open
+> question above is closed.** Maintainer ruling C on
+> [#39852](https://github.com/objectstack-ai/objectstack/issues/39852) (2026-12-06, recorded in
+> issue comment 7450818763): the check is neither re-homed in the Studio form designer nor
+> retired; it is a gating rule in `@objectstack/lint`, run at the CLI and at the `form` publish
+> door. The ruling record adds, from its analysis, that if letter c of ruling 5749269225
+> (objectui#6900) kept the refusal in Studio alone, ruling C amends it (the objectui rulings the
+> 2026-12-05 note cites were read only through their in-tree citations). PR #40788 (`c8142d6c`)
+> landed the rule as `form-required-in-gated-section` (`validateRequiredInGatedSections`,
+> `packages/lint/src/validate-required-in-gated-section.ts`).
+>
+> *What it refuses.* A `forms[]` item that places a field its object requires, with no default,
+> in a section whose `visibleWhen` reads the acting user. The record save reads no form
+> (#13252), so a signed-in user the predicate hides the section from can never create a record
+> through the form: the insert goes out without the field and is refused naming a field that is
+> not on their screen. An edit through the same form (`/forms/:name?recordId=`, saved as a
+> `PATCH`) of a record that already holds the value is not refused: under D1 an insert must
+> provide the field and an update may not null it out, so a write that leaves the field alone
+> passes. The rule does not decide whether the section hides for anyone, which cannot be known
+> while the form is written; it refuses the combination. A field counts when the save would
+> refuse a write without it: `required: true`, no non-empty `defaultValue`, no option marked
+> `default: true`, and not `readonly`, `system` or computed (`formula`, `summary`,
+> `autonumber`). A field the form fills through its `defaults`, or also places in a section not
+> gated on the user, is not refused. A `{ group }` section takes its predicate from the object
+> and is not read.
+>
+> *Roots fenced.* `current_user`, `user`, `ctx` and `os` (`GATED_SECTION_ROOTS`), read by the
+> parser, never by a pattern. They are the identity roots a form route binds: the console
+> publishes `current_user`, `user`, `ctx.user`, `os.user` and `features` there
+> (`buildExpressionScope`, `ui/packages/app-shell/src/providers/ExpressionProvider.tsx`). The
+> Studio fence also listed `features`, `app` and `page`; this rule does not. `features` is
+> refused at parse on every form predicate. `app` and `page` are not in that scope, so a section
+> predicate reading them faults and the section is shown: fencing them would refuse forms every
+> user can submit. A predicate over the record (`record`, `previous`, `parent`) is not refused
+> either. A plain `required` field under one fails the same way when the predicate hides the
+> section on a create, and the remedy there is the field's own `requiredWhen` over the same
+> condition, which the server enforces.
+>
+> *Two doors, one registry entry* (`packages/lint/src/authoring-rules.ts`: `tier: 'gating'`,
+> `surfaces: CLI_AND_RUNTIME`, `runtimeTypes: ['form']`). `os validate`, `os build` and `os lint`
+> run the rule over the whole stack. The publish of a `form` item through Studio, REST `/meta`
+> or MCP is answered `422 INVALID_METADATA`, naming the field's entry. An `object` write is not
+> judged against the forms already published: a field made required under one is caught by the
+> CLI commands and by that form's next publish.
+>
+> *Remedies*, any one of them, as the refusal's hint lists them: move the field to a section
+> with no predicate on the user; drop the section's `visibleWhen` (to withhold data from some
+> users, declare field-level security on a permission set); give the field a value every
+> submission carries (a `defaultValue` on the field, or an entry in the form's `defaults`); or
+> remove `required` from the field. `os explain form-required-in-gated-section` prints the
+> reasoning: the server enforces field-level security, and `requiredWhen` is not offered
+> because it cannot read the acting user.
+>
+> The "Not in scope" paragraph and the 2026-12-05 note are left as written. Read "Studio's
+> gated-section fence" there as this rule, and the 2026-12-05 note's "no such check today" as
+> the state on its date.
 
 **Which server answer is canonical.** Three server sites answer "required, but
 hidden". For the **record write contract** this rule is canonical; it is the

@@ -41,6 +41,22 @@ analytics dimension through a lookup is refused `INVALID_QUERY` / 400 (the scope
 [#33876](https://github.com/objectstack-ai/objectstack/issues/33876), [`6917475155`](https://github.com/objectstack-ai/objectstack/issues/33876#issuecomment-6917475155), under Prime
 Directive 5). Each refusal names the driver and the two-step route, before any related read. D3's refusal envelope
 (`INTERNAL_ERROR` / 500) for a leaf any consumer composes is unchanged.
+**Amended** (2026-12-11): an eighth consumer is registered, and it is the first that WIDENS a scope; the seven before it
+only narrow one. A task or a note (`sys_task`, `sys_note`) that names a primary record is readable by whoever may read
+that record: the private read scope of the two objects gains, per parent object, one arm that carries this record's
+leaf. The maintainer asked 「能看客户的人,要不要也能看挂在这个客户上的任务和备忘? 这个是不是不合理？」 and chose 「能看，不设私有开关」
+(ruling record [`7624264826`](https://github.com/objectstack-ai/objectstack/issues/35947#issuecomment-7624264826) on
+[#35947](https://github.com/objectstack-ai/objectstack/issues/35947), item 3); the 2026-11-24 ruling
+「任务和备忘并不应该影响原始记录的权限。」 (record
+[`7128440238`](https://github.com/objectstack-ai/objectstack/issues/35947#issuecomment-7128440238)) stands literally, its
+restatement narrowed by that item to "no grant, derived read allowed". The new section D7 carries the decision: where
+the arm lives, which objects are parents, the cycle and depth exclusions, D5's two classes at any level of a chain and
+a driver without the leaf (each derives nothing, and the row stays private), and who does not derive. D1 to D6 stand as
+written for the seven consumers before it. For this one, D7.4 sets two things aside: D3's rule for a consumer (refuse
+loudly, ⛔ no fallback) gives way to omitting the arm on a driver that does not compile the leaf, and the 2026-11-17
+lift above is extended to one more reading of that one bit. No leaf and no authorable key is
+added, and edit, delete and the record's own access do not move. This amendment declares;
+[#40887](https://github.com/objectstack-ai/objectstack/issues/40887) implements it only after it merges.
 **Decided by**: the maintainer, 「同意」 to the director seat's batch #312 item 2 (ruling
 [`6097072172`](https://github.com/objectstack-ai/objectstack/issues/22590#issuecomment-6097072172), 2026-10-10T11:34Z):
 **A is the end state, its first deliverable an ADR**; B (an unbounded `$in`) and a raised cap are ⛔ not taken. The
@@ -537,6 +553,171 @@ record; ADR-0055's 10-22 note in step". That note states the row rule beside rul
 bullets (pins, a release note) bind the code card and are not restated here. This amendment implements nothing: the
 change is #33696's, and by the ruling it lands only after this amendment merges.
 
+### D7 — The eighth consumer: a task or a note is read through its primary record (added 2026-12-11)
+
+**The ruling, verbatim.** Item 3 of the rulings of 2026-12-11 on
+[#35947](https://github.com/objectstack-ai/objectstack/issues/35947), record
+[`7624264826`](https://github.com/objectstack-ai/objectstack/issues/35947#issuecomment-7624264826):
+
+> Visibility — he asked 「能看客户的人,要不要也能看挂在这个客户上的任务和备忘? 这个是不是不合理？」 and chose 「能看，不设私有开关」: a task
+> or note with a primary record is readable by anyone who can read that record; edit stays with the creator and assignee
+> (task) or creator (note); a task or note with no record stays private. On a creation-time hint:
+> 「新建时界面上会提示一句。 不需要吧」 (none). The 2026-11-24 ruling 「任务和备忘并不应该影响原始记录的权限。」 stands literally; its
+> restatement above ("neither grants nor derives access") is narrowed to: no grant, derived read allowed.
+
+The primary record is the pointer pair `object_name` + `record_id` that
+[#40886](https://github.com/objectstack-ai/objectstack/issues/40886) adds to both objects, both set or neither. No
+`sharingModel` value says "its creator or assignee, or a reader of that record"
+(`packages/spec/src/data/object.zod.ts#sharingModel`: `controlled_by_parent` takes one `master_detail` master and derives
+the write side with the read), and no sharing-rule recipient names "whoever may read record R"
+(`packages/spec/src/security/sharing.zod.ts#ShareRecipientType`). The leaf this record declared is the fit. So the two
+objects stay `sharingModel: 'private'` (`packages/platform-objects/src/work/sys-task.object.ts#SysTask`,
+`packages/platform-objects/src/work/sys-note.object.ts#SysNote`), and their private read scope gains one arm per parent
+object P:
+
+`{ object_name: P, record_id: { $in: ReadableIds.of(P) } }`
+
+It is D1's leaf under D1's brand, composed as D2 says from `canReadObject` and `getReadFilter` of P. The record's own
+grant, sharing, RLS and tenant wall therefore decide who reads through it, and no second derivation of "may read the
+record" exists. The consumer's home is `@objectstack/plugin-sharing`. The seven consumers before it AND a leaf into a
+read and can only remove rows. This one ORs a leaf beside the owner match and can only add rows, which is why the six
+points below are settled here and not left to the card that builds it. Nothing an author can write changes: no
+operator, no `sharingModel` value, no recipient type and no object key is added, and no other object gains the arm.
+
+1. **Where the arm lives: the sharing layer's read scope, ⛔ never an object-scoped read middleware.** The arm is one
+   more disjunct of the `$or` that `packages/plugins/plugin-sharing/src/sharing-service.ts#buildReadFilter` answers for
+   a private object, beside the owner match, the queue match, the share-grant leaf and the pending-approval ids. Every
+   read built from that answer carries it: the sharing middleware's `where`
+   (`packages/plugins/plugin-sharing/src/sharing-plugin.ts#buildSharingMiddleware`), and what
+   `packages/plugins/plugin-security/src/security-plugin-read-filter.ts#getReadFilter` answers for the two objects. So
+   every surface that reads them through the engine (the data API, MCP, AI, search, analytics) is served by that one
+   scope, and ⛔ no surface gets a rule of its own. The tenant wall, the object-level grant and authored RLS still AND
+   with it. A middleware registered for `sys_task` would make it a parent of D5.2's class: comments, reactions,
+   attachments and activity on a task would fall back to the bounded probe, and boot would refuse a
+   `controlled_by_parent` detail mastered by it. In the sharing layer the two objects stay composable parents, and a
+   comment on a task is read in one statement, through a leaf inside a composed scope (D6, the nested chain). A leaf
+   inside an `$or` has a precedent, the optional-master arm of
+   `packages/plugins/plugin-security/src/security-plugin-cbp-read-filter.ts#computeControlledByParentFilter`.
+2. **Cycle and depth: some objects are never parents, and that is judged before any arm is written.** The engine fails
+   the whole read, `INTERNAL_ERROR` / 500, when a chain of read scopes returns to a parent already on it, or runs
+   deeper than `packages/objectql/src/engine-readable-ids-permission-formula.ts#READABLE_IDS_MAX_CHAIN_DEPTH`
+   (`packages/objectql/src/engine-readable-ids-permission-formula.ts#composeReadableIdsChain`). It fails the read the
+   same way when any level of the chain names a parent of D5's two classes, which D7.3 takes. The parents of this
+   consumer are data (D7.5): one member's pointer chooses them for every reader. None of the three refusals may
+   therefore be reachable through the arm, or one task pointed at the wrong object would fail every read of tasks.
+   Whatever a pointer names, these are never parents:
+   - `sys_task` and `sys_note`, each for both objects. A task on a note and a note on a task would close the cycle in
+     two hops.
+   - Every object whose own read scope carries a leaf that leads back to either of them, at any depth. On `main` one
+     other producer writes a leaf into a read scope, `controlled_by_parent` (the seventh consumer), so today this is a
+     detail whose master chain reaches `sys_task` or `sys_note`. A later producer of a leaf inside a read scope joins
+     this judgement in the change that adds it.
+   - Every object whose chain of derived scopes, joined to the chains that read through `sys_task` or `sys_note`, would
+     pass the depth bound. A declared `controlled_by_parent` chain may fill that bound on its own (D5: "the two bounds
+     are one cut"); the arm puts it one scope deeper, and deeper again when the task is itself read as a parent.
+
+   A row whose pointer names such an object derives nothing: it is read as a row with no primary record is. The
+   judgement is a walk of the registry, the posture of
+   `packages/plugins/plugin-security/src/security-plugin-cbp-read-filter.ts#controlledByParentChainRefusal`. It is made
+   where the arm is built, ⛔ never by catching the engine's refusal, and against the registry as it stands for the
+   read, so an object registered after boot (the `manifest` service, `metadata:reloaded`) is judged like any other.
+   Boot (`kernel:bootstrapped`, where `packages/objectql/src/engine.ts#findUnservableControlledByParentMasters` already
+   screens the seventh consumer's masters) reports the excluded objects once, by name, and refuses nothing: a detail
+   mastered by `sys_task` is legal metadata, and only the derivation through it is withheld. The invariant, for this
+   point and D7.3 together: no read is refused for a cycle, a depth or a parent class of D5 that this consumer
+   introduced.
+3. **D5's two parent classes derive nothing, at any level of the chain.** A parent narrowed by an object-scoped read
+   middleware (D5.2) and a parent bound to another datasource than the task's or note's own (D5.3) get no arm. The
+   engine would refuse a leaf over either, so the class is read up front, from the registrations and the bindings
+   alone, as `packages/plugins/plugin-audit/src/parent-record-read-gate.ts#planParentReads` reads it for the gates, and
+   the arm is not written. A parent whose scope chain reaches an object of D5.2 or D5.3 gets no arm either. The engine
+   judges the two classes again at every level of a chain, the datasource always against the object the read is of
+   (`packages/objectql/src/engine.ts#refuseUncomposableReadableIdsClasses`, the first step of
+   `packages/objectql/src/engine-readable-ids-permission-formula.ts#composeReadableIdsChain`), and a nested refusal
+   fails the whole read as a cycle does. Boot refuses a `controlled_by_parent` detail over such a master, but it judges
+   the artifacts present at boot (D5, the note on the seventh consumer): a detail registered later is admitted, and one
+   task pointed at it would fail every sharing-scoped read of tasks. So the walk of D7.2 reads the class of every
+   object on the parent's chain, not of the parent alone, where the arm is built and against the registry, the
+   registrations and the bindings as they stand for the read. A parent that
+   cannot be classified, or whose chain cannot be, gets no arm either. ⛔ No bounded probe stands in: a probe is cut at
+   its bound, and a cut list inside a widening arm is a silently short answer, the defect this record removes. So a
+   task on a comment, an attachment, an approval request, an activity row or a record of a federated object, or on a
+   detail whose chain reaches one of those objects, is read as it was before this amendment: by creator, assignee and
+   share. Boot's report (D7.2) names these objects too. Recorded as a limit, as D5.3 is.
+4. **A driver that does not compile the leaf: the arm is omitted, and the object stays private there.** Where the
+   driver that stores `sys_task` or `sys_note` does not declare `DriverCapabilities.readableIdsLeaf` (MongoDB and OData
+   today), no arm is written, and the two objects are read as they were before this amendment: by creator, assignee
+   and share. D3 orders the opposite for a consumer ("refuse loudly", and ⛔ no fallback), and that rule does not carry
+   over. The seven consumers narrow: without the leaf they have no true answer, and a quiet substitute is a short list.
+   This one widens: without the arm the read is the object's complete private read, and a refusal would fail every
+   read of tasks on that deployment, the creator's own included. ADR-0147's note under D3 excludes a refusal for
+   `sys_user` on that ground, and ADR-0155's note there has the share arm's producer do the same ("the producer writes
+   no share arm"). The choice is made up front from the declaration, ⛔ never by catching the driver's refusal, and boot
+   says it once, naming the object and the driver. This is one more reading of the bit, and the first made for a
+   producer outside the engine: the sharing layer asks the engine, which reads the bit where it reads it today
+   (`packages/objectql/src/relation-semi-join.ts#driverCompilesReadableIdsLeaf`). The 2026-11-17 lift ("one bit and the
+   engine's own readers of it, and nothing else") is extended to this reading and to no other, and no second bit is
+   added. A leaf that still reaches a driver that cannot run it is refused in D3's envelope, unchanged.
+5. **Which objects are parents: the names the pointers hold, not every registered object and not an opt-in.** The arms
+   are built for the object names that the object's own `object_name` column holds as of the read, less the exclusions
+   of D7.2 to D7.4. A name is a parent only when it is a registered object whose records the data door opens, the rule
+   the gates apply (`packages/plugins/plugin-audit/src/parent-record-read-gate.ts#enumerateParentObjects`); any other
+   name writes no arm. A superset of the held names is correct, because an arm for a name no row holds selects nothing.
+   A subset loses rows. So the set is ⛔ never cut at a bound, and it is complete for the rows stored when it is
+   obtained. A name first written while a read runs may be missing from that one read, which errs closed, and from no
+   later one. A failure to obtain the set is a failure of the sharing scope, answered as one (the read fails, or
+   `getReadFilter` answers its deny sentinel): ⛔ never the scope without its arms, served as the whole answer. The arm
+   count is at most what D4's registry-wide enumeration already compiles for the activity gate, and in practice the few
+   objects a deployment attaches work to. A read whose own `where` confines `object_name` may build only the arms it
+   names, as the gates do (`packages/plugins/plugin-audit/src/parent-record-read-gate.ts#namedParentObjects`). How the
+   names are obtained is O6. ⛔ No per-object switch: the ruling retired it, and an object's `relatedLists` decides what
+   a page shows, never who reads a row.
+6. **Who derives.** A member who holds read on the object derives through every record they may read. Beyond that:
+   - **No grant.** The arm is a row scope beneath the object-level grant: a principal with no read on `sys_task` reads
+     no task through any record. It gives nobody the record either. No leaf over `sys_task` or `sys_note` enters P's
+     scope, pointing writes no share row, and a task's assignee who cannot read the record still cannot (the display
+     rule of the 2026-11-24 record stands: "an unreadable target's name is not served"). That is
+     「任务和备忘并不应该影响原始记录的权限。」, literally.
+   - **The guest** is answered deny-all before any arm, unchanged.
+   - **An EXTERNAL principal derives nothing.** [ADR-0099](./0099-posture-adjudicated-tiering-and-external-rung.md) D3
+     and I7, as amended 2026-10-23, admit a closed list of channels for that rung: shares and share links, sharing
+     rules, and held grants with their RLS. "A reader of the record" is none of them, and by the ruling's own words it
+     is no grant. So no arm is written for an external principal
+     (`packages/core/src/security/external-owd-floor.ts#isExternalAudienceContext`), who reads the tasks and notes it
+     owns and those shared to it. Whether a portal user reads the follow-ups on a record shared to it is a decision of
+     its own, and nothing here makes it (O7).
+   - **A delegated (on-behalf-of) caller** composes under D5.1, with no rule added. Each leg's scope carries the arm,
+     and the engine composes every leaf under the one delegated context, so the arm asks whether the record is readable
+     to the principal and the delegator together. The answer is never wider than ADR-0090 D10's intersection. It is
+     narrower in one corner: a row that one leg reads without the record (as creator, as assignee or by a share) while
+     only the other leg can read the record. Recorded as a limit; it errs closed.
+   - **A reader the sharing layer does not scope** (a system context, org-wide read depth) is unaffected.
+
+**What stays.** Edit, delete and the assignee share read no pointer:
+`packages/plugins/plugin-sharing/src/sharing-service.ts#buildWriteFilter`, `#checkEdit`, `#checkDelete` and
+`packages/platform-objects/src/work/sharing-rules.ts#SYS_TASK_ASSIGNEE_SHARING_RULE` are untouched, and D1 keeps the
+leaf off every write verb. A derived reader is a reader of the row and nothing more. What any reader of a record has
+today follows: the row's comments, reactions, attachments and activity are read through consumers 1 to 6 with the task
+or note as their parent, and the reader may comment, because commenting asks for read of the record. Attaching a file
+asks for edit, and stays with the creator and assignee. There is no private switch, per row, per object or per
+deployment, and no hint at creation. A row keeps its privacy by naming no record.
+
+**Direction of failure.** The seven narrowing consumers fail closed by removing rows. This arm widens, so every closed
+answer must leave it false, and each one the engine has does. `canReadObject` false, the deny sentinel, a throw and an
+unregistered parent all compose `$in: []` (D2). A deleted or unreadable record is not among the ids. An unrestricted
+parent scope still compiles to the ids that exist, so a dangling pointer derives nothing. A copy of the leaf that lost
+its brand is refused, ⛔ never dropped (D1): dropped here, `{ object_name: P }` would stand alone inside an `$or` and
+serve every task on P to every reader. The chain drop of the 2026-11-15 amendment removes only a required master's
+leaf in an AND position, so it never touches this arm. `explain` judges the sharing scope at one record, in memory
+(`packages/plugins/plugin-security/src/security-plugin-explain-access.ts#explainAccessForCaller`), and must give this
+arm the verdict the read enforces ([ADR-0099](./0099-posture-adjudicated-tiering-and-external-rung.md) I4).
+
+**Order.** This amendment declares and implements nothing.
+[#40886](https://github.com/objectstack-ai/objectstack/issues/40886) adds the pointer pair, and
+[#40887](https://github.com/objectstack-ai/objectstack/issues/40887) adds the arm, only after this amendment merges.
+From that day the pair decides who reads a row, so it is written under #40886's rule: only by someone who may edit the
+row, and only to a record that writer may read.
+
 ## Consequences
 
 - **Positive.** A reader gets every row they may see and a `total` that is true, on any table size; the pre-scan,
@@ -555,6 +736,24 @@ change is #33696's, and by the ruling it lands only after this amendment merges.
 - **A federated or telemetry-split deployment gains nothing** for the affected consumer (D5.3) and keeps letter C.
 - **`changed_fields` is a schema change** on an append-only engine-owned object, with a backfill a deployment must run;
   the changeset of that card says so.
+- **A task or a note is read through its record (2026-12-11, D7).** A manager who opens an account sees the follow-ups
+  on it, in the record's own lists and in every list of tasks or notes, each with a true `total`. A row on a record the
+  reader cannot read, or on no record, is as private as before.
+- **Wider by construction, with no switch (D7).** A task or a note on a record that every member reads is read by every
+  member who holds the object. The one way to keep a row private is to leave its pointer empty.
+- **What derives nothing, by name (D7.2 to D7.6).** A row whose pointer names a task or a note, a
+  `controlled_by_parent` detail whose chain reaches one, an object past the depth bound, a middleware-narrowed object
+  (comments, attachments, approval requests, the two gated objects) or a federated one, or a detail whose chain
+  reaches either of those two; a row whose pointer names no registered object, an object whose records the data door
+  does not open, or one that cannot be classified; every row on a deployment whose driver does not compile the leaf
+  (`driver-mongodb`, OData); and every row, for an external principal. Each is read by creator, assignee and share,
+  as today.
+- **Cost of the arm (D7).** Per sharing-scoped read of the two objects: the names its pointers hold (O6), two security
+  answers per named parent (D2), and one subquery per arm in the one statement. Every consumer that already names
+  `sys_task` or `sys_note` as a parent carries those arms one level down. An analytics query over either object, for a
+  reader whose scope carries an arm, leaves the native-SQL strategy for the ObjectQL one, which composes the leaf:
+  `packages/services/service-analytics/src/strategies/native-sql-strategy.ts#canHandle` declines a read scope that
+  carries the leaf (D6), as it does for a `controlled_by_parent` object today.
 
 ## Alternatives considered
 
@@ -570,6 +769,23 @@ change is #33696's, and by the ruling it lands only after this amendment merges.
   changes, a correctness hazard on a security primitive.
 - **Amending ADR-0055 in place**: rejected. Its mechanism (b) is not changed; a new consumer set and a new engine seam
   are more than a status-line amendment carries.
+- **For the eighth consumer (2026-12-11, D7): a new `sharingModel` value, or a sharing-rule recipient "readers of
+  record R"**: rejected. Either is authorable, so AI-writable, on a security surface; it changes the metadata protocol
+  for the sake of two platform objects; and ADR-0049 would owe its enforcement on every object that could declare it.
+- **`controlled_by_parent` for the two objects** (D7): rejected. It takes one `master_detail` master, not a pointer
+  across objects, it derives the write side too, and it has no "creator or assignee, or the record's reader" union.
+- **An object-scoped read middleware on the two objects** (D7), the shape of consumers 1 to 6: rejected in D7.1.
+- **An arm for every registered object, or for objects that opt in** (D7): rejected in D7.5. The first pays two
+  security answers and a subquery per registered object on every read of tasks. The second is the per-object switch the
+  ruling retired: a row pointing at an object that had not opted in would stay private without a word.
+- **A share row written when the pointer is set** (D7): rejected for ADR-0055 (c)'s reason. It is stale the moment
+  access to the record changes.
+- **A refusal on a driver that does not compile the leaf** (D7), D3's rule: rejected in D7.4.
+- **A per-row private flag, or a hint at creation** (D7): ⛔ ruled out, 「能看，不设私有开关」 and
+  「新建时界面上会提示一句。 不需要吧」.
+- **A note on a task deriving one way** (D7; `sys_task` a parent for `sys_note` alone): it closes no cycle, and it is
+  not taken here. [#40885](https://github.com/objectstack-ai/objectstack/issues/40885) asked for one exclusion over both
+  objects. The one-way form is additive later, by its own decision.
 
 ## Open items (not blocking acceptance; each becomes a reading on its card)
 
@@ -587,6 +803,12 @@ change is #33696's, and by the ruling it lands only after this amendment merges.
   #33787 lands, and not before.
 - **O5** — whether `controlled_by_parent`'s id set becomes a seventh consumer (D6). **Answered** (2026-10-21): the
   ruling is recorded verbatim in D6, as amended.
+- **O6** (2026-12-11, D7.5) — how a read obtains the object names its pointers hold is unmeasured: a distinct read over
+  the `(object_name, record_id)` index on each request, or a name set the pointer's writer keeps.
+  [#40887](https://github.com/objectstack-ai/objectstack/issues/40887) measures it on a large table. Either way the set
+  is complete for the rows stored when it is obtained (D7.5).
+- **O7** (2026-12-11, D7.6) — whether an external principal reads the tasks and notes on a record shared to it. Not
+  asked and not decided: D7 keeps it closed under ADR-0099.
 
 ## Acceptance criteria
 
@@ -607,3 +829,4 @@ and none changes `packages/spec` before it.
 | **E5** — the activity and ledger switch | D4, D5 | `packages/plugins/plugin-audit/src/parent-record-read-gate.ts#computeParentRecordFilter` emits leaves, no pre-scan; D5's classes keep the probe; letter C's refusal retired from these two | the measured scenario answers 1,808 of 1,808; the exemption capability unchanged; the outside class as a predicate | after E3 |
 | **E6** — `changed_fields` | D4 | the column, the writer stamp, the backfill migration, the rule as a predicate | the org-peer sign-in case stays withheld; an empty change is unaffected; the backfill is idempotent | after E5 |
 | **E7** — comments, reactions, attachments | D4 | the three gates switched | each gate's own bound case | after E5 |
+| **E8** — a task or a note read through its primary record ([#40887](https://github.com/objectstack-ai/objectstack/issues/40887); added 2026-12-11) | D7 | the arm in `packages/plugins/plugin-sharing/src/sharing-service.ts#buildReadFilter` for `sys_task` and `sys_note`; the parent enumeration and the judgements of D7.2, D7.3 and D7.5 in core, asked by the sharing layer; D7.4's answer asked of the engine, which stays the one reader of the bit; the boot report; `explain` answers the arm | pinned first: no read is refused for a cycle, a depth or a parent class of D5 the arm introduced (a task on a note, a note on a task, a detail mastered by `sys_task`, a chain at the depth bound, a detail registered after boot whose master is middleware-narrowed or on another datasource). Then: a reader of the record reads the row and cannot edit or delete it; a row on an unreadable, deleted or absent record stays private; `count` and `total` equal the rows served past 2,000; an external principal, an excluded parent and a driver without the bit get no arm; a comment on a task is read through the nested leaf; `explain` agrees with the read | after this amendment merges, and after [#40886](https://github.com/objectstack-ai/objectstack/issues/40886) |
