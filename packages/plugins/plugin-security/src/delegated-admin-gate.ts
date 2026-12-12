@@ -1486,8 +1486,15 @@ export class DelegatedAdminGate {
     const ql = this.deps.ql;
     if (!ql?.find) return [];
     try {
+      // Bounded on purpose: ONE organization's units, read per request. Past
+      // the cap the units left out are neither offered nor admitted, so the
+      // gate stays fail-closed; an organization with 5,000 business units is
+      // not a shape anyone runs, and an installation-wide sweep would page
+      // with `keysetWalk` instead. Sorted so which units the cap keeps is the
+      // same on every read.
       const rows = await ql.find('sys_business_unit', {
         ...(onlyId !== undefined ? { where: { id: onlyId } } : {}),
+        orderBy: [{ field: 'id', order: 'asc' }],
         limit: 5000,
         context: organizationScopedCtx(organizationId),
       });
@@ -2098,8 +2105,15 @@ export class DelegatedAdminGate {
     for (let depth = 0; depth < MAX_TREE_DEPTH && frontier.length > 0; depth++) {
       let children: any[] = [];
       try {
+        // Bounded on purpose: the children of ONE frontier level of ONE
+        // organization's subtree, read per request. Past the cap the subtree
+        // is smaller, so a delegation judged against it is refused rather than
+        // widened (fail-closed); 5,000 units on one level is not a shape
+        // anyone runs. Sorted so which units the cap keeps is the same on
+        // every read.
         children = await ql.find('sys_business_unit', {
           where: { parent_business_unit_id: { $in: frontier } },
+          orderBy: [{ field: 'id', order: 'asc' }],
           limit: 5000,
           context: organizationScopedCtx(organizationId ?? undefined),
         });

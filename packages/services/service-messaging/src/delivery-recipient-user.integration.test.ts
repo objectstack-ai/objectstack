@@ -35,7 +35,7 @@ import { MessagingService } from './messaging-service.js';
 import { SqlNotificationOutbox, DELIVERY_OBJECT } from './sql-outbox.js';
 import type { MessagingChannel } from './channel.js';
 import { NotificationDelivery, NotificationPreference } from './objects/index.js';
-import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
+import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization, installMemberships } from './default-organization.testkit.js';
 
 const SYS = { context: { isSystem: true, tenantId: DEFAULT_ORGANIZATION_ID } } as any;
 
@@ -62,8 +62,11 @@ async function boot(): Promise<{ ql: ObjectQL; driver: SqlDriver }> {
     return { ql, driver };
 }
 
+/** A user of the install, and a member of its Default Organization — the one every emit here is owned by. */
 async function user(ql: ObjectQL, name: string, email: string): Promise<string> {
-    return String((await ql.insert('sys_user', { name, email }, SYS)).id);
+    const id = String((await ql.insert('sys_user', { name, email }, SYS)).id);
+    await installMemberships(ql as any, [id]);
+    return id;
 }
 
 /** A mounted channel that is never reached: the outbox path only enqueues. */

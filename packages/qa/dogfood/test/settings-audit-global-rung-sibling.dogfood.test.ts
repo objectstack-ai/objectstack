@@ -88,8 +88,10 @@ describe('[18.x step 2] the settings audit trail\'s global rung is deployment-le
   });
 
   it('A. the global setting\'s history row is in the sibling, unstamped; the tenant setting\'s stays in sys_setting_audit, stamped', () => {
-    // The boot's own global-rung writes (the auth plugin records its API-key
-    // policy start) land here too, so the operator's row is found by its key.
+    // The operator's row is found by its namespace and key. A fresh install's
+    // boot writes nothing onto the global rung: the auth plugin records its
+    // API-key policy start as an internal record (`SettingsService.recordOnce`,
+    // #40808), which writes no history row here.
     const platform = tableRows(file, 'sys_platform_setting_audit');
     expect(platform.filter((r) => r.namespace === 'ai')).toEqual([
       expect.objectContaining({ key: 'gateway_api_key', scope: 'global', action: 'set' }),

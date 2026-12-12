@@ -428,17 +428,17 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * no service is registered for the door's slot, or the registered one lacks
  * the door's member. `{{door}}` is the door's noun, itself a key of this
  * catalog (`own_door_print`, `own_door_personal_view_delete`,
- * `own_door_attachment_mutate`), capitalized; `{{slot}}`, `{{producer}}` and
- * `{{member}}` are the slot, package and member names, never translated. The
- * bridge reads the request's top `Accept-Language` tag, as the print door
- * does, and holds no `i18n` service either, so no `errors.own_door_*`
- * override is consulted. Every bridge names its noun key. A bridge whose noun
+ * `own_door_attachment_mutate`, `own_door_task_note_delete`), capitalized;
+ * `{{slot}}`, `{{producer}}` and `{{member}}` are the slot, package and
+ * member names, never translated. The bridge reads the request's top
+ * `Accept-Language` tag, as the print door does, and holds no `i18n` service
+ * either, so no `errors.own_door_*` override is consulted. Every bridge names its noun key. A bridge whose noun
  * is plural (`own_door_attachment_mutate`) reads the `_plural` pair, so the
  * English verb agrees.
  *
- * The `comment_doors_*`, `webhook_redeliver_*`, `approvals_act_*` and
+ * The `comment_doors_*`, `webhook_redeliver_*`, `webhook_test_*`, `approvals_act_*` and
  * `automation_hooks_*` keys are the same `501` on the comment doors
- * (`comments.ts`), the webhook redelivery door (`webhooks.ts`), the approval
+ * (`comments.ts`), the webhook redelivery and test-send doors (`webhooks.ts`), the approval
  * action-page door (`approvals.ts`) and the inbound automation hooks
  * (`automation-hooks.ts`), which are not own-door bridges: each sentence is
  * whole, with its slot, member and package names written in, never
@@ -446,10 +446,11 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * `Accept-Language` tag (`requestLocaleOf`, `own-door-bridge.ts`), matched to
  * a catalog locale by language as the print door's is (a language the catalog
  * holds no locale of answering English), and with no `i18n` service, so no
- * `errors.comment_doors_*`, `errors.webhook_redeliver_*`,
+ * `errors.comment_doors_*`, `errors.webhook_redeliver_*`, `errors.webhook_test_*`,
  * `errors.approvals_act_*` or `errors.automation_hooks_*` override is
  * consulted. Their English is byte-identical to the fixed sentences the doors
- * answered before they were localized.
+ * answered before they were localized; the `webhook_test_*` pair was localized
+ * from the start and never had an unlocalized sentence.
  *
  * The keys from `auth_service_unavailable` to `share_links_unconfigured` are
  * the remaining `501`s of the dispatcher's domain modules (`auth.ts`,
@@ -570,6 +571,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_print: 'the print door',
     own_door_personal_view_delete: 'the personal view delete door',
     own_door_attachment_mutate: 'the attachment removal and rename doors',
+    own_door_task_note_delete: 'the task and note delete doors',
     own_door_service_unregistered_plural:
       '{{door}} are not available: no {{slot}} service is registered on this kernel. {{producer}} registers it.',
     own_door_member_missing_plural: '{{door}} are not available: the registered {{slot}} service does not implement {{member}}.',
@@ -581,6 +583,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Webhook redelivery is not available: no webhooks service is registered. @objectstack/plugin-webhooks registers it once its redelivery veto is installed, which needs the data engine and @objectstack/service-messaging; the boot log names the one that is missing.',
     webhook_redeliver_member_missing:
       'Webhook redelivery is not available: the registered webhooks service does not implement handleRedeliver.',
+    webhook_test_service_unregistered:
+      'Webhook test sends are not available: no webhooks service is registered. @objectstack/plugin-webhooks registers it once its redelivery veto is installed, which needs the data engine and @objectstack/service-messaging; the boot log names the one that is missing.',
+    webhook_test_member_missing:
+      'Webhook test sends are not available: the registered webhooks service does not implement handleTest.',
     approvals_act_service_unregistered:
       'Approval action pages are not available: no approvals service is registered. Register @objectstack/plugin-approvals to serve them.',
     approvals_act_member_missing:
@@ -707,6 +713,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_print: '打印接口',
     own_door_personal_view_delete: '个人视图删除接口',
     own_door_attachment_mutate: '附件删除和重命名接口',
+    own_door_task_note_delete: '任务和备忘删除接口',
     own_door_service_unregistered_plural: '{{door}}不可用：此内核上未注册 {{slot}} 服务。该服务由 {{producer}} 注册。',
     own_door_member_missing_plural: '{{door}}不可用：已注册的 {{slot}} 服务未实现 {{member}}。',
     comment_doors_service_unregistered:
@@ -715,6 +722,9 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     webhook_redeliver_service_unregistered:
       'Webhook 重新投递不可用：未注册 webhooks 服务。@objectstack/plugin-webhooks 在安装其重新投递否决器后注册该服务，这需要数据引擎和 @objectstack/service-messaging；启动日志会指出缺少的是哪一个。',
     webhook_redeliver_member_missing: 'Webhook 重新投递不可用：已注册的 webhooks 服务未实现 handleRedeliver。',
+    webhook_test_service_unregistered:
+      'Webhook 测试发送不可用：未注册 webhooks 服务。@objectstack/plugin-webhooks 在安装其重新投递否决器后注册该服务，这需要数据引擎和 @objectstack/service-messaging；启动日志会指出缺少的是哪一个。',
+    webhook_test_member_missing: 'Webhook 测试发送不可用：已注册的 webhooks 服务未实现 handleTest。',
     approvals_act_service_unregistered:
       '审批操作页不可用：未注册 approvals 服务。请注册 @objectstack/plugin-approvals 来提供这些页面。',
     approvals_act_member_missing: '审批操作页不可用：已注册的 approvals 服务未实现 handleActionPage。',
@@ -849,6 +859,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_print: '印刷エンドポイント',
     own_door_personal_view_delete: '個人ビュー削除エンドポイント',
     own_door_attachment_mutate: '添付ファイルの削除・名前変更エンドポイント',
+    own_door_task_note_delete: 'タスクとメモの削除エンドポイント',
     own_door_service_unregistered_plural:
       '{{door}}は利用できません。このカーネルには {{slot}} サービスが登録されていません。このサービスは {{producer}} が登録します。',
     own_door_member_missing_plural: '{{door}}は利用できません。登録されている {{slot}} サービスは {{member}} を実装していません。',
@@ -860,6 +871,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Webhook の再配信は利用できません。webhooks サービスが登録されていません。@objectstack/plugin-webhooks は再配信の拒否フックがインストールされると登録します。それにはデータエンジンと @objectstack/service-messaging が必要です。不足しているものは起動ログに示されます。',
     webhook_redeliver_member_missing:
       'Webhook の再配信は利用できません。登録されている webhooks サービスは handleRedeliver を実装していません。',
+    webhook_test_service_unregistered:
+      'Webhook のテスト送信は利用できません。webhooks サービスが登録されていません。@objectstack/plugin-webhooks は再配信の拒否フックをインストールした後にこのサービスを登録します。これにはデータエンジンと @objectstack/service-messaging が必要です。不足しているものは起動ログに示されます。',
+    webhook_test_member_missing:
+      'Webhook のテスト送信は利用できません。登録されている webhooks サービスは handleTest を実装していません。',
     approvals_act_service_unregistered:
       '承認アクションページは利用できません。approvals サービスが登録されていません。これらのページを提供するには @objectstack/plugin-approvals を登録してください。',
     approvals_act_member_missing:
@@ -1017,6 +1032,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_print: 'el punto de acceso de impresión',
     own_door_personal_view_delete: 'el punto de acceso para eliminar vistas personales',
     own_door_attachment_mutate: 'los puntos de acceso para eliminar y renombrar adjuntos',
+    own_door_task_note_delete: 'los puntos de acceso para eliminar tareas y notas',
     own_door_service_unregistered_plural:
       '{{door}} no están disponibles: no hay ningún servicio {{slot}} registrado en este kernel. Lo registra {{producer}}.',
     own_door_member_missing_plural: '{{door}} no están disponibles: el servicio {{slot}} registrado no implementa {{member}}.',
@@ -1028,6 +1044,10 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'El reenvío de webhooks no está disponible: no hay ningún servicio webhooks registrado. @objectstack/plugin-webhooks lo registra una vez instalado su veto de reenvío, que necesita el motor de datos y @objectstack/service-messaging; el registro de arranque indica cuál falta.',
     webhook_redeliver_member_missing:
       'El reenvío de webhooks no está disponible: el servicio webhooks registrado no implementa handleRedeliver.',
+    webhook_test_service_unregistered:
+      'El envío de prueba de webhooks no está disponible: no hay ningún servicio webhooks registrado. @objectstack/plugin-webhooks lo registra una vez instalado su veto de reenvío, que necesita el motor de datos y @objectstack/service-messaging; el registro de arranque indica cuál falta.',
+    webhook_test_member_missing:
+      'El envío de prueba de webhooks no está disponible: el servicio webhooks registrado no implementa handleTest.',
     approvals_act_service_unregistered:
       'Las páginas de acción de aprobación no están disponibles: no hay ningún servicio approvals registrado. Registre @objectstack/plugin-approvals para servirlas.',
     approvals_act_member_missing:

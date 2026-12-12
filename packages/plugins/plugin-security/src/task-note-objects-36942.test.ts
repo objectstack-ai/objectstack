@@ -27,6 +27,10 @@
  *    on a new row and on a row an earlier load landed (the loader's deferral
  *    and second-pass back-fill, through the real loader).
  *
+ * [#40893] The owner's delete is not a bit of that grant: it is plugin-auth's
+ * own-row delete doors (`task-note-routes.ts`), pinned on a real runtime in
+ * `task-note-doors.test.ts` there. The `no delete` pin below stays.
+ *
  * Real stack: an `ObjectKernel` with `ObjectQLPlugin` over an in-memory
  * better-sqlite3 database, `PlatformObjectsPlugin`, `SecurityPlugin` with the platform permission
  * sets only (every member resolves `member_default` and nothing else — no

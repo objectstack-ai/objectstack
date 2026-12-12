@@ -142,9 +142,15 @@ const SITES: ReadonlyArray<Site & {
     },
     {
         file: 'protocol-registry-hydration.ts', member: 'healSoleHolderEnvelopes', args: 'record.type, registered, \'name\'', disposition: 'no',
-        path: '[#32820] the registry\'s enable notice (onPackageEnabled), for an entry the read-side hydrator built under a sole holder\'s envelope that the slot still holds',
+        path: '[#32820] the registry\'s enable notice (onPackageEnabled) and [#38754] its install notice (onPackageInstalled), for an entry the read-side hydrator built under a sole holder\'s envelope that the slot still holds',
         why: 'the same package-less row the hydrator registered, built again for the holders served now: its body binds to no '
             + 'package (withRowBinding with none), and it wears the one served holder\'s envelope or, with two, none',
+    },
+    {
+        file: 'protocol-registry-hydration.ts', member: 'healSoleHolderEnvelopes', args: 'record.type, sitting, \'name\'', disposition: 'no',
+        path: '[#38754] the put-back the heal records for a registration run (recordRestoreOnRefusal), run only when a later member of an artifact run is refused after an install announcement built the entry again',
+        why: 'the same package-less row entry the hydrator (or an earlier heal) registered, put back as it was, only while the '
+            + 'slot no longer holds it; it binds to no package and wears the envelope it wore before the refused install',
     },
     {
         file: 'protocol-leftover-doc-heal.ts', member: 'healLeftoverDocRows', args: '\'doc\', sitting, \'name\'', disposition: 'no',

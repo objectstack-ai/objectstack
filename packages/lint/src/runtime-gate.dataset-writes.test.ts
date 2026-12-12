@@ -135,6 +135,7 @@ describe('the dataset write door is wired at all (#19143)', () => {
     // precisely the drift this pin exists to catch.
     expect(runtimeAuthoringRulesFor('dataset').map((r) => r.name)).toEqual([
       'validateDatasetMeasureAggregates',
+      'validateDatasetRecordModeMeasures',
       'validateDatasetMemberVocabulary',
       'validateReferenceIntegrity',
     ]);
@@ -161,6 +162,7 @@ describe('the dataset write door is wired at all (#19143)', () => {
     const clean = gateDataset(cleanDataset());
     expect(clean.rulesRun).toEqual([
       'validateDatasetMeasureAggregates',
+      'validateDatasetRecordModeMeasures',
       'validateDatasetMemberVocabulary',
       'validateReferenceIntegrity',
     ]);

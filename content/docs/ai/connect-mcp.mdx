@@ -713,6 +713,16 @@ export const RecordWritingSkill = defineSkill({
 });
 ```
 
+**A skill offered as a prompt is public to whoever connects.** On MCP the model
+runs in the client, so serving the prompt and showing its text are the same act:
+any signed-in user whose connection is offered the skill can read its
+`instructions` in full through `prompts/get`. The `/meta` reads hold a skill's
+`instructions` back from a caller that holds neither `manage_metadata` nor
+`studio.access`; the prompt surface does not, by design. Keep internal policy
+or approval thresholds you do not want members to read out of a skill offered
+over MCP, or set `mcpPrompt: false` on that skill so it is never offered as a
+prompt on any connection.
+
 **Only the instructions half projects.** A skill's `tools` / `surface` /
 `triggerConditions` are bound by the **in-product agent runtime** (the `ask` /
 `build` agents, cloud / Enterprise), which is the thing that composes a tool set

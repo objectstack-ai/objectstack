@@ -1013,8 +1013,13 @@ const baseDefaultPermissionSets: PermissionSet[] = [
       // that share: the `owner_only_writes` floor below defers to an `edit`
       // share, measured there too, so no per-object alternative is added.
       //
-      // ⛔ No `allowDelete`, for the anchor reason above. An external member
-      // resolves `external_default` and gets no such line.
+      // ⛔ No `allowDelete`, for the anchor reason above. [#40893, the
+      // maintainer's 2026-12-11 「能」, narrowing ruling 7131539862 for delete
+      // by owner] The owner deletes their task or note through plugin-auth's
+      // own-row delete doors (`DELETE /api/v1/work/tasks/:id`,
+      // `DELETE /api/v1/work/notes/:id`, `task-note-routes.ts`), authorized by
+      // `owner_id`, not by a bit here (the D5 note, ruling 6879388034). An
+      // external member resolves `external_default` and gets no such line.
       sys_task: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
       sys_note: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
     },
