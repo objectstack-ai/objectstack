@@ -40,7 +40,24 @@
  */
 
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+/**
+ * Open an `action:menu`'s dropdown and select the item named `name`: Radix
+ * opens on `pointerdown` and mounts its content in a portal (as
+ * `action-group-menu-inputs-11168.test.tsx` drives it). `autoTrigger` is no
+ * longer a stand-in for this click: it opens, and never runs an action that
+ * asks nothing first (see `../auto-trigger`).
+ */
+async function selectMenuItem(name: string) {
+  fireEvent.pointerDown(screen.getByRole('button', { name: /more actions/i }), {
+    button: 0,
+    ctrlKey: false,
+    pointerType: 'mouse',
+  });
+  const menu = await screen.findByRole('menu');
+  fireEvent.click(within(menu).getByRole('menuitem', { name }));
+}
+
 import React from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionContext, ActionDef, ActionResult, ToastHandler } from '@object-ui/core';
@@ -152,10 +169,9 @@ describe('ActionSchema.outcomeMessages reaches the success toast from every decl
   });
 
   it('action:menu — an overflow item', async () => {
-    // `autoTrigger` runs `handleExecute`, the function a click on the menu item
-    // calls, without opening the Radix dropdown (see
-    // `action-onSuccess-forward.test.tsx`).
-    renderSurface(surface('action:menu', { type: 'action:menu', actions: [declaration({ autoTrigger: true })] }));
+    // Selected the way a person selects it (`selectMenuItem`).
+    renderSurface(surface('action:menu', { type: 'action:menu', actions: [declaration()] }));
+    await selectMenuItem('Delete environment');
 
     await expectOutcomeToast();
   });

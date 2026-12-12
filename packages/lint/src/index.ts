@@ -39,6 +39,7 @@ export {
   // [#35143] A dashboard with no widgets: an error on the CLI, a warning at
   // the runtime door, where Studio creates a dashboard empty.
   DASHBOARD_WITHOUT_WIDGETS,
+  DASHBOARD_COMPARE_DATE_KEY_UNDECLARED,
   // [#14275] The `include` clause on a DASHBOARD-level filter's effective
   // field, now that it is resolved on the object graph rather than skipped
   // whenever it was dotted.
@@ -75,6 +76,15 @@ export {
   groupKeyClassOf,
 } from './validate-dataset-measure-aggregates.js';
 export type { DatasetMeasureAggregateFinding, GroupKeyClass } from './validate-dataset-measure-aggregates.js';
+
+// [ADR-0144 "At build", ADR-0158 U7 R1] The authoring-time leg of the
+// record-mode aggregate rule, beside the dataset compile's refusal.
+export {
+  validateDatasetRecordModeMeasures,
+  MEASURE_RECORD_MODE_UNGROUPED_REFUSED,
+  MEASURE_DERIVED_UNIT_MIXED_REFUSED,
+} from './validate-dataset-record-mode-measures.js';
+export type { DatasetRecordModeMeasureFinding } from './validate-dataset-record-mode-measures.js';
 
 // ADR-0149 D1 — a dataset measure or dimension that declares neither
 // `synonyms` nor a `description` is advised: a question asked in a user's own
@@ -341,6 +351,12 @@ export type { FormItemFinding, FormObjectBindingOptions, StackForm } from './val
 // A form open to anonymous intake that declares a file field (ruling C on #25572).
 export { validatePublicFormFileFields, PUBLIC_FORM_FILE_FIELD } from './validate-public-form-file-fields.js';
 export type { PublicFormFileFieldFinding } from './validate-public-form-file-fields.js';
+export {
+  validateRequiredInGatedSections,
+  FORM_REQUIRED_IN_GATED_SECTION,
+  GATED_SECTION_ROOTS,
+} from './validate-required-in-gated-section.js';
+export type { RequiredInGatedSectionFinding } from './validate-required-in-gated-section.js';
 export { validateThankYouRecordFields, THANK_YOU_RECORD_FIELD } from './validate-thank-you-record-fields.js';
 export type { ThankYouRecordFieldFinding } from './validate-thank-you-record-fields.js';
 
@@ -422,6 +438,7 @@ export {
   KNOWLEDGE_SOURCE_DOCUMENT_BY_NOT_PARENT_LINK,
   KNOWLEDGE_SOURCE_AFFINITY_FIELD_NOT_CALLER_TARGET,
   KNOWLEDGE_SOURCE_WHERE_FIELD_UNKNOWN,
+  KNOWLEDGE_SOURCE_FOLLOW_BRINGS_NOTHING,
 } from './validate-knowledge-source.js';
 export type { KnowledgeSourceFinding, KnowledgeSourceSeverity } from './validate-knowledge-source.js';
 
@@ -1065,6 +1082,11 @@ export type {
 
 export { validateNavAccess, NAV_OBJECT_UNGRANTED } from './validate-nav-access.js';
 export type { NavAccessFinding, NavAccessSeverity } from './validate-nav-access.js';
+export { validateCallerWriteUngranted, ACTION_CALLER_WRITE_UNGRANTED } from './validate-caller-write-ungranted.js';
+export type {
+  CallerWriteUngrantedFinding,
+  CallerWriteUngrantedSeverity,
+} from './validate-caller-write-ungranted.js';
 // [#15922] A declared field with zero consumers across the registered
 // metadata roots — advisory, object-aware, one rule id with the verdict
 // carried on the finding (see the module note for the taxonomy decision).
@@ -1138,6 +1160,7 @@ export {
   AI_TOOL_BINDING_INPUT_UNSOURCED,
   AI_TOOL_BINDING_INPUT_UNKNOWN,
   AI_TOOL_BINDING_MCP_UNNARROWED,
+  AI_TOOL_EFFECT_READ_FLOW_WRITES,
 } from './validate-ai-tool-records.js';
 export type {
   AiToolRecordFinding,

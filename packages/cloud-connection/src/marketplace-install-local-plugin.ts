@@ -360,6 +360,7 @@ import { ConnectionCredentialStore } from './connection-credential-store.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { MARKETPLACE_INSTALLED_UI_BUNDLE } from './marketplace-ui.js';
 import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
+import { noSampleDataInstallError } from './marketplace-install-local-config-app-refusal.js';
 import {
     INSTALL_LOCAL_DOOR_SERVICE, TARGET_NAMESPACE_ON_MANAGED_INSTALL_MESSAGE, grantRefusalEvent, recordUnmanagedImportEvent,
     refusalCodeOf, routeContextOf,
@@ -1128,6 +1129,24 @@ function namespaceRefusal(manifest: Record<string, any>, manifestId: string): st
 }
 
 /**
+ * The install door judges the manifest it installs. `manifest` is the ONE
+ * flat body this door registers (after `normalizeBundle`): a package declares
+ * its manifest once — flat, or nested once under `manifest:` beside its
+ * collections — and every judge of the install reads this body's own
+ * top-level fields, the ones registration installs. `manifest` is not a
+ * package-manifest key (`ManifestSchema` is closed), so a flat body that
+ * still carries a `manifest` object declares a second manifest nothing
+ * installs: refused, never read. `null` admits the body; otherwise the
+ * refusal sentence.
+ */
+function secondManifestRefusal(manifest: Record<string, any>, manifestId: string): string | null {
+    if (!isPlainObject(manifest.manifest)) return null;
+    return `Package '${manifestId}' declares its manifest twice: \`manifest\` is not a package-manifest key, and a `
+        + 'package body carries its manifest either flat or nested once under `manifest:` beside its collections. '
+        + 'Rebuild the package (`os build`) and install the artifact it writes. Nothing was installed or written.';
+}
+
+/**
  * [#28640 ruling ③A] The operator's line for an install that received
  * withheld maps: each one named, once, at `warn` — the connector is installed
  * and runs, without the headers or environment variables the export held back.
@@ -1202,7 +1221,10 @@ function protocolCheckSkippedOf(verdict: ProtocolCompatAdmitted, packageId: stri
  * nests it under `manifest:` beside the collections (ADR-0130 D4), and a
  * flattened bundle carries its manifest fields at the top. Read for the keys
  * an install decides by — `installModes`, `namespace` — never a second guess
- * at either: each shape has exactly one place for them.
+ * at either: each shape has exactly one place for them. On the install
+ * door's one flat body that place is the body itself: a flat body still
+ * carrying a `manifest` object is refused before any judge reads it
+ * ({@link secondManifestRefusal}).
  */
 function declaredPackageManifest(body: Record<string, any>): Record<string, any> {
     return isPlainObject(body.manifest) ? body.manifest : body;
@@ -3145,6 +3167,19 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //      ledgered under such a namespace still loads and can be removed).
         {
             const refusal = namespaceRefusal(manifest, manifestId);
+            if (refusal !== null) {
+                return c.json({ success: false, error: { code: 'PLUGIN_MANIFEST_INVALID', message: refusal } }, callerManifest ? 400 : 502);
+            }
+        }
+
+        // 1b‴. ⭐ THE DOOR JUDGES THE MANIFEST IT INSTALLS ({@link secondManifestRefusal}):
+        //      every judge below reads this flat body's own top-level fields,
+        //      the ones registration installs, so a body that declares a
+        //      second manifest is refused here, at the same converged point and
+        //      with the id gate's status split, before any judgement of the
+        //      package and before any write.
+        {
+            const refusal = secondManifestRefusal(manifest, manifestId);
             if (refusal !== null) {
                 return c.json({ success: false, error: { code: 'PLUGIN_MANIFEST_INVALID', message: refusal } }, callerManifest ? 400 : 502);
             }
@@ -6770,7 +6805,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         if (!this.ledger.has(manifestId)) {
             const copy = await this.unmanagedCopySeedDatasets(ctx, manifestId);
             if (copy === null) {
-                return c.json({ success: false, error: { code: 'RESOURCE_NOT_FOUND', message: `No marketplace install for ${manifestId}.` } }, 404);
+                return c.json({ success: false, error: noSampleDataInstallError(ctx, manifestId, 'reseed') }, 404);
             }
             if ('notSeeded' in copy) {
                 return c.json({
@@ -6960,7 +6995,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         if (!this.ledger.has(manifestId)) {
             const copy = await this.unmanagedCopySeedDatasets(ctx, manifestId);
             if (copy === null) {
-                return c.json({ success: false, error: { code: 'RESOURCE_NOT_FOUND', message: `No marketplace install for ${manifestId}.` } }, 404);
+                return c.json({ success: false, error: noSampleDataInstallError(ctx, manifestId, 'purge') }, 404);
             }
             if ('notSeeded' in copy) {
                 return c.json({
@@ -7349,7 +7384,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             // read is the purge's 503, never a 0.
             const copy = await this.unmanagedCopySeedDatasets(ctx, manifestId);
             if (copy === null) {
-                return c.json({ success: false, error: { code: 'RESOURCE_NOT_FOUND', message: `No marketplace install for ${manifestId}.` } }, 404);
+                return c.json({ success: false, error: noSampleDataInstallError(ctx, manifestId, 'count') }, 404);
             }
             if ('notSeeded' in copy) return answer(0, 0);
             if ('failure' in copy) return this.unreadableCopyReceipt(c, ctx, manifestId, copy, 'count');

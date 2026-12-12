@@ -2051,19 +2051,19 @@ const STUDIO_EN: Record<string, string> = {
   'engine.form.noConfigNeeded': 'No configuration needed for "{value}".',
   'engine.form.readOnly': 'read-only',
   'engine.form.loadingEditor': 'Loading editor…',
-  'engine.packages.title': 'Packages',
+  'engine.packages.title': 'Installed Apps',
   'engine.packages.description': 'Author, publish, and manage the packages installed in this system.',
   'engine.packages.refresh': 'Refresh',
   'engine.packages.import': 'Import',
   'engine.packages.importing': 'Importing…',
   'engine.packages.new': 'New Package',
   'engine.packages.moreActions': 'More actions',
-  'engine.packages.search': 'Search packages…',
+  'engine.packages.search': 'Search apps…',
   'engine.packages.showPlatform': 'Show platform packages ({count})',
   'engine.packages.empty': 'No packages',
   'engine.packages.emptyCreate': 'Create your first package to start authoring metadata.',
   'engine.packages.emptyFiltered': 'No packages match your filters.',
-  'engine.packages.admin.description': 'Turn the packages installed in this system on or off, or delete one. A new package opens in App Studio, where it is designed.',
+  'engine.packages.admin.description': 'Turn the apps installed in this system on or off, or delete one. A new package opens in App Studio, where it is designed.',
   'engine.packages.installedApps.empty': 'No apps installed from the marketplace yet',
   'engine.packages.installedApps.emptyHint': 'Apps you install from the marketplace are listed here.',
   'engine.packages.installedApps.col.update': 'Update',
@@ -3884,6 +3884,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.pkg.readonlyHint': 'Read-only package — switch to or create a writable package to edit.',
   // objectstack#39472 — the reason on a read-only package Studio customizes: an edit is saved in its customization.
   'engine.studio.pkg.customizableHint': 'Read-only package — your changes are saved as this environment’s customization of it, and the package itself stays as installed.',
+  // objectstack#40208 — the reason on an installed package's shared picklist whose page offers Add option
+  // (ruling 7406020670, term 3): a customer value goes into the customization package, never another package.
+  'engine.studio.pkg.picklistAddOptionHint': 'Read-only package — the list’s own options stay as installed. To offer another value, use Add option under Extensions: it is saved in this environment’s customization package.',
   // objectstack#39472 — the translation readers see, beside the source text Studio edits.
   'engine.studio.shownTranslated': 'Shown in {language} as “{label}”.',
   // objectui#12453 — the item header's read-only link, every pillar.

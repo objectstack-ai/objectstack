@@ -66,6 +66,9 @@ const ICON = {
   name: 'create_icon',
   label: 'Create icon',
   type: 'api',
+  // The flag opens, it never runs an action that asks nothing first (see
+  // `../auto-trigger`); `tree` answers the confirmation yes by default.
+  confirmText: 'Proceed?',
   icon: 'plus',
   component: 'action:icon',
   locations: ['list'],
@@ -76,6 +79,9 @@ const BUTTON = {
   name: 'create_button',
   label: 'Create button',
   type: 'api',
+  // The flag opens, it never runs an action that asks nothing first (see
+  // `../auto-trigger`); `tree` answers the confirmation yes by default.
+  confirmText: 'Proceed?',
   locations: ['list'],
 };
 
@@ -113,7 +119,7 @@ function Bar({ actions }: { actions: Member[] }) {
 
 function tree(actions: Member[], props: { handler?: Handler; onConfirm?: (message: string) => Promise<boolean> } = {}) {
   return (
-    <ActionProvider handlers={{ api: props.handler ?? api }} onToast={vi.fn()} onConfirm={props.onConfirm}>
+    <ActionProvider handlers={{ api: props.handler ?? api }} onToast={vi.fn()} onConfirm={props.onConfirm ?? (async () => true)}>
       <Bar actions={actions} />
     </ActionProvider>
   );

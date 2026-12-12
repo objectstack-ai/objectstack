@@ -129,7 +129,12 @@ import { renderConfirmPage, renderResultPage } from './action-link-pages.js';
 import { closedValuesOf, judgeApprovalOpening, type OpeningFlow } from './approval-opening-check.js';
 import { approvalStepLabels, flowBodyReadable, openBranchAtEnd, openBranchWhy, runFlowBody } from './approval-fanout-judge.js';
 import { gapsAreAboutTheField, openingRefusalText } from './approval-opening-refusal.js';
-import { closeRequestForEndedRun, type EndedRunCloseAnswer, type EndedRunStatus } from './approval-ended-run-close.js';
+import {
+  closeRequestForEndedRun,
+  closeReturnedRequestForEndedRun,
+  type EndedRunCloseAnswer,
+  type EndedRunStatus,
+} from './approval-ended-run-close.js';
 import {
   APPROVER_ORIGIN_LABELS_SNAPSHOT_KEY, APPROVER_ORIGINS_SNAPSHOT_KEY, approverOriginsOnSlate,
   originLabelsFor,
@@ -185,6 +190,7 @@ import {
   type StrandedContinuationSignal,
   type StrandedRunState,
   TERMINAL_RUN_STATUSES,
+  releaseDeadReviseWindows,
 } from './approval-service/run-liveness.js';
 import {
   ABANDONED_APPROVAL_TOPIC,
@@ -416,6 +422,19 @@ export function requestVisibilitySourceOf(service: ApprovalService): RequestVisi
     throw new Error('[approvals] no request visibility source is registered for this ApprovalService instance');
   }
   return source;
+}
+
+/**
+ * [#39155] The timeline line an SLA auto-decision that was not applied leaves
+ * after its `escalate` marker: the configured action, the reason the decision
+ * was refused (the failure's own sentence, its machine code prefix dropped),
+ * and what the sweep did instead, worded as the `reassign` fallback's.
+ */
+function autoDecisionNotAppliedText(action: string, failure: unknown): string {
+  const raw = String((failure as { message?: unknown } | null)?.message ?? failure ?? '').trim();
+  const reason = raw.replace(/^[A-Z][A-Z_]*:\s*/, '') || 'the decision failed before it was recorded.';
+  const sentence = /[.!?。！？]$/.test(reason) ? reason : `${reason}.`;
+  return `SLA escalation ${action} — not applied: ${sentence} The pending approvers were kept and notified.`;
 }
 
 export class ApprovalService implements IApprovalService, ObjectSchemaReadDelegate {
@@ -4074,9 +4093,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // Enforced for EVERY approve path, with no elevation bypass: a one-click
     // email action link cannot fill a form, and an `auto_approve` SLA
     // escalation has nobody to ask — both must fail rather than resume the run
-    // with the key missing. The escalation sweep already isolates a throwing
-    // request (it catches per-request), so that decision simply stays pending
-    // and visibly overdue instead of advancing into a broken node.
+    // with the key missing. The escalation sweep's auto-decision then takes
+    // the `notify` action instead (#39155): the request stays pending, its
+    // approvers and submitter are told the SLA lapsed, and the timeline says
+    // the automatic decision was not applied, instead of advancing into a
+    // broken node.
     if (input.decision === 'approve') {
       const missing = declaredDefs
         .filter(d => d.required === true && isBlankDecisionOutput(input.outputs?.[d.key]))
@@ -4685,6 +4706,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [ADR-0162 Execution item 8] After the resume or the cancel the recall
     // made, the door judges the approval.
     await this.judgeApprovalAfterDoor(raw, 'the recall');
+
+    // [#40763] The approvers it was waiting on are told, and the notices that
+    // asked them to act on it leave their bell (`ApprovalNotifier.notifyRecall`).
+    await this.notifier.notifyRecall(raw, pendingSlateOf(raw), context);
 
     const fresh = await this.readBackRequest(requestId, context);
     return {
@@ -5684,13 +5709,24 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // through the UI — and the slot stays the acting address, so the decision
     // takes that slot (`takenSlot`) and records it as `acted_as` (#21411).
     // Elevation is unchanged: `isSystem` still stands in for the missing
-    // session.
+    // session. [ruling 6271152775] The person's context names the request's
+    // organization (`tenantId`) and carries no `positions` / `permissions`, the
+    // shape `attributedMirrorContext` hands the status mirror: a consumer
+    // reading as that person (a `runAs:'user'` hook on the decision's writes)
+    // keeps carried arrays verbatim, so empty ones would leave it on the member
+    // baseline, and resolves an organization-less envelope without a
+    // `tenantId`. That organization also scopes the decision's own reads and
+    // writes (`buildDriverOptions`), which all address this request's rows in
+    // it; a request stamped with none keeps the decision unscoped.
     const person = await this.personForTokenSlot(String(res.token.approver_id));
+    const requestOrg = typeof res.request.organization_id === 'string' && res.request.organization_id !== ''
+      ? res.request.organization_id
+      : undefined;
     const out = await this.decide(res.token.request_id, {
       decision: res.token.action,
       actorId: res.token.approver_id,
       comment: rejecting ? (input!.comment as string) : 'Via action link',
-    }, person ? { ...SYSTEM_CTX, userId: person } : SYSTEM_CTX);
+    }, person ? { isSystem: true, userId: person, ...(requestOrg ? { tenantId: requestOrg } : {}) } : SYSTEM_CTX);
     return { ok: true, action: res.token.action, request: out.request, approverId: res.token.approver_id };
   }
 
@@ -7036,10 +7072,43 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         });
       }
     }
+    // [#40803] A request a send-back left `returned` whose run ended in the
+    // revise window (`run-liveness.ts`).
+    const window = await releaseDeadReviseWindows({
+      listReturned: async () => await this.engine.find('sys_approval_request', {
+        where: { status: 'returned' }, orderBy: [{ field: 'created_at', order: 'desc' }], limit: 500, context: SYSTEM_CTX,
+      }) ?? [],
+      runStatus: async (runId) => {
+        const run = await this.automation!.getRun!(runId);
+        return typeof run?.status === 'string' ? run.status : undefined;
+      },
+      latestRequestIdOfRun: (runId) => this.latestRequestIdOfRun(runId),
+      resubmitted: async (requestId) => {
+        const rows = await this.engine.find('sys_approval_action', {
+          where: { request_id: requestId, action: 'resubmit' }, fields: ['id'], limit: 1, context: SYSTEM_CTX,
+        });
+        return Array.isArray(rows) && rows.length > 0;
+      },
+      abandonForDeadRun: (raw, runId, runStatus) => this.abandonForDeadRun(raw, runId, runStatus),
+      logger: this.logger,
+    });
+    const scanned = rows.length + window.scanned;
+    released += window.released;
     if (released > 0) {
-      this.logger?.info?.('[approvals] dead-run sweep', { scanned: rows.length, released });
+      this.logger?.info?.('[approvals] dead-run sweep', { scanned, released });
     }
-    return { scanned: rows.length, released };
+    return { scanned, released };
+  }
+
+  /** [#40803] The id of the newest request `runId` opened, read as the system; `undefined` for none. */
+  private async latestRequestIdOfRun(runId: string): Promise<string | undefined> {
+    // SortNode's key is `order` (spec/data/query.zod.ts), as in `assertLatestForRun`.
+    const rows = await this.engine.find('sys_approval_request', {
+      where: { flow_run_id: runId }, fields: ['id'],
+      orderBy: [{ field: 'created_at', order: 'desc' }], limit: 1, context: SYSTEM_CTX,
+    });
+    const latest = Array.isArray(rows) ? rows[0] : undefined;
+    return latest?.id != null ? String(latest.id) : undefined;
   }
 
   /**
@@ -7207,6 +7276,46 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }, input);
   }
 
+  /**
+   * [#40803] Close the `returned` request whose run the engine failed or
+   * cancelled while it stood in the revise window, as the dead-run sweep
+   * closes one. Called by the revise node's `onSuspensionReleased`; the body
+   * and its answers live in `approval-ended-run-close.ts`.
+   */
+  closeReturnedForEndedRun(input: {
+    runId: string; runStatus: EndedRunStatus;
+  }): Promise<Exclude<EndedRunCloseAnswer, 'other-run'>> {
+    return closeReturnedRequestForEndedRun({
+      readLatestRequestOfRun: async (runId) => {
+        const id = await this.latestRequestIdOfRun(runId);
+        if (!id) return undefined;
+        const rows = await this.engine.find('sys_approval_request', {
+          where: { id }, limit: 1, context: SYSTEM_CTX,
+        });
+        return Array.isArray(rows) ? rows[0] : undefined;
+      },
+      abandonForDeadRun: (raw, runId, runStatus) => this.abandonForDeadRun(raw, runId, runStatus),
+    }, input);
+  }
+
+  /**
+   * [#39155] Is the request the sweep's auto-decision just failed on still
+   * `pending`, re-read as the system? A read that fails answers with the
+   * decision's own failure, so the sweep logs that and no fallback runs on a
+   * request whose state is unknown.
+   */
+  private async stillPending(requestId: string, failure: unknown): Promise<boolean> {
+    let rows: unknown;
+    try {
+      rows = await this.engine.find('sys_approval_request', {
+        where: { id: requestId }, fields: ['id', 'status'], limit: 1, context: SYSTEM_CTX,
+      });
+    } catch {
+      throw failure;
+    }
+    return Array.isArray(rows) && (rows[0] as { status?: unknown } | undefined)?.status === 'pending';
+  }
+
   /** Execute the configured escalation action for one overdue request. */
   private async escalateRequest(raw: any, esc: any): Promise<void> {
     const action: string = esc.action ?? 'notify';
@@ -7294,18 +7403,47 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           title: 'approvalEscalatedTitle', body: 'approvalEscalatedBody', params: subject,
         }),
       });
-    } else if (action === 'auto_approve' || action === 'auto_reject') {
+    }
+    const autoDecision = action === 'auto_approve' || action === 'auto_reject';
+    // [#39155, ruling 7447189384] The auto-decision the sweep could not apply.
+    let notApplied = false;
+    if (taken !== 'reassign' && autoDecision) {
       // [#24753] The submitter hears this outcome from the submitter notice
       // below (`notifySubmitter`), which names the action taken — not a second
       // time from the decision's `approval.approved` / `approval.rejected`.
-      await this.decideAndResume(raw.id, {
-        decision: action === 'auto_approve' ? 'approve' : 'reject',
-        actorId: SLA_ACTOR_ID,
-        comment: 'SLA escalation',
-      }, SYSTEM_CTX, 'escalation');
-    } else {
+      try {
+        await this.decideAndResume(raw.id, {
+          decision: action === 'auto_approve' ? 'approve' : 'reject',
+          actorId: SLA_ACTOR_ID,
+          comment: 'SLA escalation',
+        }, SYSTEM_CTX, 'escalation');
+      } catch (err: any) {
+        // [#39155, ruling 7447189384] An auto-decision refused before it was
+        // recorded (the owning service's admission, a required decision
+        // output, a refused output type, a run that can no longer resume)
+        // leaves the request pending, and the single-shot marker above means
+        // no later sweep asks again. So the sweep takes the `notify` action
+        // instead, as for a reassign with no one to hand to: the pending
+        // approvers and the submitter are told the SLA lapsed, and the
+        // timeline says the automatic decision was not applied and why. The
+        // marker stays first and unchanged (ADR-0042 §1), and the action log
+        // is append-only, so the reason is a system line after it. Only a
+        // request that is STILL pending falls back: a decision recorded before
+        // its resume failed is decided, and throws as it always did.
+        if (!(await this.stillPending(raw.id, err))) throw err;
+        notApplied = true;
+        await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
+          id: uid('aact'), request_id: raw.id, organization_id: raw.organization_id ?? null,
+          step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'comment',
+          actor_id: null,
+          comment: autoDecisionNotAppliedText(action, err),
+          created_at: this.clock.now().toISOString(),
+        }), { context: SYSTEM_CTX });
+      }
+    }
+    if (taken !== 'reassign' && (!autoDecision || notApplied)) {
       // 'notify' (and a reassign with no one to hand to: no target, or one
-      // that resolves to no one)
+      // that resolves to no one; and an auto-decision that was not applied)
       await this.notifier.notify({
         topic: 'approval.sla_breached',
         organizationId: raw.organization_id,
@@ -7327,7 +7465,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         about,
         text: (subject) => approvalNotificationText({
           title: 'approvalSlaBreachedSubmitterTitle', body: 'approvalSlaBreachedSubmitterBody',
-          params: { ...subject, action: taken },
+          params: { ...subject, action: notApplied ? 'notify' : taken },
         }),
       });
     }

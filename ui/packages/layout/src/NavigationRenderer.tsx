@@ -1024,7 +1024,8 @@ function applyNavTemplate(
  * sited with `resolveHref` because that is the only thing that writes it.
  *
  * `ObjectNavItemSchema.runAction` (objectstack#7253) declares WHICH action an
- * object nav entry auto-runs on arrival; the URL is how that declaration
+ * object nav entry opens on arrival (an address opens an action's dialog,
+ * never runs it); the URL is how that declaration
  * survives the navigation, because the list surface mounts in a fresh render
  * tree with nothing but the location to read. Naming the param after the slot
  * is deliberate: the slot owns the name, so producer and consumer cannot drift.
@@ -1044,7 +1045,7 @@ export const NAV_RUN_ACTION_PARAM = 'runAction';
  *
  * Applied to the two list landings (`filters` slice and bare/named view) and
  * deliberately NOT to the record deep-link above it: the spec defines the slot
- * as running "on arrival at the object's list surface", and a `recordId` entry
+ * as opening "on arrival at the object's list surface", and a `recordId` entry
  * arrives at a record detail page, which has no list toolbar to answer to it.
  * Encoding it there would put an unanswerable param on the URL that the
  * consumer would then have to decide whether to strip — a one-shot intent spent

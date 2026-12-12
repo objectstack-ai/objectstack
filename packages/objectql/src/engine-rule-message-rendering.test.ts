@@ -224,6 +224,27 @@ describe('an elevated write made for a person shows what THAT person may read (#
     expect(warns[0]).toMatch(/^\[validation\] rule message holes render empty on this write: the grants of the person this elevated write was made for could not be read \(.*`sys_member`/);
   });
 
+  it('⭐ LIT — [ruling 6271152775] `{ isSystem: true, userId, positions: [], permissions: [] }`: the carried empty sets are kept verbatim, never resolved', async () => {
+    // One convention with the `runAs:'user'` hook seed: carried = verbatim even
+    // when empty, absent = resolve (the case above). So a producer that names
+    // a person for attribution carries no arrays; an empty carried set may be
+    // a ceiling (an OAuth-delegated agent's scope) that resolving would re-broaden.
+    const asked: any[] = [];
+    await boot(personal(asked));
+    const message = await refused(() => engine.insert(OBJ, { ...ROW }, ctx({ userId: 'u_rep', positions: [], permissions: [] })));
+    // `personal` answers a reader holding no `rep` set nothing readable.
+    expect(message).toBe('Total  · note  · code  · key  · hash ');
+    expect(asked.length).toBeGreaterThan(0);
+    for (const c of asked) {
+      expect(c.isSystem).toBe(false);
+      expect(c.userId).toBe('u_rep');
+      expect(c.permissions).toEqual([]);
+      expect(c.positions).toEqual([]);
+    }
+    // No grant read was attempted (the bare engine's unreadable store would have logged one).
+    expect(warns).toEqual([]);
+  });
+
   it('⭐ LIT — CONTROL: a user-less system write keeps the system\'s answer', async () => {
     const asked: any[] = [];
     await boot(personal(asked));

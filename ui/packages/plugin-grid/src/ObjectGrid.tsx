@@ -70,8 +70,9 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  WithheldFieldsNotice,
 } from '@object-ui/components';
-import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload } from '@object-ui/core';
+import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
@@ -1838,6 +1839,24 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     ownWrites: hostCellSelection ? ownWrites : null,
   });
 
+  // objectstack#40991 — the withheld names this grid's own read leaves out (its
+  // filter's comparisons, its declared sort entries while no header click
+  // replaces them), drawn as the list view's notice line above the rows. A
+  // grid whose rows come from a host (`data`, a bound or inline value) draws
+  // none: the host prunes its own request and says so itself.
+  const withheldLeftOut = React.useMemo(
+    () => (!hasInlineData && !!objectName
+      ? withheldNamesLeftOut(readWithheldFieldNames(objectSchema), {
+          filter: schemaFilter,
+          sort: headerSort && headerSort.length > 0 ? undefined : schemaSort,
+          // objectstack#41020 — and the `searchableFields` its search leaves
+          // out, as the list view names them (always, term or not).
+          refs: Array.isArray(schema.searchableFields) ? schema.searchableFields : undefined,
+        })
+      : NO_WITHHELD_NAMES_LEFT_OUT),
+    [hasInlineData, objectName, objectSchema, schemaFilter, schemaSort, headerSort, schema.searchableFields],
+  );
+
   // --- NavigationConfig support ---
   // Must be called before any early returns to satisfy React hooks rules
   const navigation = useNavigationOverlay({
@@ -2318,9 +2337,16 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       // downloaded file agreeing with the screen: both read `schemaFilter`
       // AFTER `toFilterNode`, so an authored `ViewFilterRule[]` cannot reach
       // the wire as bare rule objects on one path and as AST on the other.
-      const filter = Array.isArray(schemaFilter) ? schemaFilter : undefined;
-      const sort = Array.isArray(schemaSort)
-        ? schemaSort
+      //
+      // objectstack#34989 — less what names a field a disabled package
+      // withholds, as the fetch leaves it out (`objectGridRowLoad`): the door
+      // refuses the name, and with it the download.
+      const withheld = readWithheldFieldNames(objectSchema);
+      const servedFilter = withoutWithheldFilterFields(schemaFilter, withheld);
+      const filter = Array.isArray(servedFilter) ? servedFilter : undefined;
+      const servedSort = withoutWithheldSort(schemaSort, withheld);
+      const sort = Array.isArray(servedSort)
+        ? servedSort
             .filter((s: any) => s && s.field)
             .map((s: any) => ({ field: s.field, direction: (s.order as 'asc' | 'desc') ?? 'asc' }))
         : undefined;
@@ -2578,6 +2604,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // them). The groups drawn keep their exact counts, so nothing is withheld
   // and this is no panel: one line in the draft note's strip, saying the list
   // of groups is not the whole set.
+  const withheldFieldsNote = <WithheldFieldsNotice fields={withheldLeftOut} className="sm:px-4" />;
+
   const groupsPartialNote = serverGroupedFetch && groupHeaders.partial ? (
     <p
       role="status"
@@ -4926,6 +4954,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           data-testid="object-grid-card-scroller"
         >
         {gridDescription}
+        {withheldFieldsNote}
         {groupingDraftOnlyNote}
         {groupsPartialNote}
         <div className="space-y-2 p-2">
@@ -5558,6 +5587,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
         </div>
       )}
       {gridDescription}
+      {withheldFieldsNote}
       {groupingDraftOnlyNote}
       {groupsPartialNote}
       {gridToolbar}

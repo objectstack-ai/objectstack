@@ -429,3 +429,82 @@ export const Existing = defineForm({
     expect(text).not.toContain('no mechanical change remains');
   }, RUN_TIMEOUT);
 });
+
+describe('the comments of a moved or deleted form block are named, never dropped silently', () => {
+  /** The reproduction's view, with the author's notes inside both form blocks and one above the list. */
+  const COMMENTED_VIEW = `import { defineView } from '@objectstack/spec';
+
+const CompanyViews = defineView({
+  // Kept: outside every block the move edits.
+  list: {
+    label: 'All Companies',
+    type: 'grid',
+    data: { provider: 'object', object: 'blank_company' },
+    columns: [{ field: 'name' }],
+  },
+  form: {
+    type: 'simple',
+    // The record form: name first, as sales asked.
+    sections: [{ fields: [{ field: 'name' }] }],
+  },
+  formViews: {
+    intake: {
+      /* The intake desk's form. */
+      type: 'simple',
+      data: { provider: 'object', object: 'blank_company' },
+      sections: [{ fields: [{ field: 'name' }] }], // one section for now
+    },
+  },
+});
+
+export default CompanyViews;
+`;
+
+  it('--json lists each dropped comment under the written site it sat in, and the kept one under none', async () => {
+    const dir = writeProject({ 'objectstack.config.ts': config(), ...OBJECTS, 'src/views/company.view.ts': COMMENTED_VIEW });
+    const run = await runMeta(dir, ['--write', '--json']);
+    expect(run.exitCode, run.stdout + run.stderr).toBeUndefined();
+    const out = json(run);
+    expect(out.write.status).toBe('written');
+    expect(out.write.droppedComments).toEqual([
+      {
+        file: 'src/views/company.view.ts',
+        conversionId: 'view-forms-to-form-items',
+        path: 'views[0].form',
+        line: lineOf(COMMENTED_VIEW, '  form: {'),
+        comments: [{ line: lineOf(COMMENTED_VIEW, 'as sales asked'), text: '// The record form: name first, as sales asked.' }],
+      },
+      {
+        file: 'src/views/company.view.ts',
+        conversionId: 'view-forms-to-form-items',
+        path: 'views[0].formViews.intake',
+        line: lineOf(COMMENTED_VIEW, '  formViews: {'),
+        comments: [
+          { line: lineOf(COMMENTED_VIEW, "The intake desk's form."), text: "/* The intake desk's form. */" },
+          { line: lineOf(COMMENTED_VIEW, 'one section for now'), text: '// one section for now' },
+        ],
+      },
+    ]);
+    const view = snapshot(dir)['src/views/company.view.ts'];
+    expect(view).toContain('// Kept: outside every block the move edits.');
+    expect(view).not.toContain('as sales asked');
+  }, RUN_TIMEOUT);
+
+  it('the human report names each block and its comments', async () => {
+    const dir = writeProject({ 'objectstack.config.ts': config(), ...OBJECTS, 'src/views/company.view.ts': COMMENTED_VIEW });
+    const run = await runMeta(dir, ['--write']);
+    expect(run.exitCode, run.stdout + run.stderr).toBeUndefined();
+    const text = run.stdout;
+    expect(text).toContain('3 comment(s) dropped from 2 block(s)');
+    expect(text).toMatch(/views\[0\]\.form \(view-forms-to-form-items\) → src\/views\/company\.view\.ts:\d+/);
+    expect(text).toMatch(/views\[0\]\.formViews\.intake \(view-forms-to-form-items\) → src\/views\/company\.view\.ts:\d+/);
+    expect(text).toContain('// one section for now');
+  }, RUN_TIMEOUT);
+
+  it('ablation: the same view with no comment in its form blocks reports none', async () => {
+    const dir = writeProject({ 'objectstack.config.ts': config(), ...OBJECTS, 'src/views/company.view.ts': COMPANY_VIEW });
+    const out = json(await runMeta(dir, ['--write', '--json']));
+    expect(out.write.status).toBe('written');
+    expect(out.write.droppedComments).toBeUndefined();
+  }, RUN_TIMEOUT);
+});

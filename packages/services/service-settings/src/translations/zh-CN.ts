@@ -105,7 +105,7 @@ export const zhCN: PlatformTranslationData = {
     },
 
     branding: {
-      title: '品牌',
+      title: '品牌外观',
       description: '控制台与登录页显示的名称、Logo 与颜色。未设置的值沿用部署自身的品牌。',
       groups: {
         identity: { title: '身份' },
@@ -120,8 +120,8 @@ export const zhCN: PlatformTranslationData = {
             '这不是组织自身的名称,组织自身的名称是组织记录上的「名称」。',
         },
         accent_color: {
-          label: '主题色',
-          help: '浏览器与已安装应用的主题色。各应用保留自己的颜色。',
+          label: '浏览器与登录页颜色',
+          help: '浏览器标签栏与已安装应用的颜色，也是登录、注册和找回密码页的主色。各应用保留自己的颜色。',
         },
         logo_url: {
           label: 'Logo 链接',
@@ -169,7 +169,7 @@ export const zhCN: PlatformTranslationData = {
       keys: {
         timezone: {
           label: '默认时区',
-          help: '决定公式中的"今天"是哪一天、报表如何按日期分组,以及日期和时间如何显示。可填写任意 IANA 时区名称(如 Asia/Shanghai)。这是组织实际生效的时区:组织记录上的「时区」字段不会改变它。',
+          help: '决定公式中的"今天"是哪一天、报表如何按日期分组,以及日期和时间如何显示。这是组织实际生效的时区:组织记录上的「时区」字段不会改变它。可填写任意 IANA 时区名称(如 Asia/Shanghai)。',
           options: {
             UTC: 'UTC',
             'America/Los_Angeles': '(UTC−08/−07) 洛杉矶',
@@ -192,7 +192,7 @@ export const zhCN: PlatformTranslationData = {
         },
         locale: {
           label: '默认语言',
-          help: '用于消息文案和数字/日期格式的 BCP-47 语言。',
+          help: '设置消息文案使用的语言，以及数字和日期的格式。填写 BCP-47 语言标签，如 zh-CN。',
           // No `options`: each language is named in its own language, as the
           // server serves it (`localization-locale-options.ts`).
         },
@@ -203,7 +203,7 @@ export const zhCN: PlatformTranslationData = {
         },
         currency: {
           label: '默认货币',
-          help: '当货币字段未指定币种时套用的 ISO 4217 代码。',
+          help: '货币字段未指定币种时使用此货币。填写 ISO 4217 代码，如 CNY。',
           options: {
             USD: 'USD — 美元',
             EUR: 'EUR — 欧元',
@@ -380,7 +380,7 @@ export const zhCN: PlatformTranslationData = {
         },
         allowed_ip_ranges: {
           label: '允许的 IP 范围',
-          help: 'CIDR 段或精确 IP（每行一个，或用逗号分隔），例如 203.0.113.0/24。设置后，来自这些范围之外的登录将被拒绝，服务器无法确定客户端地址的请求同样会被拒绝。留空表示不限制。判定的是连接的来源地址；部署在反向代理之后时，需要在服务器配置中信任该代理，才会改为判定原始客户端地址。',
+          help: '只允许从这些地址登录。设置后，来自这些范围之外的登录将被拒绝，服务器无法确定客户端地址的请求同样会被拒绝。留空表示不限制。判定的是连接的来源地址；部署在反向代理之后时，需要在服务器配置中信任该代理，才会改为判定原始客户端地址。格式：CIDR 段或精确 IP（每行一个，或用逗号分隔），例如 203.0.113.0/24。',
         },
         api_key_default_expiry_days: {
           label: '默认密钥有效期（天）',
@@ -424,7 +424,7 @@ export const zhCN: PlatformTranslationData = {
       keys: {
         allowed_ip_ranges: {
           label: '允许的 IP 范围',
-          help: 'CIDR 段或精确 IP（每行一个，或用逗号分隔），例如 203.0.113.0/24。设置后，成员从这些范围之外无法打开本组织的会话，之后来自范围之外的会话会被登出；服务器无法确定客户端地址的请求同样如此。部署设置了允许的 IP 范围时，每个范围都必须落在其内，且列表必须包含你保存时所用的地址。留空表示只适用部署的范围。平台管理员只受部署范围的约束。',
+          help: '只允许成员从这些地址使用本组织。设置后，成员从这些范围之外无法打开本组织的会话，之后来自范围之外的会话会被登出；服务器无法确定客户端地址的请求同样如此。部署设置了允许的 IP 范围时，每个范围都必须落在其内，且列表必须包含你保存时所用的地址。留空表示只适用部署的范围。平台管理员只受部署范围的约束。格式：CIDR 段或精确 IP（每行一个，或用逗号分隔），例如 203.0.113.0/24。',
         },
         session_idle_timeout_minutes: {
           label: '空闲超时（分钟）',

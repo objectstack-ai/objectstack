@@ -32,7 +32,7 @@ import { cn } from '../../lib/utils';
 import { Loader2, MoreHorizontal } from 'lucide-react';
 import { resolveIcon } from './resolve-icon';
 import { hasDeclaredVisibilityGate } from './visibility-gate';
-import { useAutoTriggerOnce } from './auto-trigger';
+import { addressOpens, useAutoTriggerOnce } from './auto-trigger';
 import { withRenderableLabel } from './renderable-label';
 import { readActionEntryParamValues } from './static-params';
 import { toButtonVariant, toRunnerVariant } from './runner-variant';
@@ -189,17 +189,30 @@ ActionMenuItem.displayName = 'ActionMenuItem';
  */
 const ActionAutoTrigger: React.FC<{
   action: UIActionSchema;
-  onExecute: (action: UIActionSchema) => Promise<void>;
+  onExecute: (action: UIActionSchema, fromAddress?: boolean) => Promise<void>;
   /** The row the menu is mounted over — the same context the item's gate reads. */
   record?: unknown;
-}> = ({ action, onExecute, record }) => {
+  /** The menu's host verdict: a disabled menu opens nothing. */
+  hostDisabled?: boolean;
+}> = ({ action, onExecute, record, hostDisabled }) => {
   // The item's own `visible` verdict, computed the same way `ActionMenuItem`
   // computes it: the action's declared gate outranks the flag (objectui#4191),
   // and the refusal branch lives in the shared hook so `action:button` refuses
   // identically.
-  const { isVisible } = useMenuActionVisible(action, record);
-  const run = useCallback(() => onExecute(action), [action, onExecute]);
-  useAutoTriggerOnce(action, isVisible, run);
+  const { recordData, isVisible } = useMenuActionVisible(action, record);
+  // The item's own disabled verdict, computed the way `ActionMenuItem` does.
+  const isDisabledPred = useCondition(toPredicateInput(action.disabled), recordData);
+  const isEnabled = useCondition(toPredicateInput(action.enabled), recordData);
+  const isDisabled = Boolean(hostDisabled) || (
+    hasDeclaredVisibilityGate(action.disabled)
+      ? isDisabledPred
+      : hasDeclaredVisibilityGate(action.enabled)
+        ? !isEnabled
+        : false
+  );
+  // The open-only mode of the menu's execute path (see `./auto-trigger`).
+  const run = useCallback(() => onExecute(action, true), [action, onExecute]);
+  useAutoTriggerOnce(action, isVisible, run, isDisabled);
   return null;
 };
 
@@ -230,8 +243,14 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
       // while its spinner showed, and a second execution could start. Taking
       // it off `rest` removes that second writer; the trigger consumes it.
       disabled: hostDisabled,
+      // objectstack#40749 — the host page's own entries, handed over by the
+      // `action:bar` this menu is the overflow of (`ActionBarHostMenuContext`).
+      // Taken by name so they are never spread onto the trigger.
+      hostMenuItems,
       ...rest
     } = props;
+    const hostEntries = hostMenuItems as React.ReactNode;
+    const hasHostEntries = hostEntries !== null && hostEntries !== undefined && hostEntries !== false;
 
     // Every label read in this menu goes through the shared guard (see
     // `renderableLabel`): the trigger's own label here, and each member's below
@@ -244,7 +263,7 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
       [declaredSchema, menuKey],
     );
 
-    const { execute } = useAction();
+    const { execute: runnerExecute, runner } = useAction();
     const [loading, setLoading] = useState(false);
     const moreActionsLabel = useMoreActionsLabel();
 
@@ -262,12 +281,15 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
     const variant = toButtonVariant(schema.variant as UIActionSchema['variant'], 'ghost');
     const size = schema.size || 'icon';
 
+    // `fromAddress`: the auto-trigger's open-only mode — see action-button.tsx.
     const handleExecute = useCallback(
-      async (action: UIActionSchema) => {
+      async (action: UIActionSchema, fromAddress = false) => {
         setLoading(true);
         try {
           // UI-local escape hatch: direct callback, bypass ActionEngine
           if (typeof action.onClick === 'function') {
+            // A host callback asks nothing first: an address never calls it.
+            if (fromAddress) return;
             await action.onClick();
             return;
           }
@@ -285,6 +307,11 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
           const paramsPayload: ActionDef = Array.isArray(action.params)
             ? { actionParams: action.params as any }
             : { params: readActionEntryParamValues(action, action.type, 'action:menu') };
+          // An address opens a dialog or a confirmation, never runs an action
+          // directly: `addressOpens` judges the exact object the runner receives
+          // (`runnerExecute`), the payload literal below.
+          const execute = (def: ActionDef) =>
+            fromAddress && !addressOpens(def, runner) ? undefined : runnerExecute(def);
           await execute({
             type: action.type,
             name: action.name,
@@ -359,7 +386,7 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
           setLoading(false);
         }
       },
-      [execute],
+      [runnerExecute, runner],
     );
 
     if (schema.visible && !isVisible) return null;
@@ -371,15 +398,16 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
     const actions: UIActionSchema[] = (schema.actions || []).map((action, index) =>
       withRenderableLabel(action, action.name ?? `${menuKey}#${index}`, 'action:menu'),
     );
-    if (actions.length === 0) return null;
+    if (actions.length === 0 && !hasHostEntries) return null;
 
     return (
       <>
         {/*
           `autoTrigger` is a property of the ACTION, so this renderer honours it
           for the actions it receives — an action does not lose its auto-trigger
-          for having sorted past `action:bar`'s `maxVisible` (#4162). Executing
-          is the whole consumption: the dropdown is deliberately NOT opened, so
+          for having sorted past `action:bar`'s `maxVisible` (#4162). Opening
+          (a param dialog or a confirmation; an action that asks nothing is
+          not run, see `./auto-trigger`) is the whole consumption: the dropdown is deliberately NOT opened, so
           a transport flag never moves what the user sees. Rendered outside
           `DropdownMenuContent` on purpose — see `ActionAutoTrigger`.
 
@@ -397,6 +425,7 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
             action={action}
             onExecute={handleExecute}
             record={data}
+            hostDisabled={hostDisabled}
           />
         ))}
         <DropdownMenu>
@@ -433,7 +462,10 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
             </Button>
           </DropdownMenuTrigger>
 
-          <DropdownMenuContent align="end">
+          {/* With the host's entries the menu takes the width the page's own
+              menu had, so the object's description wraps rather than widening
+              it (objectstack#40749). */}
+          <DropdownMenuContent align="end" className={hasHostEntries ? 'w-64' : undefined}>
             {actions.map((action, index) => {
               // Render separator for actions tagged with 'separator-before'
               const showSeparator = action.tags?.includes('separator-before') && index > 0;
@@ -444,6 +476,12 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
                 </React.Fragment>
               );
             })}
+            {/* objectstack#40749 — the host page's entries, after the bar's own
+                and behind a separator, as drawn by the host. */}
+            {hasHostEntries && actions.length > 0 && (
+              <DropdownMenuSeparator data-testid="action-menu-host-separator" />
+            )}
+            {hasHostEntries && hostEntries}
           </DropdownMenuContent>
         </DropdownMenu>
       </>

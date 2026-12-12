@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { Plugin, PluginContext } from '@objectstack/core';
+import type { Plugin, PluginContext, PublicOriginService } from '@objectstack/core';
+import { publicOriginService } from '@objectstack/core';
 import type {
   IHttpServer,
   II18nService,
@@ -53,7 +54,7 @@ import { backfillApprovalDisplayLabels } from './display-label-backfill.js';
 import { backfillProcessPackages, logProcessPackageBackfill, type FlowHolderSource } from './stored-process-package-backfill.js';
 import { APPROVAL_EMAIL_TEMPLATES } from './approval-email-templates.js';
 import { registerApprovalNotificationTopics } from './approval-notification-topics.js';
-import { consolePageLink, resolvePublicBaseUrl } from './public-base-url.js';
+import { consolePageLink, registerPublicBaseUrlOption } from './public-base-url.js';
 
 export interface ApprovalsPluginOptions {
   /** Disable runtime registration (schemas still register). */
@@ -67,9 +68,18 @@ export interface ApprovalsPluginOptions {
   /**
    * Absolute origin for links in outbound notifications — the approval
    * e-mail's link to the request, and ADR-0043's action link — e.g.
-   * `https://app.example.com`. Unset, it resolves from `OS_AUTH_URL`
-   * (legacy `BETTER_AUTH_URL`), then `OS_BASE_URL`; with none of them set the
-   * links are relative and the plugin warns once at start
+   * `https://app.example.com`.
+   *
+   * It is registered as the DEPLOYMENT's public origin (`publicOriginService`,
+   * `@objectstack/core`; ADR-0043, URL clause as amended 2026-12-11), the one
+   * address every link that leaves the Console is built under: the Slack DM's
+   * link reads the same resolver at send time, so it names this origin too.
+   * A deployment has one such origin: another registrant naming a different
+   * one fails the boot, and says which two settings disagree.
+   *
+   * Unset, the links resolve from the deployment's configured address —
+   * `OS_AUTH_URL` (legacy `BETTER_AUTH_URL`), then `OS_BASE_URL`; with none
+   * of them set they are relative and the plugin warns once at start
    * (`public-base-url.ts`).
    */
   publicBaseUrl?: string;
@@ -140,6 +150,8 @@ export class ApprovalsServicePlugin implements Plugin {
   private service?: ApprovalService;
   /** [#34862] A Console page's link under the approval links' base and the Console's mount. */
   private consoleLink?: (pagePath: string) => string;
+  /** Set when the `publicBaseUrl` option is registered and found unusable: what `start()` warns of. */
+  private publicBaseUrlOptionProblem?: string;
   private engine?: IObjectQLEngine;
   private escalationJobScheduled = false;
   /**
@@ -155,7 +167,41 @@ export class ApprovalsServicePlugin implements Plugin {
     this.options = options;
   }
 
+  /**
+   * Register the `publicBaseUrl` option with the public-origin resolver of
+   * the kernel `ctx` belongs to, and answer that resolver.
+   *
+   * Keyed on `ctx`, never on this instance: the resolver is asked of the
+   * kernel on every call and nothing about it is kept here, so a plugin
+   * instance composed into a second kernel registers there too. An instance
+   * that remembered its first kernel's resolver would build its own links
+   * under it while the second kernel's Slack channel read a resolver nothing
+   * was registered with, and the e-mail and the DM would part ways again.
+   *
+   * `init()` calls it; `start()` calls it again, which is a no-op on a
+   * resolver that already holds this origin and is what registers the option
+   * for a composition that started this plugin without its `init()` (a
+   * harness that builds the service alone) — there it is subject to the
+   * resolver's own rule for a registration that arrives after a read.
+   */
+  private registerPublicBaseUrl(ctx: PluginContext): PublicOriginService {
+    const origins = publicOriginService(ctx);
+    this.publicBaseUrlOptionProblem = this.options.publicBaseUrl?.trim()
+      ? registerPublicBaseUrlOption(origins, this.options.publicBaseUrl)
+      : undefined;
+    return origins;
+  }
+
   async init(ctx: PluginContext): Promise<void> {
+    // [ADR-0043, URL clause as amended 2026-12-11] This plugin's
+    // `publicBaseUrl` option is ONE registrant of the deployment's public
+    // origin, never a second source of it. Registered HERE, in `init()`:
+    // every `init()` runs before any `start()`, so the origin is in place
+    // before any plugin builds a link — this one's own e-mail links (from
+    // `start()` on) and the messaging service's Slack DM alike. Another
+    // registrant naming a different origin is refused by the resolver, and
+    // the refusal fails this boot rather than leaving two addresses in use.
+    if (!this.options.disableService && this.options.publicBaseUrl?.trim()) this.registerPublicBaseUrl(ctx);
     ctx.getService<{ register(m: any): void }>('manifest').register({
       id: 'com.objectstack.service.approvals',
       name: 'Approvals Service',
@@ -198,8 +244,23 @@ export class ApprovalsServicePlugin implements Plugin {
       // names no view opens the object's first declared list view, so an
       // administrator's page would otherwise depend on `listViews` order (it
       // opened the caller-scoped `my_pending` until that view moved off first
-      // place). The two other object entries' objects declare no caller-scoped
-      // view.
+      // place). `nav_approval_delegations` names `active` for the same reason:
+      // `sys_approval_delegation` declares the caller-scoped `mine` view the
+      // Account entry below opens. `sys_approval_action` declares no
+      // caller-scoped view.
+      //
+      // The second contribution is the member's personal entry (ruling
+      // 7406107455, letter A): every member reads, creates and edits their own
+      // out-of-office delegations (`member_default`'s
+      // `sys_approval_delegation_self` row policy, no delete bit), so the
+      // Account app's Inbox group carries an Out of Office entry on the `mine`
+      // view. It is a different page from Setup's: Setup opens every row
+      // (`active`) behind `manage_platform_settings`, Account opens the
+      // caller's own rows (`mine`), so no page is reachable from two menus.
+      // Gated on the object like the Setup entries, so a deployment without
+      // this plugin's objects shows no dead entry. Targeted by NAME: the
+      // Account app declares `grp_account_inbox`, and a contribution appends
+      // after the group's own entries.
       navigationContributions: [
         {
           app: 'setup',
@@ -208,7 +269,15 @@ export class ApprovalsServicePlugin implements Plugin {
           items: [
             { id: 'nav_approval_requests', type: 'object', label: 'Requests', objectName: 'sys_approval_request', viewName: 'all_requests', icon: 'inbox', requiresObject: 'sys_approval_request' },
             { id: 'nav_approval_actions', type: 'object', label: 'Action History', objectName: 'sys_approval_action', icon: 'history', requiresObject: 'sys_approval_action' },
-            { id: 'nav_approval_delegations', type: 'object', label: 'Delegations (OOO)', objectName: 'sys_approval_delegation', icon: 'user-clock', requiresObject: 'sys_approval_delegation' },
+            { id: 'nav_approval_delegations', type: 'object', label: 'Delegations (OOO)', objectName: 'sys_approval_delegation', viewName: 'active', icon: 'user-clock', requiresObject: 'sys_approval_delegation' },
+          ],
+        },
+        {
+          app: 'account',
+          group: 'grp_account_inbox',
+          priority: 200,
+          items: [
+            { id: 'nav_account_approval_delegations', type: 'object', label: 'Out of Office', objectName: 'sys_approval_delegation', viewName: 'mine', icon: 'user-clock', requiresObject: 'sys_approval_delegation' },
           ],
         },
       ],
@@ -261,10 +330,20 @@ export class ApprovalsServicePlugin implements Plugin {
       }
     };
 
-    // [#30509] The origin approval links are built under: the option, else the
-    // deployment's configured address — never a guessed one.
-    const publicBase = resolvePublicBaseUrl(this.options.publicBaseUrl);
-    if (!publicBase.url) {
+    // [#30509] The origin approval links are built under: the deployment's
+    // public origin — what was registered with the resolver (this plugin's own
+    // option, in `init()` above), else the deployment's configured address —
+    // never a guessed one. Read here, in `start()`, once every `init()` has
+    // run; the resolver refuses a registration that would change an answer it
+    // has handed out, so what is read now stays the deployment's origin.
+    const publicBase = this.registerPublicBaseUrl(ctx).resolve();
+    const publicBaseUrl = publicBase.origin ?? '';
+    if (this.publicBaseUrlOptionProblem) {
+      ctx.logger.warn(
+        `ApprovalsServicePlugin: ${this.publicBaseUrlOptionProblem}. Approval links are built under ${publicBase.origin ? `${publicBase.origin} (from ${publicBase.source})` : 'no origin'} instead.`,
+      );
+    }
+    if (!publicBase.origin) {
       ctx.logger.warn(
         `ApprovalsServicePlugin: no public base URL (${publicBase.problem}) — approval e-mails link to the request with a relative URL, which a mail client cannot open. Set OS_BASE_URL (or OS_AUTH_URL) to this deployment's address, or pass the publicBaseUrl option.`,
       );
@@ -284,12 +363,12 @@ export class ApprovalsServicePlugin implements Plugin {
       }
       return typeof auth?.getConsoleUrl === 'function' ? auth.getConsoleUrl(path) : undefined;
     };
-    this.consoleLink = (pagePath) => consolePageLink(publicBase.url, getConsoleUrl, pagePath);
+    this.consoleLink = (pagePath) => consolePageLink(publicBaseUrl, getConsoleUrl, pagePath);
 
     this.service = new ApprovalService({
       engine: engine as ApprovalEngine,
       logger: ctx.logger,
-      publicBaseUrl: publicBase.url,
+      publicBaseUrl,
       getConsoleUrl,
       // [#8652] Read-only record-reader visibility. Default OFF — an absent
       // option reaches the service as an empty set. This is the host's half

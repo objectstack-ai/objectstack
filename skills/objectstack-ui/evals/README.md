@@ -17,9 +17,10 @@ view / page / dashboard / report metadata.
   naming every tab it keeps (no page file); a field placed in its group's
   own `fields`; a child table placed between field sections by a group's
   `relatedList`; an object's list opening a record one way, with the
-  deprecated `navigation.mode` left unauthored; and `placedActions: true`
+  deprecated `navigation.mode` left unauthored; `placedActions: true`
   on a full page's `page:header` so packaged header actions draw without an
-  id list.
+  id list; and a section drawn in two columns by its field group's
+  `columns: 2`, with no page file.
 - `report-period-export.json` — a non-`joined` report's `dateRange` (one
   `type: 'date'` dataset dimension) and `exportOptions` (csv / xlsx under the
   base object's `allowExport` permission).
@@ -32,8 +33,9 @@ view / page / dashboard / report metadata.
   button whose body writes, the view kind the request names, an AI-exposed
   delete gated by `ai.requiresConfirmation`, not `confirmText`, a conditional
   warning a param dialog draws before submit (`notices`), a gated call given
-  the capability token its refusal names, and an identity-assignment write
-  kept out of an action body.
+  the capability token its refusal names, an identity-assignment write
+  kept out of an action body, and a navigation `url` kept to its admitted
+  set (a `tel:` entry not written).
 - `triggers.json` — trigger cases: requests that should load this skill
   (`should_trigger: true`) and near misses that should not (`false`), graded
   on whether the skill was loaded, never on the answer.

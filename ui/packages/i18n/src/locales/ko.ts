@@ -865,6 +865,13 @@ const ko = {
       invalidOption: "\"{{value}}\"은(는) 허용된 선택지에 없습니다",
       requiredValue: "필수 필드입니다",
       matchAmbiguous: "기존 레코드 여러 건과 일치합니다 — 고유한 값이나 레코드 ID를 사용하세요",
+      invalidEmail: "올바른 이메일 주소가 아닙니다",
+      invalidPhone: "올바른 전화번호가 아닙니다 — +로 시작하는 국제 형식을 사용하세요",
+      identityMissing: "이 행에는 이메일 또는 전화번호가 필요합니다",
+      phoneNotEnabled: "이곳에서는 전화번호 로그인이 활성화되어 있지 않아 전화번호를 가져올 수 없습니다",
+      inviteNeedsEmail: "초대에는 이 행의 이메일이 필요합니다 — 이메일을 추가하거나 다른 로그인 설정을 선택하세요",
+      inviteNeedsMailService: "초대에는 발송 가능한 메일 서비스가 필요합니다 — 설정하거나 다른 로그인 설정을 선택하세요",
+      userExists: "이 이메일 또는 전화번호를 사용하는 사용자가 이미 있습니다",
       history: "기록",
       historyBack: "가져오기로 돌아가기",
       historyDescription: "이 객체의 최근 가져오기입니다.",
@@ -1175,6 +1182,12 @@ const ko = {
     },
   },
   managedByBadge: {
+    editable: {
+      short: "편집 가능",
+    },
+    readOnly: {
+      short: "읽기 전용",
+    },
     systemWritable: {
       short: "기본 제공 · 편집 가능",
       title: "플랫폼 정의, 관리자 쓰기 가능",
@@ -3329,6 +3342,7 @@ const ko = {
     },
     register: {
       title: "계정 만들기",
+      byInvitationTitle: '초대를 받아야 가입할 수 있습니다',
       description: "정보를 입력하여 시작하세요",
       invitationTitle: "계정을 만들고 참여하기",
       invitationDescription: "초대를 받은 이메일 주소로 가입하세요. 초대는 해당 주소로만 수락할 수 있습니다.",
@@ -3606,6 +3620,8 @@ const ko = {
       upload: "업로드",
       replace: "변경",
       remove: "제거",
+      updated: '사진이 업데이트되었습니다.',
+      removed: '사진이 삭제되었습니다.',
     },
     info: {
       title: "개인 정보",
@@ -4662,6 +4678,9 @@ const ko = {
       accepted: "초대를 수락함",
       joinedDescription: "{{orgName}}에 오신 것을 환영합니다. {{role}}(으)로 참여했습니다.",
       joinedWelcome: "{{orgName}}에 오신 것을 환영합니다.",
+      alreadyJoinedTitle: "이미 수락한 초대입니다",
+      alreadyJoinedDescription: "{{orgName}}에 가입했습니다.",
+      openOrganization: "조직 열기",
       verifyEmailTitle: "이메일 주소를 인증하세요",
       verifyEmailDescription: "이 계정의 이메일 주소는 초대받은 주소여야 하며 인증되어 있어야 합니다. 인증한 다음 메일함에서 초대 링크를 다시 여세요.",
       proofInvalid: "이 초대 링크는 더 이상 사용할 수 없습니다. 새 초대를 요청하거나 기존 계정으로 로그인하세요.",
@@ -4690,6 +4709,8 @@ const ko = {
   },
   notifications: {
     regionLabel: "알림",
+    // objectstack#39802 — the toast close button's accessible name.
+    closeLabel: "알림 닫기",
     groupCount: "알림 {{count}}건",
     groupUnread: "읽지 않음 {{count}}건",
     groupUnread_one: "읽지 않음 {{count}}건",
@@ -5294,8 +5315,8 @@ const ko = {
       details: "세부 정보",
     },
     uninstall: {
-      confirm: "이 런타임에서 {{manifestId}} v{{version}}을(를) 제거하시겠습니까?\n\n앱이 실행 중인 커널에서 즉시 제거되며, 앱의 권한 세트와 그 부여 내역도 함께 제거됩니다. 캐시된 매니페스트도 삭제됩니다. 앱의 객체에 저장된 레코드는 데이터베이스에 남습니다.",
-      confirmNotLoaded: "이 런타임에서 {{manifestId}} v{{version}}을(를) 제거하시겠습니까?\n\n캐시된 매니페스트가 삭제됩니다. 이 런타임은 이 패키지를 로드하지 않았으므로 실행 중인 부분이 없습니다.",
+      confirm: "이 런타임에서 {{name}} v{{version}}을(를) 제거하시겠습니까?\n\n앱이 실행 중인 커널에서 즉시 제거되며, 앱의 권한 세트와 그 부여 내역도 함께 제거됩니다. 캐시된 매니페스트도 삭제됩니다. 앱의 객체에 저장된 레코드는 데이터베이스에 남습니다.",
+      confirmNotLoaded: "이 런타임에서 {{name}} v{{version}}을(를) 제거하시겠습니까?\n\n캐시된 매니페스트가 삭제됩니다. 이 런타임은 이 패키지를 로드하지 않았으므로 실행 중인 부분이 없습니다.",
       successInList: "{{manifestId}} 제거됨. 앱이 실행 중인 커널에서 제거되었으며, 권한 세트와 그 부여 내역도 함께 제거되었습니다. 앱의 객체에 저장된 레코드는 데이터베이스에 남습니다.",
       successNotLoaded: "{{manifestId}} 제거됨. 로드되지 않았으므로 재시작할 필요가 없습니다.",
     },
@@ -5310,8 +5331,8 @@ const ko = {
         unreadableDeclaration: "{{packageId}}의 종속성 선언 형식을 읽을 수 없습니다. 패키지 ID에서 버전 범위로의 맵으로 작성한 뒤 패키지를 다시 게시하세요.",
       },
       protocolCheckSkipped: {
-        noRange: "{{packageId}}은(는) 지원하는 플랫폼 프로토콜을 명시하지 않아 호환성 검사 없이 프로토콜 {{protocolVersion}}에서 설치되었으며, 이 플랫폼 버전에서 작동하지 않을 수 있습니다. 지원 프로토콜(engines.protocol)을 명시한 패키지 빌드는 설치 시 검사됩니다.",
-        unparsedRange: "{{packageId}}은(는) 플랫폼 프로토콜을 {{requiredRange}}(으)로 명시했지만 이 런타임이 읽을 수 없어 호환성 검사 없이 프로토콜 {{protocolVersion}}에서 설치되었으며, 이 플랫폼 버전에서 작동하지 않을 수 있습니다. 읽을 수 있는 범위(engines.protocol)를 명시한 패키지 빌드는 설치 시 검사됩니다.",
+        noRange: "{{name}}은(는) 지원하는 플랫폼 버전을 밝히지 않아 호환성 확인 없이 설치되었으며, 일부가 제대로 작동하지 않을 수 있습니다. 작동하지 않는 기능이 있으면 게시자에게 업데이트된 버전을 요청하세요.",
+        unparsedRange: "{{name}}이(가) 밝힌 지원 플랫폼 버전({{requiredRange}})을 이 시스템이 읽을 수 없어 호환성 확인 없이 설치되었으며, 일부가 제대로 작동하지 않을 수 있습니다. 작동하지 않는 기능이 있으면 게시자에게 업데이트된 버전을 요청하세요.",
       },
     },
   },
@@ -6158,7 +6179,7 @@ const ko = {
     clientReplace: "저장된 클라이언트 교체",
   },
   setupAssignments: {
-    positionsTitle: "직책 보유자",
+    positionsTitle: "직위 구성원",
     positionsSubtitle: "직책을 선택해 보유자를 확인하고 보유자를 추가하거나 제거하세요. 직책이 부여하는 권한은 직책 자체에 정의되어 있습니다.",
     positionsList: "직책",
     positionsFilter: "직책 필터",
@@ -6166,7 +6187,7 @@ const ko = {
     positionsEmptyBody: "이 환경에는 아직 정의된 직책이 없습니다.",
     positionsPick: "직책을 선택하면 보유자가 표시됩니다.",
     positionsLoadFailed: "직책을 읽을 수 없습니다.",
-    setsTitle: "권한 집합 할당",
+    setsTitle: "권한 세트 부여",
     setsSubtitle: "권한 집합을 선택해 직접 또는 직책을 통해 보유한 사용자를 확인하고 사용자를 할당하거나 할당 해제하세요. 집합이 부여하는 권한은 집합 자체에 정의되어 있습니다.",
     setsList: "권한 집합",
     setsFilter: "권한 집합 필터",
@@ -6416,6 +6437,13 @@ const ko = {
     noSwitchPermission: "양식을 켜거나 끄려면 앱 구성을 변경할 권한이 필요하지만 권한이 없습니다.",
     shippedOff: "꺼짐(앱에서 꺼짐)",
     statusUnknown: "알 수 없음(앱의 이 양식을 읽지 못했습니다)",
+    afterSubmit: "제출 후: {{owner}} · {{notify}}",
+    afterSubmitNoRule: "할당 규칙 없음",
+    afterSubmitRules: "할당 규칙 {{names}}",
+    afterSubmitNoFlow: "알림 플로 없음",
+    afterSubmitFlows: "알림 플로 {{names}}",
+    afterSubmitUnreadable: "제출 후: 읽을 수 없음",
+    afterSubmitHowTo: "설정 방법",
   },
   slackSetup: {
     title: "Slack 다이렉트 메시지",

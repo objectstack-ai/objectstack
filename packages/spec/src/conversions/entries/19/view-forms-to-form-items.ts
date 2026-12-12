@@ -252,6 +252,174 @@ function containerWithout(view: Dict, slots: ReadonlySet<string>): Dict | undefi
   return hasMember ? next : undefined;
 }
 
+/**
+ * The `name` of every section of a `sections` array anywhere under `value`,
+ * within the depth bound.
+ *
+ * Each object is walked from the shallowest depth it is reached at, as
+ * {@link formActionTargets} walks: a graph that refers back to itself costs
+ * one pass, and an object first reached deep, where the bound cut its
+ * subtree, is walked again when it is reached nearer the root.
+ */
+function sectionNamesUnder(value: unknown, out: Set<string>, depth = 0, walkedAt = new WeakMap<object, number>()): void {
+  if (depth > 40 || value === null || typeof value !== 'object') return;
+  const seen = walkedAt.get(value);
+  if (seen !== undefined && seen <= depth) return;
+  walkedAt.set(value, depth);
+  if (Array.isArray(value)) {
+    for (const v of value) sectionNamesUnder(v, out, depth + 1, walkedAt);
+    return;
+  }
+  for (const [key, v] of Object.entries(value as Dict)) {
+    if (key === 'sections' && Array.isArray(v)) {
+      for (const s of v) if (isDict(s) && typeof s.name === 'string' && s.name !== '') out.add(s.name);
+    }
+    sectionNamesUnder(v, out, depth + 1, walkedAt);
+  }
+}
+
+/**
+ * A form body's section bucket as the parse reads it: `sections` when present,
+ * else the legacy `groups` alias the parse folds onto `sections`
+ * (`foldFormGroupsIntoSections` in `view.zod.ts`). The move carries a body as
+ * written and no conversion folds the alias, so a moved or kept form may still
+ * name its sections through `groups`, and the translation of each is read on
+ * the folded `sections`.
+ */
+function formSectionBucket(form: Dict): unknown {
+  return form.sections !== undefined ? form.sections : form.groups;
+}
+
+/**
+ * The section names of `object` something in the moved stack still declares:
+ * its field group keys, those of this stack's `objectExtensions` entries that
+ * extend it (`os validate` registers an extension's groups as section anchors
+ * of its target), a section of anything in its object definition, of a
+ * `forms[]` item or a view form bound to it (read through
+ * {@link formSectionBucket}), and any section of any page (a record page's
+ * sections bind through the page's object, which this does not resolve: an
+ * over-read only keeps a tail out of the list).
+ */
+function declaredSections(stack: Dict, object: string): Set<string> {
+  const out = new Set<string>();
+  const addGroupKeys = (groups: unknown) => {
+    for (const g of Array.isArray(groups) ? groups : []) {
+      if (isDict(g) && typeof g.key === 'string') out.add(g.key);
+    }
+  };
+  for (const o of Array.isArray(stack.objects) ? stack.objects : []) {
+    if (!isDict(o) || o.name !== object) continue;
+    addGroupKeys(o.fieldGroups);
+    sectionNamesUnder(o, out);
+  }
+  for (const e of Array.isArray(stack.objectExtensions) ? stack.objectExtensions : []) {
+    if (isDict(e) && e.extend === object) addGroupKeys(e.fieldGroups);
+  }
+  for (const f of Array.isArray(stack.forms) ? stack.forms : []) {
+    if (isDict(f) && f.object === object) sectionNamesUnder({ sections: formSectionBucket(f) }, out);
+  }
+  for (const v of Array.isArray(stack.views) ? stack.views : []) {
+    for (const form of projectViewForms(v).forms) {
+      if (form.object === object) sectionNamesUnder({ sections: formSectionBucket(form) }, out);
+    }
+  }
+  sectionNamesUnder(stack.pages, out);
+  return out;
+}
+
+/**
+ * The form names the moved stack still serves: its `forms[]` items and the
+ * forms its `views[]` bodies still project (D5).
+ */
+function formNamesHeld(stack: Dict): Set<string> {
+  const out = new Set<string>();
+  for (const f of Array.isArray(stack.forms) ? stack.forms : []) {
+    if (isDict(f) && typeof f.name === 'string') out.add(f.name);
+  }
+  for (const v of Array.isArray(stack.views) ? stack.views : []) {
+    for (const form of projectViewForms(v).forms) out.add(form.name);
+  }
+  return out;
+}
+
+/**
+ * List the translation tails a deleted record form leaves with no reader. The
+ * tails are left in place (this conversion never edits a translation) and
+ * listed beside the `_views` tails `translation-view-form-tails-to-forms` lists
+ * for the same form. Both bundle shapes are read: a locale → data entry and a
+ * bare item.
+ *
+ * - `objects.OBJECT._sections.NAME`: a form section's `name` exists only for
+ *   that lookup, so once the form is gone, and nothing else of the object
+ *   declares the name, `os validate` refuses the tail.
+ * - `forms['OBJECT.KEY']` (ADR-0159 D8): the form's own entry, keyed by the
+ *   deleted name. The translator reads it for a form of that name only, so
+ *   once no form of the stack holds the name nothing reads any of it; a name a
+ *   `forms[]` item, or a form left in `views[]`, still holds keeps its entry
+ *   out of the list.
+ */
+function reportDeletedFormTails(
+  stack: Dict,
+  deleted: ReadonlyArray<{ object: string; name: string; sections: readonly string[] }>,
+  todo: (path: string, from: unknown, reason: string) => void,
+): void {
+  if (deleted.length === 0 || !Array.isArray(stack.translations)) return;
+  const held = formNamesHeld(stack);
+  const deadForms = [...new Set(deleted.map((d) => d.name))].filter((name) => !held.has(name));
+  const owners = new Map<string, Map<string, string>>();
+  for (const { object, name, sections } of deleted) {
+    let byName = owners.get(object);
+    if (!byName) owners.set(object, (byName = new Map()));
+    for (const section of sections) if (!byName.has(section)) byName.set(section, name);
+  }
+  for (const [object, byName] of owners) {
+    const declared = declaredSections(stack, object);
+    for (const section of declared) byName.delete(section);
+  }
+  const readForms = (data: Dict, path: string) => {
+    if (!isDict(data.forms)) return;
+    for (const name of deadForms) {
+      // Own keys only, as below.
+      if (!Object.prototype.hasOwnProperty.call(data.forms, name)) continue;
+      const entry = data.forms[name];
+      if (entry === undefined) continue;
+      todo(`${path}.forms['${name}']`, entry,
+        `The internal record form '${name}' this move deleted was the only form of this stack with that name, and `
+        + `\`forms['${name}']\` is read for a form of that name alone. Left in place: if no form of another package `
+        + 'is named so, delete this entry; otherwise keep it.');
+    }
+  };
+  const readSections = (data: Dict, path: string) => {
+    if (!isDict(data.objects)) return;
+    for (const [object, byName] of owners) {
+      const objectData = data.objects[object];
+      if (!isDict(objectData) || !isDict(objectData._sections)) continue;
+      for (const [section, form] of byName) {
+        // Own keys only: a section named like an `Object.prototype` member is not a tail.
+        if (!Object.prototype.hasOwnProperty.call(objectData._sections, section)) continue;
+        const tail = objectData._sections[section];
+        if (tail === undefined) continue;
+        todo(`${path}.objects.${object}._sections.${section}`, tail,
+          `The internal record form '${form}' this move deleted was the only part of this stack that named the `
+          + `section '${section}' of '${object}'. Left in place: if no form, field group or page of another package `
+          + `names that section, delete these tails; otherwise keep them.`);
+      }
+    }
+  };
+  const readData = (data: Dict, path: string) => {
+    readSections(data, path);
+    readForms(data, path);
+  };
+  stack.translations.forEach((entry, i) => {
+    if (!isDict(entry)) return;
+    const path = `translations[${i}]`;
+    readData(entry, path);
+    for (const [locale, data] of Object.entries(entry)) {
+      if (isDict(data) && (isDict(data.objects) || isDict(data.forms))) readData(data, `${path}.${locale}`);
+    }
+  });
+}
+
 function moveForms(stack: Dict, emit: (detail: ConversionApplication) => void, context?: ConversionContext): Dict {
   const views = stack.views;
   if (!Array.isArray(views)) return stack;
@@ -266,6 +434,12 @@ function moveForms(stack: Dict, emit: (detail: ConversionApplication) => void, c
     context?.reportTodo?.({ path, from: typeof from === 'string' ? from : JSON.stringify(from), reason });
 
   const moved: Array<{ item: Dict; path: string }> = [];
+  const deleted: Array<{ object: string; name: string; sections: string[] }> = [];
+  const noteDeleted = (form: ProjectedFormItem) => {
+    const sections = new Set<string>();
+    sectionNamesUnder({ sections: formSectionBucket(form) }, sections);
+    deleted.push({ object: form.object, name: form.name, sections: [...sections] });
+  };
   const nextViews: unknown[] = [];
   let changed = false;
 
@@ -302,7 +476,10 @@ function moveForms(stack: Dict, emit: (detail: ConversionApplication) => void, c
           continue;
         }
         gone.add(slot!);
-        if (outcome.kind === 'delete') emit({ from: sitePath, to: '(removed)', path: sitePath });
+        if (outcome.kind === 'delete') {
+          noteDeleted(form);
+          emit({ from: sitePath, to: '(removed)', path: sitePath });
+        }
         else {
           moved.push({ item: outcome.item, path: sitePath });
           emit({ from: sitePath, to: `forms[name=${form.name}]`, path: sitePath });
@@ -328,7 +505,10 @@ function moveForms(stack: Dict, emit: (detail: ConversionApplication) => void, c
       return;
     }
     changed = true;
-    if (outcome.kind === 'delete') emit({ from: path, to: '(removed)', path });
+    if (outcome.kind === 'delete') {
+      noteDeleted(form);
+      emit({ from: path, to: '(removed)', path });
+    }
     else {
       moved.push({ item: outcome.item, path });
       emit({ from: path, to: `forms[name=${form.name}]`, path });
@@ -365,6 +545,7 @@ function moveForms(stack: Dict, emit: (detail: ConversionApplication) => void, c
   const next: Dict = { ...stack, forms: [...existing, ...moved.map((m) => m.item)] };
   if (nextViews.length > 0) next.views = nextViews;
   else delete next.views;
+  reportDeletedFormTails(next, deleted, todo);
   return next;
 }
 

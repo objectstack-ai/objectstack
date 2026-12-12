@@ -253,6 +253,9 @@ describe('DefaultRegisterPage — explains invitation-only registration before t
 
     const notice = await screen.findByTestId('register-by-invitation');
     expect(notice).toHaveTextContent(en.register.errors.selfRegistrationClosed);
+    // #40303 item 9 — the by-invitation face has its own title.
+    expect(screen.getByRole('heading', { name: en.register.byInvitationTitle })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: en.register.title })).toBeNull();
     expect(screen.getByRole('link', { name: en.register.signInText }).getAttribute('href')).toBe('/login');
     expect(screen.queryByLabelText(en.register.emailLabel)).toBeNull();
     expect(screen.queryByRole('button', CREATE_ACCOUNT)).toBeNull();

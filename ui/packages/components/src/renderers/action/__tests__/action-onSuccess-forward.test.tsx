@@ -53,7 +53,24 @@
  */
 
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+/**
+ * Open an `action:menu`'s dropdown and select the item named `name`: Radix
+ * opens on `pointerdown` and mounts its content in a portal (as
+ * `action-group-menu-inputs-11168.test.tsx` drives it). `autoTrigger` is no
+ * longer a stand-in for this click: it opens, and never runs an action that
+ * asks nothing first (see `../auto-trigger`).
+ */
+async function selectMenuItem(name: string) {
+  fireEvent.pointerDown(screen.getByRole('button', { name: /more actions/i }), {
+    button: 0,
+    ctrlKey: false,
+    pointerType: 'mouse',
+  });
+  const menu = await screen.findByRole('menu');
+  fireEvent.click(within(menu).getByRole('menuitem', { name }));
+}
+
 import React from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionContext, ActionDef, ActionResult } from '@object-ui/core';
@@ -171,17 +188,16 @@ describe('ActionSchema.onSuccess reaches the runner from every declared surface 
   });
 
   it("action:menu — the overflow surface hops, and carries openIn: 'newTab'", async () => {
-    // `autoTrigger` runs `handleExecute`, the identical function a click on the
-    // menu item calls, without opening the Radix dropdown (whose
-    // pointerdown-driven portal is flaky to synthesize in happy-dom — see
-    // `action-group-dropdown-visible.test.tsx`). The `newTab` branch rides here
-    // so the pin covers the forwarded BLOCK, not just its `navigate` string.
+    // The item is selected the way a person selects it (`selectMenuItem`).
+    // The `newTab` branch rides here so the pin covers the forwarded BLOCK,
+    // not just its `navigate` string.
     renderSurface(
       surface('action:menu', {
         type: 'action:menu',
-        actions: [clone(ONSUCCESS_NEWTAB, { autoTrigger: true })],
+        actions: [clone(ONSUCCESS_NEWTAB)],
       }),
     );
+    await selectMenuItem('Clone');
 
     await expectHop({ openIn: 'newTab', block: ONSUCCESS_NEWTAB });
   });

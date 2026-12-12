@@ -31,7 +31,7 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, screen, within, fireEvent } from '@testing-library/react';
+import { render, cleanup, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 
 /** Controllable principal verdict, keyed by action (`can()` is permissive by default). */
@@ -116,9 +116,11 @@ vi.mock('@object-ui/plugin-grid', async (importOriginal) => ({
   ImportWizard: ({ open }: { open: boolean }) => (open ? <div data-testid="import-wizard" /> : null),
 }));
 
-// `ObjectView` reaches a dynamic `import('@objectstack/lint')`: pay its load at
-// collection, never inside a case's clocked window (`check:test-source-alias`).
+// `ObjectView` reaches dynamic `import('@objectstack/lint')` and
+// `import('@objectstack/metadata-core')`: pay their loads at collection, never
+// inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { ObjectView, declaredPrimaryToolbarAction } from './ObjectView';
 import { ExpressionProvider } from '../providers/ExpressionProvider';
 
@@ -283,15 +285,72 @@ describe('the object list’s header folds its actions (objectui#12705)', () => 
     expect(openMenu()).toEqual(['console.objectView.import', 'Create User', 'Add to favorites']);
   });
 
-  it('at a 1280 px header every action stays labelled, with the page’s own ⋯', () => {
+  it('at a 1280 px header every action stays labelled, with the page’s own entries in the toolbar’s one ⋯', () => {
     headerWidth = 1280;
     const { cluster, labelled } = renderList(OPPORTUNITY);
     expect(cluster.getAttribute('data-folded')).toBe('false');
     expect(labelled()).toEqual(['Update Stage', 'New Opportunity']);
-    expect(within(cluster).getByTestId('object-view-more-actions')).toBeTruthy();
+    // objectstack#40749 — the toolbar's `action:bar` draws the one "more"
+    // menu, the page's ⋮ entries at its end; no ⋮ beside it.
+    const bar = cluster.querySelector('[data-obj-type="action:bar"]') as HTMLElement;
+    expect(within(bar).getByRole('button', { name: 'More actions' })).toBeTruthy();
+    expect(within(cluster).queryByTestId('object-view-more-actions')).toBeNull();
   });
 
-  it('a `?runAction=` deep link to a toolbar action runs it exactly once, though the header folds after arrival', async () => {
+  it('objectstack#40749: toolbar actions past the bar’s room and the page’s own entries share ONE menu, the bar’s first', () => {
+    headerWidth = 1280;
+    const MORE_ACTIONS = [
+      UPDATE_STAGE,
+      { name: 'assign_owner', label: 'Assign Owner', type: 'script', locations: ['list'] },
+      { name: 'merge_dupes', label: 'Merge Duplicates', type: 'script', locations: ['list'] },
+      { name: 'archive_lost', label: 'Archive Lost', type: 'script', locations: ['list'] },
+    ];
+    const { cluster, openMenu } = renderList({ ...OPPORTUNITY, actions: MORE_ACTIONS });
+    expect(within(cluster).queryByTestId('object-view-more-actions')).toBeNull();
+    const items = openMenu();
+    // The spilled toolbar action leads; the page's entries end the menu.
+    expect(items[items.length - 1]).toBe('Add to favorites');
+    expect(items.indexOf('Archive Lost')).toBeGreaterThanOrEqual(0);
+    expect(items.indexOf('Archive Lost')).toBeLessThan(items.indexOf('Add to favorites'));
+    // The object's description is kept, in the same menu (it is shown nowhere else on the list).
+    expect(screen.getByTestId('object-view-description').textContent).toBe(OPPORTUNITY.description);
+    expect(screen.getByTestId('action-menu-host-separator')).toBeTruthy();
+  });
+
+  it('objectstack#40749 CONTROL: a list with no toolbar action keeps the page’s ⋮', () => {
+    headerWidth = 1280;
+    const { cluster, openMenu } = renderList({ ...OPPORTUNITY, actions: [] });
+    expect(within(cluster).getByTestId('object-view-more-actions')).toBeTruthy();
+    expect(openMenu()).toContain('Add to favorites');
+  });
+
+  it('a `?runAction=` deep link to a toolbar action opens it exactly once, though the header folds after arrival', async () => {
+    const open = vi.fn(() => null);
+    vi.stubGlobal('open', open);
+    // The address opens the action's confirmation, never runs it directly
+    // (the page-address rule); the run waits for the person's yes.
+    const OPEN_REPORT = {
+      name: 'open_report',
+      label: 'Open Report',
+      type: 'url',
+      target: 'https://example.test/report',
+      openIn: 'new-tab',
+      confirmText: 'Open the report?',
+      locations: ['list'],
+    };
+    headerWidth = 400;
+    const { cluster } = renderList({ ...OPPORTUNITY, actions: [UPDATE_STAGE, OPEN_REPORT] }, '?runAction=open_report');
+    const dialog = await screen.findByRole('alertdialog');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The header is folded by now, and only the confirmation opened, once.
+    expect(cluster.getAttribute('data-folded')).toBe('true');
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open Report' }));
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+  });
+
+  it('a `?runAction=` deep link to a toolbar action that asks nothing first runs nothing', async () => {
     const open = vi.fn(() => null);
     vi.stubGlobal('open', open);
     const OPEN_REPORT = {
@@ -303,11 +362,10 @@ describe('the object list’s header folds its actions (objectui#12705)', () => 
       locations: ['list'],
     };
     headerWidth = 400;
-    const { cluster } = renderList({ ...OPPORTUNITY, actions: [UPDATE_STAGE, OPEN_REPORT] }, '?runAction=open_report');
+    renderList({ ...OPPORTUNITY, actions: [UPDATE_STAGE, OPEN_REPORT] }, '?runAction=open_report');
     await new Promise((resolve) => setTimeout(resolve, 50));
-    // The header is folded by now, and the action ran once, on arrival.
-    expect(cluster.getAttribute('data-folded')).toBe('true');
-    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 });
 

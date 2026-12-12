@@ -152,10 +152,6 @@ const ALLOWED: Readonly<Record<string, { count: number; reason: string }>> = {
     count: 1,
     reason: 'the public runtime-config read, answered without a session and shared with the early request `index.html` sends.',
   },
-  'packages/app-shell/src/views/metadata-admin/previews/ActionPreview.tsx': {
-    count: 1,
-    reason: 'the test request of an `api` action preview, sent to the author-written target; its transport is not decided here.',
-  },
   'packages/auth/src/LoginForm.tsx': {
     count: 1,
     reason: 'the SSO sign-in request, sent before a session, and so a bearer, exists.',

@@ -382,7 +382,11 @@ missing. A **reject** never requires it: the run leaves down the `reject` edge,
 where nothing reads the outputs. Enforcement has no elevation bypass — a
 one-click email action link and an `auto_approve` SLA escalation both fail
 rather than advance into a node that would resolve nobody, leaving the request
-pending and visibly overdue. Without the flag your only backstop is
+pending and visibly overdue. An SLA escalation that cannot apply its automatic
+decision takes the `notify` action instead: the pending approvers (and the
+submitter, unless `notifySubmitter: false`) receive `approval.sla_breached`,
+and the timeline gains a line after the `escalate` row saying the automatic
+decision was not applied and why. Without the flag your only backstop is
 `onEmptyApprovers` — the next node opens, resolves nobody, and lands on the
 organization's administrators long after the approver who could have filled it in
 has gone.
@@ -1430,7 +1434,8 @@ A delegation that could never reroute anything is refused at the write with
 before its `valid_from` (on `valid_until`), and a `delegate_id` equal to the
 `delegator_id` (on `delegate_id`). Leave either bound empty for an open-ended
 window. A row stored with either shape before this check existed stays inert:
-correct its dates or its delegate, or delete it.
+correct its dates or its delegate (an organization owner or administrator can
+also delete it).
 
 A delegation belongs to the organization it is created in, and reroutes only the
 approvals opened in that organization; a request's organization is its record's.
@@ -1443,9 +1448,14 @@ naming it (ADR-0131).
 **Group-routed approvers are not rerouted.** `type: position` / `team` /
 `department` / `org_membership_level` keep their whole membership, so there is
 nothing to skip; a position-holder's leave is handled by position delegation
-(ADR-0091), not here. Out-of-office delegation is self-service — create your own
-row via the data API (Setup → Routing & Approvals → *Delegations (OOO)*). For a single
-in-flight request, `reassign` hands one slot to another user directly.
+(ADR-0091), not here. Out-of-office delegation is self-service: every member
+reads, creates and edits their own delegations, from **Account → Inbox → *Out of
+Office*** (a list of their own rows) or through the data API, and nobody, an
+administrator included, declares one for another person. Members hold no delete:
+end a delegation early by moving its `valid_until`. Setup → Routing & Approvals →
+*Delegations (OOO)* is the organization owners' and administrators' list of every
+delegation. For a single in-flight request, `reassign` hands one slot to another
+user directly.
 </Callout>
 
 ### Error codes

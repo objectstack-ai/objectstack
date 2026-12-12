@@ -8,9 +8,11 @@
     "MigrationApplication": "src/migrations/types.ts#MigrationApplication (interface)",
     "MigrationChainResult": "src/migrations/types.ts#MigrationChainResult (interface)",
     "MigrationFloorError": "src/migrations/chain.ts#MigrationFloorError (class)",
+    "MigrationFromVersion": "src/migrations/types.ts#MigrationFromVersion (interface)",
     "MigrationHopResult": "src/migrations/types.ts#MigrationHopResult (interface)",
     "MigrationStep": "src/migrations/types.ts#MigrationStep (interface)",
     "MigrationTodo": "src/migrations/types.ts#MigrationTodo (interface)",
+    "MinorReplayCount": "src/migrations/types.ts#MinorReplayCount (interface)",
     "PreviousReleaseRegistries": "src/migrations/spec-changes.ts#PreviousReleaseRegistries (interface)",
     "RETIRED_DEFS_BY_MAJOR": "src/migrations/registry.ts#RETIRED_DEFS_BY_MAJOR (const)",
     "RETIRED_KEYS_BY_MAJOR": "src/migrations/registry.ts#RETIRED_KEYS_BY_MAJOR (const)",
@@ -37,6 +39,7 @@
     "applyMetaMigrations": "src/migrations/chain.ts#applyMetaMigrations (function)",
     "composeMigrationChain": "src/migrations/chain.ts#composeMigrationChain (function)",
     "composeReleaseChanges": "src/migrations/spec-changes.ts#composeReleaseChanges (function)",
-    "composeSpecChanges": "src/migrations/spec-changes.ts#composeSpecChanges (function)"
+    "composeSpecChanges": "src/migrations/spec-changes.ts#composeSpecChanges (function)",
+    "countMinorReplay": "src/migrations/chain.ts#countMinorReplay (function)"
   }
 }

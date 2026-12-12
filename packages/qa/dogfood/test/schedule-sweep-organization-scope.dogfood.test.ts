@@ -164,7 +164,22 @@ for (const databaseDriver of ['sqlite-wasm', 'memory'] as const) {
       expect(orgA).not.toBe(orgB);
 
       const admin = await ql.findOne('sys_user', { where: { email: 'admin@objectos.ai' }, ...SYS });
-      recipientId = String(admin?.id ?? 'usr_system');
+      expect(admin?.id, 'the recipient must be a user of the install').toBeTruthy();
+      recipientId = String(admin.id);
+
+      // The recipient is a MEMBER of both organizations. An in-app message
+      // reaches members of its own organization only, so the inbox rows the
+      // DIFFERENTIAL pin counts exist only for a recipient who belongs to the
+      // organization each run carries. Membership in `orgA` alone would let the
+      // pin read 1 on a sweep that wrongly launched runs about B's rows and
+      // stamped them B: those inbox rows would be withheld for a reason that
+      // has nothing to do with which rows the sweep selected. Membership in
+      // `orgB` as well keeps the count — 1 vs 3 — to the sweep alone. No pin
+      // here asserts that B's inbox stays empty; the disclosure pin reads
+      // `sys_notification`, which membership does not filter.
+      for (const organizationId of [orgA, orgB]) {
+        await ql.insert('sys_member', { user_id: recipientId, organization_id: organizationId, role: 'member' }, SYS);
+      }
 
       // ── the differential fixture ──────────────────────────────────────
       // One matching row in A, TWO in B. Every row is inside the window, so

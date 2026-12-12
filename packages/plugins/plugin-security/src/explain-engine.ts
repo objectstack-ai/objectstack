@@ -20,6 +20,7 @@
  */
 
 import {
+  contextOfUserGrants,
   isGrantActive,
   isGrantExpired,
   derivePosture as deriveAdminPosture,
@@ -957,29 +958,9 @@ export async function buildContextForUser(
  * which adds the explain-only annotations to it. Read by the organization
  * wall an app-authored elevation meets, which resolves the delegator it acts
  * for through the resolver's own cache (`app-automation-wall-delegator.ts`).
+ * It lives in `@objectstack/core`, beside the resolver, and is re-exported here.
  */
-export function contextOfUserGrants(userId: string, grants: Awaited<ReturnType<typeof resolveUserAuthzGrants>>): Record<string, any> {
-  return {
-    userId,
-    positions: grants.positions,
-    permissions: grants.permissions,
-    // [ADR-0150 D3] Explained through the same addresses enforcement reads.
-    ...(grants.permissionSetAddresses ? { permissionSetAddresses: grants.permissionSetAddresses } : {}),
-    directPermissions: grants.directPermissions,
-    systemPermissions: grants.systemPermissions,
-    org_user_ids: grants.org_user_ids,
-    accessible_org_ids: grants.accessible_org_ids,
-    ...(grants.tabPermissions ? { tabPermissions: grants.tabPermissions } : {}),
-    ...(grants.email != null ? { email: grants.email } : {}),
-    ...(grants.posture ? { posture: grants.posture } : {}),
-    // [Ruling of record 6355206139] The population stamp the resolver made, so
-    // the explained context is floored at the OWD seam as enforcement is.
-    ...(grants.audience ? { audience: grants.audience } : {}),
-    // [ADR-0151 D3] An AI service account is explained as the agent it is: its
-    // own grants under the agent ceiling, with no one it acts for.
-    ...(grants.principalKind ? { principalKind: grants.principalKind } : {}),
-  };
-}
+export { contextOfUserGrants };
 
 /**
  * [#26641] The `sys_user` row a user id names, read under the system context,

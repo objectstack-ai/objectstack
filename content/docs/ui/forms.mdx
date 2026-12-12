@@ -235,7 +235,7 @@ Errors:
 | `400 VALIDATION_ERROR` | the form's sections declare **no** fields, so it collects nothing — wire the fields and resubmit (#6920) |
 | `400 VALIDATION_FAILED` | object schema validators fail (`required`, `format`, `length`, …) |
 | `403 PERMISSION_DENIED` | never a permission set refusing the create (section 2). It answers when the security layer fails closed: the permission sets for the submission could not be resolved ("permission subsystem unavailable"), or the target object's security posture could not be resolved. It also answers when a write made under the submission's context leaves the grant, such as an `afterInsert` hook writing a **different** object through `ctx.api` (the grant covers only the form's object), or when a hook registered in code throws a `403` refusal of its own (`PermissionDeniedError`). A declarative hook's `throw` answers `400`, not `403`. |
-| `404 FORM_NOT_FOUND` | slug not registered on any form that has `sharing.enabled: true` and `sharing.allowAnonymous: true` |
+| `404 FORM_NOT_FOUND` | slug not registered on any form that has `sharing.enabled: true` and `sharing.allowAnonymous: true`, or the form's `sharing.expiresAt` has passed (or is not a readable date) |
 | `5xx` (generic) | driver / hook threw — submit errors are mapped by `mapDataError`; there is no dedicated `FORM_SUBMIT_FAILED` code |
 
 The companion `GET /api/v1/forms/:slug` route returns `500 FORM_RESOLVE_FAILED` if form resolution itself throws.
@@ -338,6 +338,34 @@ link, cold deep links included. The form is headed by its `label` or its
 `title`, else by its object's label (the object's API name only when it has no label). An
 internal form also has **Cancel**, which returns to the page the form was opened from, or,
 on a cold link, to the record being edited, else to the app's home.
+
+### A required field in a section shown only to some users
+
+A section's `visibleWhen` can read who the signed-in user is (`current_user`, or its
+aliases `user`, `ctx.user` and `os.user`). The record save never reads the form, so a
+section like that must not hold a field the object requires with no default:
+a user the predicate hides the section from could never submit the form, and the save
+would be refused naming a field that is not on their screen.
+
+`os validate`, `os build` and `os lint` fail with `form-required-in-gated-section`,
+and publishing the form through Studio, REST `/meta` or MCP answers
+`422 INVALID_METADATA` naming the field's entry. A field the form fills through its
+`defaults`, or also places in a section that is not gated on the user, is not refused.
+To clear it, pick one:
+
+- move the field to a section with no predicate on the user;
+- drop the predicate (to withhold data from some users, declare field-level security on a
+  permission set, which the server enforces);
+- give the field a value every submission carries: a `defaultValue` on the field, or
+  an entry in the form's `defaults`;
+- remove `required` from the field. A `requiredWhen` is no fix here: it cannot read
+  the user, so a record it matches is still refused for a user the section hides from.
+
+A predicate over the record (`record.stage == 'won'`) is not refused by this rule, but
+a plain `required` field inside it fails the same way for a record the predicate hides:
+state that requirement as the field's own `requiredWhen` over the same condition instead.
+
+`os explain form-required-in-gated-section` prints the full reasoning.
 
 ## 7. URL prefill
 

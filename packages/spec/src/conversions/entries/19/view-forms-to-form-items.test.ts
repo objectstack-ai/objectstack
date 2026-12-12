@@ -355,6 +355,222 @@ describe(ID, () => {
       expect(Object.keys(both.translations[0]['zh-CN'].forms)).toEqual(['fmv_case.odd', 'fmv_case.form']);
     });
 
+    it('the `_sections` tails of a record form it deleted are listed beside its `_views` tails, unless something else still names the section', () => {
+      const TAILS_ID = 'translation-view-form-tails-to-forms';
+      const tails = () => ALL_CONVERSIONS.find((c) => c.id === TAILS_ID)!;
+      const objectTails = {
+        _views: { form: { title: '项目' } },
+        _sections: {
+          // Named only by the deleted form: listed.
+          project: { label: '项目', fields: { name: { label: '名称' } } },
+          // Also a field group key of the object: still read, not listed.
+          budget_schedule: { label: '预算与排期' },
+          // Also a section of a form that moved: still read, not listed.
+          intake_main: { label: '受理' },
+          // Named by nothing the move deleted: not this migration's to list.
+          stray: { label: '杂项' },
+        },
+      };
+      const stack = {
+        objects: [{ name: 'fmv_proj', fieldGroups: [{ key: 'budget_schedule', fields: ['budget'] }] }],
+        actions: [{ name: 'fmv_open', type: 'form', target: 'fmv_proj.intake' }],
+        views: [{
+          object: 'fmv_proj',
+          list: { type: 'grid', columns: ['name'] },
+          // The internal record form the move deletes.
+          form: {
+            type: 'simple',
+            sections: [
+              { name: 'project', fields: [{ field: 'name' }] },
+              { name: 'budget_schedule', fields: [{ field: 'budget' }] },
+              { name: 'intake_main', fields: [{ field: 'name' }] },
+              // A nameless section has no `_sections` key.
+              { fields: [{ field: 'owner' }] },
+            ],
+          },
+          formViews: { intake: { type: 'simple', sections: [{ name: 'intake_main', fields: [{ field: 'name' }] }] } },
+        }],
+        translations: [
+          { 'zh-CN': { objects: { fmv_proj: structuredClone(objectTails) } } },
+          { name: 'fmv_ja', locale: 'ja-JP', objects: { fmv_proj: { _sections: { project: { label: 'プロジェクト' } } } } },
+        ],
+      };
+      const moved = move(stack);
+      expect(formsOf(moved.stack).map((f) => f.name)).toEqual(['fmv_proj.intake']);
+      const todos: ConversionTodoDetail[] = [...moved.todos];
+      tails().apply(moved.stack, () => undefined, { reportTodo: (t) => todos.push(t) });
+      expect(todos.map((t) => t.path)).toEqual([
+        'translations[0].zh-CN.objects.fmv_proj._sections.project',
+        'translations[1].objects.fmv_proj._sections.project',
+        'translations[0].zh-CN.objects.fmv_proj._views.form',
+      ]);
+      // Left in place: the move never edits a translation.
+      expect((moved.stack.translations as any[])[0]['zh-CN'].objects.fmv_proj).toEqual(objectTails);
+      expect(todos[0]!.reason).toContain("'fmv_proj.form'");
+      expect(todos[0]!.reason).toContain('delete these tails');
+      expect(JSON.parse(todos[0]!.from)).toEqual(objectTails._sections.project);
+      // Ablation: the same stack whose deleted form names no section lists no `_sections` tail.
+      const nameless = structuredClone(stack);
+      (nameless.views[0]!.form.sections as Array<Record<string, unknown>>).forEach((s) => delete s.name);
+      expect(move(nameless).todos).toEqual([]);
+    });
+
+    describe('which `_sections` tails of a deleted record form are listed', () => {
+      /** The deleted form is the container's default form on `fmv_sec`; `extra` adds the rest of the stack. */
+      const listedSections = (deletedForm: Record<string, unknown>, extra: Record<string, unknown> = {}, names = ['main']) => {
+        const { views: extraViews, ...rest } = extra as { views?: unknown[] };
+        const stack = {
+          objects: [{ name: 'fmv_sec' }],
+          ...rest,
+          views: [{ object: 'fmv_sec', list: { type: 'grid', columns: ['name'] }, form: { type: 'simple', ...deletedForm } }, ...(extraViews ?? [])],
+          translations: [{ 'zh-CN': { objects: { fmv_sec: { _sections: Object.fromEntries(names.map((n) => [n, { label: n }])) } } } }],
+        };
+        const moved = move(stack);
+        return {
+          moved,
+          listed: moved.todos.map((t) => t.path).filter((p) => p.includes('._sections.')),
+        };
+      };
+      const MAIN = [{ name: 'main', fields: [{ field: 'name' }] }];
+
+      it('lists a section the deleted form names', () => {
+        expect(listedSections({ sections: MAIN }).listed).toEqual(['translations[0].zh-CN.objects.fmv_sec._sections.main']);
+      });
+
+      it('lists a section the deleted form names through the legacy `groups` alias', () => {
+        expect(listedSections({ groups: MAIN }).listed).toEqual(['translations[0].zh-CN.objects.fmv_sec._sections.main']);
+      });
+
+      it('reads the deleted form\'s `sections` over its `groups`, as the parse fold does', () => {
+        const { listed } = listedSections(
+          { sections: MAIN, groups: [{ name: 'shadowed', fields: [{ field: 'name' }] }] }, {}, ['main', 'shadowed'],
+        );
+        expect(listed).toEqual(['translations[0].zh-CN.objects.fmv_sec._sections.main']);
+      });
+
+      it('does not list a section a moved form names through `groups`', () => {
+        const { moved, listed } = listedSections({ sections: MAIN }, {
+          actions: [{ name: 'fmv_sec_open', type: 'form', target: 'fmv_sec.intake' }],
+          views: [{ object: 'fmv_sec', formViews: { intake: { type: 'simple', groups: MAIN } } }],
+        });
+        expect(formsOf(moved.stack).map((f) => f.name)).toEqual(['fmv_sec.intake']);
+        expect(formsOf(moved.stack)[0]!.groups).toEqual(MAIN);
+        expect(listed).toEqual([]);
+      });
+
+      it('does not list a section a `forms[]` item present before the move names, through `sections` or `groups`', () => {
+        expect(listedSections({ sections: MAIN }, { forms: [{ name: 'fmv_sec.edit', object: 'fmv_sec', sections: MAIN }] }).listed).toEqual([]);
+        expect(listedSections({ sections: MAIN }, { forms: [{ name: 'fmv_sec.edit', object: 'fmv_sec', groups: MAIN }] }).listed).toEqual([]);
+      });
+
+      it('does not list a section a view form left standing in `views[]` names, through `sections` or `groups`', () => {
+        for (const bucket of ['sections', 'groups']) {
+          // Left in place: it carries a key a `form` item does not carry.
+          const standing = { object: 'fmv_sec', formViews: { odd: { type: 'simple', fmv_unknown: true, [bucket]: MAIN } } };
+          const { moved, listed } = listedSections({ sections: MAIN }, { views: [standing] });
+          expect(moved.todos.some((t) => t.reason.includes("The form 'fmv_sec.odd' carries `fmv_unknown`"))).toBe(true);
+          expect(listed).toEqual([]);
+        }
+      });
+
+      it('does not list a section a page names', () => {
+        const page = { name: 'fmv_sec_record', type: 'record', object: 'fmv_sec', regions: [{ components: [{ type: 'record:details', properties: { sections: [{ name: 'main' }] } }] }] };
+        expect(listedSections({ sections: MAIN }, { pages: [page] }).listed).toEqual([]);
+      });
+
+      it('does not list a section that is a field group key of an `objectExtensions` entry extending the object', () => {
+        const extension = (extend: string) => ({ objectExtensions: [{ extend, fieldGroups: [{ key: 'main', fields: ['name'] }] }] });
+        expect(listedSections({ sections: MAIN }, extension('fmv_sec')).listed).toEqual([]);
+        // Control: an extension of another object holds no tail of this one.
+        expect(listedSections({ sections: MAIN }, extension('fmv_other')).listed)
+          .toEqual(['translations[0].zh-CN.objects.fmv_sec._sections.main']);
+      });
+
+      it('lists no tail for a section named like an `Object.prototype` member the bundle does not carry', () => {
+        expect(listedSections({ sections: [{ name: 'constructor', fields: [{ field: 'name' }] }] }).listed).toEqual([]);
+      });
+
+      it('reads a section an object reached twice declares, from the shallower reach, past the depth bound of the deeper one', () => {
+        // One object, referenced twice: first 40 levels down, where the bound
+        // cuts the section beneath it, then two levels down.
+        const shared = { region: { sections: [{ name: 'main' }] } };
+        let deep: Record<string, unknown> = shared;
+        for (let i = 0; i < 39; i++) deep = { wrap: deep };
+        const pages = [deep, { name: 'fmv_sec_record', type: 'record', object: 'fmv_sec', layout: shared }];
+        expect(listedSections({ sections: MAIN }, { pages }).listed).toEqual([]);
+        // Control: the deep reference alone leaves the section past the bound, and the tail is listed.
+        expect(listedSections({ sections: MAIN }, { pages: [deep] }).listed)
+          .toEqual(['translations[0].zh-CN.objects.fmv_sec._sections.main']);
+      });
+
+      it('lists the tails of a `viewKind: \'form\'` record item it deleted', () => {
+        const stack = {
+          objects: [{ name: 'fmv_sec' }],
+          views: [{ name: 'fmv_sec.main', object: 'fmv_sec', viewKind: 'form', isDefault: true, config: { type: 'simple', groups: MAIN } }],
+          translations: [{ 'zh-CN': { objects: { fmv_sec: { _sections: { main: { label: '主要' } } } } } }],
+        };
+        const moved = move(stack);
+        expect(moved.edits).toEqual(['views[0] → (removed)']);
+        expect(moved.todos.map((t) => t.path)).toEqual(['translations[0].zh-CN.objects.fmv_sec._sections.main']);
+      });
+    });
+
+    describe('which `forms[\'OBJECT.KEY\']` entries of a deleted record form are listed (ADR-0159 D8)', () => {
+      /** The container's default form on `fmv_frm` is the internal record form the move deletes: `fmv_frm.form`. */
+      const run = (extra: Record<string, unknown>, translations: unknown[]) => {
+        const { views: extraViews, ...rest } = extra as { views?: unknown[] };
+        const stack = {
+          objects: [{ name: 'fmv_frm' }],
+          ...rest,
+          views: [
+            { object: 'fmv_frm', list: { type: 'grid', columns: ['name'] }, form: { type: 'simple', sections: SECTIONS } },
+            ...(extraViews ?? []),
+          ],
+          translations,
+        };
+        const moved = move(stack);
+        return { moved, listed: moved.todos.filter((t) => t.path.includes('.forms[')) };
+      };
+      const ENTRY = { title: '新建', sections: { main: { label: '主要' } } };
+
+      it('lists the entry keyed by the deleted name, in a locale bundle and in a bare item, and edits neither', () => {
+        const translations = [
+          { 'zh-CN': { forms: { 'fmv_frm.form': ENTRY } } },
+          { name: 'fmv_frm_ja', locale: 'ja-JP', forms: { 'fmv_frm.form': { title: '新規' } } },
+        ];
+        const { moved, listed } = run({}, translations);
+        expect(moved.edits).toEqual(['views[0].form → (removed)']);
+        expect(listed.map((t) => t.path)).toEqual([
+          "translations[0].zh-CN.forms['fmv_frm.form']",
+          "translations[1].forms['fmv_frm.form']",
+        ]);
+        expect(JSON.parse(listed[0]!.from)).toEqual(ENTRY);
+        expect(listed[0]!.reason).toContain("'fmv_frm.form'");
+        expect(listed[0]!.reason).toContain('delete this entry');
+        // Left in place: the move never edits a translation.
+        expect(moved.stack.translations).toEqual(translations);
+      });
+
+      it('does not list the entry of a form that moved, nor an entry keyed by a name the move never touched', () => {
+        const { moved, listed } = run({
+          actions: [{ name: 'fmv_frm_open', type: 'form', target: 'fmv_frm.intake' }],
+          views: [{ object: 'fmv_frm', formViews: { intake: { type: 'simple', sections: SECTIONS } } }],
+        }, [{ 'zh-CN': { forms: { 'fmv_frm.intake': { title: '受理' }, 'fmv_other.form': { title: '其他' } } } }]);
+        expect(formsOf(moved.stack).map((f) => f.name)).toEqual(['fmv_frm.intake']);
+        expect(listed).toEqual([]);
+      });
+
+      it('does not list the entry when a `forms[]` item still holds the deleted name', () => {
+        const { moved, listed } = run(
+          { forms: [{ name: 'fmv_frm.form', object: 'fmv_frm', type: 'simple', sections: SECTIONS }] },
+          [{ 'zh-CN': { forms: { 'fmv_frm.form': ENTRY } } }],
+        );
+        // The internal record form of a taken name is still deleted.
+        expect(moved.edits).toEqual(['views[0].form → (removed)']);
+        expect(listed).toEqual([]);
+      });
+    });
+
     it('the migrated stack is accepted at the protocol-19 door', () => {
       const result = applyMetaMigrations(structuredClone(v18), 18, 19);
       expect(() => normalizeStackInput(result.stack)).not.toThrow();

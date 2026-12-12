@@ -84,7 +84,10 @@
 import { StandardErrorCode } from '@objectstack/spec/api';
 import {
   isRecordCurrencyCodeField,
-  isTenantCurrencyAmount,
+  dynamicRollupChainDefectOf,
+  type DynamicRollupChainDefect,
+  isTenantCurrencyRollupSource,
+  recordCurrencyDynamicRollupChainError,
   recordCurrencyDynamicRollupNotHomeError,
   recordCurrencyFollowedCodeError,
   recordCurrencyUnfollowedRollupError,
@@ -498,6 +501,62 @@ function recordCurrencySiblingCodeError(
     + `${siblingCodeFieldCandidates(fields)}.`;
 }
 
+/**
+ * [ADR-0144 D2, amended] (e) The refusal of a record-mode amount `field` of
+ * `object` whose TWO-segment `currencyField` `pointer` starts at a segment 1
+ * (`via`) that is no `master_detail` field of `fields` (the object as served):
+ * one it does not hold, the amount itself, or a `lookup` or any other type.
+ * `undefined` when segment 1 is a `master_detail`, which (a) judges once its `reference` is registered. The
+ * served-object twin of `ObjectSchema`'s path refusal
+ * (`refuseDishonestRecordCurrencyPath`, `object.zod.ts`), saying what it says
+ * in this door's spelling; an extension's pointer may start at a field only
+ * its owner or another extension declares, so `ObjectExtensionSchema` leaves
+ * it to this door, which reads the object as served. `extendedBy`, the package
+ * an extension's amount comes from, is named before the remedy, so an owner's
+ * author refused over it reads whose field it is inside the wire's cut; it is
+ * left `undefined` when the layer asked wrote the amount's pointer itself
+ * (that package's own extension), whose author needs the candidates, not
+ * their own package's name.
+ */
+function recordCurrencyPathViaError(
+  object: string,
+  field: string,
+  pointer: string,
+  via: string,
+  code: string,
+  fields: Record<string, unknown>,
+  extendedBy?: string,
+): string | undefined {
+  const viaDef = via !== field && Object.prototype.hasOwnProperty.call(fields, via) ? fields[via] : undefined;
+  const viaType = viaDef !== null && typeof viaDef === 'object' ? (viaDef as { type?: unknown }).type : undefined;
+  if (viaType === 'master_detail') return undefined;
+  const where = `Object '${object}' field '${field}' currencyConfig.currencyField`;
+  const masters = Object.keys(fields).filter((k) => k !== field
+    && (fields[k] as { type?: unknown } | null)?.type === 'master_detail');
+  // The remedy is said before the alternatives: the REST error envelope keeps
+  // 499 characters of a message (and an ellipsis), and the candidates are what
+  // an author acts on. Only the package clause, said to an owner, precedes it.
+  const remedy = masters.length > 0
+    ? `Start the path at a master_detail field of '${object}', whose parent holds the code — candidates: `
+      + `${masters.map((m) => `'${m}.${code}'`).join(', ')}.`
+    : `'${object}' has no master_detail field as it is served, and a child follows a parent only through one: name `
+      + `a code field of '${object}' in one segment instead — ${siblingCodeFieldCandidates(fields)}.`;
+  const refused = extendedBy === undefined
+    ? 'so every write of the amount would be refused.'
+    : `so every write of the amount would be refused. '${object}.${field}' is added to '${object}' by package '${extendedBy}'.`;
+  if (viaDef === null || typeof viaDef !== 'object') {
+    return `${where}: '${pointer}' starts at '${via}', which names no other field of '${object}' as it is served `
+      + `(its own fields and every enabled extension's), ${refused} ${remedy}`;
+  }
+  if (viaType === 'lookup') {
+    return `${where}: '${pointer}' starts at '${via}', a 'lookup' field of '${object}'. Only a master_detail carries `
+      + `a child to its parent's currency (a lookup may be blank), ${refused} ${remedy} Or make '${via}' a `
+      + `master_detail field${masters.length > 0 ? `, or give '${object}' its own code field` : ''}.`;
+  }
+  return `${where}: '${pointer}' starts at '${via}', a '${String(viaType)}' field of '${object}', which carries no `
+    + `child to a parent's currency, ${refused} ${remedy}`;
+}
+
 /** A `summary` field declaring `currencyConfig.currencyMode: 'record'`. */
 function declaresRecordCurrency(def: unknown): boolean {
   const config = (def as { currencyConfig?: unknown } | null)?.currencyConfig;
@@ -535,7 +594,7 @@ export interface RecordCurrencyFollowRegistryView {
  * completes it; a pair with an end not registered yet is no verdict:
  *
  * - (a) a record-mode amount whose `currencyField` is the path
- *   `MASTER_DETAIL.CODE` (segment 1 is the spec object door's) and whose
+ *   `MASTER_DETAIL.CODE` (segment 1 a `master_detail` naming a registered object; else (e)'s) and whose
  *   segment 2 names no field of the `master_detail` target, or a field that
  *   holds no ISO 4217 code. Judged at the child's registration with the
  *   parent registered, and at the parent's (re-)registration with a following
@@ -552,6 +611,16 @@ export interface RecordCurrencyFollowRegistryView {
  *   of any of the object's layers. Every write of such an amount is
  *   otherwise refused `ERR_CURRENCY_CODE_REQUIRED`, prescribing a field no
  *   write can fill;
+ * - (e) a record-mode amount whose `currencyField` is TWO segments and whose
+ *   segment 1 is no `master_detail` field of the object as served: a field
+ *   it does not hold, or a `lookup` or any other type
+ *   ({@link recordCurrencyPathViaError}). `ObjectSchema` refuses it on an
+ *   object body; an extension's segment 1 may be a field only its owner or
+ *   another extension declares, so it is judged here, as (b) is, at the
+ *   registration of any of the object's layers. (a) reads only a pointer
+ *   whose segment 1 is a `master_detail`, and (b) only a one-segment one.
+ *   Every write of such an amount is otherwise refused
+ *   `ERR_CURRENCY_CODE_REQUIRED`, prescribing a parent no write can name;
  * - (c) a `summary` declaring `currencyMode: 'record'` that rolls up `sum` /
  *   `avg` / `min` / `max` of a child field following no record's currency (a
  *   `fixed` amount, a `dynamic` one, a plain number). Judged at the parent's
@@ -562,9 +631,15 @@ export interface RecordCurrencyFollowRegistryView {
  * - (d) a `summary` declaring `currencyMode: 'dynamic'` (or a `currencyConfig`
  *   naming no mode) that rolls up `sum` / `avg` / `min` / `max` of a child
  *   field that is not an amount in the home currency: the child as served
- *   does not declare it a `currency` field in `dynamic` mode
- *   (`isTenantCurrencyAmount`, `defineStack`'s own test; a stored home amount
- *   is one such field, and seat ruling record 7000258793 admits every other).
+ *   declares it neither a `currency` field in `dynamic` mode nor a `sum` /
+ *   `min` / `max` / `avg` summary that itself declares `dynamic`
+ *   (`isTenantCurrencyRollupSource`, `defineStack`'s own test; a stored home
+ *   amount is one such field, seat ruling record 7000258793 admits every other,
+ *   and seat word 7606566574 on #39070 admits the summary, as its own (d) is
+ *   judged here too). Such a summary's chain is then walked
+ *   (`dynamicRollupChainDefectOf`): one that returns to itself, or reaches a
+ *   lower link this door holds grandfathered with its own (d) refusal, ends at
+ *   no amount in the home currency and is refused (L1 R1 and L2 on PR #40722).
  *   The faces draw such a total in the organization's home currency, which
  *   its rows are not known to be in (ADR-0144 D8 rule 5). Judged at both ends, as (c) is; a child
  *   field the child does not hold is no verdict. A child amount in its own
@@ -616,8 +691,17 @@ export function recordCurrencyFollowRefusal(
   view: RecordCurrencyFollowRegistryView,
   before?: ObjectLike,
 ): RecordCurrencyFollowRefusedError | undefined {
+  // A record-currency pointer the layer itself wrote: one `before` lacks the
+  // field for (the slot left empty) or holds another pointer for (the copy a
+  // run replaced). An owner single save or batch row has no `before` (no owner
+  // serves the object with the owner's slot empty), so it never wrote one.
+  const beforeFields = fieldsOf(before);
+  const servedFields = fieldsOf(served);
+  const layerWrotePointer = (field: string): boolean => beforeFields !== undefined
+    && (!Object.prototype.hasOwnProperty.call(beforeFields, field)
+      || recordCurrencyFieldOf(beforeFields[field]) !== recordCurrencyFieldOf(servedFields?.[field]));
   let already: Set<string> | undefined;
-  for (const [pair, refusal] of followRefusalsOf(served, view)) {
+  for (const [pair, refusal] of followRefusalsOf(served, view, layerWrotePointer)) {
     already ??= new Set(before === undefined ? [] : [...followRefusalsOf(before, view)].map(([key]) => key));
     if (!already.has(pair)) return refusal;
   }
@@ -633,14 +717,33 @@ export function recordCurrencyFollowRefusal(
  * well as the pointer: a run that re-points the pair's master_detail onto
  * another parent makes a new pair, so it is that run's to answer for.
  */
-function followPairKey(kind: 'follow' | 'sibling' | 'rollup' | 'dynamic', object: string, field: string, target: string): string {
+function followPairKey(kind: 'follow' | 'sibling' | 'via' | 'rollup' | 'dynamic', object: string, field: string, target: string): string {
   return `${kind}\u0000${object}\u0000${field}\u0000${target}`;
+}
+
+/**
+ * [#39070, L1 R1 and L2 on PR #40722] What ends the chain of `dynamic`
+ * summaries under `object.field` at no amount in the home currency, read with
+ * `incoming` (named `name`, fields `own`) in its slot and every other object as
+ * served. Both arms refuse here: a cycle has no base, and a broken lower link
+ * reaches this door only as a pair it holds grandfathered (a stored row, R7),
+ * which is no base for a new roll-up either.
+ */
+function chainDefectOf(
+  object: string,
+  field: string,
+  name: string,
+  own: Record<string, unknown>,
+  view: RecordCurrencyFollowRegistryView,
+): DynamicRollupChainDefect | undefined {
+  return dynamicRollupChainDefectOf({ object, field }, (n) => (n === name ? own : fieldsOf(view.lookup(n))));
 }
 
 /** Every refusal {@link recordCurrencyFollowRefusal} weighs for `incoming`, in the order it asks. */
 function* followRefusalsOf(
   incoming: ObjectLike,
   view: RecordCurrencyFollowRegistryView,
+  layerWrotePointer: (field: string) => boolean = () => false,
 ): Generator<[string, RecordCurrencyFollowRefusedError]> {
   const name = typeof incoming.name === 'string' ? incoming.name : undefined;
   const own = fieldsOf(incoming);
@@ -667,7 +770,16 @@ function* followRefusalsOf(
     if (!rollup || !declaresDynamicCurrency(def)) continue;
     const childFields = rollup.child === name ? own : fieldsOf(view.lookup(rollup.child));
     if (!childFields || !Object.prototype.hasOwnProperty.call(childFields, rollup.childField)) continue;
-    if (isTenantCurrencyAmount(childFields[rollup.childField])) continue;
+    if (isTenantCurrencyRollupSource(childFields[rollup.childField])) {
+      const defect = chainDefectOf(name, summaryField, name, own, view);
+      if (defect !== undefined) {
+        yield [followPairKey('dynamic', name, summaryField, `${rollup.child}.${rollup.childField}`), new RecordCurrencyFollowRefusedError(name, summaryField, recordCurrencyDynamicRollupChainError(
+          { object: name, field: summaryField, fn: rollup.fn, childObject: rollup.child, childField: rollup.childField },
+          defect,
+        ))];
+      }
+      continue;
+    }
     yield [followPairKey('dynamic', name, summaryField, `${rollup.child}.${rollup.childField}`), new RecordCurrencyFollowRefusedError(name, summaryField, recordCurrencyDynamicRollupNotHomeError(
       { object: name, field: summaryField, fn: rollup.fn, childObject: rollup.child, childField: rollup.childField },
       childFields,
@@ -704,6 +816,23 @@ function* followRefusalsOf(
     )];
   }
 
+  // (e) within the object: its two-segment pointers whose segment 1 is no
+  // master_detail of the object as served, which (a) skips and (b) never reads.
+  for (const [field, def] of Object.entries(own)) {
+    const pointer = recordCurrencyFieldOf(def);
+    const path = pointer === undefined ? undefined : recordCurrencyPathOf(pointer, own);
+    if (pointer === undefined || !path || path.master !== undefined) continue;
+    // As (b) names it, but before the remedy: an amount an extension adds is
+    // named with its package, so an owner whose change leaves segment 1 no
+    // master_detail learns whose field it breaks inside the wire's cut. Not
+    // to the layer that wrote the pointer: that package's own extension
+    // would read its own name and lose the candidates past the cut.
+    const extendedBy = layerWrotePointer(field) ? undefined : view.extensionPackageOf(name, field);
+    const message = recordCurrencyPathViaError(name, field, pointer, path.via, path.code, own, extendedBy);
+    if (message === undefined) continue;
+    yield [followPairKey('via', name, field, pointer), new RecordCurrencyFollowRefusedError(name, field, message)];
+  }
+
   // The other ends, already registered: (a) at the parent, (c) and (d) at the child.
   for (const other of view.all()) {
     const otherName = typeof other.name === 'string' ? other.name : undefined;
@@ -735,7 +864,16 @@ function* followRefusalsOf(
       const childDef = Object.prototype.hasOwnProperty.call(own, rollup.childField) ? own[rollup.childField] : undefined;
       if (childDef === undefined) continue;
       if (declaresDynamicCurrency(def)) {
-        if (isTenantCurrencyAmount(childDef)) continue;
+        if (isTenantCurrencyRollupSource(childDef)) {
+          const defect = chainDefectOf(otherName, field, name, own, view);
+          if (defect !== undefined) {
+            yield [followPairKey('dynamic', otherName, field, `${name}.${rollup.childField}`), new RecordCurrencyFollowRefusedError(otherName, field, recordCurrencyDynamicRollupChainError(
+              { object: otherName, field, fn: rollup.fn, childObject: name, childField: rollup.childField },
+              defect,
+            ))];
+          }
+          continue;
+        }
         yield [followPairKey('dynamic', otherName, field, `${name}.${rollup.childField}`), new RecordCurrencyFollowRefusedError(otherName, field, recordCurrencyDynamicRollupNotHomeError(
           { object: otherName, field, fn: rollup.fn, childObject: name, childField: rollup.childField },
           own,

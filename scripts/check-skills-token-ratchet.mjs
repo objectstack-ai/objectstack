@@ -1113,7 +1113,11 @@ export const CEILINGS = new Map([
   //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 27) / 4) == ceil(8958 / 4)
   // 2240 -> 2238 (2026-12-09, #40526): § Object Definition no longer lists RLS among what
   // widens a `private` object (a read policy only narrows); the row follows the measurement down.
-  ['skills/objectstack-data/SKILL.md', 2238],
+  // 2238 -> 2236 (cards #39730, #38425): trap 3 names the validation rule beside the field
+  // under `__c`, and the Validation row of § Where to go names `closedStates`; § Validation
+  // Patterns gives back the aside on entry states, which `rules/validation.md` § State Machine
+  // Validation keeps. 8972 -> 8961 bytes; the row follows the measurement down.
+  ['skills/objectstack-data/SKILL.md', 2236],
   // 5997 -> 6008 (the formula skills follow-ups of PRs #34443 and #34447): the
   // `label(record.f)` row teaches a multi-select (`multiple: true`) reading each
   // selected label in stored order, joined with `, `, and the built-ins line
@@ -1163,7 +1167,16 @@ export const CEILINGS = new Map([
   // Authority: the ruling of record that orders the entry file down to router size, decision
   // record #34691 S3 = A.
   //   ceil(($(wc -c < skills/objectstack-formula/SKILL.md) - 27) / 4) == ceil(8972 / 4)
-  ['skills/objectstack-formula/SKILL.md', 2243], //     -53 (was 6055), then -5 A2′ (was 6002), then +11 (was 5997), then +82 (was 6008), then -2 (was 6090), then -3845 (was 6088)
+  // 2243 -> 2252: trap 5 names a date ordered against a number beside date arithmetic, the
+  // refusal `validateExpression` now makes for a formula field, a rule and a flow condition
+  // (`date-number-ordering` and its arms). One sentence changed, no bullet added; the file sat
+  // one byte under its ceiling, 8991 bytes (8971 priced, the 20-byte release-stamp line
+  // unpriced) -> 9027 (9007 priced). Nothing in a router this size restates that sentence, so
+  // there is no deletion to show: the row moves by the measured 9 tokens, pinned AT the
+  // measurement, under the note of record 7216253348 (a PR's own legitimate change, at most 10
+  // tokens over).
+  //   ceil(($(wc -c < skills/objectstack-formula/SKILL.md) - 20) / 4) == ceil(9007 / 4)
+  ['skills/objectstack-formula/SKILL.md', 2252], //     -53 (was 6055), then -5 A2′ (was 6002), then +11 (was 5997), then +82 (was 6008), then -2 (was 6090), then -3845 (was 6088), then +9 (was 2243)
   // 6333 -> 6315: the top-level group list gains `packages` (`name` / `description` by
   // `manifest.id`, the `os lint` warning `i18n/missing-package` and what clears it), and the
   // `_relatedLists` row's remedy names both routes under a `.custom` arrangement (the owner's
@@ -2203,7 +2216,45 @@ export const CEILINGS = new Map([
   // absorb any of it, ceiling +235, the measured remainder, pinned AT the measurement. Raise path
   // 「A:先削重复,余额按实测提高」 (ruling record 6513306068).
   //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(16387 / 4)
-  ['skills/objectstack-data/rules/validation.md', 4097],
+  // 4097 -> 4079 (card #39720): § Expression Syntax says a choice field is compared with its
+  // option `value`, that a label is refused (`validation-condition-option-label`) and the two
+  // ways out for a stored rule. PAID DOWN FIRST inside the file: the two example comments
+  // restating the paragraph that a `script` / `cross_field` predicate is the failure case, the
+  // "prevent negative values" pattern and the second cross-field example, each the shape of the
+  // example beside it. -469 bytes cut, +398 added: 16387 -> 16316 bytes; LOWERED to the
+  // measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(16316 / 4)
+  // 4079 -> 4162 (card #39730, ruling record 7411414171): § Validation Properties GAINS
+  // "Rule Names on an Installed Package's Object": a rule a `.custom` package adds ends in
+  // `__c`, never takes a package rule's name, the package's rule keeps running, and the doors
+  // that refuse either. PAID DOWN FIRST inside the file: the two sentences of § Conditional
+  // Field Rules restating § Script Validation's tool choice (the pointer stays). -113 bytes
+  // cut, +445 added: 16316 -> 16648 bytes (+332) -> 4162 tokens, no headroom to absorb any of
+  // it, ceiling +83, the measured remainder, pinned AT the measurement. Raise path
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068).
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(16648 / 4)
+  // 4162 -> 4578 (card #38425, the owed teaching of the object key `closedStates`, ADR-0162):
+  // GAINS § Closing a Record: the declaration with one fragment, what is refused and with
+  // which code, the field and value rules, lines closed with their master, no tie to a state
+  // machine, what a system context still writes and how a document is reopened, write order,
+  // publishing closing stored records at once, and what the lock read tells every reader.
+  // PAID DOWN FIRST inside the file: the insert note's second statement that an omitted field
+  // reads as `null`, and the opening sentence of § Uniqueness restating its heading and the
+  // "No `unique` type" bullet. -143 bytes cut, +1806 added: 16648 -> 18311 bytes (+1663) ->
+  // 4578 tokens, no headroom to absorb any of it, ceiling +416, the measured remainder, pinned
+  // AT the measurement. Raise path 「A:先削重复,余额按实测提高」 (ruling record 6513306068).
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(18311 / 4)
+  // 4578 -> 4610 (the same PR's contract review, should-fix S1 of record 7621966264): the
+  // "system context still writes" bullet of § Closing a Record says the script action's body
+  // skips the caller's rights and that `requiredPermissions` declares who may run it; without
+  // it the taught Reopen button reopens a closed document for every user. With it, § Rule
+  // Names says the two CLI commands fail rather than answer a status, and § Uniqueness's
+  // opening names its subject again. 18311 -> 18437 bytes (+126) -> 4610 tokens, ceiling +32,
+  // pinned AT the measurement; nothing further in the file restates this clause, so the
+  // remainder is the whole delta. Raise path 「A:先削重复,余额按实测提高」 (ruling record
+  // 6513306068), the deletions being this PR's earlier commits to the same file.
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(18437 / 4)
+  ['skills/objectstack-data/rules/validation.md', 4610],
 
   // objectstack-platform
   ['skills/objectstack-platform/references/plugin-hooks.md', 2413], // -215 to the measurement (was 2628)
@@ -2211,7 +2262,7 @@ export const CEILINGS = new Map([
   ['skills/objectstack-platform/rules/service-registry.md', 1808], // -523 to the measurement (was 2331)
 
   // objectstack-query
-  ['skills/objectstack-query/rules/aggregation.md', 2346], // -11 to the measurement (was 2357)
+  ['skills/objectstack-query/rules/aggregation.md', 2182], // -11 to the measurement (was 2357), then -164 (was 2346)
   // 2149 -> 2482: the now-anchored comparand `{ $now: true, addDays }` — the
   // shape, the one example (overdue by each record's own grace days, the
   // offset column holding negative days), where it is accepted (the six scalar
@@ -2250,7 +2301,7 @@ export const CEILINGS = new Map([
   // 10382 -> 10361 bytes (-21); the ceiling follows the file down to the measurement.
   //   ceil($(wc -c < skills/objectstack-query/rules/filters.md) / 4) == ceil(10361 / 4)
   ['skills/objectstack-query/rules/filters.md', 2591],
-  ['skills/objectstack-query/rules/pagination.md', 1289], // -93 to the measurement (was 1382)
+  ['skills/objectstack-query/rules/pagination.md', 1137], // -93 to the measurement (was 1382), then -152 (was 1289)
 
   // objectstack-ui `rules/` — the five files the #14296 item 1 split created.
   // Each row is an INITIAL measurement AT its landed count, so every one starts
@@ -2921,7 +2972,26 @@ export const CEILINGS = new Map([
   // the deletion is the replaced comment itself. 14441 -> 14490 bytes -> 3623 tokens,
   // pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14490 / 4)
-  ['skills/objectstack-data/references/examples-objects.md', 3623],
+  // 3623 -> 3714 (2026-12-11, #39693): § Object Extension Model teaches the stored
+  // `picklist_extension` item of a base's paired `.custom` package: its body, the `__c`
+  // suffix every value it adds carries, and the `400 VALIDATION_ERROR` an unsuffixed value
+  // is refused with. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B); the deletion is the `protection` excerpt's comment on
+  // `lock`, which the table under it states. Measured after the merge of `main`, whose own
+  // change to this file left it at 14492 bytes: 14492 -> 14855 bytes -> 3714 tokens, pinned
+  // AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14855 / 4)
+  // 3714 -> 3747: § Object Extension Model says `os validate` / `os build` accept a child list
+  // on another app package's object only in one artifact (`composeStacks` under
+  // `manifest: 'preserve'`), not through `dependencies`; the `place` example above it showed
+  // that shape and named no route that builds. The two doors are named because the sentence
+  // is about the project build: the publish doors do not judge a lookup. Raise path the
+  // standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID
+  // DOWN FIRST, same section: "The suffix is reserved to the pair, so", which the refusal it
+  // introduced states. Measured after the merge of `main`, whose own change to this file
+  // left it at 14855 bytes: 14855 -> 14987 bytes -> 3747 tokens, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14987 / 4)
+  ['skills/objectstack-data/references/examples-objects.md', 3747],
   // 970 -> 934: one row for `relationship/inline-edit-needs-bulk`, and the closing "target a
   // lint-clean model" paragraph cut — it restated the table's rows one by one. 3829 -> 3735
   // bytes -> ceil(3735 / 4) = 934; the row follows the measurement down, zero headroom.
@@ -3001,7 +3071,15 @@ export const CEILINGS = new Map([
   // `references/operations.md`, -287 `references/plugin-development.md`); the sum of all
   // ceilings goes 200510 -> 199994.
   //   ceil(($(wc -c < skills/objectstack-platform/references/bootstrap.md) - 65) / 4) == ceil(17556 / 4)
-  ['skills/objectstack-platform/references/bootstrap.md', 4389],
+  // 4389 -> 4439 (2026-12-11, #39693): § Customizing an installed package names the four
+  // body keys `PATCH /api/v1/packages/:id` reads and its `400 VALIDATION_ERROR` for any
+  // other, and where a package's metadata is saved instead. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B); the deletion is the
+  // array half of the Map Format example, which the Minimal Example above it shows.
+  // 17586 -> 17783 bytes (17753 priced, the five body pin values excluded) -> 4439 tokens,
+  // pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-platform/references/bootstrap.md) - 30) / 4) == ceil(17753 / 4)
+  ['skills/objectstack-platform/references/bootstrap.md', 4439],
   // 3108 -> 3287: `os deploy`, the managed-package dev loop — when to deploy
   // rather than publish a release, its entry points, how it picks the
   // environment, its flags, and how to read its exit 1 (refusal before any

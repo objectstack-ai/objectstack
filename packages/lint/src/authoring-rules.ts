@@ -106,6 +106,7 @@ import { validateViewContainers } from './validate-view-containers.js';
 import { validateWidgetBindings } from './validate-widget-bindings.js';
 import { validateAppNavigationPresent, validateObjectShellReach } from './validate-app-shell-reach.js';
 import { validateDatasetMeasureAggregates } from './validate-dataset-measure-aggregates.js';
+import { validateDatasetRecordModeMeasures } from './validate-dataset-record-mode-measures.js';
 import { validateDatasetMemberVocabulary } from './validate-dataset-member-vocabulary.js';
 import { validateDashboardActionRefs } from './validate-dashboard-action-refs.js';
 import { validateDashboardWidgetOptions } from './validate-dashboard-widget-options.js';
@@ -136,6 +137,7 @@ import { validateFieldConsumers } from './validate-field-consumers.js';
 import { validateSemanticRoles } from './validate-semantic-roles.js';
 import { validateFormLayout } from './validate-form-layout.js';
 import { validatePublicFormFileFields } from './validate-public-form-file-fields.js';
+import { validateRequiredInGatedSections } from './validate-required-in-gated-section.js';
 import { validateFormConsumers, validateFormPublicAddresses } from './validate-form-items.js';
 import { validateThankYouRecordFields } from './validate-thank-you-record-fields.js';
 import { validateAssignmentRules } from './validate-assignment-rules.js';
@@ -1188,6 +1190,37 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     runtimeTypes: ['dataset'],
     run: (stack) => validateDatasetMeasureAggregates(stack),
   },
+  // [ADR-0144 "At build", ADR-0158 U7 R1] The authoring-time leg of the
+  // record-mode aggregate rule: a raw measure over a record-currency amount or
+  // a record-unit quantity that no declared dimension can group, and a derived
+  // sum across units. The dataset compile (`measure-record-mode-grouping.ts`,
+  // `service-analytics`) refuses the same dataset with `400 DATASET_INVALID`;
+  // this leg refuses it at the save door, where the author is standing.
+  // `parsed`, like the dataset rules above, for the same positions. On the
+  // runtime door for `dataset` AND `object` (L2 N4, filing gate 7627703965):
+  // an object save that turns a summed field to `record` mode, or re-points
+  // its code or unit field, breaks every stored dataset that totals it
+  // ungrouped, and the compile then refuses each whole dataset. The object
+  // write's snapshot carries every stored dataset (`datasets` is never
+  // narrowed), so that NEW finding is this write's; a dataset that was already
+  // ungrouped before the write is cancelled by the #22118 stored pass as a
+  // pre-existing condition on another entry, so an unrelated object edit is
+  // not refused for it. ⚠️ Limit, read from the publish code: a package's
+  // "Publish all" (and the draft verdict of a package-bound object draft)
+  // folds the written object's own draft into the stored pass, so the dataset
+  // already reads as ungrouped there and the edit is not refused; the
+  // per-item doors are. The changeset, `validating-metadata.mdx` §6 and the
+  // semantic entry say so.
+  {
+    name: 'validateDatasetRecordModeMeasures',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-dataset-record-mode-measures.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['dataset', 'object'],
+    run: (stack) => validateDatasetRecordModeMeasures(stack),
+  },
   // ADR-0149 D1 — a dataset measure or dimension with neither `synonyms` nor a
   // `description` answers only to its own name and label, so a question asked
   // in a user's own words (or in another language) matches nothing and is
@@ -2032,6 +2065,25 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['form'],
     run: (stack) => validatePublicFormFileFields(stack),
+  },
+  // Ruling C on #39852 — an object-required field (no default) inside a form
+  // section whose `visibleWhen` reads the acting user is refused: a signed-in
+  // user the predicate hides the section from cannot submit the form, and the
+  // record save, which reads no form (#13252), names a field off their screen.
+  // The author-time fence ADR-0113 names, moved off the retired `view`
+  // inspector into the one registry every door runs. Gating, so all three
+  // commands run it. Runtime publish gate: a `form` write's snapshot carries
+  // `objects` as context; `object` is not declared, for the reason the
+  // file-field rule above gives.
+  {
+    name: 'validateRequiredInGatedSections',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-required-in-gated-section.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['form'],
+    run: (stack) => validateRequiredInGatedSections(stack),
   },
   // Ruling B on #28005 — a form's `thank-you` panel may name, as
   // `{{record.field_name}}`, only a field the engine generates on insert

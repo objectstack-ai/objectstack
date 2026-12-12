@@ -170,6 +170,49 @@ export interface SearchKnowledgeHit {
    * when no listed field has a value.
    */
   metadata?: Record<string, unknown>;
+  /**
+   * For a hit of a source that declares `expand.window`: the passages beside
+   * the hit's own in the same document, in document order, each with its
+   * signed `offset` from the hit's passage, its text, and the headings it sits
+   * under. Not hits: not counted in `topK`, and a passage already answered (as
+   * a hit, or beside an earlier hit) is not repeated. Absent when the hit
+   * brings none, with nothing saying why (ADR-0161, the dated note of
+   * 2026-11-29 under K1).
+   */
+  neighbours?: SearchKnowledgeNeighbour[];
+  /**
+   * For a hit of a source that declares `expand.follow`: the record each
+   * followed lookup of the hit's record points at, `{ field, object, id,
+   * title? }`, in the order the source names the fields (a `multiple` lookup
+   * brings its first ten, in the order it holds them). Read as the caller: a
+   * record they may not read, one that no longer exists and an empty lookup
+   * bring nothing, with nothing saying why (ADR-0161, the dated note of
+   * 2026-11-29 under K1). A name, not content: read the record with the
+   * record tools, or search its passages with `scope`.
+   */
+  related?: SearchKnowledgeRelated[];
+}
+
+/** One record a hit brings with it (`source.expand.follow`). */
+export interface SearchKnowledgeRelated {
+  /** The lookup of the hit's record that points at it. */
+  field: string;
+  /** Its object. */
+  object: string;
+  /** Its id: read it with the record tools. */
+  id: string;
+  /** Its title (the object's display field), where it has one you may read. */
+  title?: string;
+}
+
+/** One passage a hit brings with it (`source.expand.window`). */
+export interface SearchKnowledgeNeighbour {
+  /** Its signed distance, in passages, from the hit's passage: -1 is the one before, 1 the one after. */
+  offset: number;
+  /** The passage's text. */
+  snippet: string;
+  /** The headings the passage sits under, outermost first, where it has any. */
+  headingPath?: string[];
 }
 
 /**
@@ -257,7 +300,12 @@ const SEARCH_KNOWLEDGE_DESCRIPTION =
   + 'headings its passage sits under, where its document has headings. A hit of an indexed record also carries '
   + '`metadata`: the values, by field name, of the fields its source indexes with its passages (for a clause, the '
   + 'policy it belongs to), as the index stores them. Read the parent or the status a hit names there: it needs no '
-  + 'record read.';
+  + 'record read. A hit of a source that brings neighbouring passages carries `neighbours`: the passages just '
+  + 'before (negative `offset`) and after (positive) its own in the same document, in order, so read them with '
+  + 'its `snippet` as one stretch of text. They are not extra hits, and a passage already in the answer is not '
+  + 'repeated there. A hit of a source that follows its lookups carries `related`: for each lookup, the record it '
+  + 'points at, as `{ field, object, id, title }` (a policy\'s owning department, say). It is a name, not content: '
+  + 'read that record with the record tools, or search its passages with `scope`.';
 
 /** A caller's id or name, as the definition bounds it. */
 const NAME_SCHEMA = Object.freeze({ type: 'string', minLength: 1, maxLength: SEARCH_KNOWLEDGE_MAX_NAME_LENGTH });
@@ -559,6 +607,8 @@ function hitOf(
   sources: ReadonlyMap<string, KnowledgeSource>,
   groupBy: string | undefined,
   granularity: SearchKnowledgeInput['granularity'],
+  neighbours?: readonly SearchKnowledgeNeighbour[],
+  related?: readonly SearchKnowledgeRelated[],
 ): SearchKnowledgeHit {
   const objSource = sources.get(hit.sourceId)?.source;
   const object = objSource?.object;
@@ -584,6 +634,30 @@ function hitOf(
     ...(headingPath && headingPath.length > 0 ? { headingPath } : {}),
     ...(groupValue !== undefined && groupValue !== null ? { groupValue } : {}),
     ...(metadata ? { metadata } : {}),
+    ...(neighbours && neighbours.length > 0 ? { neighbours: neighbours.map(neighbourOf) } : {}),
+    ...(related && related.length > 0 ? { related: related.map(relatedOf) } : {}),
+  };
+}
+
+/** One related record as the answer carries it: a whitelist, member by member. */
+function relatedOf(related: SearchKnowledgeRelated): SearchKnowledgeRelated {
+  return {
+    field: related.field,
+    object: related.object,
+    id: related.id,
+    ...(typeof related.title === 'string' && related.title !== '' ? { title: related.title } : {}),
+  };
+}
+
+/** One neighbouring passage as the answer carries it: a whitelist, member by member. */
+function neighbourOf(neighbour: SearchKnowledgeNeighbour): SearchKnowledgeNeighbour {
+  const headingPath = Array.isArray(neighbour.headingPath) && neighbour.headingPath.every((h) => typeof h === 'string')
+    ? [...neighbour.headingPath]
+    : undefined;
+  return {
+    offset: neighbour.offset,
+    snippet: neighbour.snippet,
+    ...(headingPath && headingPath.length > 0 ? { headingPath } : {}),
   };
 }
 
@@ -609,7 +683,15 @@ interface RefusalReportingService {
   searchWithRefusals(
     query: string,
     opts: Parameters<IKnowledgeService['search']>[1],
-  ): Promise<{ hits: KnowledgeHit[]; refused: Array<{ sourceId: string; code: string; message: string }> }>;
+  ): Promise<{
+    hits: KnowledgeHit[];
+    refused: Array<{ sourceId: string; code: string; message: string }>;
+    /** What each hit brings with it (`source.expand`), keyed by the hit; absent when no hit brings anything. */
+    expansions?: ReadonlyMap<
+      KnowledgeHit,
+      { neighbours?: readonly SearchKnowledgeNeighbour[]; related?: readonly SearchKnowledgeRelated[] }
+    >;
+  }>;
 }
 
 function hasRefusalReport(service: IKnowledgeService): service is IKnowledgeService & RefusalReportingService {
@@ -669,14 +751,22 @@ export function createKnowledgeTools(service: IKnowledgeService | (() => IKnowle
       // [ADR-0161 K7, rule 5] A refused source is named, never answered as
       // empty: the knowledge service's report carries the refusals beside the
       // hits; a service without it answers hits alone, as before.
-      const report = hasRefusalReport(knowledge)
+      const report: Awaited<ReturnType<RefusalReportingService['searchWithRefusals']>> = hasRefusalReport(knowledge)
         ? await knowledge.searchWithRefusals(query, searchOpts)
         : { hits: await knowledge.search(query, searchOpts), refused: [] };
       const refused = report.refused
         .filter((r) => byId.has(r.sourceId))
         .map((r) => ({ sourceId: r.sourceId, code: r.code, message: r.message }));
       return {
-        hits: report.hits.filter((hit) => byId.has(hit.sourceId)).map((hit) => hitOf(hit, byId, groupBy, granularity)),
+        // [ADR-0161, the dated note of 2026-11-29 under K1] A hit's
+        // neighbouring passages and related records ride on the report beside
+        // it; the tool gains no argument.
+        hits: report.hits
+          .filter((hit) => byId.has(hit.sourceId))
+          .map((hit) => {
+            const expansion = report.expansions?.get(hit);
+            return hitOf(hit, byId, groupBy, granularity, expansion?.neighbours, expansion?.related);
+          }),
         sources: summaries,
         ...(refused.length > 0 ? { refused } : {}),
       };

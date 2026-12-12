@@ -313,7 +313,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       all_queues: {
-        label: "Alle"
+        label: "Alle",
+        emptyState: {
+          title: "Noch keine Warteschlangen",
+          message: "Eine Warteschlange ist eine Gruppe von Personen, die eingehende Arbeit teilen: Ein Datensatz wartet darin, bis eine von ihnen ihn übernimmt. Legen Sie eine Warteschlange an und fügen Sie dann ihre Mitglieder hinzu."
+        }
       }
     },
     _validations: {
@@ -353,7 +357,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_queue: {
-        label: "Nach Warteschlange"
+        label: "Nach Warteschlange",
+        emptyState: {
+          title: "Noch keine Warteschlangenmitglieder",
+          message: "Jede Zeile nimmt einen Benutzer, ein Team, eine Position oder eine Geschäftseinheit in eine Warteschlange auf; deren Personen können die dort wartenden Datensätze sehen, bearbeiten und übernehmen. Legen Sie zuerst eine Warteschlange an."
+        }
       }
     }
   },
@@ -415,7 +423,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     },
     _views: {
       by_object: {
-        label: "Nach Objekt"
+        label: "Nach Objekt",
+        emptyState: {
+          title: "Noch keine Zuweisungsregeln",
+          message: "Eine Zuweisungsregel schickt jeden neuen Datensatz, der ihre Bedingung erfüllt, an eine Warteschlange oder eine Person. Die Regeln eines Objekts werden der Reihe nach geprüft; die erste passende gilt."
+        }
       }
     },
     _validations: {

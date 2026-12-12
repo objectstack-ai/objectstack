@@ -347,7 +347,9 @@ export const SysApiKey = ObjectSchema.create({
     //    keeping it that way is what stops this fix from creating a fresh
     //    instance of the very silent-empty class it exists to remove.
     active_organization_id: Field.lookup('sys_organization', {
-      label: 'Active Organization',
+      // [#39047] The key's organization is fixed when it is minted, so the
+      // column names whose key it is, not a "current" selection.
+      label: 'Organization',
       required: false,
       readonly: true,
       description:
@@ -392,7 +394,7 @@ export const SysApiKey = ObjectSchema.create({
     }),
 
     // Why the key was revoked, recorded only where the reason changes WHO may
-    // restore it. Four values. The first two are the same word the platform
+    // restore it. Five values. The first three are the same word the platform
     // writes on `sys_session.revoke_reason` for the same event; a session has
     // no counterpart of the last two, because a session is never restored (and
     // a directory deactivation deletes the user's sessions outright):
@@ -403,6 +405,13 @@ export const SysApiKey = ObjectSchema.create({
     //    only a platform administrator restores it, and the owner creates a new
     //    key instead. Its one writer is plugin-auth `forced-reset-revocation.ts`,
     //    beside `revoked: true`.
+    //  - `dev_seed_retired`: a server that booted outside development mode
+    //    retired what the development seed issued to an account still on its
+    //    seed password (plugin-auth `dev-seed-credential-retirement.ts`, the
+    //    same revocation as the forced reset, under its own word because no
+    //    administrator reset anything). Restored as `admin_password_reset` is:
+    //    by a platform administrator only, since the owner's account is still
+    //    on a credential anyone can read from the seed.
     //  - `organization_membership_ended`: the key was revoked because its
     //    owner's membership in the organization ended. Nobody restores such a
     //    key from a user context, a platform administrator included: re-arming
@@ -440,12 +449,13 @@ export const SysApiKey = ObjectSchema.create({
       readonly: true,
       options: [
         { label: 'Administrator password reset', value: 'admin_password_reset' },
+        { label: 'Development seed retired', value: 'dev_seed_retired' },
         { label: 'Organization membership ended', value: 'organization_membership_ended' },
         { label: 'Suspended by an administrator', value: 'administrator_suspended' },
         { label: 'Deactivated by the directory', value: 'scim_deactivated' },
       ],
       description:
-        'Why the key was revoked, where that decides who can restore it. Administrator password reset: only a platform administrator can restore the key. Organization membership ended: the owner left the organization, and no one can restore the key; a member creates a new one. Suspended by an administrator: a platform administrator revoked a key that is not theirs, and only a platform administrator can restore it. Deactivated by the directory: the organization\'s directory (SCIM) deactivated or deleted the owner, and no one can restore the key, even after the owner is re-activated; the owner creates a new one. Cleared when the key is restored. Empty for a key its owner revoked from the API Keys list.',
+        'Why the key was revoked, where that decides who can restore it. Administrator password reset: only a platform administrator can restore the key. Development seed retired: a server outside development mode retired the key because its owner still had the development seed password, and only a platform administrator can restore it. Organization membership ended: the owner left the organization, and no one can restore the key; a member creates a new one. Suspended by an administrator: a platform administrator revoked a key that is not theirs, and only a platform administrator can restore it. Deactivated by the directory: the organization\'s directory (SCIM) deactivated or deleted the owner, and no one can restore the key, even after the owner is re-activated; the owner creates a new one. Cleared when the key is restored. Empty for a key its owner revoked from the API Keys list.',
       group: 'Lifecycle',
     }),
 

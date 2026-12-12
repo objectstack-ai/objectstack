@@ -194,7 +194,9 @@ these defaults:
   used (at most once an hour) and shows on the API Keys page.
 - **Keys created before the policy.** A key that was created with no expiry
   date gets one year of grace from the moment the deployment started enforcing
-  the policy (recorded once, as `api_key_policy_started_at`). The date is
+  the policy (recorded once, and shown as `api_key_policy_started_at`, the
+  value that setting takes until an operator saves another; resetting it
+  returns to the recorded date). The date is
   written onto the key's `expires_at` the first time it is used, so the API
   Keys page shows it, and the refusal after it names it. A key with no recorded
   use counts its inactivity from that same moment (or from its own creation,
@@ -710,6 +712,16 @@ export const RecordWritingSkill = defineSkill({
   mcpPrompt: false, // written for the in-product agents only
 });
 ```
+
+**A skill offered as a prompt is public to whoever connects.** On MCP the model
+runs in the client, so serving the prompt and showing its text are the same act:
+any signed-in user whose connection is offered the skill can read its
+`instructions` in full through `prompts/get`. The `/meta` reads hold a skill's
+`instructions` back from a caller that holds neither `manage_metadata` nor
+`studio.access`; the prompt surface does not, by design. Keep internal policy
+or approval thresholds you do not want members to read out of a skill offered
+over MCP, or set `mcpPrompt: false` on that skill so it is never offered as a
+prompt on any connection.
 
 **Only the instructions half projects.** A skill's `tools` / `surface` /
 `triggerConditions` are bound by the **in-product agent runtime** (the `ask` /

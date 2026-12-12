@@ -42,6 +42,7 @@ import type { IHttpServer, IHttpRequest, IHttpResponse, RouteHandler } from '@ob
 // with, so this family's 401 is the dispatcher twin's byte for byte.
 import {
   shouldDenyAnonymous, ANONYMOUS_DENY_STATUS, ANONYMOUS_DENY_CODE, ANONYMOUS_DENY_MESSAGE,
+  resolveFoundUserSecurityContext,
 } from '@objectstack/core';
 // The declared envelope is written in ONE place for the whole platform (#3973).
 // [#23174] The door's catch-all fault answers through `sendServerFault`: the
@@ -54,6 +55,13 @@ import { readSharePasswordHeader, SHARE_LINK_PUBLIC_VARY, type SharePasswordHead
 // [#26991] The resolve answer — redaction and the field display projection
 // included — from the ONE builder the dispatcher twin serves it with.
 import { buildShareLinkResolveAnswer, type ShareLinkLabelI18n, type ShareLinkLabelProtocol } from '@objectstack/types';
+// The public answers' field shape — capped to what the link's owner may read,
+// shaped for a reader who holds nothing — read and applied by the ONE helper
+// the dispatcher twin uses too.
+import {
+  readShareLinkFieldShape, shapeSharedRecord, shareLinkOwnerOf,
+  type ShareLinkFieldShape, type ShareLinkShapeSecurity,
+} from '@objectstack/types';
 import type { ShareLinkExecutionContext } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { ErrorCode } from '@objectstack/spec/api';
@@ -106,6 +114,14 @@ export interface ShareLinkRoutesOptions {
    * `undefined`, no packaged base is known.
    */
   protocol?: () => ShareLinkLabelProtocol | undefined;
+  /**
+   * The security service (`'security'`), resolved per request. The public
+   * answers (`/resolve`, `/messages`) are shaped through it: capped to what
+   * the link's owner may read, and shaped for a reader who holds nothing
+   * (`readShareLinkFieldShape`, `@objectstack/types`). Absent, or answering
+   * `undefined`, the shape the object's own declarations give is applied.
+   */
+  security?: () => ShareLinkShapeSecurity | undefined;
 }
 
 /** A request header's value as one string — the first of a repeated header. */
@@ -308,6 +324,33 @@ export function registerShareLinkRoutes(
 ): void {
   const base = opts.basePath ?? '/api/v1/share-links';
   const ctxOf = opts.contextFromRequest ?? defaultContext;
+
+  /**
+   * The field shape a public answer on `object` is served in, for the link
+   * `link`: capped to what the link's owner may read, resolved now, and shaped
+   * for a reader who holds nothing. The token admits the row; it confers no
+   * field access of its own. The dispatcher twin reads it through the same
+   * helper.
+   */
+  const fieldShapeOf = (object: string, link: unknown): Promise<ShareLinkFieldShape> =>
+    readShareLinkFieldShape({
+      object,
+      schema: engine.getSchema?.(object),
+      security: opts.security?.(),
+      // The organization the owner is judged in: an owner the membership rule
+      // no longer places there is served no field.
+      organization: shareLinkOwnerOf(link)?.tenantId,
+      owner: async () => {
+        const owner = shareLinkOwnerOf(link);
+        // `null` only for an owner who cannot be found; a found owner caps the
+        // answer whatever they hold, read on the object included. The owner is
+        // resolved in the link's organization only while a current membership
+        // backs it (`vetMembership`), as a session's organization is.
+        return owner
+          ? resolveFoundUserSecurityContext(engine, owner.userId, owner.tenantId ? { tenantId: owner.tenantId, vetMembership: true } : {})
+          : null;
+      },
+    });
 
   /**
    * The family's ONE door — every route below is mounted through it, so the
@@ -554,7 +597,8 @@ export function registerShareLinkRoutes(
       }
 
       // Fetch the underlying record with system context — the token
-      // gates access, RLS does not.
+      // gates access to the row, RLS does not. Its fields are served in the
+      // link's field shape below (`fieldShapeOf`).
       const rows = await engine.find(resolved.link.object_name, {
         where: { id: resolved.link.record_id },
         limit: 1,
@@ -565,15 +609,16 @@ export function registerShareLinkRoutes(
         return sendError(res, 410, 'RECORD_GONE', 'The shared record no longer exists');
       }
 
-      // [#26991] The redacted record, the link, and the display projection of
-      // exactly the fields that record carries (`fields`). The object's label
-      // is read in the request's locale (`Accept-Language`), as the dispatcher
-      // twin reads it.
+      // [#26991] The record in the link's field shape and redacted, the link,
+      // and the display projection of exactly the fields that record carries
+      // (`fields`). The object's label is read in the request's locale
+      // (`Accept-Language`), as the dispatcher twin reads it.
+      const shape = await fieldShapeOf(resolved.link.object_name, resolved.link);
       sendOk(res, buildShareLinkResolveAnswer(record, resolved, engine.getSchema?.(resolved.link.object_name), {
         acceptLanguage: headerText(req.headers?.['accept-language']),
         i18n: opts.i18n?.(),
         protocol: opts.protocol?.(),
-      }));
+      }, shape));
     },
     failure: 'Failed to resolve link',
   });
@@ -633,10 +678,13 @@ export function registerShareLinkRoutes(
         limit: 500,
         context: SYSTEM_CTX,
       } as any);
+      // The messages are served in the link's field shape on their own object,
+      // as the shared record is on its.
+      const shape = await fieldShapeOf('ai_messages', resolved.link);
       // Already had a `data` key, but no `success` flag — so `unwrapResponse`
       // returned the WRAPPER `{ data: rows }` rather than `rows`. Adding the flag
       // is what makes the same read (`body.data`) work through the SDK too.
-      sendOk(res, rows ?? []);
+      sendOk(res, shapeSharedRecord(rows ?? [], shape));
     },
     failure: 'Failed to load messages',
   });

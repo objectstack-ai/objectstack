@@ -70,6 +70,7 @@ describe('[#38654] a dotted grouping field: the engine door and the linter agree
     'meta.x', // a path into a JSON-stored value
     'title.x', // a path under a scalar field
     'account.name.x', // two hops
+    '.name', // [#38794] an empty head
   ])('`%s`: the engine refuses it, and so does the linter, as `list-view-field-dotted`', (field) => {
     expect(engine(field)).toEqual({ code: 'INVALID_FIELD', status: 400 });
     expect(lint(field).map((f) => [f.rule, f.severity])).toEqual([[LIST_VIEW_FIELD_DOTTED, 'error']]);

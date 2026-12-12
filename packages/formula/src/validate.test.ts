@@ -1115,10 +1115,11 @@ describe('validateExpression (ADR-0032)', () => {
       // A bare name a flow variable holds is not the field: no verdict.
       expect(codeOf({ faultOutcome: 'run-fails', flowVariables: ['start_date'] })).toEqual([]);
       // Control: a record-scoped site with no declared outcome (a formula
-      // field) keeps its code and sentence; a fail-closed rule is #30250's.
+      // field, or a display condition, #40734) keeps its code and its
+      // sentence names both; a fail-closed rule is #30250's.
       const field = validateExpression('value', 'record.start_date + 1', schema);
       expect(field.errors.map((e) => e.code)).toEqual(['date-arithmetic']);
-      expect(field.errors[0].message).toMatch(/this faults at runtime, so the field silently evaluates to null/);
+      expect(field.errors[0].message).toMatch(/a formula field silently evaluates to null, and a display condition/);
     });
 
     // [#30250] On a fail-closed site (an `error` validation rule, a field
@@ -1148,7 +1149,7 @@ describe('validateExpression (ADR-0032)', () => {
       ] as const) {
         const r = validateExpression(role, source, schema);
         expect(r.errors.map((e) => e.code), source).toEqual([code]);
-        expect(r.errors[0].message, source).toContain('this faults at runtime, so the field silently evaluates to null');
+        expect(r.errors[0].message, source).toContain('a formula field silently evaluates to null, and a display condition');
       }
     });
 
@@ -1180,7 +1181,7 @@ describe('validateExpression (ADR-0032)', () => {
       ] as const) {
         const r = validateExpression('predicate', source, schema);
         expect(r.errors.map((e) => e.code), source).toEqual([code]);
-        expect(r.errors[0].message, source).toContain('this faults at runtime, so the field silently evaluates to null');
+        expect(r.errors[0].message, source).toContain('a formula field silently evaluates to null, and a display condition');
       }
     });
   });

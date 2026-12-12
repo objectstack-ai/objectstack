@@ -50,6 +50,7 @@ export const ko: TranslationData = {
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: 'AI 어시스턴트 연결' },
         nav_authorized_assistants: { label: '승인된 AI 어시스턴트' },
+        nav_account_approval_delegations: { label: '부재 중 위임' },
       },
     },
     setup: {
@@ -99,10 +100,9 @@ export const ko: TranslationData = {
         nav_api_keys: { label: 'API 키' },
         nav_access_directory: { label: '직위 및 권한' },
 
-        // 승인 받은편지함 = the Approvals Inbox component (#7234) — the surface
-        // with decision actions. The three below are the engine's raw tables;
-        // the first and last read as plugin-approvals' ko object plural labels.
-        nav_approvals_inbox: { label: '승인 받은편지함' },
+        // Approvals: the engine's tables, kept as the admin view. The inbox left
+        // Setup for the approvals app; its key is tombstoned in
+        // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: '승인 요청' },
         nav_approval_actions: { label: '작업 기록' },
         // `승인 위임` matches sys_approval_delegation's object plural label;
@@ -271,11 +271,11 @@ export const ko: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: '클라우드 연결',
-      subtitle: '이 런타임을 ObjectStack 컨트롤 플레인에 연결하면 조직의 비공개 패키지를 둘러보고 여기에 설치할 수 있습니다.',
+      description: '이 런타임을 ObjectStack 컨트롤 플레인에 연결하면 조직의 비공개 패키지를 둘러보고 여기에 설치할 수 있습니다.',
     },
     connect_agent: {
       label: 'AI 어시스턴트 연결',
-      subtitle: 'Claude, Doubao 등 AI 어시스턴트에서 바로 이 시스템의 데이터를 조회하고 일을 처리하세요.',
+      description: 'Claude, Doubao 등 AI 어시스턴트에서 바로 이 시스템의 데이터를 조회하고 일을 처리하세요.',
     },
     authorized_assistants: {
       label: '승인된 AI 어시스턴트',

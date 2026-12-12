@@ -97,6 +97,12 @@ export function MarketplaceNotLoaded({ marker }: { marker: LocalInstallNotLoaded
 
 export interface MarketplaceRowActionsProps {
   entry: LocalInstallEntry;
+  /**
+   * The app's name as the row shows it (objectstack#39802): what the uninstall
+   * confirm names, so an administrator reads "HotCRM", not the package id.
+   * The id stands in when the row has no name.
+   */
+  displayName?: string;
   /** Which list the entry came from; Uninstall is offered on `local` only. */
   listSource: 'cloud' | 'local';
   /** `/apps/APP`, or `''` outside an app. */
@@ -107,7 +113,7 @@ export interface MarketplaceRowActionsProps {
   onChanged: () => void;
 }
 
-export function MarketplaceRowActions({ entry, listSource, basePath, onResult, onChanged }: MarketplaceRowActionsProps) {
+export function MarketplaceRowActions({ entry, displayName, listSource, basePath, onResult, onChanged }: MarketplaceRowActionsProps) {
   const navigate = useNavigate();
   const { t } = useObjectTranslation();
   const kernelNoteId = useId();
@@ -120,9 +126,10 @@ export function MarketplaceRowActions({ entry, listSource, basePath, onResult, o
   // not load leaves nothing in the running kernel, so its texts say that
   // instead, rather than describe a withdrawal that would contradict the row's
   // own "Not loaded" (objectui#11645).
+  const name = displayName?.trim() || entry.manifestId;
   const question = entry.notLoaded
-    ? t('marketplace.uninstall.confirmNotLoaded', { manifestId: entry.manifestId, version: entry.version })
-    : t('marketplace.uninstall.confirm', { manifestId: entry.manifestId, version: entry.version });
+    ? t('marketplace.uninstall.confirmNotLoaded', { name, version: entry.version })
+    : t('marketplace.uninstall.confirm', { name, version: entry.version });
 
   const doUninstall = async () => {
     setConfirmOpen(false);
@@ -199,7 +206,13 @@ export function MarketplaceRowActions({ entry, listSource, basePath, onResult, o
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void doUninstall()} data-testid={`pkg-row-uninstall-confirm-${entry.manifestId}`}>
+            {/* objectstack#39802 — the step removes the app, so its button is
+                drawn as destructive, as the package delete's is. */}
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => void doUninstall()}
+              data-testid={`pkg-row-uninstall-confirm-${entry.manifestId}`}
+            >
               {t('marketplace.action.uninstall')}
             </AlertDialogAction>
           </AlertDialogFooter>

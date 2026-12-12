@@ -280,8 +280,9 @@ const MODULES = {
   'packages/services/service-storage/src/mount-storage-routes.ts': { responses: 0, ok: 0, err: 0 },
 
   // The print door (`POST /api/v1/print/records`), mounted by `PrintServicePlugin`
-  // straight on `IHttpServer`. Every body it answers is written by the shared pair
-  // (`sendOk` / `sendError` / `sendServerFault`), so it builds none itself.
+  // straight on `IHttpServer`. Its success body is the PDF's bytes (`sendPdf`),
+  // not an envelope, and every refusal and fault is written by the shared pair
+  // (`sendError` / `sendServerFault`), so it builds no envelope itself.
   // Declared in the same PR that created the module.
   'packages/services/service-print/src/print-routes.ts': { responses: 0, ok: 0, err: 0 },
 
@@ -344,6 +345,8 @@ const MODULES = {
   // mounted by `AuthPlugin` straight on `IHttpServer`. It supplies its part of the
   // shared own-row delete door below and answers nothing itself, so it builds no body.
   'packages/plugins/plugin-auth/src/personal-view-routes.ts': { responses: 0, ok: 0, err: 0 },
+  // [#40893] The task and note delete doors, the personal-view door's shape: core's own-row delete door answers.
+  'packages/plugins/plugin-auth/src/task-note-routes.ts': { responses: 0, ok: 0, err: 0 },
 
   // The uploader's removal door for an attachment (`DELETE /api/v1/attachments/:id`),
   // mounted by `StorageServicePlugin` straight on `IHttpServer`. It supplies its part
@@ -1178,6 +1181,8 @@ const DISPATCHER_DOMAINS = {
   'permission-set-clone.ts': { handBuilt: 0 },
   // [#36506] The `/personal-views` bridge, as `attachments.ts`.
   'personal-views.ts': { handBuilt: 0 },
+  // [#40893] The `/work` bridge (task and note delete doors), as `attachments.ts`.
+  'task-notes.ts': { handBuilt: 0 },
   // [#36840] The `/print` bridge, as `attachments.ts`.
   'print.ts': { handBuilt: 0 },
   'security.ts': { handBuilt: 0 },

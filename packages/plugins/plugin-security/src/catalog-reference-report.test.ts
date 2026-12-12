@@ -945,3 +945,47 @@ describe('[ADR-0150 D3] a name two packages hold: both halves of the report name
     expect(String(lines[0][0])).not.toContain('refusals');
   });
 });
+
+/**
+ * [ADR-0150 D3, maintainer ruling 2026-12-11] A permission set every member
+ * receives by default has one holder. The install and save doors refuse a
+ * second once the holders are sealed; a deployment that already holds two —
+ * admitted before the rule, or at a cold boot, which judges nothing — is told
+ * by this report, naming the name and both holders, never left unsaid.
+ */
+describe('[ADR-0150 D3] the report names a default permission set two packages already hold', () => {
+  const NAME = 's3_member_default';
+  const manifest = (id: string, namespace: string, isDefault: boolean) =>
+    ({ id, name: id, version: '1.0.0', namespace, permissions: [{ name: NAME, label: 'Member', objects: {}, ...(isDefault ? { isDefault: true } : {}) }] }) as any;
+
+  function report(holderDefault: boolean) {
+    const ql = new ObjectQL();
+    ql.registry.logLevel = 'silent';
+    // An unsealed registry: the cold boot registers both holders.
+    ql.registry.installPackage(manifest('com.example.crm', 'crm', holderDefault), 'authored');
+    ql.registry.installPackage(manifest('com.example.hr', 'hr', false), 'authored');
+    const engine = { getObject: () => undefined, find: vi.fn(), registry: ql.registry } as CatalogReferenceReportEngine;
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const catalog = { resolve: vi.fn(), list: vi.fn().mockResolvedValue([]) };
+    return { logger, run: () => reportCatalogReferences(engine, { catalog, logger }) };
+  }
+
+  it('lists the name, both holders and why it keeps one, on one error line', async () => {
+    const { logger, run } = report(true);
+    const result = await run();
+    expect(result.callerlessDoubleHolders).toEqual([
+      { name: NAME, packageIds: ['com.example.crm', 'com.example.hr'], uses: [{ kind: 'default-set', packageId: 'com.example.crm' }] },
+    ]);
+    const lines = logger.error.mock.calls.filter(([, , meta]: any[]) => Array.isArray(meta?.names?.items));
+    expect(lines).toHaveLength(1);
+    expect(lines[0][2].names.items).toEqual([{ permissionSet: NAME, packageIds: ['com.example.crm', 'com.example.hr'], uses: [{ kind: 'default-set', packageId: 'com.example.crm' }] }]);
+    expect(logger.info).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: an ordinary set two namespaces hold is not listed, and nothing is logged', async () => {
+    const { logger, run } = report(false);
+    const result = await run();
+    expect(result.callerlessDoubleHolders).toBeUndefined();
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+});

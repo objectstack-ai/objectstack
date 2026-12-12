@@ -50,6 +50,7 @@ export const ptBR: TranslationData = {
         // Account app (one `apps.<app>.navigation` namespace per app).
         nav_connect_agent: { label: 'Conectar um assistente de IA' },
         nav_authorized_assistants: { label: 'Assistentes de IA autorizados' },
+        nav_account_approval_delegations: { label: 'Fora do escritório' },
       },
     },
     setup: {
@@ -99,11 +100,9 @@ export const ptBR: TranslationData = {
         nav_api_keys: { label: 'Chaves de API' },
         nav_access_directory: { label: 'Cargos e permissões' },
 
-        // Central de aprovações = the Approvals Inbox component (#7234) — the
-        // surface with decision actions. The three below are the engine's raw
-        // tables; the first and last read as plugin-approvals' pt-BR object
-        // plural labels.
-        nav_approvals_inbox: { label: 'Central de aprovações' },
+        // Approvals: the engine's tables, kept as the admin view. The inbox left
+        // Setup for the approvals app; its key is tombstoned in
+        // `setup-nav-dead-key-tombstone.test.ts`.
         nav_approval_requests: { label: 'Solicitações de aprovação' },
         nav_approval_actions: { label: 'Histórico de ações' },
         // `Delegações de aprovação` matches sys_approval_delegation's object
@@ -272,11 +271,11 @@ export const ptBR: TranslationData = {
   pages: {
     cloud_connection_settings: {
       label: 'Conexão com a nuvem',
-      subtitle: 'Conecte este runtime a um plano de controle do ObjectStack para explorar os pacotes privados da sua organização e instalá-los aqui.',
+      description: 'Conecte este runtime a um plano de controle do ObjectStack para explorar os pacotes privados da sua organização e instalá-los aqui.',
     },
     connect_agent: {
       label: 'Conectar um assistente de IA',
-      subtitle: 'Consulte dados e resolva tarefas neste sistema a partir do Claude, do Doubao e de outros assistentes de IA.',
+      description: 'Consulte dados e resolva tarefas neste sistema a partir do Claude, do Doubao e de outros assistentes de IA.',
     },
     authorized_assistants: {
       label: 'Assistentes de IA autorizados',

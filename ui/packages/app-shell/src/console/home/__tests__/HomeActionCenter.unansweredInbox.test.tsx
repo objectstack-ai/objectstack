@@ -154,8 +154,14 @@ const NINE_UNREAD = Array.from({ length: 9 }, (_, i) => ({
 // copy, earned only by an answer.
 const CAUGHT_UP = 'No unread notifications';
 const ERROR_COPY = 'An unexpected error occurred.';
-// U+2026, matching `common.loading` in the en pack (objectui#3878).
+// U+2026, matching `common.loading` in the en pack (objectui#3878). Since
+// objectstack#40086 it is the pending column's accessible name, never drawn text.
 const LOADING_COPY = 'Loading…';
+
+/** The column's pending state: a skeleton row named for screen readers. */
+function pending(): HTMLElement | null {
+  return screen.queryByRole('status', { name: LOADING_COPY });
+}
 
 /**
  * The objectstack#7344 rejection, verbatim in shape: the generic data API
@@ -189,7 +195,7 @@ function badgeText(): string | null {
 
 /** The column says the read is unanswered: still loading, or failed. */
 function unanswered(): boolean {
-  return screen.queryByText(ERROR_COPY) !== null || screen.queryByText(LOADING_COPY) !== null;
+  return screen.queryByText(ERROR_COPY) !== null || pending() !== null;
 }
 
 beforeEach(() => {
@@ -227,7 +233,7 @@ describe('Home action centre — the affirmative empty state needs an ANSWER (#4
     render(<HomeActionCenterHost />);
 
     expect(screen.queryByText(CAUGHT_UP)).not.toBeInTheDocument();
-    expect(screen.getByText(LOADING_COPY)).toBeInTheDocument();
+    expect(pending()).toBeInTheDocument();
     expect(findCalls.filter((c) => c.object === 'sys_inbox_message')).toHaveLength(0);
   });
 
@@ -237,7 +243,7 @@ describe('Home action centre — the affirmative empty state needs an ANSWER (#4
     render(<HomeActionCenterHost />);
 
     expect(screen.queryByText(CAUGHT_UP)).not.toBeInTheDocument();
-    expect(screen.getByText(LOADING_COPY)).toBeInTheDocument();
+    expect(pending()).toBeInTheDocument();
   });
 
   it('says so even when the approvals half DID answer', async () => {
