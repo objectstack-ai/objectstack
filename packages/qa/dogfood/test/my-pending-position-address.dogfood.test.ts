@@ -110,10 +110,14 @@ describe('"My Pending" lists a position-routed request under position: (#21350; 
         const asSubmitter = await myPending(submitterToken, [submitterId, SUBMITTER, spelling]);
         expect(asSubmitter.map((r) => r.id), `submitter under '${spelling}'`).toEqual([requestId]);
         // ⭐ The retired `role:<p>` is no address of the slot (ADR-0090 D3): a
-        // filter miss — 200 with no rows — for both of them.
+        // filter miss — 200 with no rows — for both of them. Each asks it
+        // alone: a filter naming the caller's own id folds in every address
+        // they act as (#34409, ruling 7626577500), and both hold the position,
+        // so the own id beside it would list the request through
+        // `position:<p>`, not through `role:<p>`.
         const retired = `role:${ROUTED_POSITION}`;
-        expect(await myPending(reviewerToken, [reviewerId, REVIEWER, retired]), `reviewer under '${retired}'`).toEqual([]);
-        expect(await myPending(submitterToken, [submitterId, SUBMITTER, retired]), `submitter under '${retired}'`).toEqual([]);
+        expect(await myPending(reviewerToken, [retired]), `reviewer under '${retired}'`).toEqual([]);
+        expect(await myPending(submitterToken, [retired]), `submitter under '${retired}'`).toEqual([]);
         const detail = await stack.apiAs(reviewerToken, 'GET', `/approvals/requests/${requestId}`);
         expect(detail.status).toBe(200);
 
