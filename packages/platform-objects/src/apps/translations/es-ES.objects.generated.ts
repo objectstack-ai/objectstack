@@ -5031,6 +5031,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Completada el",
         help: "La plataforma lo escribe cuando el estado pasa a Completada y lo borra cuando deja de serlo."
       },
+      object_name: {
+        label: "Objeto relacionado",
+        help: "Nombre técnico del objeto del registro al que se refiere esta tarea. Se rellena junto con «Relacionado con», o ninguno de los dos."
+      },
+      record_id: {
+        label: "Relacionado con",
+        help: "ID del registro al que se refiere esta tarea, en el objeto indicado en «Objeto relacionado»."
+      },
       owner_id: {
         label: "Propietario"
       }
@@ -5069,6 +5077,14 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "Encabezado",
         help: "El título o, si está vacío, la primera línea del cuerpo. Lo mantiene la plataforma."
+      },
+      object_name: {
+        label: "Objeto relacionado",
+        help: "Nombre técnico del objeto del registro al que se refiere esta nota. Se rellena junto con «Relacionado con», o ninguno de los dos."
+      },
+      record_id: {
+        label: "Relacionado con",
+        help: "ID del registro al que se refiere esta nota, en el objeto indicado en «Objeto relacionado»."
       },
       owner_id: {
         label: "Propietario"

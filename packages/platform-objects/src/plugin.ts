@@ -140,12 +140,12 @@ import { SEED_SETTLEMENT_SERVICE } from '@objectstack/spec/contracts';
  *    serves — the working-day formula functions and the approval sweep's
  *    working-time clock — not one optional service. Same manifest.
  *  - **`sys_task`** / **`sys_note`** — the built-in tasks and notes every
- *    environment carries, so any application's navigation can name them
- *    (step 1: no links to other records). Unlike everything above they are
+ *    environment carries, so any application's navigation can name them,
+ *    each optionally about one record (`object_name` + `record_id`). Unlike everything above they are
  *    business data, not infrastructure, so they ride a manifest of their own
  *    ({@link WORK_OBJECTS_MANIFEST}) carrying the task's assignee sharing
- *    rule; the completion stamp and the note heading are before-write hooks
- *    installed on the engine in `start()` (`work/hooks.ts`). Same database as
+ *    rule; the completion stamp, the note heading and the primary-record check
+ *    are before-write hooks installed on the engine in `start()` (`work/hooks.ts`). Same database as
  *    the first manifest: no `defaultDatasource`.
  *  - **Fresh-datastore attestation** (#3438, ADR-0104 2026-07-30) —
  *    travels with the ledger registration: a store this boot created from

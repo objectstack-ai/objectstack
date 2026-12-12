@@ -5031,6 +5031,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Erledigt am",
         help: "Wird von der Plattform gesetzt, wenn der Status zu Erledigt wechselt, und gelöscht, wenn er Erledigt verlässt."
       },
+      object_name: {
+        label: "Zugehöriges Objekt",
+        help: "Technischer Name des Objekts des Datensatzes, um den es in dieser Aufgabe geht. Zusammen mit „Bezieht sich auf“ setzen oder beide leer lassen."
+      },
+      record_id: {
+        label: "Bezieht sich auf",
+        help: "ID des Datensatzes, um den es in dieser Aufgabe geht, im unter „Zugehöriges Objekt“ genannten Objekt."
+      },
       owner_id: {
         label: "Eigentümer"
       }
@@ -5069,6 +5077,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "Überschrift",
         help: "Der Titel oder, wenn er leer ist, die erste Zeile des Textes. Wird von der Plattform gepflegt."
+      },
+      object_name: {
+        label: "Zugehöriges Objekt",
+        help: "Technischer Name des Objekts des Datensatzes, um den es in dieser Notiz geht. Zusammen mit „Bezieht sich auf“ setzen oder beide leer lassen."
+      },
+      record_id: {
+        label: "Bezieht sich auf",
+        help: "ID des Datensatzes, um den es in dieser Notiz geht, im unter „Zugehöriges Objekt“ genannten Objekt."
       },
       owner_id: {
         label: "Eigentümer"
