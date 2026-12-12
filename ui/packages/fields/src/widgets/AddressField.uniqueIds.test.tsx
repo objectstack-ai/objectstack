@@ -91,3 +91,58 @@ describe('AddressField — unique sub-input ids (objectui#3343)', () => {
     }
   });
 });
+
+/**
+ * #41097 — given the whole row (derived forms widen `address`), the widget
+ * uses it: street keeps its own row and the four short parts share ONE grid
+ * that goes four across once the field's OWN width allows. jsdom evaluates no
+ * container query, so the pin is the structure the query acts on: which inputs
+ * share the grid, the grid's two column steps, and the query container sitting
+ * on that row. What does not move is pinned alongside: DOM order, accessible
+ * names and values.
+ */
+describe('AddressField — sub-inputs laid out to use a wide row (#41097)', () => {
+  const VALUE = {
+    street: '1 Market St',
+    city: 'San Francisco',
+    state: 'CA',
+    postalCode: '94105',
+    country: 'United States',
+  };
+
+  function renderOne() {
+    return render(<AddressField value={VALUE} onChange={vi.fn()} field={field} />);
+  }
+
+  it('city, state, postal code and country share one grid: two per row, four from the @xl container tier', () => {
+    const { getByLabelText } = renderOne();
+    const parts = ['City', 'State / Province', 'ZIP / Postal Code', 'Country'].map((n) => getByLabelText(n));
+    const grid = parts[0].closest('div.grid');
+    expect(grid).not.toBeNull();
+    for (const input of parts) expect(grid!.contains(input)).toBe(true);
+    const cls = (grid!.getAttribute('class') || '').split(/\s+/);
+    expect(cls).toEqual(expect.arrayContaining(['grid-cols-2', '@xl:grid-cols-4']));
+    // The query measures this row, not the page: its container is the grid's parent.
+    expect(grid!.parentElement!.classList.contains('@container')).toBe(true);
+  });
+
+  it('street keeps a row of its own, outside the parts grid and its container', () => {
+    const { getByLabelText } = renderOne();
+    const street = getByLabelText('Street Address');
+    const grid = getByLabelText('City').closest('div.grid')!;
+    expect(grid.contains(street)).toBe(false);
+    expect(street.closest('.\\@container')).toBeNull();
+  });
+
+  it('DOM order, accessible names and values are unchanged', () => {
+    const { container } = renderOne();
+    const inputs = Array.from(container.querySelectorAll('input'));
+    expect(inputs.map((i) => (i.labels?.[0]?.textContent ?? ''))).toEqual(SUB_LABELS);
+    expect(inputs.map((i) => i.value)).toEqual([
+      VALUE.street, VALUE.city, VALUE.state, VALUE.postalCode, VALUE.country,
+    ]);
+    expect(inputs.map((i) => i.id.split('-').pop())).toEqual([
+      'street', 'city', 'state', 'postalCode', 'country',
+    ]);
+  });
+});

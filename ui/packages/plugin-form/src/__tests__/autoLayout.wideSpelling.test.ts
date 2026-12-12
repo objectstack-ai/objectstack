@@ -52,6 +52,9 @@ const SPEC_TYPES: readonly string[] = readSpecTypes();
 /** The long-form / document family, spelled as the SPEC spells it. */
 const WIDE_SPEC_TYPES = ['textarea', 'markdown', 'html', 'richtext'] as const;
 
+/** The structured composite whose multi-input editor takes the row (#41097). */
+const WIDE_COMPOSITE_SPEC_TYPES = ['address'] as const;
+
 /** Spellings the spec rejects. */
 const REJECTED_SPELLINGS = ['rich-text', 'rich_text'] as const;
 
@@ -82,11 +85,13 @@ describe('form WIDE_FIELD_TYPES — keyed on the spec vocabulary (#4250)', () =>
     }
   });
 
-  it('its spec-facing surface is EXACTLY the long-form family', () => {
+  it('its spec-facing surface is EXACTLY the long-form family plus address', () => {
     // `grid` is not in this comparison by construction — it is an objectui-local
     // key (`GridFieldMetadata` in `@object-ui/types`), not a spec FieldType.
     const wideSpecTypes = SPEC_TYPES.filter((t) => isWideFieldType(t));
-    expect([...wideSpecTypes].sort()).toEqual([...WIDE_SPEC_TYPES].sort());
+    expect([...wideSpecTypes].sort()).toEqual(
+      [...WIDE_SPEC_TYPES, ...WIDE_COMPOSITE_SPEC_TYPES].sort(),
+    );
   });
 
   it('gives a richtext field the whole row, in both spellings', () => {
@@ -99,5 +104,41 @@ describe('form WIDE_FIELD_TYPES — keyed on the spec vocabulary (#4250)', () =>
     expect(resolveColSpan(bare, 4)).toBe(4);
     expect(resolveColSpan(widget, 4)).toBe(4);
     expect(resolveColSpan(narrow, 4)).toBe(1);
+  });
+});
+
+describe('form auto-layout — an address takes the whole row (#41097)', () => {
+  it('address is a spec FieldType and maps to the widget id the set carries', () => {
+    expect(SPEC_TYPES).toContain('address');
+    expect(mapFieldTypeToFormType('address')).toBe('field:address');
+  });
+
+  it('gives an address field the whole row on a 2-, 3- and 4-wide grid, in both spellings', () => {
+    // `FormField.type` carries the widget id on the derived New/Edit forms;
+    // app-shell's `ObjectFormDesigner` passes the raw object-field type.
+    const widget = { name: 'billing_address', type: 'field:address' } as unknown as FormField;
+    const bare = { name: 'billing_address', type: 'address' } as unknown as FormField;
+    for (const grid of [2, 3, 4]) {
+      expect(resolveColSpan(widget, grid)).toBe(grid);
+      expect(resolveColSpan(bare, grid)).toBe(grid);
+    }
+  });
+
+  it('CONTROL — location and geolocation stay one cell: their editors draw no map', () => {
+    // The card's hedge ("probably applies to `location` when it renders a map")
+    // measured: both editors are coordinate inputs plus buttons, with no map
+    // element, so the type-only answer stays narrow.
+    for (const type of ['location', 'geolocation']) {
+      expect(SPEC_TYPES).toContain(type);
+      expect(isWideFieldType(type)).toBe(false);
+      expect(isWideFieldType(mapFieldTypeToFormType(type))).toBe(false);
+      const f = { name: type, type: mapFieldTypeToFormType(type) } as unknown as FormField;
+      expect(resolveColSpan(f, 3)).toBe(1);
+    }
+  });
+
+  it('CONTROL — an authored colSpan still wins over the address default', () => {
+    const f = { name: 'billing_address', type: 'field:address', colSpan: 1 } as unknown as FormField;
+    expect(resolveColSpan(f, 3)).toBe(1);
   });
 });

@@ -57,6 +57,12 @@ const SPEC_TYPES: readonly string[] = readSpecTypes();
  */
 const WIDE_SPEC_TYPES = ['textarea', 'markdown', 'html', 'richtext'] as const;
 
+/**
+ * The structured composite the entry form gives the row (#41097), carried here
+ * too so a record reads the address at the same width in view and edit.
+ */
+const WIDE_COMPOSITE_SPEC_TYPES = ['address'] as const;
+
 /** Spellings the spec rejects. Kept as data so the pin says what it rejects. */
 const REJECTED_SPELLINGS = ['rich-text', 'rich_text'] as const;
 
@@ -96,7 +102,7 @@ describe('detail WIDE_FIELD_TYPES — keyed on the spec vocabulary (#4250)', () 
     }
   });
 
-  it('its spec-facing surface is EXACTLY the long-form family', () => {
+  it('its spec-facing surface is EXACTLY the long-form family plus address', () => {
     // The complement, so a stray spec type cannot be added without saying so.
     // `grid` is absent from this assertion by construction: it is not a spec
     // FieldType but a sanctioned objectui-local key (`GridFieldMetadata` in
@@ -104,7 +110,9 @@ describe('detail WIDE_FIELD_TYPES — keyed on the spec vocabulary (#4250)', () 
     // `repeater` is not wide either: it resolves to the JSON editor
     // (`field:object`), not to the line-items grid, so no surface spans it.
     const wideSpecTypes = SPEC_TYPES.filter((t) => isWideFieldType(t));
-    expect([...wideSpecTypes].sort()).toEqual([...WIDE_SPEC_TYPES].sort());
+    expect([...wideSpecTypes].sort()).toEqual(
+      [...WIDE_SPEC_TYPES, ...WIDE_COMPOSITE_SPEC_TYPES].sort(),
+    );
   });
 
   it('spans a richtext field across the section, like markdown beside it', () => {
@@ -164,5 +172,30 @@ describe('detail auto layout — a multi-value file field is wide (objectstack#3
   it('the type-only answer stays the one the form gives: `file` alone is not wide', () => {
     expect(isWideFieldType('file')).toBe(false);
     expect(isWideFieldType('image')).toBe(false);
+  });
+});
+
+describe('detail auto layout — an address takes the whole row, as on the form (#41097)', () => {
+  it('spans an address field across the section, in both spellings', () => {
+    expect(SPEC_TYPES).toContain('address');
+    const fields = [
+      { name: 'phone', type: 'phone' },
+      { name: 'billing_address', type: 'address' },
+      { name: 'shipping_address', type: mapFieldTypeToFormType('address') },
+    ] as unknown as DetailViewField[];
+    expect(applyAutoSpan(fields, 3).map((f) => f.span)).toEqual([undefined, 3, 3]);
+  });
+
+  it('CONTROL — location and geolocation keep one cell', () => {
+    for (const type of ['location', 'geolocation']) {
+      expect(SPEC_TYPES).toContain(type);
+      expect(isWideFieldType(type)).toBe(false);
+      expect(isWideFieldType(mapFieldTypeToFormType(type))).toBe(false);
+    }
+  });
+
+  it('an authored span still wins', () => {
+    const out = applyAutoSpan([{ name: 'billing_address', type: 'address', span: 1 }] as unknown as DetailViewField[], 3);
+    expect(out[0].span).toBe(1);
   });
 });
