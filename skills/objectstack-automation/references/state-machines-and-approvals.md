@@ -347,7 +347,7 @@ Object-hook `ctx` is a different vocabulary — see **objectstack-data**
 
 ### Branching, side-effects & rejection
 
-These are wired on the **graph**, not in node config:
+Mostly wired on the **graph**, not in node config:
 
 - **On approve / on reject** — wire downstream nodes (`update_record`,
   `http`, a `notify` node, …) to out-edges labelled exactly `approve` and
@@ -363,20 +363,24 @@ These are wired on the **graph**, not in node config:
 - **What a reject leaves on the record.** When an update started the run, a
   reject (any step, revision limit and `auto_reject` included), a recall
   (revise window included) or a platform abandonment puts back the fields that
-  save changed, unless the node sets `restorePriorValues: false`. A field
-  changed since the request opened (`moved`) or a closed value
-  (`closed_value`) is skipped; the `restore` trail row and the answer's
-  `restore` name each. A rule or hook may refuse it: nothing goes back, the
-  reject stands. It starts no run of the approval's own flow; other flows and
-  hooks see an update. Approve and send-back restore nothing; a create-started
-  or manual approval has nothing to restore: undo with an `update_record` on
+  save changed, and those first changed in a revise window, unless the node
+  sets `restorePriorValues: false`. A field changed since the request opened
+  (`moved`) or a closed value (`closed_value`) is skipped, one that did not
+  take is `not_landed`; the `restore` trail row and the answer's `restore` name
+  each. A rule or hook may refuse it: nothing goes back, the transition
+  stands. It starts no run of the approval's own flow; other flows and hooks
+  see an update. Approve and send-back restore nothing; a create-started or
+  manual approval has nothing to restore: undo with an `update_record` on
   `reject`. ⛔ To let the submitter revise, send back (§ Send-back), never route
   `reject` into the approval.
-- **A pending value reports must not count** — the submitter edits
-  `requested_discount` (start condition `record.requested_discount != null`);
-  an `update_record` on `approve` copies it to `discount` and clears it, and a
-  reject's restore clears it. Deny submitters edit on `discount`; the approve
-  branch writes as the decider.
+- **A value reports must not count while pending** — the submitter edits
+  `requested_discount`; the start condition also requires the mirrored status
+  `!= 'returned'`, or a revise-window edit opens a second request. On
+  `approve`, a `get_record` reads the live value (`record` is the run's start
+  copy) and an `update_record` copies it to `discount` and clears it; a
+  reject's restore clears it. Deny submitters edit on `discount`: the approve
+  branch writes as the decider, who needs edit on both (an `auto_approve`
+  escalation has none: declare `runAs: 'system'`).
 
 ### Approval Best Practices
 
