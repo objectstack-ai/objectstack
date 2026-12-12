@@ -56,11 +56,13 @@ GET  /api/v1/forms/contact-us          → resolved form + whitelisted schema
 POST /api/v1/forms/contact-us/submit   → INSERT one showcase_inquiry
 ```
 
-Both endpoints carry a built-in limit for each form and each client address: 20 requests per endpoint in a 60-second window. Past it an endpoint answers `429 RATE_LIMIT_EXCEEDED` with a `Retry-After` header in whole seconds. The limit is always on and has no metadata key or setting.
+Both endpoints carry a built-in limit for each form and each client address: 20 requests per endpoint in a 60-second window. Past it an endpoint answers `429` in the platform's error envelope, `{ success: false, error: { code: 'RATE_LIMIT_EXCEEDED', message, httpStatus: 429, details: { retryAfterSeconds } } }`, with a `Retry-After` header carrying the same whole seconds. The limit is always on and has no metadata key or setting.
 
 - Only a request for an open form counts, and it counts before the submission is read, so a refused submission spends the budget an accepted one does.
 - One form has one budget per address on the server, whichever mount (`/api/v1/forms/...` or `/api/v1/environments/ENV/forms/...`) the request arrives through.
-- The client address follows `server.trustProxy`: forwarded headers count only behind a proxy the deployment declares. Requests whose address the server cannot establish share one budget per form, and the server logs that once.
+- A visit through the form's authored link (`/forms/contact-us` on the Console's host) spends two counts at the resolve endpoint: the link asks the endpoint before it redirects to the form page, and the page asks again when it loads.
+- The client address follows `server.trustProxy`: forwarded headers count only behind a proxy the deployment declares. Behind a reverse proxy, declare it in `server.trustProxy` so each visitor counts under its own address; a request that carries a forwarded-address header the server did not believe is logged once, naming that setting.
+- Requests whose address the server cannot establish share one budget per form and endpoint, and the server logs that once.
 - The counters live in the kernel `cache` service when one is registered, so server processes sharing that cache share one limit. Without one each process counts on its own, and the server logs that once.
 
 ### 2. The field whitelist *is* the security boundary
