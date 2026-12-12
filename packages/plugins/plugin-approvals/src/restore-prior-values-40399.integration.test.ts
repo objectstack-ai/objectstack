@@ -30,6 +30,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
 import { RecordChangeTriggerPlugin } from '@objectstack/trigger-record-change';
 import { ApprovalService } from './approval-service.js';
+import { registerApprovalNode } from './approval-node.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
 import { SysApprovalAction } from './sys-approval-action.object.js';
 import { SysApprovalApprover } from './sys-approval-approver.object.js';
@@ -350,5 +351,155 @@ describe('#40399 the restore on a real engine and a real SQL driver', () => {
     expect(answer.restore?.skipped).toEqual([{ field: 'memo', reason: 'not_landed' }]);
     expect((await readBack()).memo).toBe('new');
     expect(Number((await readBack()).amount)).toBe(50.25);
+  });
+});
+
+/**
+ * [ADR-0019 amendment R4 ▲5] The ADR's own case, end to end: an approved 30%
+ * discount raised to 40% starts the approval's own flow (`discount > 20`, on a
+ * change), the request is rejected, and the restore writes 30% back. 30%
+ * meets the start condition again, so without the own-write mark the restore
+ * would start that flow and open a new approval. With it, that flow does not
+ * start, while another flow bound to the same object starts off the restore
+ * as off any update. A caller who names the mark on an ordinary context
+ * suppresses nothing.
+ */
+describe('#40399 the restore is the approval\'s own write: its own flow does not start off it', () => {
+  let kernel: ObjectKernel;
+  let ql: ObjectQL;
+  let svc: ApprovalService;
+  /** The `tally` nodes reached, by flow: one per run started. */
+  let tallies: string[];
+
+  const quote = {
+    name: 'q_quote',
+    label: 'Quote',
+    fields: {
+      discount: { name: 'discount', label: 'Discount', type: 'number' },
+      approval_status: { name: 'approval_status', label: 'Approval Status', type: 'text' },
+    },
+  };
+  const START = (condition: string) => ({
+    id: 'start', type: 'start', label: 'Start',
+    config: { objectName: 'q_quote', triggerType: 'record-after-update', condition },
+  });
+  /** A node that tallies a run of `flow` as it starts. */
+  const TALLY = (flow: string) => ({ id: 'tally', type: 'mark', label: 'Tally', config: { flow } });
+  const END = { id: 'end', type: 'end', label: 'End' };
+  /** The approval's own flow: a discount raised above 20% needs approval. */
+  const discountReview = {
+    name: 'discount_review', label: 'Discount Review', type: 'record_change',
+    nodes: [
+      START('discount > 20 && previous.discount != discount'), TALLY('discount_review'),
+      { id: 'review', type: 'approval', label: 'Review', config: { approvers: [{ type: 'user', value: 'approver' }], approvalStatusField: 'approval_status' } },
+      END,
+    ],
+    edges: [
+      { id: 'e1', source: 'start', target: 'tally' }, { id: 'e2', source: 'tally', target: 'review' },
+      { id: 'e3', source: 'review', target: 'end', label: 'approve' }, { id: 'e4', source: 'review', target: 'end', label: 'reject' },
+    ],
+  };
+  /** Another flow on the object: a price notice, which has to see the discount go back. */
+  const priceNotice = {
+    name: 'price_notice', label: 'Price Notice', type: 'record_change',
+    nodes: [START('previous.discount != discount'), TALLY('price_notice'), END],
+    edges: [{ id: 'e1', source: 'start', target: 'tally' }, { id: 'e2', source: 'tally', target: 'end' }],
+  };
+
+  afterEach(async () => {
+    try { await kernel?.shutdown(); } catch { /* noop */ }
+  });
+
+  beforeEach(async () => {
+    tallies = [];
+    kernel = new ObjectKernel({ logger: { level: 'silent' } } as any);
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new AutomationServicePlugin());
+    await kernel.use(new RecordChangeTriggerPlugin());
+    await kernel.bootstrap();
+    ql = kernel.getService<ObjectQL>('objectql');
+    const automation = kernel.getService<AutomationEngine>('automation');
+    const driver = makeSqliteDriver();
+    noise.captureDriver(driver);
+    await driver.connect();
+    ql.registerDriver(driver, true);
+    noise.captureEngine(ql);
+    for (const def of [quote, SysApprovalRequest, SysApprovalAction, SysApprovalApprover]) {
+      ql.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
+    }
+    for (const o of authzResolverObjects) ql.registry.registerObject(o.def as any, o.owner);
+    ql.registry.registerObject(
+      { name: 'sys_organization', label: 'Organization', managedBy: 'better-auth', fields: { name: { type: 'text', label: 'Name' }, slug: { type: 'text', label: 'Slug' } } } as any,
+      '@objectstack/plugin-auth',
+    );
+    await ql.syncSchemas();
+    await ql.insert('sys_organization', { id: 'org_default', name: 'Default Organization', slug: 'default' }, { context: { isSystem: true } });
+    ql.registry.registerObject(SysApprovalDelegation as any, 'approvals-test', 'approvals-test');
+    for (const id of ['owner', 'approver']) await ql.insert('sys_user', { id, email: `${id}@example.test` }, { context: { isSystem: true } });
+
+    const quiet = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
+    svc = new ApprovalService({ engine: ql, logger: quiet as any });
+    svc.attachAutomation(automation as any);
+    // The approver may read every field of the quote (the answer names fields only a reader may read).
+    const all = ['id', ...Object.keys(quote.fields)];
+    svc.attachFieldVisibility({
+      async getReadableFields(object: string) { return object === 'q_quote' ? all : undefined; },
+      async getQueryableFields(object: string) { return object === 'q_quote' ? all : undefined; },
+    } as any);
+    registerApprovalNode(automation as any, svc, quiet as any);
+    (automation as any).registerNodeExecutor({
+      type: 'mark',
+      descriptor: { type: 'mark', supportsPause: false },
+      async execute(node: any) {
+        tallies.push(String(node?.config?.flow));
+        return { success: true };
+      },
+    });
+    automation.registerFlow('discount_review', discountReview as any);
+    automation.registerFlow('price_notice', priceNotice as any);
+    // An approved 30%: inserted, which starts neither flow (both are on update).
+    await ql.insert('q_quote', { id: 'q1', discount: 30, approval_status: 'approved' }, { context: { isSystem: true } });
+  });
+
+  const OWNER = { userId: 'owner', isSystem: true, positions: [], permissions: [] } as any;
+  const readQuote = async () => (await ql.find('q_quote', { where: { id: 'q1' }, context: { isSystem: true } }))[0] as any;
+  const requests = async () => (await ql.find('sys_approval_request', { where: { record_id: 'q1' }, context: { isSystem: true } })) as any[];
+  /** Waits for the record-change dispatch a write set off to settle. */
+  const until = async (done: () => Promise<boolean>) => {
+    for (let i = 0; i < 40 && !(await done()); i++) await sleep(50);
+  };
+  const raiseTo40 = async () => {
+    await ql.update('q_quote', { discount: 40 }, { where: { id: 'q1' }, context: OWNER });
+    await until(async () => (await requests()).some((r) => r.status === 'pending'));
+  };
+
+  it('a 30% raised to 40% and rejected is written back to 30%: no new approval and no run of its own flow; another flow on the object starts', async () => {
+    await raiseTo40();
+    const [opened] = await requests();
+    expect(opened?.status).toBe('pending');
+    expect(tallies.filter((f) => f === 'discount_review')).toHaveLength(1);
+    expect(tallies.filter((f) => f === 'price_notice')).toHaveLength(1);
+
+    const answer = await svc.decide(String(opened.id), { decision: 'reject', actorId: 'approver', comment: 'too much' }, APPROVER);
+    expect(answer.restore?.restored).toEqual(['discount']);
+    await until(async () => tallies.filter((f) => f === 'price_notice').length >= 2);
+    await sleep(200);
+
+    expect(Number((await readQuote()).discount)).toBe(30);
+    // The other flow saw the discount go back.
+    expect(tallies.filter((f) => f === 'price_notice')).toHaveLength(2);
+    // The approval's own flow did not start off the restore, so no new approval opened.
+    expect(tallies.filter((f) => f === 'discount_review')).toHaveLength(1);
+    expect((await requests()).map((r) => r.status)).toEqual(['rejected']);
+  });
+
+  it('a forged mark is ignored: an ordinary caller naming it on its write still starts the flow', async () => {
+    await ql.update('q_quote', { discount: 40 }, {
+      where: { id: 'q1' },
+      context: { userId: 'owner', positions: [], permissions: [], approvalRestoreRequestId: 'areq_forged', approvalRestoreFlowName: 'discount_review' } as any,
+    });
+    await until(async () => (await requests()).some((r) => r.status === 'pending'));
+    expect(tallies.filter((f) => f === 'discount_review')).toHaveLength(1);
+    expect((await requests()).map((r) => r.status)).toEqual(['pending']);
   });
 });
