@@ -408,7 +408,11 @@ describe('[#39708] a type whose items reach no object refuses ?object=, before a
 
         it('control: the walk follows a reference through other items, with no hop limit', () => {
             expect(reach('job')).toBe(`pull.mapping → mapping: targetObject → ${OBJECT}`);
-            expect(reach('agent')).toMatch(/^skills → skill: /);
+            // An agent states its write-back object itself (#40902); its
+            // skills still reach objects through other items, two hops.
+            expect(reach('agent')).toBe(`writeBack.object → ${OBJECT}`);
+            expect(referencesOf('agent')).toContainEqual(['skills', 'skill']);
+            expect(reach('skill')).toBeDefined();
             expect(reach('queue')).toMatch(/^members\[\]\.value → position: permissionSets → permission: /);
             expect(reach('analytics_cube')).toBe(`sql → ${OBJECT}`);
         });

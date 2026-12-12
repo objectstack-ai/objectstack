@@ -387,12 +387,15 @@ type EnvelopeRegistry = {
     getItem?(type: string, name: string, currentPackageId?: string, member?: string): unknown;
     packageScopedHoldersOf?(type: string, name: string): readonly string[] | undefined;
     onPackageEnabled?(listener: (packageId: string) => void): () => void;
+    onPackageInstalled?(listener: (packageId: string) => void): () => void;
+    recordRestoreOnRefusal?(key: string, capture: () => () => void): void;
 };
 
 /**
  * [#32820] The overlay types whose package-less row the heal rebuilds: the
- * three the narrowing declares (its changeset and ADR-0087 entry
- * `package-less-overlay-row-holder-slot-on-reenable`). A package-less
+ * three the narrowings declare (their changesets and ADR-0087 entries
+ * `package-less-overlay-row-holder-slot-on-reenable` and, [#38754], for the
+ * heal at an install, `package-less-overlay-row-holder-slot-on-install`). A package-less
  * `permission` row also wears its sole holder's envelope, but two holders of a
  * permission set are refused by the registry today; when that rule opens, the
  * heal widens to it only in a change that declares it (contract review s1).
@@ -407,7 +410,9 @@ const envelopeKey = (type: string, name: string, member: string | undefined) => 
 /**
  * [#32820, ADR-0150 D4] Record (or, with no `holder`, forget) the envelope a
  * package-less row's registry entry wears. The first record for a registry
- * subscribes {@link healSoleHolderEnvelopes} to its package enables.
+ * subscribes {@link healSoleHolderEnvelopes} to its package enables and
+ * [#38754, #33127 heal 1] its package installs: a second holder of the name
+ * arrives either way.
  */
 function recordSoleHolderEnvelope(registry: EnvelopeRegistry, key: string, envelope: SoleHolderEnvelope | undefined): void {
     let records = soleHolderEnvelopes.get(registry);
@@ -420,7 +425,9 @@ function recordSoleHolderEnvelope(registry: EnvelopeRegistry, key: string, envel
         const created = new Map<string, SoleHolderEnvelope>();
         records = created;
         soleHolderEnvelopes.set(registry, created);
-        registry.onPackageEnabled(() => healSoleHolderEnvelopes(registry, created));
+        const heal = () => healSoleHolderEnvelopes(registry, created);
+        registry.onPackageEnabled(heal);
+        registry.onPackageInstalled?.(heal);
     }
     records.set(key, envelope);
 }
@@ -436,7 +443,11 @@ function recordSoleHolderEnvelope(registry: EnvelopeRegistry, key: string, envel
  * so each holder's slot answers its own item again, as with no hydration in
  * the disabled period. Synchronous, inside the enable, so every enable door
  * (`PATCH /packages/:id/enable`, an install's `enableOnInstall`) answers
- * after it.
+ * after it. [#38754, #33127 heal 1] The same at an install that adds a second
+ * holder after the hydration (`SchemaRegistry#onPackageInstalled`, announced
+ * by `ObjectQL.registerApp` once the body's run has ended), so every install
+ * door answers after it too; an install of a package that holds no recorded
+ * name finds the same holder and leaves the entry as it is.
  *
  * Only an entry the slot still holds as registered: a later write, delete or
  * hydration replaced it and owns the slot.
@@ -457,6 +468,16 @@ function healSoleHolderEnvelopes(registry: EnvelopeRegistry, records: Map<string
         // and the record was dropped with nothing left to build again.
         const artifact = typeof holder === 'string' ? record.host.lookupArtifactItem(record.type, record.name, holder, record.member) : undefined;
         const registered = mergeArtifactProtection(record.type, stateTenantAuthorship(withRowBinding(record.data, undefined)), artifact);
+        // [#38754] Inside a registration run another caller opened (an
+        // artifact's packages, a reload), a later member's refusal takes the
+        // install back and puts the slot back with the registry's own
+        // entries: the record is put back with it, so the retried install's
+        // announcement still finds the entry to build again.
+        const sitting = record.registered;
+        registry.recordRestoreOnRefusal?.(`soleHolderEnvelope\u0000${key}`, () => () => {
+            if (registry.getItem?.(record.type, record.name, undefined, record.member) !== sitting) registry.registerItem(record.type, sitting, 'name');
+            if (registry.getItem?.(record.type, record.name, undefined, record.member) === sitting) records.set(key, record);
+        });
         registry.registerItem(record.type, registered, 'name');
         if (typeof holder === 'string' && artifact) records.set(key, { ...record, holder, registered });
         else if (holder === undefined) records.set(key, { ...record, holder: undefined, registered });

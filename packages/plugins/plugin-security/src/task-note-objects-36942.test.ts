@@ -19,7 +19,17 @@
  *    list. The ruling rests on that premise;
  *  - the assignee edits the task: the declared `sys_task_assignee` rule grants
  *    `edit`, and the member baseline's ownership floor (`owner_only_writes`,
- *    `created_by == current_user.id`) defers to that share.
+ *    `created_by == current_user.id`) defers to that share;
+ *  - a task or note names its primary record (`object_name` + `record_id`)
+ *    only when the writer's own read returns that record: the hook's
+ *    `ctx.api` is caller-scoped here, under the target's private sharing;
+ *    and a seed load points a task at a record seeded later in the same load,
+ *    on a new row and on a row an earlier load landed (the loader's deferral
+ *    and second-pass back-fill, through the real loader).
+ *
+ * [#40893] The owner's delete is not a bit of that grant: it is plugin-auth's
+ * own-row delete doors (`task-note-routes.ts`), pinned on a real runtime in
+ * `task-note-doors.test.ts` there. The `no delete` pin below stays.
  *
  * Real stack: an `ObjectKernel` with `ObjectQLPlugin` over an in-memory
  * better-sqlite3 database, `PlatformObjectsPlugin`, `SecurityPlugin` with the platform permission
@@ -42,6 +52,8 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { PlatformObjectsPlugin } from '@objectstack/platform-objects';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
+import { mapDataError } from '@objectstack/types';
+import { SeedLoaderService } from '@objectstack/metadata-protocol';
 import { SecurityPlugin } from './security-plugin.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 
@@ -210,6 +222,71 @@ describe('sys_task and sys_note in a real runtime: registration, the completion 
     expect(await listedAs(CREATOR, 'sys_note')).toContain('n_read');
     expect(await listedAs(STRANGER, 'sys_note')).not.toContain('n_read');
     expect(await listedAs(ASSIGNEE, 'sys_note')).not.toContain('n_read');
+  });
+
+  it('a task or note is put only on a record its writer can read: another member\'s private note is refused at record_id, the writer\'s own lands', async () => {
+    await ql.insert('sys_note', { id: 'n_target', body: 'account plan' }, { context: as(CREATOR) } as never);
+    const refusal = (p: Promise<unknown>) =>
+      p.then(
+        () => null,
+        (e: any) => {
+          const door = mapDataError(e, 'sys_task');
+          return { code: e?.code, status: door.status, fields: (e?.fields ?? []).map((f: any) => `${f.field}:${f.code}`) };
+        },
+      );
+
+    // The stranger cannot read the creator's private note, so cannot point at it.
+    expect(await refusal(ql.insert('sys_task', { id: 't_ptr_refused', title: 'follow up', object_name: 'sys_note', record_id: 'n_target' }, { context: as(STRANGER) } as never)))
+      .toEqual({ code: 'VALIDATION_FAILED', status: 400, fields: ['record_id:reference_not_found'] });
+    expect(await refusal(ql.insert('sys_note', { id: 'n_ptr_refused', body: 'x', object_name: 'sys_note', record_id: 'n_target' }, { context: as(STRANGER) } as never)))
+      .toEqual({ code: 'VALIDATION_FAILED', status: 400, fields: ['record_id:reference_not_found'] });
+    expect(await stored('sys_task', 't_ptr_refused')).toBeNull();
+
+    // The creator reads it, so the pointer lands, both halves stored.
+    expect(await refusal(ql.insert('sys_task', { id: 't_ptr_landed', title: 'follow up', object_name: 'sys_note', record_id: 'n_target' }, { context: as(CREATOR) } as never)))
+      .toBeNull();
+    expect(await stored('sys_task', 't_ptr_landed')).toMatchObject({ object_name: 'sys_note', record_id: 'n_target' });
+
+    // One half alone is refused for any caller.
+    expect(await refusal(ql.insert('sys_task', { id: 't_ptr_half', title: 'half', object_name: 'sys_note' }, { context: as(CREATOR) } as never)))
+      .toEqual({ code: 'VALIDATION_FAILED', status: 400, fields: ['record_id:required'] });
+  });
+
+  it('a seed load points a task at a note seeded later in the same load: on a new row, and on a row an earlier load landed', async () => {
+    const loader = new SeedLoaderService(
+      ql as never,
+      { getObject: async () => undefined, listObjects: async () => [], register: async () => {}, get: async () => undefined, list: async () => [], unregister: async () => {}, exists: async () => false } as never,
+      { info() {}, warn() {}, error() {}, debug() {} } as never,
+    );
+    const CONFIG = { dryRun: false, haltOnError: false, multiPass: true, defaultMode: 'upsert', batchSize: 1000, transaction: false };
+    const ENV = ['prod', 'dev', 'test'];
+    const taskSeed = (records: Array<Record<string, unknown>>) => ({ object: 'sys_task', externalId: 'title', mode: 'upsert', env: ENV, records });
+
+    // An earlier load lands a task with no pointer.
+    const first = await loader.load({ seeds: [taskSeed([{ title: 'seed: landed task', organization_id: ORG }])], config: CONFIG } as never);
+    expect(first.success).toBe(true);
+
+    // The next load gives it a pointer, and adds a new pointed task, both
+    // BEFORE the note they name: pass 1 defers `record_id`, pass 2 back-fills it.
+    const second = await loader.load({
+      seeds: [
+        taskSeed([
+          { title: 'seed: landed task', object_name: 'sys_note', record_id: 'seed: plan', organization_id: ORG },
+          { title: 'seed: new task', object_name: 'sys_note', record_id: 'seed: plan', organization_id: ORG },
+        ]),
+        { object: 'sys_note', externalId: 'title', mode: 'upsert', env: ENV, records: [{ title: 'seed: plan', body: 'plan', organization_id: ORG }] },
+      ],
+      config: CONFIG,
+    } as never);
+    expect(second.errors, JSON.stringify(second.errors)).toEqual([]);
+    expect(second.success).toBe(true);
+
+    const note = ((await ql.find('sys_note', { where: { title: 'seed: plan' }, context: SYSTEM } as never)) as Array<{ id: string }>)[0];
+    expect(note?.id).toBeTruthy();
+    for (const title of ['seed: landed task', 'seed: new task']) {
+      const task = ((await ql.find('sys_task', { where: { title }, context: SYSTEM } as never)) as Array<Record<string, unknown>>)[0];
+      expect(task, title).toMatchObject({ object_name: 'sys_note', record_id: note.id });
+    }
   });
 
   it('the assignee edits the task and marks it done; another member is refused as if the task did not exist', async () => {
