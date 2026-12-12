@@ -721,7 +721,7 @@ export class InMemoryDriver implements IDataDriver {
    * Declared as the contract declares it (commit 20032594f): `IDataDriver.find()` says
    * `Promise<Record<string, unknown>[]>`, and the explicit annotation is what
    * keeps that visible to `tsc`. Left to inference the return type collapses
-   * to `any[]` through the backing store's `any[]` rows (`db` -> `getTable`),
+   * to `any[]` through the backing store's `any[]` rows (`db` -> `readTable`),
    * so the published `.d.ts` read `Promise<any[]>` and every field read off a
    * result was unchecked. Same repair shape as `update`/`upsert` (#13878).
    */
@@ -2657,7 +2657,7 @@ export class InMemoryDriver implements IDataDriver {
    * boot would be taken for one an earlier release left. Callers treat the
    * result as read-only; a fresh empty array keeps a stray mutation off the store.
    */
-  private readTable(name: string): Record<string, any>[] {
+  private readTable(name: string): any[] {
     return this.db[name] ?? [];
   }
 
