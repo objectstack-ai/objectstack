@@ -49,6 +49,13 @@ import type { DetailViewField } from '@object-ui/types';
  * `grid` is NOT a spec `FieldType` — it is a sanctioned objectui-local key
  * (`GridFieldMetadata` in `@object-ui/types`), which is why it is exempt from
  * the spec-name pin in the tests.
+ *
+ * `address` is the twin of plugin-form's member: the entry form gives it the
+ * row because its five-input editor stacks into a tall block in one cell, and
+ * this set carries it too so a record reads the address at the same width in
+ * view and edit (app-shell's `richtextSurfaceParity` holds the two sets equal
+ * over every spec type). Its formatted one-line value also stops wrapping in a
+ * narrow cell. `location` and `geolocation` stay off, as on the form.
  */
 const WIDE_FIELD_TYPES = new Set([
   'textarea',
@@ -56,11 +63,13 @@ const WIDE_FIELD_TYPES = new Set([
   'html',
   'grid',
   'richtext',
+  'address',
   'field:textarea',
   'field:markdown',
   'field:html',
   'field:grid',
   'field:richtext',
+  'field:address',
 ]);
 
 /**

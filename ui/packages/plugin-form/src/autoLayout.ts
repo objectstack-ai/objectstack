@@ -55,6 +55,16 @@ const AUTO_GENERATED_FORM_TYPES = new Set([
  * `grid` is NOT a spec `FieldType` — it is a sanctioned objectui-local key
  * (`GridFieldMetadata` in `@object-ui/types`), which is why it is exempt from
  * the spec-name pin in the tests.
+ *
+ * `address` is the one structured composite on the set: its editor is five
+ * inputs (street, then city, state, postal code and country), which in one
+ * cell of a 2-, 3- or 4-wide grid stack into a tall, narrow block beside empty
+ * cells. Given the row, `AddressField` lays the four short parts side by side.
+ * An object field has no width key, so this default is the only lever short
+ * of authoring a whole form view. `location` and `geolocation` stay off: their
+ * editors are a pair of coordinate inputs with buttons and no map, and fit one
+ * cell. plugin-detail's twin set carries the same member, so a record reads
+ * the address at the same width in view and edit.
  */
 const WIDE_FIELD_TYPES = new Set([
   'field:textarea',
@@ -62,11 +72,13 @@ const WIDE_FIELD_TYPES = new Set([
   'field:html',
   'field:grid',
   'field:richtext',
+  'field:address',
   'textarea',
   'markdown',
   'html',
   'grid',
   'richtext',
+  'address',
 ]);
 
 /**
@@ -217,7 +229,7 @@ function clampGrid(n: number | undefined): number {
  * `__tests__/spanFullTierLadder-9244.test.tsx` for the leg that can.
  *
  *   2. legacy `colSpan`   → honoured but CLAMPED to the grid (never overflows).
- *   3. wide widget type   → whole row (textarea/markdown/… — the `span:'auto'` default),
+ *   3. wide widget type   → whole row (textarea/markdown/…/address — the `span:'auto'` default),
  *      a `repeater` (by its type or its object field's type), and a `file` /
  *      `image` field whose object field declares `multiple: true`.
  *   4. section density    → grid / sectionColumns, so `sectionColumns` fields fill a row.
