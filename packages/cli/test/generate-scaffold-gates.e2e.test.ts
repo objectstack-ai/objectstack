@@ -106,7 +106,8 @@
  *   - an entry must still fire in at least one leg, so the PR that fixes the
  *     starter turns this file red and deletes it.
  *
- * Nightly (`.e2e`): about forty oclif + tsx cold starts. Projects live under
+ * Nightly (`.e2e`): about a hundred CLI cold starts, legs run
+ * {@link LEG_CONCURRENCY} at a time (RUN_TIMEOUT_MS carries the measurement). Projects live under
  * this package's `node_modules`, so the starter's imports — `@objectstack/spec`
  * and the three connector packages, this package's devDependencies for that
  * reason — resolve to workspace copies without an install. The on-ramp's
@@ -129,8 +130,28 @@ const CLI = resolve(HERE, '../bin/run-dev.js');
 // reconstructs this read by SOURCE SCAN.
 const ON_RAMP_BIN = resolve(HERE, '../../..', 'packages/create-objectstack/bin/create-objectstack.js');
 
-/** Nine scaffolds and about forty cold starts, sequential. */
+/**
+ * [#41074] The budget of each `beforeAll` below, and the measurement it rests
+ * on. The legs' hook is a sum of CLI cold starts: eleven legs, 90 `os` runs on
+ * the roster at 63416b130 (one at a time, ~6.0 s each on an idle 4-core box,
+ * 541 s), and the nightly runner, beside the other spawn suites of its shard,
+ * paid ~9.5 s (2026-12-11: the file in 853 s) then ~13 s (2026-12-12: past
+ * 1200 s; every cli e2e file of that shard took 1.34-1.77x its 12-11 time).
+ * Each new generator adds a leg, so the sum only grows.
+ *
+ * The budget is NOT what moved: the hook now spends fewer runs (the app-shell
+ * answer re-reads `os validate` only after it changed the project) and runs
+ * {@link LEG_CONCURRENCY} legs at once.
+ */
 const RUN_TIMEOUT_MS = 1_200_000;
+
+/**
+ * [#41074] Legs run at once. Every `os` run is one node process, about one
+ * core: four of them side by side on that 4-core box took 8.8 s of wall
+ * against 5.8 s for one (two: 6.5 s, three: 7.3 s). Three leaves the core
+ * the vitest worker beside this file runs on.
+ */
+const LEG_CONCURRENCY = 3;
 
 const PROJECT = 'tasks-app';
 const NS = 'tasks_app';
@@ -378,10 +399,18 @@ const printedGrant = (printed: string, objectName: string): string | undefined =
  * every member can open the object. Only a stack with no permission set at all
  * is told to run `os g permission NAME --object`, and that is {@link grantFor}.
  * Returns the objects answered under each rule, read off `os validate --json`.
+ *
+ * [#41074] `os validate` is re-run only after the answer CHANGED the project:
+ * the three rules are read off one run until a step writes, and `untouched`,
+ * a run the caller already made on the project as it stands, is the first.
+ * Each run is a CLI cold start (~6 s idle, ~13 s on the nightly runner), and
+ * the same command on the same tree reported the same thing three times.
  */
-async function answerAppShell(dir: string, ns: string, printed: string): Promise<{ unreachable: string[]; withoutView: string[]; ungranted: string[]; steps: { args: string[]; run: Run }[] }> {
+async function answerAppShell(dir: string, ns: string, printed: string, untouched?: Run): Promise<{ unreachable: string[]; withoutView: string[]; ungranted: string[]; steps: { args: string[]; run: Run }[] }> {
+  let current: Run | undefined = untouched;
   const read = async (rule: string, objectOf: (f: AnyRec) => string | undefined = (f) => objectOfWhere(f.where)) => {
-    const r = await os(['validate', '--json'], dir);
+    const r = current ?? (await os(['validate', '--json'], dir));
+    current = r;
     let body: AnyRec = {};
     try {
       body = JSON.parse(r.stdout) as AnyRec;
@@ -403,12 +432,14 @@ async function answerAppShell(dir: string, ns: string, printed: string): Promise
     const entries = unreachable.map((n) => `    { id: 'nav_${n}', type: 'object', objectName: '${n}' },\n`).join('');
     if (!source.includes('  navigation: [\n')) throw new Error(`${appFile} has no \`navigation: [\` line to add to`);
     writeFileSync(join(appsDir, appFile), source.replace('  navigation: [\n', `  navigation: [\n${entries}`));
+    current = undefined;
   }
   const withoutView = await read('object-without-view');
   const steps: { args: string[]; run: Run }[] = [];
   for (const n of withoutView) {
     const args = ['g', 'view', n.startsWith(`${ns}_`) ? n.slice(ns.length + 1) : n];
     steps.push({ args, run: await os(args, dir) });
+    current = undefined;
   }
   const ungranted = await read('nav-object-ungranted', (f) => objectOfNavMessage(f.message));
   const memberSet = defaultSetFile(dir);
@@ -427,35 +458,64 @@ async function answerAppShell(dir: string, ns: string, printed: string): Promise
   return { unreachable, withoutView, ungranted, steps };
 }
 
+/**
+ * One leg, start to finish, in its own fresh project. Its steps are
+ * sequential — each reads what the one before it wrote — and it shares
+ * nothing with any other leg but this file's read-only workspace packages.
+ */
+async function runLeg(leg: string): Promise<Leg> {
+  const legRoot = mkdtempSync(join(root, 'leg-'));
+  const scaffold = await run(process.execPath, [ON_RAMP_BIN, PROJECT, '--skip-install', '--skip-skills'], legRoot);
+  if (scaffold.code !== 0) throw new Error(`the on-ramp failed for leg ${leg}: ${out(scaffold)}`);
+  const dir = join(legRoot, PROJECT);
+  const steps: Leg['steps'] = [];
+  for (const args of leg === BARE ? [] : chainFor(leg, ITEM)) {
+    steps.push({ args, run: await os(args, dir) });
+  }
+  let wake: Leg['wake'];
+  if (leg !== BARE && target(leg).stackKey === NAV_ACCESS_COLLECTION) {
+    const r = await os(['validate', '--json'], dir);
+    wake = { run: r, findings: findingsOf('validate', r.stdout) };
+  }
+  // [#41074] The wake run is `os validate` on the project the app-shell answer
+  // starts from, so the answer reads its first rule off it.
+  const answered = await answerAppShell(dir, NS, steps.map(({ run: r }) => out(r)).join('\n'), wake?.run);
+  const gates = {} as Leg['gates'];
+  for (const gate of GATES) {
+    const r = await os([gate, '--json'], dir);
+    gates[gate] = { run: r, findings: findingsOf(gate, r.stdout) };
+  }
+  return {
+    dir, steps, ...(wake ? { wake } : {}),
+    shell: { unreachable: answered.unreachable, withoutView: answered.withoutView, ungranted: answered.ungranted, steps: answered.steps }, gates,
+  };
+}
+
 beforeAll(async () => {
   root = mkdtempSync(join(HERE, '..', 'node_modules', '.generate-scaffold-gates-'));
-  // Sequential on purpose: cold starts in a container several agents share.
-  for (const leg of LEG_NAMES) {
-    const legRoot = mkdtempSync(join(root, 'leg-'));
-    const scaffold = await run(process.execPath, [ON_RAMP_BIN, PROJECT, '--skip-install', '--skip-skills'], legRoot);
-    if (scaffold.code !== 0) throw new Error(`the on-ramp failed for leg ${leg}: ${out(scaffold)}`);
-    const dir = join(legRoot, PROJECT);
-    const steps: Leg['steps'] = [];
-    for (const args of leg === BARE ? [] : chainFor(leg, ITEM)) {
-      steps.push({ args, run: await os(args, dir) });
+  // [#41074] LEG_CONCURRENCY legs at a time, each leg's own steps in order.
+  // The hook is a sum of CLI cold starts, and run one by one it outgrew its
+  // budget: see RUN_TIMEOUT_MS.
+  const done: Record<string, Leg> = {};
+  const queue = [...LEG_NAMES];
+  const failures: unknown[] = [];
+  const worker = async () => {
+    for (let leg = queue.shift(); leg !== undefined; leg = queue.shift()) {
+      try {
+        done[leg] = await runLeg(leg);
+      } catch (err) {
+        // Start no further leg, and let the running ones finish before the
+        // hook fails: `afterAll` must not delete a project a child still writes.
+        failures.push(err);
+        queue.length = 0;
+      }
     }
-    let wake: Leg['wake'];
-    if (leg !== BARE && target(leg).stackKey === NAV_ACCESS_COLLECTION) {
-      const r = await os(['validate', '--json'], dir);
-      wake = { run: r, findings: findingsOf('validate', r.stdout) };
-    }
-    const answered = await answerAppShell(dir, NS, steps.map(({ run: r }) => out(r)).join('\n'));
-    const gates = {} as Leg['gates'];
-    for (const gate of GATES) {
-      const r = await os([gate, '--json'], dir);
-      gates[gate] = { run: r, findings: findingsOf(gate, r.stdout) };
-    }
-    legs[leg] = {
-      dir, steps, ...(wake ? { wake } : {}),
-      shell: { unreachable: answered.unreachable, withoutView: answered.withoutView, ungranted: answered.ungranted, steps: answered.steps }, gates,
-    };
-    if (leg === BARE) starterListed = navListedObjects(builtStack(dir));
-  }
+  };
+  await Promise.all(Array.from({ length: LEG_CONCURRENCY }, worker));
+  if (failures.length > 0) throw failures[0];
+  // In roster order, whatever order the legs finished in.
+  for (const leg of LEG_NAMES) legs[leg] = done[leg];
+  starterListed = navListedObjects(builtStack(legs[BARE].dir));
 }, RUN_TIMEOUT_MS);
 
 afterAll(() => {
