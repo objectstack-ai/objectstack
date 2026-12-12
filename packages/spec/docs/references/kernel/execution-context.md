@@ -71,6 +71,8 @@ const result = AuthGateCodeSchema.parse(data);
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
 | **flowRootRunId** | `string` | optional |  |
+| **approvalRestoreRequestId** | `string` | optional |  |
+| **approvalRestoreFlowName** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
