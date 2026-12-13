@@ -427,6 +427,9 @@ import { unmanagedInstallPostureRefusal, isWritablePackage, READ_ONLY_PACKAGE_SC
 // install before the pair's ensure door.
 import { customizationPairManifestRefusal } from '@objectstack/metadata-protocol';
 import { platformReservedMarkerRefusal } from '@objectstack/metadata-core';
+// [ADR-0164 D1, point 1] The customer-agent bounds: the one judgement the
+// package build and the publish gate run, asked by step 1c-agent-bounds.
+import { AGENT_AUTHORING_WITHDRAWN, customerAgentBoundViolations } from '@objectstack/lint/runtime';
 // [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
 import { installArrangementRefusals, type ArrangementInstallRegistry, type DeliveredPackageBody } from './marketplace-install-local-arrangement.js';
 import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } from './marketplace-install-local-pair-validation-rules.js';
@@ -3445,6 +3448,67 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                         details: { refusals },
                     },
                 }, UNRUNNABLE_REFUSAL_STATUS);
+            }
+        }
+
+        // 1c-agent-bounds. [ADR-0164 D1, point 1 「三处都拦」] ⭐ A PACKAGE'S AGENT
+        //     STAYS WITHIN THE CUSTOMER-AGENT BOUNDS, judged where the three
+        //     steps above are and for the same reason: before the manifest
+        //     service sees the artifact, so a refused install registers,
+        //     writes and ledgers nothing, on the managed and the unmanaged
+        //     branch alike. The judge is the one the package build and the
+        //     publish gate run (`customerAgentBoundViolations`): a platform
+        //     agent name, `surface: 'build'`, `access` or `permissions` set, a
+        //     `build`-surface skill, or a skill that does not exist. Every
+        //     delivered package is judged whatever its manifest `scope` says:
+        //     a platform package loads in-process and never arrives here. The
+        //     skills an agent may name are every delivered package's own and
+        //     the deployment's (the protocol's listing, registered and stored
+        //     alike); a name in neither is refused only when that listing
+        //     answered. The answer is this door's own body refusal,
+        //     `VALIDATION_ERROR` / 422, one row per broken bound in
+        //     `details.refusals`.
+        {
+            const bodies: Array<{ id: unknown; body: Record<string, any> }> = Array.isArray(manifest.packages)
+                ? manifest.packages
+                    .filter((entry: unknown) => isPlainObject(entry) && isPlainObject((entry as any).manifest))
+                    .map((entry: any) => ({ id: manifestIdOf(entry.manifest), body: flattenPackageBody(entry.manifest) }))
+                : [{ id: manifestId, body: flattenPackageBody(manifest) }];
+            const agentsOf = (body: Record<string, any>): unknown[] => (Array.isArray(body.agents) ? body.agents : []);
+            if (bodies.some(({ body }) => agentsOf(body).length > 0)) {
+                const skills: unknown[] = bodies.flatMap(({ body }) => (Array.isArray(body.skills) ? body.skills : []));
+                let complete = false;
+                try {
+                    const lister = ctx.getService<OverrideGateLister>('protocol');
+                    if (typeof lister?.getMetaItems === 'function') {
+                        skills.push(...listedItems(await lister.getMetaItems({ type: 'skill' })));
+                        complete = true;
+                    }
+                } catch { /* no protocol service, or its listing failed: a skill name in no delivered package is not judged */ }
+                const refusals = bodies.flatMap(({ id, body }) => agentsOf(body).flatMap((agent, index) => {
+                    const name = isPlainObject(agent) && typeof agent.name === 'string' ? agent.name : `#${index}`;
+                    return customerAgentBoundViolations(agent, { skills, complete }).map((v) => ({
+                        ...(Array.isArray(manifest.packages) && typeof id === 'string' ? { packageId: id } : {}),
+                        rule: AGENT_AUTHORING_WITHDRAWN,
+                        agent: name,
+                        path: v.key === '' ? `agents[${index}].name` : `agents[${index}].${v.key}`,
+                        message: `agent "${name}": ${v.message}`,
+                        hint: v.hint,
+                    }));
+                }));
+                if (refusals.length > 0) {
+                    const n = refusals.length;
+                    return c.json({
+                        success: false,
+                        error: {
+                            code: UNRUNNABLE_REFUSAL_CODE,
+                            message: `Package '${manifestId}' cannot be installed: ${refusals[0].message}. ${refusals[0].hint}`
+                                + (n > 1 ? ` (${n - 1} more in \`details.refusals\`.)` : '')
+                                + ' Nothing was installed or written.',
+                            details: { refusals },
+                        },
+                    }, UNRUNNABLE_REFUSAL_STATUS);
+                }
             }
         }
 
