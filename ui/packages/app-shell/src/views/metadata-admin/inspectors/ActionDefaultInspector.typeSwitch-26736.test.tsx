@@ -188,14 +188,19 @@ describe('typeSwitchPin — TYPE_SCOPED_KEYS matches the spec (objectstack#26736
     body: { language: 'expression', source: 'true' },
     onSuccess: { navigate: '/app/home' },
     outcomeMessages: { done: 'Done.' },
+    outcomeSeverity: { done: 'error' },
     undoable: true,
+  };
+  /** The sibling a key is only written beside (objectstack#40960: a tone names an `outcomeMessages` entry). */
+  const COMPANION: Record<string, Record<string, unknown>> = {
+    outcomeSeverity: { outcomeMessages: { done: 'Done.' } },
   };
 
   it('every key is accepted on exactly the listed types', () => {
     for (const { key, types, refused } of TYPE_SCOPED_KEYS) {
       expect(refused(SAMPLE[key]), key).toBe(true);
       for (const type of ActionType.options) {
-        const issues = refusals({ ...base(type), [key]: SAMPLE[key] }).filter((i) => i.startsWith(`${key}:`));
+        const issues = refusals({ ...base(type), ...COMPANION[key], [key]: SAMPLE[key] }).filter((i) => i.startsWith(`${key}:`));
         expect(issues.length > 0, `${key} on ${type}`).toBe(!types.has(type));
       }
     }
