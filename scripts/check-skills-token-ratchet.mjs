@@ -2955,7 +2955,15 @@ export const CEILINGS = new Map([
   // rides the `refused` value instead of standing alone, and "the answer's `restore` name each" left
   // the trail-row clause. 25254 -> 25426 bytes, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(25426 / 4)
-  ['skills/objectstack-automation/references/state-machines-and-approvals.md', 6357],
+  // 6357 -> 6398 (#38961, ADR-0162 D9): § Reading the lock points a page at the data layer's lock
+  // read (`client.data.getRecordLock` / `getRecordLocks`, the record page's `dataLock` part), which
+  // answers a closed state and an approval alike, and keeps the approvals read as the pending-request
+  // answer that calls a closed record unlocked. Raise path: ruling record 6513306068, letter B,
+  // 「A:先削重复,余额按实测提高」. Paid down first: the `approvalsVisibleToReaders` clause, the
+  // approvals read's REST path and envelope, and "the same judgement the lock hook applies".
+  // 25426 -> 25591 bytes, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(25591 / 4)
+  ['skills/objectstack-automation/references/state-machines-and-approvals.md', 6398],
   // 1779 -> 1769 (#26297): RE-LOCK at the landed count after a net cut — two
   // stale `{ type: 'lookup', reference: 'user' }` fields (an object that does
   // not exist) became `type: 'user'`; -10 tokens, the row follows the

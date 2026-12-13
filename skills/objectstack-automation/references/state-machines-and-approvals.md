@@ -199,19 +199,21 @@ kind, bare keys included); without it, one value. Any other non-blank value is
 
 ### Reading the lock
 
-A page over a record under approval must not offer an edit the server then
-refuses with `409 RECORD_LOCKED`. The request row tells only a participant,
-or any reader once the object declares `enable.approvalsVisibleToReaders`.
-Ask the lock itself —
-`GET /api/v1/approvals/records/:object/:recordId/lock`, in the SDK
-`client.approvals.getRecordLock(object, recordId)` — answered to anyone who
-can read the record as `{ success: true, data: { locked, lockSource? } }`:
-`locked`, on a locked row `lockSource` (`'record'`: its own approval holds
-it; `'master'`: its master's, so hide Delete) and nothing else (request,
-approvers and history stay behind that switch), the same judgement the lock
-hook applies to an edit. The record is read as the caller: one they cannot
-read answers `404 RECORD_NOT_FOUND`, the same body an id that does not
-exist gets.
+A page must not offer an edit the server then refuses with
+`409 RECORD_LOCKED`, nor read the request row, which a non-participant is
+not served. Ask the data layer's lock read, which answers both locks to anyone
+who can read the record:
+`client.data.getRecordLock(object, id)` (`GET /api/v1/data/:object/:id/lock`)
+answers `{ locked, lockReason?, lockSource? }`. `lockReason` is `closed_state`
+or `approval` (`closed_state` when both hold);
+`lockSource` is `record` or `master` (a `master_detail` master holds it).
+Hide Edit while `locked`; hide Delete under `closed_state`, or under
+`approval` from `master`. A list asks `client.data.getRecordLocks(object,
+ids)` (≤ 200 ids; an unreadable one answers `locked: null`); a record page
+sets `dataLock: true` on `client.data.recordPage` and reads its `dataLock`
+part. An unreadable record answers `404 RECORD_NOT_FOUND`, as a missing one
+does. The approvals read (`client.approvals.getRecordLock`) answers for a
+pending request only and calls a closed record unlocked.
 
 ### Approver Types
 
