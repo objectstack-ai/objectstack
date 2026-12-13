@@ -75,14 +75,20 @@ interface ClientOptions {
 }
 
 function createMockClient({ arrival = null, config = {}, organizations }: ClientOptions = {}) {
+  // The session a sign-in on the form opens: the form reads it once before it
+  // lets the page go on (objectstack#40898).
+  let signedIn: { user: typeof USER; session: { token: string; createdAt: Date } } | null = null;
   const client = {
-    getSession: vi.fn().mockResolvedValue(
-      arrival ? { user: USER, session: { token: 'arrival-token', ...arrival } } : null,
+    getSession: vi.fn(async () =>
+      signedIn ?? (arrival ? { user: USER, session: { token: 'arrival-token', ...arrival } } : null),
     ),
     getConfig: vi.fn().mockResolvedValue(config),
     // better-auth's `/sign-in/email` answers `{ redirect, token, url, user }`:
     // the client hands back no session record (`session: undefined`).
-    signIn: vi.fn().mockResolvedValue({ user: USER, session: undefined }),
+    signIn: vi.fn(async () => {
+      signedIn = { user: USER, session: { token: 'signed-in-token', createdAt: new Date() } };
+      return { user: USER, session: undefined };
+    }),
     signUp: vi.fn().mockResolvedValue({ user: USER, session: undefined, requiresVerification: false }),
     signInWithProvider: vi.fn().mockResolvedValue(undefined),
     ...(organizations
