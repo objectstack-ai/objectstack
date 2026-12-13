@@ -210,7 +210,8 @@ export const SysUserObject = ObjectSchema.create({
 The same block works on non-object metadata (apps, views, dashboards, flows,
 agents, tools, skills, reports, email-templates). Enforcement: `PUT`/`DELETE` on
 `/api/v1/meta/:type/:name` return `403 item_locked`, and an artifact lock
-overrides a package lock.
+overrides a package lock. The block is for a code package's source: leave it off
+tenant-authored metadata.
 
 ## Search Fields (`searchableFields`)
 
@@ -302,8 +303,9 @@ refused at those doors: use `place`, or for an action its own `locations` and `o
 Studio's **Add field** on a base object writes the same extension, as an
 `object_extension` item of the pair.
 A kernel object (its package's scope is `system` or `cloud`: `sys_user`, not `sys_task`)
-takes no `object_extension` item from another package, a pair included: save, publish and
-restore answer `400 VALIDATION_ERROR` at `extend`. Keep the data in an object of your own
+takes no `object_extension` item from another package, a pair included: save, publish,
+restore and a pair's install answer `400 VALIDATION_ERROR` at `extend`, which `os validate` /
+`os build` do not foresee. Keep the data in an object of your own
 with a lookup to it.
 
 **A shared list (`picklist`) an installed package ships** gains values as a

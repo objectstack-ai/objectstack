@@ -3104,17 +3104,22 @@ export const CEILINGS = new Map([
   // introduced states. Measured after the merge of `main`, whose own change to this file
   // left it at 14855 bytes: 14855 -> 14987 bytes -> 3747 tokens, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14987 / 4)
-  // 3747 -> 3786: § Object Extension Model names the kernel-object exception: an
+  // 3747 -> 3823: § Object Extension Model names the kernel-object exception: an
   // `object_extension` item of any package, a pair included, whose target a package of scope
   // `system` or `cloud` owns (`sys_user`, not `sys_task`) is refused `400 VALIDATION_ERROR` at
-  // `extend` on save, publish and restore, with the route the refusal prescribes. The section
+  // `extend` on save, publish, restore and a pair's install (which `os validate` / `os build` do
+  // not foresee), with the route the refusal prescribes. The section
   // ended on Studio's **Add field** writing that item, with no exception. Raise path the
   // standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID
-  // DOWN FIRST, same file, § Metadata Protection: its opening line and "Default to **no**
-  // `protection` block", both of which the `lock` table states. 14987 -> 15142 bytes ->
-  // 3786 tokens, pinned AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(15142 / 4)
-  ['skills/objectstack-data/references/examples-objects.md', 3786],
+  // DOWN FIRST, same file, § Metadata Protection: its opening line ("Package authors can lock
+  // shipped metadata against edits / deletes.", which the `lock` table's Edit and Delete columns
+  // state) and the words of its closing "Default to **no** `protection` block for
+  // tenant-authored metadata." that the table's `none` (default) row states. The guidance the
+  // table does not state is kept, as one sentence: the block is for a code package's source,
+  // and tenant-authored metadata leaves it off. 14987 -> 15290 bytes -> 3823 tokens, pinned AT
+  // the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(15290 / 4)
+  ['skills/objectstack-data/references/examples-objects.md', 3823],
   // 970 -> 934: one row for `relationship/inline-edit-needs-bulk`, and the closing "target a
   // lint-clean model" paragraph cut — it restated the table's rows one by one. 3829 -> 3735
   // bytes -> ceil(3735 / 4) = 934; the row follows the measurement down, zero headroom.
