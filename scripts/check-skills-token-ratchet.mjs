@@ -2559,10 +2559,10 @@ export const CEILINGS = new Map([
   // bullet's "`outcomeMessages` is refused beside it" and the copy-holes bullet's
   // `resent: 'Invitation resent to {{ result.email }}'` example, both now said once by the new
   // bullet (the refusal for both keys, the `{{ result.* }}` hole in its own example). Nothing
-  // else in the file states an outcome. 17182 -> 17877 bytes (+695), ceiling +174, the measured
+  // else in the file states an outcome. 17182 -> 17880 bytes (+698), ceiling +174, the measured
   // remainder only, pinned AT the measurement. Ruling (2026-10-27, tap A):
   // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B).
-  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(17877 / 4)
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(17880 / 4)
   ['skills/objectstack-ui/rules/actions.md', 4470],
   // 6090 -> 6252 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +162 tokens,
