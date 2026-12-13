@@ -180,9 +180,14 @@ export function bookNamedBy(segment: string, books: Book[]): Book | null {
   return books.find((b) => b.name === segment) ?? null;
 }
 
-/** Compile a `*`-glob over doc names to a RegExp anchored on the whole name. */
+/**
+ * Compile a `*`-glob over doc names to a RegExp anchored on the whole name.
+ * `*` is the only wildcard: every other character, each RegExp metacharacter
+ * included, is matched literally, so a pattern matches only what its `*`
+ * wildcards spell and no spelling fails to compile (the framework's reading).
+ */
 function globToRegExp(glob: string): RegExp {
-  const escaped = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+  const escaped = glob.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
   return new RegExp(`^${escaped}$`);
 }
 
@@ -236,6 +241,16 @@ function namesStampedBy(docs: readonly ResolverDoc[], packages: readonly string[
     if (d.packageId && packages.includes(d.packageId)) names.add(d.name);
   }
   return names;
+}
+
+/**
+ * Whether a doc is owned as a book is owned (ADR-0046 §6.7, the framework's
+ * `ownedAsBook`): stamped with the book's own package, or, for a book bound to
+ * no package, bound to none either. Judged on the stamp, never on
+ * {@link pkgOf}'s name-prefix fallback.
+ */
+function ownedAsBook(doc: ResolverDoc, bookPackage?: string): boolean {
+  return (doc.packageId || undefined) === (bookPackage || undefined);
 }
 
 function byOrderThenLabel(a: ResolverDoc, b: ResolverDoc): number {
@@ -298,9 +313,16 @@ export function resolveBookTree(
   // never one group's scope at a time.
   const stampedByBook = namesStampedBy(docs, ownPackages);
   const yieldsToBookDoc = (d: ResolverDoc): boolean => !d.packageId && stampedByBook.has(d.name);
+  // A public book reaches only the docs it owns, or names (ADR-0046 §6.7, as
+  // the framework resolver reads it): its rules, its `...` rest and a doc's
+  // own `group` placement reach only the docs owned as the book is owned
+  // ({@link ownedAsBook}); a pinned name is not asked this.
+  const reachesOwnedOnly = book.audience === 'public';
+  const reaches = (d: ResolverDoc): boolean => !reachesOwnedOnly || ownedAsBook(d, scopeDefault);
   // A group's members by rule or explicit placement, before one doc per name.
   const memberOf = (d: ResolverDoc, group: BookGroup, scope: string | undefined): boolean =>
     !yieldsToBookDoc(d) &&
+    reaches(d) &&
     ((group.include != null && matchesInclude(d, group.include, scope)) ||
       (d.group != null && d.group === group.key));
 

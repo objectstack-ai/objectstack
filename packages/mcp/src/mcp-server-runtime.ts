@@ -799,9 +799,12 @@ export interface McpMergedMetadataRead {
   /**
    * [#31514] The protocol's by-name read, the one `GET /api/v1/meta/TYPE/NAME`
    * serves. `agent_prompt` resolves an agent through it where the host has it
-   * ({@link buildAgentPromptResult}), so an agent a package ships, which lives
-   * in the registry this read consults and has no copy in the metadata
-   * service, is served by name the way the REST read serves it.
+   * ({@link buildAgentPromptResult}): the agents the platform registers live in
+   * the registry this read consults, so the prompt finds them the way the REST
+   * read does. [#41064] Finding is not serving: the prompt serves only the
+   * platform's own enabled agents ({@link isServedAgentRecord}), and an agent
+   * a package or an environment holds is refused with no instructions (answered
+   * as an unknown name where a single holder has the name).
    */
   getMetaItem?(request: { type: string; name: string; packageId?: string }): Promise<unknown>;
 }
@@ -1036,6 +1039,41 @@ function agentReadOf(mergedRead: McpMergedMetadataRead | undefined): McpMergedMe
     : undefined;
 }
 
+/**
+ * [#41064, ADR-0164 D1/D6] The platform's own registration mark, mirrored from
+ * `@objectstack/metadata`'s `PLATFORM_PROVENANCE` (this package does not
+ * depend on it). Only `MetadataManager.register(…, { origin: 'platform' })`
+ * writes it; every other write strips it and the artifact door refuses an
+ * item that carries it, so no customer can produce it.
+ */
+const PLATFORM_AGENT_PROVENANCE = 'platform';
+
+/** The package-less sentinel a rehydrated store row carries in place of a package id. */
+const OVERLAY_PACKAGE_SENTINEL = 'sys_metadata';
+
+/**
+ * [#41064] Whether `agent_prompt` serves this agent record: the maintainer's
+ * ruling (option B on the card) serves the platform's own agents only.
+ *
+ * Platform means the platform's mark on the record and no package, the
+ * reading of `@objectstack/metadata`'s `isPlatformOrigin` and of cloud's
+ * `agentRecordOwner`. Every other record is a customer agent and is not
+ * served: one an administrator builds in a package of their own, one that
+ * arrives sealed in an installed package (it carries that package), and an
+ * environment's own record. A platform agent declared `active: false` is
+ * disabled and is not served either. The roster ({@link readAgentRoster})
+ * and the get ({@link buildAgentPromptResult}) both ask this, so the
+ * argument never teaches a name the get refuses.
+ */
+function isServedAgentRecord(raw: unknown): boolean {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const record = raw as { _provenance?: unknown; _packageId?: unknown; active?: unknown };
+  if (record._provenance !== PLATFORM_AGENT_PROVENANCE) return false;
+  const packageId = record._packageId;
+  if (typeof packageId === 'string' && packageId !== '' && packageId !== OVERLAY_PACKAGE_SENTINEL) return false;
+  return record.active !== false;
+}
+
 /** An `Error: …` answer on the prompt surface — this file's existing shape. */
 function promptError(text: string): AgentPromptResult {
   return { messages: [{ role: 'user' as const, content: { type: 'text' as const, text } }] };
@@ -1113,6 +1151,16 @@ export async function buildAgentPromptResult(
     return promptError(`Error: Agent "${agentName}" not found`);
   }
 
+  // [#41064] The platform's own enabled agents only ({@link isServedAgentRecord}):
+  // a customer agent, sealed or not, and a disabled one are refused here, at
+  // the by-name read, and no instructions are served. The refusal is the
+  // unknown-name answer above, word for word, where a single holder has the
+  // name: the sibling skill door's rule (`prompts/get` answers a withheld skill
+  // as it answers an unknown name).
+  if (!isServedAgentRecord(read.data)) {
+    return promptError(`Error: Agent "${agentName}" not found`);
+  }
+
   const agent = read.data as Agent;
 
   // Build system prompt from agent instructions + context
@@ -1138,10 +1186,11 @@ export async function buildAgentPromptResult(
 /**
  * [#28940] What the agent roster read at bridge time lets `agent_prompt` claim.
  *
- * - `agents` — the read named at least one agent: the prompt is advertised and
+ * - `agents` — the read named at least one agent the prompt serves
+ *   ([#41064] the platform's own enabled agents): the prompt is advertised and
  *   its `agentName` argument names those agents.
- * - `none` — the read answered completely and named no agent: nothing on this
- *   boot can answer the prompt, so it is not advertised.
+ * - `none` — the read answered completely and named no agent the prompt
+ *   serves: nothing on this boot can answer it, so it is not advertised.
  * - `unknown` — the read was degraded or threw: whether an agent exists is not
  *   known, so the prompt is advertised as before (an outage is not absence,
  *   the #6055 discipline) and its argument names no agent.
@@ -1153,8 +1202,12 @@ type AgentRoster =
 
 /**
  * [ADR-0150 D6] One agent as the `agent_prompt` argument names it: its face
- * (`deriveAiFaceName` over its address — `NS-NAME` for a package's agent, the
- * bare name for an environment-authored one), its name and its package.
+ * (`deriveAiFaceName` over its address), its name and its package. [#41064]
+ * The prompt serves only the platform's own agents, which name no package, so
+ * every face the roster carries is the bare name; the `NS-NAME` face a
+ * package's agent would derive is never named, and a `prompts/get` naming one
+ * is refused with no instructions (answered as an unknown name where a
+ * single holder has the name).
  */
 export interface AgentFace {
   face: string;
@@ -1258,9 +1311,15 @@ function routeBareSkillPromptNames(
  * metadata service holds no copy of those, so a roster read from it alone told
  * a boot whose only agent a package ships that it held none, and the prompt
  * was not advertised. The completeness verdict is still the metadata
- * service's, as for the skill listing. `agent` is a code-only type (ADR-0063 §2
- * closes `*.agent.ts` to third parties, and the save door refuses a runtime
- * create), so no runtime write grows the set after boot.
+ * service's, as for the skill listing.
+ *
+ * [#41064] The roster names only the agents the get serves
+ * ({@link isServedAgentRecord}): the platform's own enabled agents. Customer
+ * agents exist (ADR-0164 D1 opens the type to a customer's package) and are
+ * never served here, so they are never named; a read that names only
+ * customer agents leaves the prompt unadvertised. Agents the platform
+ * registers do so at boot, so the snapshot taken here holds every agent the
+ * prompt serves.
  */
 async function readAgentRoster(
   metadataService: IMetadataService,
@@ -1280,6 +1339,7 @@ async function readAgentRoster(
     const row = item as { name?: unknown; _packageId?: unknown } | null | undefined;
     const name = row?.name;
     if (typeof name !== 'string' || name.length === 0) continue;
+    if (!isServedAgentRecord(item)) continue;
     const packageId = typeof row?._packageId === 'string' && row._packageId !== '' ? row._packageId : undefined;
     const namespace = packageId ? packageNamespace?.(packageId) : undefined;
     agents.push({ face: deriveAiFaceName({ name, namespace }), name, ...(packageId ? { packageId } : {}) });
@@ -2654,8 +2714,10 @@ export class MCPServerRuntime {
     mergedRead?: McpMergedMetadataRead,
     /**
      * [ADR-0150 D6] The manifest namespace of an installed package, by its id:
-     * what a package-held skill's prompt name and agent's name are derived
-     * from (`NS-NAME`). Omitted, every face is the item's bare name.
+     * what a package-held skill's prompt name is derived from (`NS-NAME`).
+     * Agent faces derived from it are unreachable on `agent_prompt`, which
+     * serves only the platform's own agents. Omitted, every face is the
+     * item's bare name.
      */
     packageNamespace?: (packageId: string) => string | undefined,
     /**
@@ -2670,7 +2732,8 @@ export class MCPServerRuntime {
 
     // [#28940] Declared IS served, the rule the skill projection below already
     // follows: `agent_prompt` is advertised only when this boot holds an agent
-    // that can answer it. Before this it was registered unconditionally, so a
+    // that can answer it, [#41064] one of the platform's own enabled agents,
+    // the only kind it serves. Before this it was registered unconditionally, so a
     // boot with no agent (the open framework registers none) listed a prompt
     // whose every get was a SUCCESSFUL result reading `Error: Agent "X" not
     // found`, text an MCP client hands its model as instructions. The roster is
@@ -2687,8 +2750,8 @@ export class MCPServerRuntime {
     const agents = roster.state === 'agents' ? roster.agents : [];
     if (roster.state === 'none') {
       logger?.info(
-        '[MCP] agent_prompt not advertised — this boot registers no agent, so nothing could answer it. '
-          + 'It is listed on a boot that holds at least one agent, one a package ships included.',
+        '[MCP] agent_prompt not advertised — this boot registers no agent it serves, so nothing could answer it. '
+          + 'It serves only the platform\'s own enabled agents, and is listed on a boot that holds at least one.',
       );
     } else {
       if (roster.state === 'unknown') {
@@ -2716,8 +2779,9 @@ export class MCPServerRuntime {
             // [#28940] Examples come from the roster, never a fixed pair: see
             // {@link agentNameArgumentDescription}.
             // [ADR-0150 D6] The examples are faces: the names a get resolves
-            // to one agent. The bare name an agent had before keeps working
-            // while one holder has it.
+            // to one agent. [#41064] The prompt serves only the platform's own
+            // agents, so every face here is a bare name; the `NS-NAME` face of
+            // a package's agent is unreachable on this prompt.
             agentName: z.string().describe(
               agentNameArgumentDescription([...new Set(agents.map((agent) => agent.face))]),
             ),

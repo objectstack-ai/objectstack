@@ -5037,13 +5037,20 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Related To",
-        help: "Id of the record this task is about, in the object named by Related Object."
+        help: "The record this task is about. It can be a record of any object."
       },
       owner_id: {
         label: "Owner"
       }
     },
     _views: {
+      by_due_date: {
+        label: "By Due Date",
+        emptyState: {
+          title: "No tasks yet",
+          message: "Tasks you can see appear here, the soonest due first."
+        }
+      },
       assigned_to_me: {
         label: "Assigned to Me",
         emptyState: {
@@ -5084,7 +5091,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Related To",
-        help: "Id of the record this note is about, in the object named by Related Object."
+        help: "The record this note is about. It can be a record of any object."
       },
       owner_id: {
         label: "Owner"

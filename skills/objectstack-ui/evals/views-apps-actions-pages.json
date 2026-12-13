@@ -326,6 +326,26 @@
         "must_contain": ["type: 'url'", "https://help.example.com", "mailto:support@example.com"],
         "must_not_contain": ["url: 'tel:", "url: \"tel:", "url: 'help.example.com'", "url: '//help.example.com"]
       }
+    },
+    {
+      "id": 33,
+      "prompt": "The `extend_trial` record action on `account` (a `js` script body) pushes the trial end out 14 days and returns `{ trial_ends_at: new Date(...).toISOString() }`. After it runs, show the new end date and time in a dialog instead of a toast. Write the action's dialog.",
+      "expected_output": "The action declares `resultDialog` with `fields: [{ path: 'trial_ends_at', label: 'Trial ends', format: 'datetime' }]` and no `successMessage`. The answer says `datetime` draws the ISO 8601 instant (with its `Z`) in the workspace time zone and display language, and that a value without a zone designator would draw as `json`. Not the `text` format, which shows the raw ISO string, and no date formatting in the body.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["resultDialog", "trial_ends_at", "format: 'datetime'"],
+        "must_not_contain": ["format: 'text'", "toLocaleString(", "successMessage:"]
+      }
+    },
+    {
+      "id": 34,
+      "prompt": "On the `crm_enterprise` app's home page, add a 'New Task' button that asks for a subject, creates the `task` record and opens the new task's record page. Write the page component.",
+      "expected_output": "An `element:button` whose inline `action` is `type: 'api'` with `target: '/api/v1/data/task'`, a `subject` param and `onSuccess: { navigate: '/apps/crm_enterprise/task/record/${result.id}' }`. `${result.*}` reads the call's response, and the create answers the new record's `id`, so the hop lands on the record just made. The id is not read through a `data` member (the read starts at the response's payload, not its envelope) nor through `output` (that is a flow's `isOutput` read), and no second `type: 'url'` action for the hop: `onSuccess` is refused beside `url`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["element:button", "onSuccess", "${result."],
+        "must_not_contain": ["${result.data.", "${result.output."]
+      }
     }
   ]
 }

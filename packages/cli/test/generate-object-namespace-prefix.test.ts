@@ -212,8 +212,18 @@ describe('[#20197] `namesObject` is what each template actually does', () => {
   // (ruling C on #30798, see the header), so it is held fixed before the two
   // outputs are compared — except on the object scaffold, whose own name IS
   // an object name.
-  const ownNameHeldFixed = (target: (typeof GENERATOR_SCAFFOLD_TARGETS)[number], source: string) =>
-    target.type === 'object' ? source : source.split(target.itemName(STEM, NS)).join(target.itemName(STEM));
+  //
+  // A form's own name is `OBJECT.KEY` (ADR-0159 D3), so it depends on the
+  // binding: the bindings the output was rendered with are handed to
+  // `itemName` too, as the command's own call does.
+  const ownNameHeldFixed = (
+    target: (typeof GENERATOR_SCAFFOLD_TARGETS)[number],
+    source: string,
+    bindings?: ScaffoldBindings,
+  ) =>
+    target.type === 'object'
+      ? source
+      : source.split(target.itemName(STEM, NS, bindings)).join(target.itemName(STEM, undefined, bindings));
   const unbound = GENERATOR_SCAFFOLD_TARGETS.filter((t) => Object.keys(t.binds).length === 0);
   const bound = GENERATOR_SCAFFOLD_TARGETS.filter((t) => t.binds.object !== undefined);
 
@@ -235,7 +245,7 @@ describe('[#20197] `namesObject` is what each template actually does', () => {
     (_type, target) => {
       expect(target.namesObject).toBe(true);
       const bindings = probeBindings(target);
-      expect(ownNameHeldFixed(target, target.generate(STEM, NS, bindings)))
+      expect(ownNameHeldFixed(target, target.generate(STEM, NS, bindings), bindings))
         .toBe(target.generate(STEM, undefined, bindings));
     },
   );

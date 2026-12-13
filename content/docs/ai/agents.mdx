@@ -139,7 +139,26 @@ SKILL.md download (`GET /api/v1/mcp/skill`), and API-key minting.
     does not resume it; a timed ban leaves it suspended after the ban expires.
     `register`, `set-owner` and `resume` refuse an owner whose account is
     disabled, whichever way it was disabled, so the account is resumed only
-    once the owner's account is active again or a new owner is named. A person
+    once the owner's account is active again or a new owner is named. An
+    account is resumed only through `resume`: the platform administrator's
+    unban (`admin/unban-user`) refuses an AI service account's own record
+    (`409 RESOURCE_CONFLICT`) and lifts nothing on it; the ban
+    (`admin/ban-user`) of its record takes no expiry (`400 INVALID_REQUEST`)
+    and clears any it holds. The suspension's reason decides who may resume
+    it: the platform administrator's ban of a suspension the owner, an
+    organization administrator, or the owner's leaving, deactivation or ban
+    wrote replaces its reason, so only a platform administrator resumes it,
+    and a suspension that is already a platform administrator's keeps its
+    reason. Any other write that would lift a suspension, give it an expiry
+    or change the reason of one in force is refused (`403 PERMISSION_DENIED`).
+    An account's own ban with an expiry does not outlast its owner's
+    suspension: when the owner is disabled or leaves the account's
+    organization, the expiry is removed, and a ban that has already expired
+    counts as none. An account stored with such a ban by an earlier release
+    is re-judged at the first boot of 19.1.0, the release that adds this
+    rule, and the deployment ledger (`sys_migration`) records the pass so it
+    runs once; on a kernel without that ledger it runs at every boot until it
+    can be recorded, which changes nothing it already judged. A person
     who is still accountable for an account is not deleted: the delete is
     refused until a new owner is named. The OAuth applications and SCIM
     credentials the owner registered are ended too (see
@@ -184,15 +203,33 @@ skills** on the [AI Skills System](/docs/ai/skills) page, which teach a coding
 assistant to *write* your metadata and never run. Same word, two layers.
 </Callout>
 
-`*.agent.ts` is **closed to third parties** — the `agent` metadata type is
-`allowRuntimeCreate:false, allowEnvironmentOverlay:false`, reserved for the two platform
-agents and platform-owned subagents (ADR-0063 §2). To give the `ask` agent a new
-capability you author an agent **skill** (`*.skill.ts`). Every skill declares
-`surface: 'ask' | 'build' | 'both'`, and an agent's tool set is the **union of its
-surface-compatible skills' tools** — there is no global fall-through, so a skill
-reaches an agent only when their surfaces match
+A package may declare its own agent, within bounds
+([ADR-0164](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0164-customer-agents.md)
+D1). The `agent` type is `allowRuntimeCreate: true` and
+`allowEnvironmentOverlay: false`: an admin creates a new agent and publishes or
+rolls it back like other metadata, but no package's agent overrides a platform
+agent. A package's agent may not take a platform agent name (`ask`, `build`,
+`data_chat`, `metadata_assistant`), may not set `surface: 'build'`, and may not
+set `access` or `permissions`, since a run acts as the person who started it.
+Every skill it names must exist and be an `ask`-surface skill (`surface: 'ask'`
+or `'both'`). These bounds are refused (`agent-authoring-withdrawn`, an error)
+by `os validate` and the package build, by the publish door, and by the install
+door (`422 VALIDATION_ERROR`, nothing installed). The build cannot see skills
+the platform registers at runtime, so skill existence is judged at publish and
+at install, against the environment's skills and the package's own. A package
+with `scope: 'system'` or `'cloud'` is the platform's own and is exempt at
+build; the install door judges every package, since the platform's own never
+arrive through it, and every agent the install would register: a package's own,
+those of its nested `plugins`, and an agent at the top level of a multi-package
+artifact, each under the name it registers under (`name`, or `id` when it has no
+`name`).
+
+To give the `ask` agent a new capability you author an agent **skill**
+(`*.skill.ts`). Every skill declares `surface: 'ask' | 'build' | 'both'`, and an
+agent's tool set is the **union of its surface-compatible skills' tools**. There
+is no global fall-through, so a skill reaches an agent only when their surfaces
+match
 ([ADR-0064](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0064-tool-scoping-to-agent.md)).
-`os validate` warns if a stack declares an agent (`agent-authoring-withdrawn`).
 
 ### A skill needs **no tool records** — name the Action
 

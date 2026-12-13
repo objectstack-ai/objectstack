@@ -55,7 +55,7 @@
 - 表 ⛔ 本文不抄:本仓照北极星(大专题、核心功能与界线在「Product areas」,Bug 表、安全表与补充规则在「Priority」第 2 条);cloud 以其仓 `docs/strategy/core-functions.md` 为准,两步同此。
 - 第一步先判仓库(病根在平台 ⇒ 在 objectstack 修),再定 `area:*` 与 issue type(定义见第 2 条)。
 - type 逐卡定不随专题;`pm:epic`/`tracking` 卡不带 type;运维、验证与维护者动作卡 ⇒ `Task`。
-- 第二步定级照第 2 条:只有 `Bug` 与安全卡查表;`fleet` 源 `Feature`(含体验类)定 p3。
+- 第二步定级照第 2 条:只有 `Bug` 与安全卡查表;`Feature` 按价值与来源定。
 - 查表前先过第 2 条的 edge pre-test,⛔ 不抄。
 - 「具名客户」只指真实外部用户,定级评论写谁说了什么;测试 agent 自建应用的需求不算。
 - 读码得出且写明机制的发现与实测者同按表定级;⛔ 无证据上限。

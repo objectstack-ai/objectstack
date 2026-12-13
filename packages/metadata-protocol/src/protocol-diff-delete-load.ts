@@ -52,7 +52,7 @@ import { hasMetadataRedactor, redactMetadataItem } from './metadata-redaction.js
 import { isOwnPermissionSetWrite, isPairRowRemoval } from './protocol-packaged-base-refusal.js';
 import { canonicalMetaType, canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { boundPackageOf, servesSealedOverrideRow } from './protocol-package-bindings.js';
-import { OBJECT_EXTENSION_TYPE, storedObjectExtensionInvalidLine, storedObjectExtensionNotRegisteredLine, storedObjectExtensionRefusals, type StoredObjectExtensionRefusal } from './protocol-object-extension-item.js';
+import { OBJECT_EXTENSION_TYPE, storedKernelObjectExtensionLine, storedObjectExtensionInvalidLine, storedObjectExtensionNotRegisteredLine, storedObjectExtensionRefusals, type ObjectExtensionRegistry, type StoredObjectExtensionRefusal } from './protocol-object-extension-item.js';
 import { remainingRowsPhrase } from './protocol-authoring-refusals.js';
 import { memberOption, mutationEventMember, resolveBundleMemberSelector } from './protocol-bundle-members.js';
 import { mutationEventPackage, projectorEventPackage } from './protocol-mutation-package.js';
@@ -1652,6 +1652,16 @@ export class ProtocolDiffDeleteLoadFacet {
                             ? storedObjectExtensionInvalidLine(String(record.name), boundPackageOf(record.package_id), extensionRefusals)
                             : undefined;
                         if (extensionLine !== undefined) console.error(extensionLine);
+                        // [ADR-0146 D3, ruling 7652307414 Q2] A registered row that
+                        // extends a kernel object, stored before the doors refused
+                        // it: served as it stands, and named once here.
+                        const kernelLine = hydrated && normalizedType === OBJECT_EXTENSION_TYPE
+                            ? storedKernelObjectExtensionLine(
+                                String(record.name), boundPackageOf(record.package_id),
+                                (host.engine as { registry?: ObjectExtensionRegistry } | undefined)?.registry,
+                            )
+                            : undefined;
+                        if (kernelLine !== undefined) console.error(kernelLine);
                     }
                     loaded++;
                 } catch (e) {

@@ -29,7 +29,6 @@ import {
 } from './validate-retired-permission-residue.js';
 import { PREDICATE_RHS_PATH_SHAPED, validatePredicatePathRefs } from './validate-predicate-path-refs.js';
 import {
-  AGENT_AUTHORING_WITHDRAWN,
   DEFAULT_AGENT_LEGACY_ALIAS,
   DEFAULT_AGENT_OUTSIDE_ROSTER,
 } from './validate-ai-agent-authoring.js';
@@ -213,7 +212,8 @@ describe('connector, permission and form advisories user text · the catalogs', 
       // agent, app, skill or mapping write dispatches none of them, and a flow
       // write's snapshot carries no agents, apps, skills or mappings. The skill
       // one stays off the door by ruling 5791822697 (ADR-0109 Decision §3).
-      AGENT_AUTHORING_WITHDRAWN,
+      // (`agent-authoring-withdrawn` left this list with ADR-0164 point 1: it
+      // is the gating `validateAgentDeclarations` entry's, on the agent door.)
       DEFAULT_AGENT_OUTSIDE_ROSTER,
       DEFAULT_AGENT_LEGACY_ALIAS,
       AI_SKILL_TOOL_UNRESOLVED,

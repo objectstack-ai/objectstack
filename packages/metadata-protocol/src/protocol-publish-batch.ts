@@ -221,7 +221,7 @@ export async function collectBatchPendingDeclarations(
     // a collection: without them a sibling's formula or hop into a field the
     // batch's own extension adds read as unknown and rolled the batch back.
     const pending: { [K in keyof RuntimePendingDeclarations]-?: unknown[] } = {
-        objects: [], permissions: [], books: [], datasets: [], flows: [], objectExtensions: [], apps: [], actions: [],
+        objects: [], permissions: [], books: [], datasets: [], flows: [], objectExtensions: [], apps: [], actions: [], skills: [],
     };
     let any = false;
     // [#32666] A flow draft is read to subtract it from the live flows an
@@ -239,6 +239,11 @@ export async function collectBatchPendingDeclarations(
     // tool draft pays no action-draft read, and reads flow drafts only for an
     // object draft.
     const batchHasToolDraft = drafts.some((d) => canonicalMetaType(d.type) === 'tool');
+    // [ADR-0164 D1] Skill drafts are read only for an AGENT write of this
+    // batch: an agent naming a skill the same batch publishes is judged
+    // against it (`agentSkills`). A batch with no agent draft pays no
+    // skill-draft read.
+    const batchHasAgentDraft = drafts.some((d) => canonicalMetaType(d.type) === 'agent');
     for (const d of drafts) {
         // The canonical fold, same boundary the promote applies: a stored
         // manifest-plural spelling must route to the same collection its
@@ -250,6 +255,7 @@ export async function collectBatchPendingDeclarations(
         if (key === 'flows' && !batchHasObjectDraft && !batchHasToolDraft) continue;
         if (key === 'actions' && !batchHasToolDraft) continue;
         if (key === 'apps' && !batchHasTranslationDraft) continue;
+        if (key === 'skills' && !batchHasAgentDraft) continue;
         const repo = this.getOverlayRepo();
         // ── The repository-shape guard, and why it degrades ALL-OR-NOTHING
         //

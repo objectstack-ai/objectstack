@@ -22,7 +22,9 @@
  *
  * Only the owner's leaving the ACCOUNT'S organization counts: an owner who
  * leaves another organization is still accountable here. An account already
- * suspended keeps its own reason.
+ * suspended keeps its own reason; a suspension with an expiry loses the
+ * expiry, so it does not lapse while the owner is gone, and a ban whose
+ * expiry has passed counts as none.
  *
  * ## Best-effort, and loud about it
  *
@@ -63,6 +65,7 @@
  * account already suspended keeps its own reason, and nothing is revoked.
  */
 
+import { isUserBanInForce } from '@objectstack/core';
 import { authSystemWriteContext } from './auth-actor-attribution.js';
 import { isAgentAccountRow } from './service-account-identity.js';
 
@@ -102,6 +105,8 @@ function idOf(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
 }
 
+const isEmptyValue = (v: unknown): boolean => v === undefined || v === null || v === '';
+
 function rowsOf(found: unknown): Record<string, unknown>[] {
   const value = found && typeof found === 'object' && 'value' in (found as object) ? (found as { value: unknown }).value : found;
   return Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
@@ -109,7 +114,7 @@ function rowsOf(found: unknown): Record<string, unknown>[] {
 
 /** What one suspension pass over an owner's AI service accounts did. */
 export interface OwnedAccountSuspensionOutcome {
-  /** The accounts this pass suspended. */
+  /** The accounts this pass suspended, or whose timed suspension it made last. */
   suspended: string[];
   /** The accounts whose suspension write was refused, with the error it raised. */
   failed: { accountId: string; error: string }[];
@@ -119,9 +124,10 @@ export interface OwnedAccountSuspensionOutcome {
 
 /**
  * The one suspension writer: every AI service account whose accountable owner
- * is `ownerId` and that is not already suspended gets `reason` as its ban
- * (`banned`, `ban_reason`, no expiry). With `organizationId`, only the
- * accounts that are members of that organization. Never throws.
+ * is `ownerId` and whose ban does not hold gets `reason` as its ban
+ * (`banned`, `ban_reason`, no expiry); one whose timed ban holds keeps its
+ * reason and loses its expiry. With `organizationId`, only the accounts that
+ * are members of that organization. Never throws.
  */
 async function suspendOwnedAccounts(
   engine: ServiceAccountOwnerLeavesEngine,
@@ -132,16 +138,24 @@ async function suspendOwnedAccounts(
   try {
     const owned = rowsOf(await engine.find(USER_OBJECT, {
       where: { accountable_user_id: ownerId },
-      fields: ['id', 'principal_kind', 'accountable_user_id', 'banned'],
+      fields: ['id', 'principal_kind', 'accountable_user_id', 'banned', 'ban_reason', 'ban_expires'],
       context: SYSTEM_CTX,
     })).filter(isAgentAccountRow);
     if (owned.length === 0) return outcome;
 
     const context = await authSystemWriteContext();
+    const nowMs = Date.now();
     for (const account of owned) {
       const accountId = idOf(account.id);
-      // An account already suspended keeps its own reason.
-      if (!accountId || account.banned === true) continue;
+      if (!accountId) continue;
+      // Judged by whether the ban holds, not by its flag: a timed ban that has
+      // lapsed suspends nothing, so the account is suspended now. One still in
+      // force keeps its own reason; when it is timed, only its expiry goes, so
+      // it lasts as long as the owner's suspension does (the directory's
+      // deactivation makes an administrator's timed ban permanent the same way).
+      const inForce = isUserBanInForce(account as never, nowMs);
+      const timed = inForce && !isEmptyValue(account.ban_expires);
+      if (inForce && !timed) continue;
       if (scope.organizationId !== undefined) {
         const inOrganization = rowsOf(await engine.find(MEMBER_OBJECT, {
           where: { user_id: accountId, organization_id: scope.organizationId },
@@ -154,7 +168,9 @@ async function suspendOwnedAccounts(
       try {
         await engine.update(
           USER_OBJECT,
-          { id: accountId, banned: true, ban_reason: scope.reason, ban_expires: null },
+          timed
+            ? { id: accountId, ban_expires: null }
+            : { id: accountId, banned: true, ban_reason: scope.reason, ban_expires: null },
           { context },
         );
         outcome.suspended.push(accountId);
