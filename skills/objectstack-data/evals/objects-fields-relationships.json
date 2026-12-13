@@ -611,6 +611,26 @@
           "closedStates: { status: 'paid' }"
         ]
       }
+    },
+    {
+      "id": 35,
+      "prompt": "Our `account` object is ours to edit and declares `relatedLists: ['contact', 'sys_activity']`. Sales wants the platform's tasks (`sys_task`) that were created on an account listed on that account's record page, between Contacts and the activity stream, and a task added from there should belong to that account. We cannot edit `sys_task`. What does `account` declare, and can the list sit among the account's fields instead? None of the project's files are in this directory: write the declaration in your answer.",
+      "expected_output": "`account` names the child in its tab list: `relatedLists: ['contact', 'sys_task', 'sys_activity']`. `sys_task` has no `lookup` / `master_detail` to `account` and needs none: its `record_id` is a record pointer (a `text` field declaring `referenceVia: 'object_name'`), an inbound relationship of every object, so the bare name `sys_task` names that list (a child that also had a `lookup` / `master_detail` to the account would name its pointer as `child.field`). The tab lists the tasks whose pointer names this account, in the task's own columns and default sort, and New prefills the pointer to this record. A pointer list shows only where `relatedLists` names it, never by default. It is never a body table, so it cannot sit among the fields: a field group whose `relatedList` names it is refused (`related-list-group-not-body`), and the fix is to remove the group's `relatedList` and name the list in `relatedLists`. No field is added to `sys_task`.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "relatedLists"
+        ],
+        "must_contain_any": [
+          [
+            "'sys_task'",
+            "\"sys_task\""
+          ]
+        ],
+        "must_not_contain": [
+          "fieldGroups: ["
+        ]
+      }
     }
   ]
 }
