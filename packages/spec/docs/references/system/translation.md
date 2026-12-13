@@ -131,7 +131,7 @@ Translation data for a single field
 | **disabledReason** | `string` | optional | Translated reason a greyed action shows (hover title and accessible description) while its `disabled` predicate is TRUE |
 | **submitText** | `string` | optional | Translated label of the submit button in the action's param dialog (the action must declare `params`) |
 | **cancelText** | `string` | optional | Translated label of the dismiss button on the action's confirm or param dialog (the action must declare `confirmText` or `params`) |
-| **outcomeMessages** | `Record<string, string>` | optional | Translated success copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
+| **outcomeMessages** | `Record<string, string>` | optional | Translated result copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
 | **notices** | `Record<string, { title?: string; body?: string }>` | optional | Translated notices the action's dialog draws, keyed by the snake_case notice name the action's `notices` declares |
 | **params** | `Record<string, { label?: string; helpText?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Action parameter translations keyed by parameter name |
 | **resultDialog** | `{ title?: string; description?: string; acknowledge?: string; fields?: Record<string, string>; … }` | optional | Translations for the action result dialog |
@@ -257,7 +257,7 @@ Translation data for a single object
 | **disabledReason** | `string` | optional | Translated reason a greyed action shows (hover title and accessible description) while its `disabled` predicate is TRUE |
 | **submitText** | `string` | optional | Translated label of the submit button in the action's param dialog (the action must declare `params`) |
 | **cancelText** | `string` | optional | Translated label of the dismiss button on the action's confirm or param dialog (the action must declare `confirmText` or `params`) |
-| **outcomeMessages** | `Record<string, string>` | optional | Translated success copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
+| **outcomeMessages** | `Record<string, string>` | optional | Translated result copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
 | **notices** | `Record<string, { title?: string; body?: string }>` | optional | Translated notices the action's dialog draws, keyed by the snake_case notice name the action's `notices` declares |
 | **params** | `Record<string, { label?: string; helpText?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Action parameter translations keyed by parameter name |
 | **resultDialog** | `{ title?: string; description?: string; acknowledge?: string; fields?: Record<string, string>; … }` | optional | Translations for the action result dialog |
@@ -470,7 +470,7 @@ Translation data for a single object
 | **disabledReason** | `string` | optional | Translated reason a greyed action shows (hover title and accessible description) while its `disabled` predicate is TRUE |
 | **submitText** | `string` | optional | Translated label of the submit button in the action's param dialog (the action must declare `params`) |
 | **cancelText** | `string` | optional | Translated label of the dismiss button on the action's confirm or param dialog (the action must declare `confirmText` or `params`) |
-| **outcomeMessages** | `Record<string, string>` | optional | Translated success copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
+| **outcomeMessages** | `Record<string, string>` | optional | Translated result copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
 | **notices** | `Record<string, { title?: string; body?: string }>` | optional | Translated notices the action's dialog draws, keyed by the snake_case notice name the action's `notices` declares |
 | **params** | `Record<string, { label?: string; helpText?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Action parameter translations keyed by parameter name |
 | **resultDialog** | `{ title?: string; description?: string; acknowledge?: string; fields?: Record<string, string>; … }` | optional | Translations for the action result dialog |
@@ -746,7 +746,7 @@ Translation data for a single object
 | **disabledReason** | `string` | optional | Translated reason a greyed action shows (hover title and accessible description) while its `disabled` predicate is TRUE |
 | **submitText** | `string` | optional | Translated label of the submit button in the action's param dialog (the action must declare `params`) |
 | **cancelText** | `string` | optional | Translated label of the dismiss button on the action's confirm or param dialog (the action must declare `confirmText` or `params`) |
-| **outcomeMessages** | `Record<string, string>` | optional | Translated success copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
+| **outcomeMessages** | `Record<string, string>` | optional | Translated result copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
 | **notices** | `Record<string, { title?: string; body?: string }>` | optional | Translated notices the action's dialog draws, keyed by the snake_case notice name the action's `notices` declares |
 | **params** | `Record<string, { label?: string; helpText?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Action parameter translations keyed by parameter name |
 | **resultDialog** | `{ title?: string; description?: string; acknowledge?: string; fields?: Record<string, string>; … }` | optional | Translations for the action result dialog |
@@ -991,7 +991,7 @@ Translation data for a single object
 | **disabledReason** | `string` | optional | Translated reason a greyed action shows (hover title and accessible description) while its `disabled` predicate is TRUE |
 | **submitText** | `string` | optional | Translated label of the submit button in the action's param dialog (the action must declare `params`) |
 | **cancelText** | `string` | optional | Translated label of the dismiss button on the action's confirm or param dialog (the action must declare `confirmText` or `params`) |
-| **outcomeMessages** | `Record<string, string>` | optional | Translated success copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
+| **outcomeMessages** | `Record<string, string>` | optional | Translated result copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
 | **notices** | `Record<string, { title?: string; body?: string }>` | optional | Translated notices the action's dialog draws, keyed by the snake_case notice name the action's `notices` declares |
 | **params** | `Record<string, { label?: string; helpText?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Action parameter translations keyed by parameter name |
 | **resultDialog** | `{ title?: string; description?: string; acknowledge?: string; fields?: Record<string, string>; … }` | optional | Translations for the action result dialog |

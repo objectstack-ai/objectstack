@@ -114,6 +114,9 @@ const CONTEXT = { target: 'contextWins', extraFromHost: 'present' };
  * `successMessage`, the copy it outranks in the success toast. Same reading:
  * one added name, no neighbour moved.
  *
+ * `outcomeSeverity` (objectstack#40960) is the next, beside `outcomeMessages`:
+ * the tone of the copy it sits next to. Same reading.
+ *
  * `variant` (objectstack#26665) is the next, beside `confirmText`: the runner
  * reads it to paint that question's confirm button. Same reading.
  *
@@ -131,7 +134,7 @@ const CONTEXT = { target: 'contextWins', extraFromHost: 'present' };
 const BUTTON_ORDER = [
   'type', 'name', 'label', 'description', 'submitText', 'cancelText', 'notices', 'target', 'openIn', 'endpoint', 'method',
   'params',
-  'bodyExtra', 'bodyShape', 'operation', 'confirmText', 'variant', 'successMessage', 'outcomeMessages', 'errorMessage',
+  'bodyExtra', 'bodyShape', 'operation', 'confirmText', 'variant', 'successMessage', 'outcomeMessages', 'outcomeSeverity', 'errorMessage',
   'refreshAfter', 'undoable', 'recordIdField', 'locations', 'toast', 'resultDialog', 'preflight', 'onSuccess', 'objectName',
 ];
 
@@ -143,7 +146,7 @@ const BUTTON_ORDER = [
 const ICON_ORDER = [
   'type', 'name', 'label', 'description', 'submitText', 'cancelText', 'notices', 'target', 'openIn', 'endpoint', 'method',
   'params',
-  'bodyExtra', 'bodyShape', 'operation', 'confirmText', 'variant', 'successMessage', 'outcomeMessages', 'errorMessage',
+  'bodyExtra', 'bodyShape', 'operation', 'confirmText', 'variant', 'successMessage', 'outcomeMessages', 'outcomeSeverity', 'errorMessage',
   'refreshAfter', 'locations', 'toast', 'resultDialog', 'preflight', 'onSuccess', 'objectName',
 ];
 

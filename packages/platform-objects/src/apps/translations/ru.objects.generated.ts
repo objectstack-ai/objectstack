@@ -5037,7 +5037,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Относится к",
-        help: "ID записи, к которой относится эта задача, в объекте из поля «Связанный объект»."
+        help: "Запись, к которой относится эта задача. Это может быть запись любого объекта."
       },
       owner_id: {
         label: "Владелец"
@@ -5091,7 +5091,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Относится к",
-        help: "ID записи, к которой относится эта заметка, в объекте из поля «Связанный объект»."
+        help: "Запись, к которой относится эта заметка. Это может быть запись любого объекта."
       },
       owner_id: {
         label: "Владелец"

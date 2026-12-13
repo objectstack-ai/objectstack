@@ -2434,6 +2434,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "結果別の成功メッセージ",
         helpText: "ハンドラーの結果ごとの成功メッセージ（JSON で記述）。各キーはハンドラーが成功時のペイロードで返す snake_case の `outcome` 値、各値はその結果に表示するラベルです（例：{\"archived\": \"アーカイブしました\", \"already_archived\": \"すでにアーカイブ済みです\"}）。ラベルには {{ result.* }} を埋め込めます。対応する項目がない結果には成功メッセージが表示され、ハンドラーが返さないキーは表示されることがありません。結果ダイアログや `operation: 'update'` とは併用できません。"
       },
+      outcomeSeverity: {
+        label: "結果ごとの通知トーン",
+        helpText: "ハンドラーの結果ごとの通知トーン（JSON 形式）：各キーは上のマップで宣言した結果、各値は info、success、warning、error のいずれかです。記載のない結果は success として表示されます。見た目のみの指定で、アクション自体は成功しています。"
+      },
       onSuccess: {
         label: "成功後の遷移",
         helpText: "アクション成功後の遷移。開くルートと、それを開く場所を指定します。"

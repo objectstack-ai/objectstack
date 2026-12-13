@@ -5037,7 +5037,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Bezieht sich auf",
-        help: "ID des Datensatzes, um den es in dieser Aufgabe geht, im unter „Zugehöriges Objekt“ genannten Objekt."
+        help: "Der Datensatz, um den es in dieser Aufgabe geht. Er kann zu einem beliebigen Objekt gehören."
       },
       owner_id: {
         label: "Eigentümer"
@@ -5091,7 +5091,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Bezieht sich auf",
-        help: "ID des Datensatzes, um den es in dieser Notiz geht, im unter „Zugehöriges Objekt“ genannten Objekt."
+        help: "Der Datensatz, um den es in dieser Notiz geht. Er kann zu einem beliebigen Objekt gehören."
       },
       owner_id: {
         label: "Eigentümer"

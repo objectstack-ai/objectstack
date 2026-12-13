@@ -2434,6 +2434,10 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "결과별 메시지",
         helpText: "핸들러 결과별 성공 메시지로, JSON 형식입니다. 각 키는 핸들러가 성공 페이로드에서 반환하는 snake_case `outcome` 값이고, 각 값은 그 결과에 표시되는 레이블입니다(예: {\"archived\": \"보관됨\", \"already_archived\": \"이미 보관됨\"}). 레이블에는 {{ result.* }} 자리를 넣을 수 있습니다. 항목이 없는 결과는 성공 메시지를 표시하며, 핸들러가 반환하지 않는 키는 표시되지 않습니다. 결과 대화 상자나 `operation: 'update'`와 함께 쓸 수 없습니다."
       },
+      outcomeSeverity: {
+        label: "결과별 알림 톤",
+        helpText: "핸들러 결과별 알림 톤으로, JSON 형식입니다. 각 키는 위 맵에서 선언한 결과이고, 각 값은 info, success, warning, error 중 하나입니다. 지정하지 않은 결과는 success로 표시됩니다. 스타일만 바뀌며 동작 자체는 성공한 것입니다."
+      },
       onSuccess: {
         label: "성공 시",
         helpText: "작업이 성공한 후의 탐색: 열 경로와 여는 위치."

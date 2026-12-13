@@ -681,3 +681,40 @@ describe('newAppStep: the publish is a create, If-None-Match: * (objectstack#369
     await expect(newAppStep(client as never, 'en-US').create(PKG, 'visits', 'Visits')).rejects.toBe(other);
   });
 });
+
+/**
+ * objectstack#41095 — the description the author types in the same confirm
+ * carries to the app 「同时创建应用」 makes: Studio · 应用 used to list that app
+ * with an empty description although the author had typed one.
+ */
+describe('PackageFormDialog with a new-app step: the package description carries to its app (objectstack#41095)', () => {
+  const descriptionInput = (dialog: HTMLElement) =>
+    within(dialog).getByLabelText(t('engine.packages.detail.description', localeFixture), { exact: false }) as
+      | HTMLInputElement
+      | HTMLTextAreaElement;
+
+  it('PIN: the app draft carries the description typed for the package', async () => {
+    renderDoor();
+    const dialog = await openNewAppDialog();
+    fireEvent.change(nameInput(dialog), { target: { value: 'Repairs' } });
+    fireEvent.change(descriptionInput(dialog), { target: { value: 'Office equipment repair tracking' } });
+    await waitFor(() => expect(within(dialog).getByTestId('package-form-submit')).toBeEnabled());
+    fireEvent.click(within(dialog).getByTestId('package-form-submit'));
+
+    await waitFor(() => expect(srv.writes).toHaveLength(3), { timeout: 8000 });
+    const [pkg, draft] = srv.writes;
+    expect((pkg.body?.manifest as Record<string, unknown>).description).toBe('Office equipment repair tracking');
+    expect(draft.body?.description).toBe('Office equipment repair tracking');
+  });
+
+  it('CONTROL: with no description typed, the app draft carries no description key', async () => {
+    renderDoor();
+    const dialog = await openNewAppDialog();
+    fireEvent.change(nameInput(dialog), { target: { value: 'Repairs' } });
+    await waitFor(() => expect(within(dialog).getByTestId('package-form-submit')).toBeEnabled());
+    fireEvent.click(within(dialog).getByTestId('package-form-submit'));
+
+    await waitFor(() => expect(srv.writes).toHaveLength(3), { timeout: 8000 });
+    expect(srv.writes[1].body).not.toHaveProperty('description');
+  });
+});

@@ -29,6 +29,7 @@ import { hasDeclaredPredicate } from '../evaluator/declaredPredicate.js';
 import { globalUndoManager } from './UndoManager.js';
 import { warnOnDeprecatedObjectParams, warnOnUnknownActionKeys } from './actionKeys.js';
 import { readActionPayload } from './actionResponse.js';
+import { declaredOutcomeSeverity } from './outcomeSeverity.js';
 import { classifyNavigationTarget, isServerPath } from './navigationTarget.js';
 import { toPredicateRecord, type FieldContainerLike } from '../utils/predicate-record.js';
 
@@ -560,6 +561,15 @@ export interface ActionDef {
    * active language before dispatch, because the runner has no language.
    */
   outcomeMessages?: SpecActionInput['outcomeMessages'];
+  /**
+   * The toast tone per handler outcome (`ActionSchema.outcomeSeverity`,
+   * objectstack#40960, ruling B): keyed like {@link outcomeMessages}, each
+   * value one of `info` / `success` / `warning` / `error`. Read by
+   * `handlePostExecution` through `declaredOutcomeSeverity`: the success
+   * toast takes the tone the answered outcome names, `success` when none.
+   * Style only — refresh, chains, undo and the result run as for any success.
+   */
+  outcomeSeverity?: SpecActionInput['outcomeSeverity'];
   // No `shortcut` and no `bulkEnabled`: spec 17 retired both as `retiredKey()`
   // tombstones and this interface mirrored each as `SpecActionInput['…']`
   // (always `undefined`) until objectstack#25767 aged the ≤16.x kits out of
@@ -2408,8 +2418,15 @@ export class ActionRunner {
         if (result.undo) {
           try { globalUndoManager.push(result.undo); } catch { /* non-fatal */ }
         }
+        // objectstack#40960 — the tone the author declared beside the outcome's
+        // sentence (`outcomeSeverity`), else the warning variant a write with
+        // warnings takes, else success. The two never meet: the spec refuses
+        // `outcomeSeverity` beside `operation: 'update'`, the one write that
+        // raises warnings. Style only; nothing below reads the tone.
+        const tone = declaredOutcomeSeverity(action, result.data)
+          ?? (warnings.length > 0 ? 'warning' : 'success');
         this.toastHandler(message, {
-          type: warnings.length > 0 ? 'warning' : 'success',
+          type: tone,
           duration,
           ...(lines.length > 0 ? { description: lines.join('\n') } : {}),
           undo: result.undo ? { label: this.runnerText(RUNNER_TEXT.undo) } : undefined,

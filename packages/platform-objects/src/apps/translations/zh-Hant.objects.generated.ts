@@ -5037,7 +5037,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "關聯記錄",
-        help: "這項任務所關聯記錄的 ID，屬於「關聯物件」指定的物件。"
+        help: "這項任務所關聯的記錄，可以是任何物件的記錄。"
       },
       owner_id: {
         label: "擁有者"
@@ -5091,7 +5091,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "關聯記錄",
-        help: "這則備忘所關聯記錄的 ID，屬於「關聯物件」指定的物件。"
+        help: "這則備忘所關聯的記錄，可以是任何物件的記錄。"
       },
       owner_id: {
         label: "擁有者"

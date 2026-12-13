@@ -219,6 +219,8 @@ export const ACTION_DEF_KEYS = [
   // Spec 17.6.0's success copy per handler outcome (objectui#11344), declared
   // when the runner learned to read it: the success toast's first rung.
   'outcomeMessages',
+  // The toast tone per outcome (objectstack#40960), declared with its reader.
+  'outcomeSeverity',
   // `shortcut` and `bulkEnabled` left with their spec tombstones
   // (objectstack#25767): `ActionDef` no longer declares either.
 ] as const;
@@ -327,6 +329,10 @@ export const SPEC_ACTION_KEYS = [
   // runner reads it as the success toast's first rung, ahead of
   // `successMessage`.
   'outcomeMessages',
+  // Added to `ActionSchema` by objectstack#40960 (ruling B): the toast tone
+  // per outcome, beside `outcomeMessages`. `ActionDef` declares it (derived)
+  // and the runner reads it through `declaredOutcomeSeverity`.
+  'outcomeSeverity',
   // Added to `ActionSchema` by objectstack#28467 (ADR-0146): the override
   // declaration `{ package, basedOn }` every overridable metadata type carries.
   // Listed for the reason `description` is — this array restates the spec's
