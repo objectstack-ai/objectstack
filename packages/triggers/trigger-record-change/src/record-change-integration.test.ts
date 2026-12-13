@@ -28,7 +28,8 @@ import { ObjectKernel, runCallerOf } from '@objectstack/core';
 import { ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
-import type { IDataEngine, IObjectQLEngine } from '@objectstack/spec/contracts';
+import { RESUME_AUTHORITY_SERVICE, type IDataEngine, type IObjectQLEngine, type ResumeSignal } from '@objectstack/spec/contracts';
+import { defineActionDescriptor } from '@objectstack/spec/automation';
 import { RecordChangeTriggerPlugin } from './plugin.js';
 // [commit c28e4cfae] `@objectstack/runtime`'s shared expected-noise capture. This import
 // escapes the package on PURPOSE, so it is DECLARED rather than left for CI to
@@ -1310,6 +1311,24 @@ describe('a record-change run keeps the guest origin of the write that fired it'
   const LEDGER = 'gor_ledger';
   const ON_CREATE = 'gor_request_created';
   const ON_CREATE_PAUSING = 'gor_pausing_created';
+  /** A record a decided run writes after its decision, and the flow that write fires. */
+  const DECIDED = 'gor_decided';
+  const CASCADE = 'gor_cascade';
+  const ON_CREATE_DECIDED = 'gor_decided_created';
+  const ON_CASCADE = 'gor_cascade_created';
+
+  /** The approval node's stand-in: a pause only its owning service may continue. */
+  const GATED = defineActionDescriptor({
+    type: 'gor_decision_gate', version: '1.0.0', name: 'Decision Gate',
+    supportsPause: true, resumeAuthority: 'service',
+  });
+  /** What `ApprovalService.decide` hands the engine for a human decision. */
+  const decidedBy = (resumedBy: string): ResumeSignal => ({
+    branchLabel: 'approve',
+    output: { decision: 'approve' },
+    resumedBy,
+    [RESUME_AUTHORITY_SERVICE]: true,
+  });
 
   /** The execution context the public form door hands the engine for its own write (`form-routes.ts`). */
   const FORM_DOOR_CONTEXT = {
@@ -1356,6 +1375,34 @@ describe('a record-change run keeps the guest origin of the write that fired it'
     };
   }
 
+  /**
+   * start (record-after-create on `DECIDED`) → decision → create_record(`CASCADE`, subject = the
+   * record's id) → end, declared `runAs: 'system'`; and start (record-after-create on `CASCADE`) →
+   * create_record(ledger, record_id = the subject) → end, declared `runAs: 'system'`.
+   */
+  function decidedFlows() {
+    const chain = (name: string, object: string, nodes: Array<Record<string, unknown>>) => {
+      const all = [
+        { id: 'start', type: 'start', label: 'Start', config: { objectName: object, triggerType: 'record-after-create' } },
+        ...nodes,
+        { id: 'end', type: 'end', label: 'End' },
+      ];
+      return {
+        name, label: name, type: 'autolaunched', status: 'active', runAs: 'system', nodes: all,
+        edges: all.slice(1).map((n, i) => ({ id: `e${i}`, source: all[i].id as string, target: n.id as string })),
+      };
+    };
+    return [
+      chain(ON_CREATE_DECIDED, DECIDED, [
+        { id: 'gate', type: 'gor_decision_gate', label: 'Review' },
+        { id: 'write', type: 'create_record', label: 'Cascade', config: { objectName: CASCADE, fields: { subject: { dialect: 'cel', source: 'record.id' } } } },
+      ]),
+      chain(ON_CASCADE, CASCADE, [
+        { id: 'write', type: 'create_record', label: 'Ledger', config: { objectName: LEDGER, fields: { name: ON_CASCADE, record_id: { dialect: 'cel', source: 'record.subject' } } } },
+      ]),
+    ];
+  }
+
   /** A kernel with both flows bound, and the context each ledger insert of a flow's data step was handed. */
   async function boot() {
     const kernel = new ObjectKernel({ logger: { level: 'silent' } });
@@ -1370,8 +1417,11 @@ describe('a record-change run keeps the guest origin of the write that fired it'
     ql.registry.registerObject({ name: REQUEST, label: 'Request', fields: { subject: text('subject') } }, 'test', 'test');
     ql.registry.registerObject({ name: PAUSING, label: 'Pausing', fields: { subject: text('subject') } }, 'test', 'test');
     ql.registry.registerObject({ name: LEDGER, label: 'Ledger', fields: { name: text('name'), record_id: text('record_id') } }, 'test', 'test');
+    ql.registry.registerObject({ name: DECIDED, label: 'Decided', fields: { subject: text('subject') } }, 'test', 'test');
+    ql.registry.registerObject({ name: CASCADE, label: 'Cascade', fields: { subject: text('subject') } }, 'test', 'test');
     await ql.syncSchemas();
     await installDefaultOrganization(ql as never);
+    automation.registerNodeExecutor({ type: 'gor_decision_gate', descriptor: GATED, async execute() { return { success: true, suspend: true }; } } as any);
 
     // The engine's own extension seam, innermost: the context each ledger
     // insert was handed — the flow's data step's, as the security middleware
@@ -1389,6 +1439,7 @@ describe('a record-change run keeps the guest origin of the write that fired it'
     );
     automation.registerFlow(ON_CREATE, ledgerFlow(ON_CREATE, REQUEST, false) as any);
     automation.registerFlow(ON_CREATE_PAUSING, ledgerFlow(ON_CREATE_PAUSING, PAUSING, true) as any);
+    for (const flow of decidedFlows()) automation.registerFlow(flow.name, flow as any);
 
     /** Write one row of `object` under `context`; the id the write stored. */
     const write = async (object: string, context: Record<string, unknown>): Promise<string> => {
@@ -1469,6 +1520,50 @@ describe('a record-change run keeps the guest origin of the write that fired it'
     const [done] = await runsFor(ON_CREATE_PAUSING, id);
     expect(done.status).toBe('completed');
     expect(done.trigger.metadata).toEqual({ origin: 'guest' });
+  }, 15000);
+
+  /** Write a `DECIDED` row under `context`, and let `decider` decide the run it fires; the row's id. */
+  async function decideAfter(env: Awaited<ReturnType<typeof boot>>, context: Record<string, unknown>, decider = 'u_decider') {
+    // The decider is a person: the rows the decided segment writes name them as their owner.
+    await env.ql.insert('sys_user', { id: decider }, { context: { isSystem: true } });
+    const id = await env.write(DECIDED, context);
+    const [paused] = await env.runsFor(ON_CREATE_DECIDED, id);
+    expect(paused?.status, 'the run parked at its decision').toBe('paused');
+    const resumed: any = await env.automation.resume(paused.id, decidedBy(decider));
+    expect(resumed.success, JSON.stringify(resumed)).toBe(true);
+    return id;
+  }
+
+  it("a run a decided segment's write starts began for the guest too, with the guest's organization facts", async () => {
+    const env = await boot();
+    const id = await decideAfter(env, { ...ANONYMOUS_DOOR_CONTEXT });
+
+    const [seen] = env.writesFor(id);
+    expect(seen, "the cascaded run's data step reached the engine").toBeDefined();
+    // The decider is the attribution user; the guest stays the caller the wall judges.
+    expect(seen.context).toMatchObject({ isSystem: true, userId: 'u_decider' });
+    expect(runCallerOf(seen.context)).toEqual({ guest: true, tenantId: DEFAULT_ORGANIZATION_ID, accessible_org_ids: [] });
+    const runs = (await env.automation.listRuns(ON_CASCADE)) as any[];
+    expect(runs, 'the post-decision write fired the cascade once').toHaveLength(1);
+    expect(runs[0].trigger.metadata).toEqual({ origin: 'guest' });
+    expect((await env.runRows({ trigger_record_id: runs[0].trigger.recordId })).map((r) => r.trigger_origin)).toEqual(['guest']);
+  }, 15000);
+
+  it("control: a run a member's decided segment's write starts carries no guest origin", async () => {
+    const env = await boot();
+    const id = await decideAfter(env, { userId: 'u_member', tenantId: DEFAULT_ORGANIZATION_ID });
+    const [seen] = env.writesFor(id);
+    expect(seen.context).toMatchObject({ isSystem: true, userId: 'u_decider' });
+    expect(runCallerOf(seen.context)).toBeUndefined();
+    expect(seen.context.principalKind).toBeUndefined();
+  }, 15000);
+
+  it("control: a run a decided segment of a no-caller run's write starts began for no caller", async () => {
+    const env = await boot();
+    const id = await decideAfter(env, { isSystem: true, positions: [], permissions: [] });
+    const [seen] = env.writesFor(id);
+    expect(seen.context).toMatchObject({ isSystem: true, userId: 'u_decider' });
+    expect(runCallerOf(seen.context)).toBeNull();
   }, 15000);
 
   it("control: the runAs:'system' flow still runs its own elevated step for a guest's write", async () => {

@@ -112,6 +112,37 @@ describe('a system run that began for the guest runs for the guest', () => {
     expect(ctx.accessible_org_ids).toBeUndefined();
   });
 
+  it('after a human decision, its data context names the decider as its user and is marked with the guest, with the guest’s organization facts', () => {
+    const ctx = resolveRunDataContext(
+      guest({
+        userId: 'u_decider',
+        triggerUserId: null,
+        guestOrganization: { tenantId: 'org_a', accessible_org_ids: [] },
+        accessible_org_ids: ['org_b'],
+        posture: 'MEMBER',
+      }),
+    ) as unknown as Record<string, unknown>;
+    expect(ctx).toMatchObject({ isSystem: true, userId: 'u_decider', tenantId: 'org_a' });
+    // The decider is the attribution user: none of the segment's own organization facts ride along.
+    expect(ctx.accessible_org_ids).toBeUndefined();
+    expect(ctx.posture).toBeUndefined();
+    expect(ctx.principalKind).toBeUndefined();
+    expect(runCallerOf(ctx)).toEqual({ guest: true, tenantId: 'org_a', accessible_org_ids: [] });
+  });
+
+  it('after a human decision, a guest with no organization is marked as the guest with none', () => {
+    const ctx = resolveRunDataContext(system({ beganForGuest: true, userId: 'u_decider', triggerUserId: null, guestOrganization: {} }));
+    expect(runCallerOf(ctx)).toEqual({ guest: true });
+  });
+
+  it('a run a write of a decided segment started is marked with the guest, whoever wrote', () => {
+    const ctx = resolveRunDataContext(
+      system({ beganForGuest: true, userId: 'u_writer', tenantId: 'org_a', guestOrganization: { tenantId: 'org_a' } }),
+    ) as unknown as Record<string, unknown>;
+    expect(ctx.userId).toBe('u_writer');
+    expect(runCallerOf(ctx)).toEqual({ guest: true, tenantId: 'org_a' });
+  });
+
   it("control: a runAs:'user' run that began for the guest still names no user, and is refused", () => {
     expect(() => resolveRunDataContext({ ...(guest() as object), runAs: 'user' } as AutomationContext)).toThrow(
       expect.objectContaining({ code: 'AUTOMATION_UNSCOPED_RUN_DATA_ACCESS' }),
