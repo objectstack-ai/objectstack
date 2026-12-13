@@ -592,11 +592,69 @@ describe('a public book reaches only the docs it owns, or names, on every docs d
         }
     });
 
-    it('CONTROL: pinning a doc\'s exact name publishes it in the book', async () => {
+    it('pinning a doc\'s exact name lists it in the book without publishing it', async () => {
         const pinning = { ...reachingBook, groups: [{ key: 'start', label: 'Start', pages: [ALPHA_DOC.name, 'env_note', 'beta_note'] }] };
-        const rest = setup({ books: [pinning], docs, anonymous: true });
+        const anonymous = setup({ books: [pinning], docs, anonymous: true });
         for (const name of ['env_note', 'beta_note']) {
-            expect([name, (await readNamed(rest, name)).statusCode]).toEqual([name, 200]);
+            const res = await readNamed(anonymous, name);
+            expect([name, envelope(res)]).toEqual([name, { status: 401, code: 'UNAUTHENTICATED' }]);
+            expect(JSON.stringify(res.body ?? null)).not.toMatch(/environment\. |beta package/);
+        }
+        expect(treeLabels((await bookTree(anonymous, 'alpha_manual')).body)).toEqual(['alpha doc']);
+        // CONTROL: a signed-in member reads both, and the tree lists them to them.
+        const member = setup({ books: [pinning], docs });
+        for (const name of ['env_note', 'beta_note']) {
+            expect([name, (await readNamed(member, name)).statusCode]).toEqual([name, 200]);
+        }
+        expect(treeLabels((await bookTree(member, 'alpha_manual')).body)).toEqual(['alpha doc', 'environment note', 'beta note']);
+    });
+
+    it('the tree read tells the book\'s author which pinned docs it lists but does not open, once each', async () => {
+        vi.stubEnv('OS_REST_LOG', 'warn');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const pinning = {
+                ...reachingBook, name: 'alpha_pin_manual',
+                groups: [{ key: 'start', label: 'Start', pages: [ALPHA_DOC.name, 'env_note', 'beta_note'] }],
+            };
+            for (const anonymous of [true, false, true]) {
+                await bookTree(setup({ books: [pinning], docs, anonymous }), 'alpha_pin_manual');
+            }
+            const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("'alpha_pin_manual'"));
+            // One line per doc the book does not govern; its own doc is opened, so not named.
+            expect(lines).toHaveLength(2);
+            expect(lines.some((l) => l.includes(`'${ALPHA_DOC.name}'`))).toBe(false);
+            for (const name of ['env_note', 'beta_note']) {
+                expect(lines.find((l) => l.includes(`'${name}'`)))
+                    .toMatch(/listed in public book .* but not opened by it.*governing books.*package menu.*declare an override/);
+            }
+        } finally {
+            warn.mockRestore();
+            vi.unstubAllEnvs();
+        }
+    });
+});
+
+describe('the tree read tells a members book\'s author which docs it lists but does not open', () => {
+    it('another package\'s gated doc an org book pins is named once, its own docs never', async () => {
+        vi.stubEnv('OS_REST_LOG', 'warn');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const book = { ...betaReaching('pinned page', 'org'), name: 'beta_org_manual' };
+            for (let i = 0; i < 2; i++) {
+                await bookTree(setup({ books: [alphaGate, book], docs: [ALPHA_GATED_DOC] }), 'beta_org_manual');
+            }
+            const lines = warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("'beta_org_manual'"));
+            expect(lines).toHaveLength(1);
+            expect(lines[0]).toMatch(new RegExp(`doc '${GATED_NAME}' \\(package '${ALPHA}'\\) is listed in org book`));
+            expect(lines[0]).toMatch(/a member outside its governing books' gate is refused it/);
+            // CONTROL: where the doc's own package leaves it open, nothing is said.
+            warn.mockClear();
+            await bookTree(setup({ books: [{ ...book, name: 'beta_org_open' }], docs: [ALPHA_GATED_DOC] }), 'beta_org_open');
+            expect(warn.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("'beta_org_open'"))).toEqual([]);
+        } finally {
+            warn.mockRestore();
+            vi.unstubAllEnvs();
         }
     });
 });
