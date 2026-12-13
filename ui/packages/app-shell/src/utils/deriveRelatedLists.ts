@@ -38,7 +38,8 @@
  *   - ROW ORDER is inherited from the child object's DEFAULT LIST VIEW `sort`
  *     (objectui#5795): the view item flagged `isDefault`, else the object's
  *     own first declared inline `listViews` entry, ahead of any non-default
- *     served view item (objectstack#40888). There is deliberately no field-level `relatedListSort`
+ *     served view item, else (no inline view) the first served view item
+ *     (objectstack#40888). There is deliberately no field-level `relatedListSort`
  *     to pair with the keys above: the contract question was ruled on
  *     objectstack#11345 (maintainer, 2026-08-23) as direction 1 — inherit the
  *     child's list-view sort, and add NO new spec key. A related list is just
@@ -334,7 +335,8 @@ interface MergedObjectLike {
    * default `list` is merged: the object's OWN first declared inline entry is
    * then the default list a derived related list inherits its `sort` from
    * (objectstack#40888), ahead of any non-default served item, so a view a
-   * tenant saves and shares does not reorder the object's related lists.
+   * tenant saves and shares does not reorder the object's related lists; with
+   * no inline view, the first served item is.
    */
   listViews?: Record<string, unknown>;
   /**
