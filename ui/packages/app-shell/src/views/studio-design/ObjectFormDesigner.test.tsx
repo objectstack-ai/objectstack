@@ -668,3 +668,48 @@ describe('ObjectFormDesigner — a multi-file field takes the row the form gives
     expect(cardOf('Receipt').className).not.toContain('col-span-full');
   });
 });
+
+describe('ObjectFormDesigner — the record-title field is badged and links to its setting (objectstack#41099)', () => {
+  const titled = {
+    name: 'repair_ticket',
+    fields: [
+      { name: 'name', type: 'text', label: 'Name', required: true },
+      { name: 'device', type: 'text', label: 'Device' },
+    ],
+  };
+
+  it('badges the card of the field named as the title, and no other card', () => {
+    render(
+      <ObjectFormDesigner draft={titled} systemFieldNames={new Set()} onChange={noop} onSelectField={noop} onSelectGroup={noop} titleField="device" />,
+    );
+    const badges = screen.getAllByTestId('field-record-title-badge');
+    expect(badges).toHaveLength(1);
+    expect(badges[0]).toHaveTextContent(t('engine.studio.designer.recordTitle', 'en-US'));
+    const card = screen.getByRole('button', { name: /Device/ });
+    expect(within(card).getByTestId('field-record-title-badge')).toBe(badges[0]);
+  });
+
+  it('with no title field, no badge', () => {
+    render(<ObjectFormDesigner draft={titled} systemFieldNames={new Set()} onChange={noop} onSelectField={noop} onSelectGroup={noop} />);
+    expect(screen.queryByTestId('field-record-title-badge')).toBeNull();
+  });
+
+  it('the badge opens the title setting without selecting the card', () => {
+    const onShow = vi.fn();
+    const onSelectField = vi.fn();
+    render(
+      <ObjectFormDesigner
+        draft={titled}
+        systemFieldNames={new Set()}
+        onChange={noop}
+        onSelectField={onSelectField}
+        onSelectGroup={noop}
+        titleField="name"
+        onShowTitleSetting={onShow}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('field-record-title-badge'));
+    expect(onShow).toHaveBeenCalledTimes(1);
+    expect(onSelectField).not.toHaveBeenCalled();
+  });
+});
