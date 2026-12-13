@@ -13,8 +13,9 @@ import type { SemanticMigration } from '../../types.js';
 // nothing at its address and the boot census named it for deletion; entry
 // stored-row-of-a-non-holder-under-two-holders said to delete it. They now
 // serve it at its own address. One arm narrows: the read naming no package of
-// such a name, which served the shipper's item, now refuses naming both
-// holders. No key is added, removed or re-shaped and no stored row changes
+// such a name, which served the shipper's item (or, where the row stood in the
+// shipper's registry slot, the row's body), now refuses naming both holders,
+// and the registry slot keeps the row in its own package's slot. No key is added, removed or re-shaped and no stored row changes
 // shape, so no tombstone and no D2 conversion. No relevance question: the
 // move turns on which installed packages ship a name and which rows a
 // deployment stores, which no question over one stack can name.
@@ -38,11 +39,11 @@ export const entry: SemanticMigration = {
     + 'row, and the list names it beside the shipper\'s item. Supersedes the first arm of '
     + 'stored-row-of-a-non-holder-under-two-holders for such a row: keep it, do not delete it. A caller that reads '
     + 'the name without ?package= gets 409 RESOURCE_CONFLICT (reason ambiguous-in-environment) naming each holder in '
-    + 'details.candidates where it got the shipper\'s item: name the package, '
-    + 'GET /api/v1/meta/TYPE/NAME?package=SHIPPER for the shipped item. Not yet for action, hook, webhook, '
-    + 'connector, analytics_cube, tool, skill, ai_context, knowledge_source and agent: the row still stands in the '
-    + 'shipper\'s registry slot, so ?package=SHIPPER, the shipper\'s entry in GET /api/v1/meta/TYPE and the runtime '
-    + 'serve the row\'s body, until the slot too is judged by the row\'s package.',
+    + 'details.candidates where it got the shipper\'s item (for action, hook, webhook, connector, analytics_cube, '
+    + 'tool, skill, ai_context, knowledge_source and agent, whose registry slot the row stood in, the row\'s own '
+    + 'body): name the package, GET /api/v1/meta/TYPE/NAME?package=SHIPPER for the shipped item. For those ten '
+    + 'types, ?package=SHIPPER, the shipper\'s entry in GET /api/v1/meta/TYPE and the runtime, which served the '
+    + 'row\'s body, now serve the shipper\'s item: the row stands in its own package\'s registry slot.',
   reason:
     'Two packages with no dependency relation each keep their item of a name under their own package id (ADR-0146 '
     + 'D2, ADR-0048 §3.3), and installing the second changes nothing a stored reference of the first means (ADR-0150 '
@@ -50,7 +51,9 @@ export const entry: SemanticMigration = {
     + 'overlay of the other package\'s shipped item: its own address served nothing and the boot census told the '
     + 'operator to delete it. The reads now judge the row\'s package, so it is served at its own address. The name '
     + 'then has two holders, so the read naming no package refuses naming both, as it refuses a name two packages '
-    + 'ship, where it served the shipper\'s item by the package\'s absence. A row that declares overrides, and one of '
+    + 'ship, where it served the shipper\'s item by the package\'s absence (for a type whose registry slot the row '
+    + 'stood in, the row\'s own body). The registry slot judges the row\'s package too, so the row no longer stands in '
+    + 'the shipper\'s slot. A row that declares overrides, and one of '
     + 'a shipper, its pair, a co-owner of its namespace, a package that declares no namespace or that the registry '
     + 'does not list (or beside a shipper that declares none), a dependent of an overridable type, or of a bare name '
     + 'the platform requests, keeps its reading. '
@@ -58,8 +61,7 @@ export const entry: SemanticMigration = {
   acceptanceCriteria:
     'For every such row: GET /api/v1/meta/TYPE/NAME?package=ID answers it, in both registration orders and after a '
     + 'restart; GET /api/v1/meta/TYPE?package=ID lists it; GET /api/v1/meta/TYPE lists it beside the shipper\'s item '
-    + '(for the ten types above whose registry slot the row still stands in, the shipper\'s entry carries the row\'s '
-    + 'body until then); '
+    + 'and GET /api/v1/meta/TYPE/NAME?package=SHIPPER and the runtime serve the shipper\'s item; '
     + 'the boot census metadata_sealed_overlay_unserved does not name it; and every caller that read the name '
     + 'without ?package= reads it with ?package=PACKAGE naming the package it means, since that read now answers '
     + '409 RESOURCE_CONFLICT naming each holder in details.candidates.',

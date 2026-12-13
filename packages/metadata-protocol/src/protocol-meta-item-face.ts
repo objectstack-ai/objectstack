@@ -53,7 +53,7 @@ import type { MetadataReadDecoration } from '@objectstack/spec/kernel';
 import { overlayMemberValue, overlayMemberWhere } from './migrations/overlay-index.js';
 import { isServedOverrideRowOf } from './served-override.js';
 import { servesEnvironmentRowBesideShippers } from './protocol-environment-row-beside-shippers.js';
-import { isOwnPackageItemRow } from './protocol-own-package-item.js';
+import { isOwnPackageItemRow, isOwnPackageItemType, ownItemShippersOf } from './protocol-own-package-item.js';
 import {
     isActionWithheldByDisabledPackage,
     isItemOfDisabledPackage,
@@ -573,6 +573,8 @@ export async function ownItemHoldersRefusal(
     host: Pick<ServedRowHost, 'engine' | 'shippedArtifactsOf' | 'readItemActiveRows' | 'declinesStoredRow' | 'rethrowUnlessMetadataStoreUnprovisioned'>,
     type: string, name: string, member?: string,
 ): Promise<PackageScopedNameRefusedError | undefined> {
+    // [#34402 R2, seat N2] Only a type whose items the verdict judges reads rows here.
+    if (!isOwnPackageItemType(type)) return undefined;
     const registry: any = host.engine?.registry;
     const disabled = (id: string): boolean => typeof registry?.isPackageDisabled === 'function' && registry.isPackageDisabled(id) === true;
     const shippers = [...shippingPackageIds(host.shippedArtifactsOf(type, name, undefined, member))].filter((id) => !disabled(id));
@@ -587,9 +589,12 @@ export async function ownItemHoldersRefusal(
     const singular = pluralToSingular(type);
     const memberWhere = { type: singular, name, state: 'active', ...overlayMemberWhere(singular, member) };
     const owners = new Set<string>();
+    // …and the verdict's shipping set is read once for every row of the name.
+    let verdictShippers: ReadonlySet<string> | undefined;
     for (const row of activeRows) {
         if (!rowMatchesOverlayWhere(row, memberWhere)) continue;
-        if (!isOwnPackageItemRow(host.engine, type, name, row)) continue;
+        verdictShippers ??= ownItemShippersOf(host.engine, type, name);
+        if (!isOwnPackageItemRow(host.engine, type, name, row, verdictShippers)) continue;
         const packageId = (row as { package_id?: unknown }).package_id as string;
         if (!disabled(packageId)) owners.add(packageId);
     }

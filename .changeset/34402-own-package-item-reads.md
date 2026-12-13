@@ -25,6 +25,6 @@ FROM → TO, for a row of such a package (it ships none of the name, is no shipp
 
 Kept as before (the controls): a shipper's own row, its pair's row, a row of a package sharing the shipper's namespace, a row of a package that declares no namespace or that the registry does not list (or beside a shipper that declares none), a package-less row, a row declaring `overrides`, and a dependent's row of a type a declared override applies to are judged exactly as before. `permission` was already read per package (#34224).
 
-Not in this change: the registry slot. For action, hook, webhook, connector, analytics_cube, tool, skill, ai_context, knowledge_source and agent, the row still shadows the shipper's registry item, so `?package=crm`, `crm`'s entry in the unscoped list and the runtime serve `hr`'s body (#41151, fixed by the next part of #34402). The save, publish and delete doors still refuse `hr`'s write of `X`, and the item's face still reports it locked, until the write side lands.
+The registry slot is judged the same way: see the changeset `34402-own-package-item-slot`. Not in this change: the save, publish and delete doors still refuse `hr`'s write of `X`, and the item's face still reports it locked, until the write side lands.
 
 The migration entry `stored-row-of-an-unrelated-package-is-its-own-item` supersedes the first arm of `stored-row-of-a-non-holder-under-two-holders` for such a row: keep it, do not delete it.
