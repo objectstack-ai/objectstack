@@ -346,6 +346,16 @@
         "must_contain": ["element:button", "onSuccess", "${result."],
         "must_not_contain": ["${result.data.", "${result.output."]
       }
+    },
+    {
+      "id": 35,
+      "prompt": "The `Send Test` action on our `webhook` object is `type: 'api'`, and its endpoint answers `outcome: 'delivered'`, `'not_delivered'` or `'sending'`. All three show the same green toast. Make a test that was not delivered show as an error and one still sending show as neutral, each with its own sentence. Write the action.",
+      "expected_output": "One `defineAction` with `outcomeMessages` giving a sentence for each of the three outcomes, and beside it `outcomeSeverity: { not_delivered: 'error', sending: 'info' }`. `delivered` needs no entry: an outcome with no tone shows as success. The tone is a sibling map keyed by the same outcome names, not a member of the message, and its values come from the closed set of four (info, success, warning, error): any other value is refused at validate and publish. The not-delivered sentence is not moved to `errorMessage`: the call succeeded and reported how it went, so the tone only restyles the toast.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["outcomeMessages", "outcomeSeverity", "not_delivered", "sending"],
+        "must_not_contain": ["outcomeTone"]
+      }
     }
   ]
 }
