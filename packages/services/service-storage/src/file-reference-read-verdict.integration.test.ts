@@ -29,6 +29,8 @@
  *   - a file id that names no file of the organization: the write is refused
  *     with the same answer, so the write door cannot tell "may not read" from
  *     "does not exist";
+ *   - a file an attachment holds keeps that holder: a write naming it gets
+ *     its own copy, and the attached file stays unowned by any field;
  *   - controls, served by the door and taken by the write: a file owned by a
  *     record the writer can read (copied), the writer's own upload (copied —
  *     the uploader arm), a `public_read` file (copied), and an unclaimed file
@@ -73,6 +75,8 @@ const SYS = { isSystem: true };
 const SYS_RAW = { isSystem: true, [RAW_FILE_VALUES_CONTEXT_KEY]: true };
 const WRITER = 'u_writer';
 const WRITER_CTX = { userId: WRITER };
+/** Reads `contract/c_open` and no other contract: a reader of `F_ATT_OPEN`'s attachment parent only. */
+const PARENT_READER = 'u_parent_reader';
 const DELEGATE = 'test_decision_files';
 
 /** Owned by `vault/v_closed.doc` — a record the writer cannot read. */
@@ -85,6 +89,8 @@ const F_UPLOADED = 'f_uploaded_cc';
 const F_PUBLIC = 'f_public_dd';
 /** No field owner: an attachments-scope file attached to `v_closed` only. */
 const F_ATTACHED = 'f_attached_ee';
+/** No field owner: an attachments-scope file attached to `c_open`, which the writer can read. */
+const F_ATT_OPEN = 'f_attopen_ll';
 /** No owner at all, no attachment: an unclaimed file of the organization. */
 const F_FREE = 'f_free_ff';
 /** Owned by `decision/dec_allow.proof` — the delegate admits the writer. */
@@ -133,6 +139,7 @@ const FILES = [
   fileRow(F_UPLOADED, { ...owned('vault', 'v_closed', 'annex'), owner_id: WRITER }),
   fileRow(F_PUBLIC, { ...owned('vault', 'v_mine', 'annex'), acl: 'public_read' }),
   fileRow(F_ATTACHED, { scope: 'attachments' }),
+  fileRow(F_ATT_OPEN, { scope: 'attachments' }),
   fileRow(F_FREE),
   fileRow(F_DEC_ALLOW, owned('decision', 'dec_allow', 'proof')),
   fileRow(F_DEC_DENY, owned('decision', 'dec_deny', 'proof')),
@@ -268,6 +275,10 @@ describe('#25692 — a record write claims or copies only a file the download do
       id: 'att_closed', file_id: F_ATTACHED, parent_object: 'vault', parent_id: 'v_closed',
       file_name: `${F_ATTACHED}.pdf`, mime_type: 'application/pdf', size: 2048,
     } as any, { context: SYS });
+    await engine.insert('sys_attachment', {
+      id: 'att_open', file_id: F_ATT_OPEN, parent_object: 'contract', parent_id: 'c_open',
+      file_name: `${F_ATT_OPEN}.pdf`, mime_type: 'application/pdf', size: 2048,
+    } as any, { context: SYS });
     await engine.insert('vault', { id: 'v_closed', doc: F_CLOSED, annex: F_UPLOADED } as any, { context: SYS });
     await engine.insert('vault', { id: 'v_mine', annex: F_PUBLIC } as any, { context: SYS });
     await engine.insert('contract', { id: 'c_open', title: 'Open', doc: F_OPEN } as any, { context: SYS });
@@ -280,6 +291,14 @@ describe('#25692 — a record write claims or copies only a file the download do
     };
     engine.registerMiddleware(refuseNonSystem, { object: 'sys_file' });
     engine.registerMiddleware(refuseNonSystem, { object: 'vault' });
+    // `PARENT_READER` reads `c_open` and is refused every other contract.
+    engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      if (opCtx.context?.userId === PARENT_READER) {
+        const asked = JSON.stringify({ where: opCtx.ast?.where ?? null, options: opCtx.options ?? null });
+        if (!asked.includes('"c_open"') || asked.includes('"c_new_')) throw refusal();
+      }
+      return next();
+    }, { object: 'contract' });
 
     await plugin.start(ctx as any);
     await ctx.flushReady();
@@ -461,6 +480,50 @@ describe('#25692 — a record write claims or copies only a file the download do
       expect(await door(F_FREE)).toEqual({ status: 200, code: undefined });
 
       expect((await writeAs(F_FREE, WRITER_CTX)).outcome).toBe('claimed');
+    });
+  });
+
+  describe('a file keeps the holder that took it first: a field never takes a file an attachment holds', () => {
+    /**
+     * The attached file is still the attachment's: no field owns it, and a
+     * reader of its attachment parent who cannot read the claiming record is
+     * still served — a field owner's rule would refuse that reader.
+     */
+    const expectStillTheAttachments = async (claimingFile: unknown) => {
+      const original = await fileById(F_ATT_OPEN);
+      expect({ ref_object: original?.ref_object ?? null, ref_id: original?.ref_id ?? null })
+        .toEqual({ ref_object: null, ref_id: null });
+      expect(await door(F_ATT_OPEN, PARENT_READER)).toEqual({ status: 200, code: undefined });
+      // CONTROL: the same reader is refused the file the claiming record owns.
+      expect((await door(String(claimingFile), PARENT_READER)).status).toBe(403);
+    };
+
+    it('a record write naming it gets its own copy, a field file', async () => {
+      expect(await door(F_ATT_OPEN)).toEqual({ status: 200, code: undefined });
+
+      const { held, outcome } = await writeAs(F_ATT_OPEN, WRITER_CTX);
+
+      expect(outcome).toBe('copied');
+      expect((await fileById(String(held)))?.scope).not.toBe('attachments');
+      await expectStillTheAttachments(held);
+    });
+
+    it('an update naming it gets its own copy too', async () => {
+      const recordId = `c_new_${++seq}`;
+      await engine.insert('contract', { id: recordId, title: recordId } as any, { context: WRITER_CTX });
+
+      await engine.update('contract', { id: recordId, doc: F_ATT_OPEN } as any, { context: WRITER_CTX });
+
+      const held = await storedDoc(recordId);
+      expect(held).not.toBe(F_ATT_OPEN);
+      expect(await fileById(String(held))).toMatchObject(owned('contract', recordId, 'doc'));
+      await expectStillTheAttachments(held);
+    });
+
+    it('a system write is held to the same rule', async () => {
+      const { held, outcome } = await writeAs(F_ATT_OPEN, { ...SYS, userId: WRITER });
+      expect(outcome).toBe('copied');
+      await expectStillTheAttachments(held);
     });
   });
 

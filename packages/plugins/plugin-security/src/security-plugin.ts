@@ -29,6 +29,7 @@ import {
   unregisterGrantPermissionSetNameHooks,
 } from './grant-permission-set-name.js';
 import { unregisterPermissionSetPackageStamp } from './stored-permission-set-package-stamp.js';
+import { unregisterPackagelessGrantSetNameHooks } from './packageless-grant-set-names.js';
 import {
   SHARING_RULES_SERVICE,
   type DeclaredSharingRuleReader,
@@ -2612,6 +2613,7 @@ export class SecurityPlugin implements Plugin {
   async destroy(): Promise<void> {
     for (const unsubscribe of this.metadataChangeUnsubscribes.splice(0)) unsubscribe();
     unregisterGrantPermissionSetNameHooks(this.ql);
+    unregisterPackagelessGrantSetNameHooks(this.ql);
     unregisterPermissionSetPackageStamp(this.ql);
   }
 
@@ -2674,8 +2676,9 @@ export class SecurityPlugin implements Plugin {
     const readResolveKernelService = () => this.resolveKernelService;
     const readTenancyPosture = () => this.tenancyPosture;
     const readLogger = () => this.logger;
-    const host: Pick<ExplainAccessHost, 'baselinePermissionSets' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'> = {
+    const host: Pick<ExplainAccessHost, 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'> = {
       baselinePermissionSets: this.baselinePermissionSets,
+      canReadObject: (...a) => this.canReadObject(...a),
       checkControlledByParentWrite: (...a) => this.checkControlledByParentWrite(...a),
       collectRLSPolicies: (...a) => this.collectRLSPolicies(...a),
       computeLayeredRlsFilter: (...a) => this.computeLayeredRlsFilter(...a),

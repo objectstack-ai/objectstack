@@ -19,7 +19,10 @@
  *
  * Both are written as a draft under the first-write pin and published at
  * once, as the pillars write them (`publishSavedItem`); a name already taken
- * is refused before anything is written (`findTakenIdentifier`).
+ * is refused before anything is written (`findTakenIdentifier`). A name
+ * another writer publishes in the window between is refused at the publish
+ * (`publishCreated`, objectstack#36963): the create's draft is taken back and
+ * the same taken-name notice says so.
  */
 
 import * as React from 'react';
@@ -34,7 +37,7 @@ import { OWD_OPTION_DESC_KEY, OWD_OPTION_LABEL_KEY } from '../studio-design/Data
 import { buildFlowSkeleton, buildObjectSkeleton } from '../studio-design/skeletons.js';
 import { ensureCustomizationPackage, fetchPackages, prefixObjectName } from '../studio-design/packages-io.js';
 import { publishCreated, publishSavedItem } from '../studio-design/studioSaveBar.js';
-import { draftReceiptVersion } from './DraftConflictDialog.js';
+import { draftReceiptVersion, isDraftVersionConflict } from './DraftConflictDialog.js';
 import { loadPackageSurfaces } from '../studio-design/packageSurfaces.js';
 import { studioItemPath } from '../studio-design/studioAddress.js';
 import { plainRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
@@ -161,6 +164,17 @@ function ObjectCreate({ open, onOpenChange, packageId, inPair, locale, onCreated
         publishCreated,
       );
       if (!live.ok) {
+        // objectstack#36963 — refused `409 METADATA_CONFLICT` (the code, never
+        // the prose): another writer published an object under the name in
+        // this package since the check above, and `publishSavedItem` took this
+        // create's draft back, pinned to its receipt. Said in the check's own
+        // taken-name notice, naming the holder's label as the check reads it
+        // in that package, as the generic create page says it.
+        if ('error' in live && isDraftVersionConflict(live.error)) {
+          const holder = await findTakenIdentifier(client, 'object', name, locale, { packageId: target.packageId }).catch(() => null);
+          setTaken({ ...(holder ?? { name, label: name }), at: target.packageId });
+          return;
+        }
         if ('error' in live) setError(plainRefusal(live.error));
         return;
       }
@@ -316,6 +330,15 @@ function FlowCreate({ open, onOpenChange, packageId, inPair, locale, onCreated, 
         publishCreated,
       );
       if (!live.ok) {
+        // objectstack#36963 — as the object create: a flow another writer
+        // published under the name since the check, refused by its code, is
+        // said in the check's own taken-name notice; the draft was taken back.
+        // Open goes to the list's package, so only a holder there offers it.
+        if ('error' in live && isDraftVersionConflict(live.error)) {
+          const holder = await findTakenIdentifier(client, 'flow', name, locale, { packageId: target.packageId }).catch(() => null);
+          setTaken({ ...(holder ?? { name, label: name }), here: target.packageId === packageId });
+          return;
+        }
         if ('error' in live) setError(plainRefusal(live.error));
         return;
       }

@@ -48,6 +48,8 @@ export interface ApprovalEngine {
    * resolver itself takes).
    */
   getSchema?(objectName: string): unknown;
+  /** An `internal: true` column by record id, which no `find` serves (`ObjectQL#resolveInternalField`). */
+  resolveInternalField?(object: string, recordIds: readonly string[], field: string): Promise<Map<string, unknown>>;
   /**
    * The package registry, read by the `platform_admin` approver's origin gate
    * ({@link ApprovalService.platformAdminApproverRefusal}): the row the

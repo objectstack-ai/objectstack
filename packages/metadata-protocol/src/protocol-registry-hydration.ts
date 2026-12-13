@@ -66,6 +66,7 @@ import type { ProtocolHost } from './protocol-host.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import { clientFacingFailureText } from './protocol-client-failures.js';
 import { declinesLeftoverDocRow, recordPackagelessDocRow } from './protocol-leftover-doc-heal.js';
+import { followLentEnvelope, forgetLentEnvelope, LENT_ENVELOPE_TYPES, recordLentEnvelope } from './protocol-lent-envelope-heal.js';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
 
@@ -387,12 +388,15 @@ type EnvelopeRegistry = {
     getItem?(type: string, name: string, currentPackageId?: string, member?: string): unknown;
     packageScopedHoldersOf?(type: string, name: string): readonly string[] | undefined;
     onPackageEnabled?(listener: (packageId: string) => void): () => void;
+    onPackageInstalled?(listener: (packageId: string) => void): () => void;
+    recordRestoreOnRefusal?(key: string, capture: () => () => void): void;
 };
 
 /**
  * [#32820] The overlay types whose package-less row the heal rebuilds: the
- * three the narrowing declares (its changeset and ADR-0087 entry
- * `package-less-overlay-row-holder-slot-on-reenable`). A package-less
+ * three the narrowings declare (their changesets and ADR-0087 entries
+ * `package-less-overlay-row-holder-slot-on-reenable` and, [#38754], for the
+ * heal at an install, `package-less-overlay-row-holder-slot-on-install`). A package-less
  * `permission` row also wears its sole holder's envelope, but two holders of a
  * permission set are refused by the registry today; when that rule opens, the
  * heal widens to it only in a change that declares it (contract review s1).
@@ -407,7 +411,9 @@ const envelopeKey = (type: string, name: string, member: string | undefined) => 
 /**
  * [#32820, ADR-0150 D4] Record (or, with no `holder`, forget) the envelope a
  * package-less row's registry entry wears. The first record for a registry
- * subscribes {@link healSoleHolderEnvelopes} to its package enables.
+ * subscribes {@link healSoleHolderEnvelopes} to its package enables and
+ * [#38754, #33127 heal 1] its package installs: a second holder of the name
+ * arrives either way.
  */
 function recordSoleHolderEnvelope(registry: EnvelopeRegistry, key: string, envelope: SoleHolderEnvelope | undefined): void {
     let records = soleHolderEnvelopes.get(registry);
@@ -420,7 +426,9 @@ function recordSoleHolderEnvelope(registry: EnvelopeRegistry, key: string, envel
         const created = new Map<string, SoleHolderEnvelope>();
         records = created;
         soleHolderEnvelopes.set(registry, created);
-        registry.onPackageEnabled(() => healSoleHolderEnvelopes(registry, created));
+        const heal = () => healSoleHolderEnvelopes(registry, created);
+        registry.onPackageEnabled(heal);
+        registry.onPackageInstalled?.(heal);
     }
     records.set(key, envelope);
 }
@@ -436,7 +444,11 @@ function recordSoleHolderEnvelope(registry: EnvelopeRegistry, key: string, envel
  * so each holder's slot answers its own item again, as with no hydration in
  * the disabled period. Synchronous, inside the enable, so every enable door
  * (`PATCH /packages/:id/enable`, an install's `enableOnInstall`) answers
- * after it.
+ * after it. [#38754, #33127 heal 1] The same at an install that adds a second
+ * holder after the hydration (`SchemaRegistry#onPackageInstalled`, announced
+ * by `ObjectQL.registerApp` once the body's run has ended), so every install
+ * door answers after it too; an install of a package that holds no recorded
+ * name finds the same holder and leaves the entry as it is.
  *
  * Only an entry the slot still holds as registered: a later write, delete or
  * hydration replaced it and owns the slot.
@@ -457,7 +469,22 @@ function healSoleHolderEnvelopes(registry: EnvelopeRegistry, records: Map<string
         // and the record was dropped with nothing left to build again.
         const artifact = typeof holder === 'string' ? record.host.lookupArtifactItem(record.type, record.name, holder, record.member) : undefined;
         const registered = mergeArtifactProtection(record.type, stateTenantAuthorship(withRowBinding(record.data, undefined)), artifact);
+        // [#38754] Inside a registration run another caller opened (an
+        // artifact's packages, a reload), a later member's refusal takes the
+        // install back and puts the slot back with the registry's own
+        // entries: the record is put back with it, so the retried install's
+        // announcement still finds the entry to build again.
+        const sitting = record.registered;
+        registry.recordRestoreOnRefusal?.(`soleHolderEnvelope\u0000${key}`, () => () => {
+            if (registry.getItem?.(record.type, record.name, undefined, record.member) !== sitting) registry.registerItem(record.type, sitting, 'name');
+            if (registry.getItem?.(record.type, record.name, undefined, record.member) === sitting) {
+                records.set(key, record);
+                followLentEnvelope(registry, record.type, record.name, record.member, sitting);
+            }
+        });
         registry.registerItem(record.type, registered, 'name');
+        // [#37500] …and the uninstall heal's record of the slot follows it.
+        followLentEnvelope(registry, record.type, record.name, record.member, registered);
         if (typeof holder === 'string' && artifact) records.set(key, { ...record, holder, registered });
         else if (holder === undefined) records.set(key, { ...record, holder: undefined, registered });
         else records.delete(key);
@@ -838,7 +865,7 @@ export class ProtocolRegistryHydrationFacet {
      * anything the static map does not carry, so a runtime kind the platform
      * has never heard of can never trip this gate.
      */
-    static async hydrateOverlayIntoRegistry(host: Pick<ProtocolHost, 'anotherPackageShips' | 'declinesStoredRow' | 'engine' | 'hydrateExpandedViewItems' | 'lookupArtifactItem' | 'packagedArtifactOwner' | 'registerStoredObjectExtension' | 'restoreArtifactRegistryView' | 'shippedArtifactsOf'>, type: string,
+    static async hydrateOverlayIntoRegistry(host: Pick<ProtocolHost, 'anotherPackageShips' | 'declinesStoredRow' | 'engine' | 'hydrateExpandedViewItems' | 'hydrateOverlayIntoRegistry' | 'lookupArtifactItem' | 'packagedArtifactOwner' | 'registerStoredObjectExtension' | 'restoreArtifactRegistryView' | 'shippedArtifactsOf'>, type: string,
             data: unknown,
             options: HydrationOptions,): Promise<boolean> {
         // [#9111] See the header: the mint door asserts, the caller folds.
@@ -1076,6 +1103,13 @@ export class ProtocolRegistryHydrationFacet {
                 && ((typeof envelopePackage === 'string' && envelope) || noHolderServed)
                 ? { host, type, canonicalType, name: rowName, member, data, holder: noHolderServed ? undefined : envelopePackage as string, registered }
                 : undefined);
+        // [#37500] …and any bare-slot row of the ruled overlay types wearing a
+        // package's envelope, so that package's uninstall hands it back here
+        // ({@link recordLentEnvelope}); one wearing none keeps a record the
+        // uninstall left, and any other registration forgets it.
+        const lender = envelope ? (envelope as { _packageId?: unknown })._packageId : undefined;
+        if (!overlaySlot) recordLentEnvelope(registry, type, rowName, member, LENT_ENVELOPE_TYPES.has(canonicalType)
+            ? { host, type, canonicalType, name: rowName, member, data, options: { packageId: options.packageId, organizationId: options.organizationId }, lender: typeof lender === 'string' ? lender : undefined, registered } : undefined);
         await host.hydrateExpandedViewItems(type, data, options);
         return true;
     }
@@ -1515,8 +1549,11 @@ export class ProtocolRegistryHydrationFacet {
      * {@link hydrateExpandedViewItems} for an expansion,
      * {@link hydrateOverlayIntoRegistry} for a view row bound to a package,
      * and the delete's heal ({@link restoreArtifactRegistryView}) for a
-     * package's view it would re-register. ⛔ Only views ask it: see the
-     * hydrator's header for why every other type does not.
+     * package's view it would re-register. ⛔ Only views ask it among the
+     * registrations: see the hydrator's header for why every other type does
+     * not. [#37500] The uninstall heal ({@link recordLentEnvelope}) asks it
+     * too, for a view and for a dashboard, report or email-template row bound
+     * to the package that left, which the hydrator then declines (#29600).
      */
     static anotherPackageShips(host: Pick<ProtocolHost, 'shippedArtifactsOf'>, type: string, name: string, own: unknown, shipping?: ShippingPackages): boolean {
         return host.shippedArtifactsOf(type, name, shipping)
@@ -1905,6 +1942,11 @@ export class ProtocolRegistryHydrationFacet {
         // [#6780] ADR-0005 — the plain-key entry belongs to the env-wide row,
         // so only an env-wide removal may heal (or retire) it.
         if (organizationId !== null && organizationId !== undefined) return;
+        // [#37500] The removed row's uninstall-heal records go with it: what
+        // remains is laid in below from the store (record 7638356194, S7).
+        // Only the member the removal addresses, the canonical one when none
+        // is named, as the walk below reads it (record 7640265747, S8).
+        forgetLentEnvelope((host.engine as { registry?: unknown } | undefined)?.registry, canonicalMetaType(type), name, bundleMemberDiscriminator(type, member));
         // [#23149, #23198] The view container's expansions, through the one
         // reconcile, with the empty set a removed row implies; it heals each
         // by this same walk. See the header. Ahead of the container's own

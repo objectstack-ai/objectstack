@@ -301,7 +301,7 @@ export const NON_DISPATCH_MOUNT_PREFIXES = [
 /**
  * The ledger.
  *
- * CENSUS (generated): this list holds 158 rows.
+ * CENSUS (generated): this list holds 160 rows.
  *
  * ⛔ THAT NUMBER IS WRITTEN BY A TOOL — never by hand.
  * `pnpm check:route-ledger-census` counts the rows below and fails when the two
@@ -432,7 +432,10 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + 'reader; the webhook dispatcher refreshes its subscriptions on the ledger write) or declared ownership queue (`:type` = `queue`, '
       + 'resolved by the `ownership-queue` service; the queue-recipient sharing rules naming it recompute on the ledger write) or '
       + 'declared assignment rule (`:type` = `assignment_rule`, resolved in the engine\'s metadata registry, which the insert-time '
-      + 'evaluator reads) on/off for this deployment. Writes one `sys_metadata_activation` row through the engine and '
+      + 'evaluator reads) or customer agent (`:type` = `agent`, ADR-0164 point 4: resolved in the engine\'s metadata registry, '
+      + 'packaged or authored; the platform\'s own `ask` / `build` and their retired spellings are refused 400 '
+      + '`PLATFORM_AGENT_NOT_SWITCHABLE` in either direction; a name two packages hold is refused 409 with no package address yet, '
+      + 'and the run route consults the switch through `agentSwitchedOff` once it is wired) on/off for this deployment. Writes one `sys_metadata_activation` row through the engine and '
       + 'nothing else (⛔ no definition write, ⛔ no catalog row `active`: ADR-0131 D3 moved the switch into the ledger, and '
       + '`resolveUserAuthzGrants` reads only the ledger for these two types). Body `ActivationRequestSchema` (`{ enabled: boolean }`, closed, `enabled` required: a body without it is refused 400 `VALIDATION_FAILED` on `enabled`), the same reader as '
       + 'the action door. The same two authority tiers as `POST /automation/:name/toggle` and `POST /actions/_activation/:object/:action`: '
@@ -442,7 +445,7 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + 'ledger hook. One of the two `/security` routes the dispatcher mounts on the wire (`registerSecurityActivationRoutes`, '
       + 'beside the permission-set clone door below); the rest of `/security` is the REST server\'s. NOT JS-SDK surface, for the action door\'s reason: its caller is the Setup console '
       + '(Deactivate on the position and permission-set pages), which calls the platform API directly; adding a client method '
-      + 'reclassifies this row to `sdk`. Pinned in `domains/catalog-activation-door.test.ts` and '
+      + 'reclassifies this row to `sdk`. Pinned in `domains/catalog-activation-door.test.ts`, `domains/catalog-activation-agent.test.ts` and '
       + '`qa/dogfood/test/catalog-activation-door.dogfood.test.ts`' },
   // #31699 PR 2: the namespace address of a declared webhook's activation door.
   { route: 'POST /security/_activation/webhook/:ns/:name', domain: '/security', disposition: 'server-only',
@@ -752,6 +755,11 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
     note: 'the uploader\'s removal door: a member removes an attachment they uploaded, and only theirs, with no object delete grant. Forwarded with its body UNREAD to the REQUEST kernel\'s file-attachments service (IAttachmentDoorsService.handleAttachmentDoor; service-storage builds it in init), read per request and never from the host kernel\'s scoped fallback, and the member\'s Response returned as it is: the member runs the very mount the self-hosted kernel runs, so the caller, every refusal and every answer are the mount\'s. Same credential, preamble-gate, absence and body notes as the personal-view row. This is the door for a kernel with no http.server; a self-hosted kernel serves the same path from service-storage\'s own mount on its http.server, and a hosted host\'s storage bridge covers /api/v1/storage only. NOT JS-SDK surface here: the mount\'s own ledger rows (service-storage attachment-removal-route-ledger.ts) carry the disposition. Pinned in `domains/own-door-bridge.test.ts`' },
   { route: 'PATCH /attachments/:id', domain: '/attachments', disposition: 'server-only',
     note: 'the rename door: rename an attachment from the Attachments panel, body exactly { file_name }. Same forwarding, credential, absence and door notes as the removal row' },
+  // [#40893] The task and note delete doors (plugin-auth's task-note-routes.ts).
+  { route: 'DELETE /work/tasks/:id', domain: '/work', disposition: 'server-only',
+    note: 'the task delete door: a member removes a task they own (owner_id), and only theirs, with no object delete grant; the assignee is refused 403. Forwarded with its body UNREAD to the REQUEST kernel\'s task-notes slot (ITaskNoteDoorsService.handleTaskNoteDoor; plugin-auth registers it in init). Same credential, preamble-gate, absence and body notes as the personal-view row. NOT JS-SDK surface here: the mount\'s own ledger rows (plugin-auth task-note-route-ledger.ts) carry the disposition. Pinned in `domains/own-door-bridge.test.ts`' },
+  { route: 'DELETE /work/notes/:id', domain: '/work', disposition: 'server-only',
+    note: 'the note delete door: a member removes a note they own (owner_id), and only theirs, with no object delete grant. Same forwarding, credential, absence and door notes as the task row' },
 
   // ── print door (the hosted door) ──────────────────────────────────────────
   { route: 'POST /print/records', domain: '/print', disposition: 'server-only',

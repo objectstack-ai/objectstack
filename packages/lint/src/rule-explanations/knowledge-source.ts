@@ -158,3 +158,23 @@ export const KNOWLEDGE_SOURCE_WHERE_FIELD_UNKNOWN_EXPLANATION: RuleExplanation =
     KNOWLEDGE_SOURCE_DOORS,
   ],
 };
+
+export const KNOWLEDGE_SOURCE_FOLLOW_BRINGS_NOTHING_EXPLANATION: RuleExplanation = {
+  rule: 'knowledge-source-follow-brings-nothing',
+  covers: 'why each followed field must be a lookup to a served object',
+  paragraphs: [
+    'A source\'s `expand.follow` lists fields whose record a hit brings with it, one hop: for each member, the ' +
+      'hit carries the object, id and title of the record that field points at, read as the person asking under ' +
+      'every gate a read through the record tools passes.',
+    'So the member must be a `lookup` or `master_detail` field with a `reference` the platform can read, and its ' +
+      'target must be an object the record tools serve: one the API serves for `get`, and, for a system object, ' +
+      'one whose definition declares `enable.aiReadable: true`. Any other member brings nothing for every caller, ' +
+      'with no error anywhere else: a `user` field names a person and is not followed, a text field holds no ' +
+      'record, and a target served to no caller is never read. Only a field the object declares and ' +
+      '`metadataFields` lists is judged; the schema refuses an unlisted one.',
+    'To clear it, name a lookup or master_detail field whose target is a business object, or a system object ' +
+      'that opts into AI reads; declare the field\'s `reference`; or remove the member. The same rule refuses the ' +
+      'source when it is saved through the metadata API.',
+    KNOWLEDGE_SOURCE_DOORS,
+  ],
+};

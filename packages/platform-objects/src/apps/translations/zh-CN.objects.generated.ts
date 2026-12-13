@@ -5031,11 +5031,26 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "完成时间",
         help: "状态变为“完成”时由平台写入，离开“完成”时清空。"
       },
+      object_name: {
+        label: "关联对象",
+        help: "这条任务所关联记录的对象 API 名称。与“关联记录”同时填写，或都不填。"
+      },
+      record_id: {
+        label: "关联记录",
+        help: "这条任务所关联记录的 ID，属于“关联对象”指定的对象。"
+      },
       owner_id: {
         label: "所有者"
       }
     },
     _views: {
+      by_due_date: {
+        label: "按到期日",
+        emptyState: {
+          title: "还没有任务",
+          message: "你能看到的任务会显示在这里，最先到期的排在前面。"
+        }
+      },
       assigned_to_me: {
         label: "分配给我的",
         emptyState: {
@@ -5069,6 +5084,14 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "显示标题",
         help: "标题；标题为空时取正文第一行。由平台维护。"
+      },
+      object_name: {
+        label: "关联对象",
+        help: "这条备忘所关联记录的对象 API 名称。与“关联记录”同时填写，或都不填。"
+      },
+      record_id: {
+        label: "关联记录",
+        help: "这条备忘所关联记录的 ID，属于“关联对象”指定的对象。"
       },
       owner_id: {
         label: "所有者"

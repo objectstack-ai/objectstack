@@ -265,6 +265,40 @@ describe('validateObjectReferences — artifact packages[] as resolution context
     expect(findings[0].message).toContain('lookup target "crm_account"');
   });
 
+  it('the lone package s refusal names the one-artifact route, and says `dependencies` is not it', () => {
+    // The subjects only, not the sentence: the route that builds, and the
+    // declaration an author reaches for first, which a build does not read.
+    const declared = { ...ORDERS_BODY, dependencies: { 'com.example.multi.core': '*' } };
+    for (const body of [ORDERS_BODY, declared]) {
+      const [f, ...rest] = validateObjectReferences(perPackageStack(body, undefined));
+      expect(rest).toEqual([]);
+      expect(f).toMatchObject({ severity: 'error', rule: OBJECT_REFERENCE_UNKNOWN });
+      expect(f!.hint).toContain("composeStacks(stacks, { manifest: 'preserve' })");
+      expect(f!.hint).toContain('`dependencies`');
+    }
+  });
+
+  it('CONTROL — the route is named on a build only, and only at the relationship site', () => {
+    const scope = { packageId: 'com.example.multi.orders', dependencies: [] };
+    const alone = perPackageStack(ORDERS_BODY, undefined);
+    // A stated closure keeps the closure prescription; the whole served collection keeps the generic line.
+    for (const options of [{ packageScope: scope }, { wholeCollection: true }]) {
+      const [f] = validateObjectReferences(alone, options);
+      expect(f).toMatchObject({ severity: 'error', path: 'objects[0].fields.account.reference' });
+      expect(f!.hint).not.toContain('composeStacks');
+    }
+    // A platform-shaped miss keeps its own advisory hint.
+    const shaped = { ...ORDERS_BODY, objects: [{ name: 'crm_order', fields: { p: { type: 'lookup', reference: 'sys_approval_process' } } }] };
+    const [w] = validateObjectReferences(perPackageStack(shaped, undefined));
+    expect(w).toMatchObject({ severity: 'warning' });
+    expect(w!.hint).not.toContain('composeStacks');
+    // Another site of the same build keeps the generic line.
+    const seeded = { ...CORE_BODY, data: [{ object: 'crm_order', records: [] }] };
+    const [s] = validateObjectReferences(perPackageStack(seeded, undefined));
+    expect(s).toMatchObject({ severity: 'error', rule: OBJECT_REFERENCE_UNKNOWN });
+    expect(s!.hint).not.toContain('composeStacks');
+  });
+
   it('resolves a lookup into an object a SIBLING package of the same artifact provides', () => {
     const artifact = [{ manifest: ORDERS_BODY }, { manifest: CORE_BODY }];
     expect(validateObjectReferences(perPackageStack(ORDERS_BODY, artifact))).toEqual([]);

@@ -846,3 +846,13 @@ export { FormOwnerLine } from './formOwnerLine';
 export type { FormOwnerLineProps } from './formOwnerLine';
 export { FormOwnerLineContext } from './formOwnerLineContext';
 export type { FormOwnerActionTarget, FormOwnerLineHost } from './formOwnerLineContext';
+
+// The record form's control for a `referenceVia` pointer pair, the widget type
+// `foldRecordPointerPairs` draws (`RECORD_POINTER_WIDGET_TYPE`). A display to
+// the host label: the control is a record face and a button, not one input.
+import { RecordPointerField } from './RecordPointerField';
+ComponentRegistry.register('record-pointer', RecordPointerField, {
+  namespace: 'field',
+  skipFallback: true,
+  labelling: 'display',
+});

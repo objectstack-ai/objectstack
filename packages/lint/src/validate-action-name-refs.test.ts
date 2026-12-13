@@ -445,10 +445,10 @@ describe('validateActionNameRefs — navigation action items', () => {
   });
 });
 
-// Deep-link auto-run (#4848): `{ type: 'object', runAction }` is the declared
+// Deep-link open (#4848): `{ type: 'object', runAction }` is the declared
 // form of the `?runAction=<name>` URL contract (cloud#844) — an action name
 // bound by reference, dead like every other surface here when it resolves to
-// nothing: the entry navigates and the auto-run silently never fires.
+// nothing: the entry navigates and the action silently never opens.
 describe('validateActionNameRefs — navigation deep-link runAction (#4848)', () => {
   it('errors on a runAction naming no defined action', () => {
     const findings = validateActionNameRefs({
@@ -799,7 +799,7 @@ describe('[#22161] one-line verdicts — action-name-undefined', () => {
       'Alert call-to-action',
       'Page-header actions',
       'Navigation action item',
-      'Navigation deep-link auto-run',
+      'Navigation deep-link open',
     ]) {
       expect(converted.some((f) => f.message.startsWith(`${surface} names action "`)), surface).toBe(true);
     }

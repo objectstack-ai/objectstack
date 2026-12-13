@@ -428,11 +428,11 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * no service is registered for the door's slot, or the registered one lacks
  * the door's member. `{{door}}` is the door's noun, itself a key of this
  * catalog (`own_door_print`, `own_door_personal_view_delete`,
- * `own_door_attachment_mutate`), capitalized; `{{slot}}`, `{{producer}}` and
- * `{{member}}` are the slot, package and member names, never translated. The
- * bridge reads the request's top `Accept-Language` tag, as the print door
- * does, and holds no `i18n` service either, so no `errors.own_door_*`
- * override is consulted. Every bridge names its noun key. A bridge whose noun
+ * `own_door_attachment_mutate`, `own_door_task_note_delete`), capitalized;
+ * `{{slot}}`, `{{producer}}` and `{{member}}` are the slot, package and
+ * member names, never translated. The bridge reads the request's top
+ * `Accept-Language` tag, as the print door does, and holds no `i18n` service
+ * either, so no `errors.own_door_*` override is consulted. Every bridge names its noun key. A bridge whose noun
  * is plural (`own_door_attachment_mutate`) reads the `_plural` pair, so the
  * English verb agrees.
  *
@@ -571,6 +571,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_print: 'the print door',
     own_door_personal_view_delete: 'the personal view delete door',
     own_door_attachment_mutate: 'the attachment removal and rename doors',
+    own_door_task_note_delete: 'the task and note delete doors',
     own_door_service_unregistered_plural:
       '{{door}} are not available: no {{slot}} service is registered on this kernel. {{producer}} registers it.',
     own_door_member_missing_plural: '{{door}} are not available: the registered {{slot}} service does not implement {{member}}.',
@@ -637,6 +638,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     catalog_activation_noun_webhook: 'declared webhook',
     catalog_activation_noun_queue: 'declared queue',
     catalog_activation_noun_assignment_rule: 'declared assignment rule',
+    catalog_activation_noun_agent: 'agent',
     permission_set_clone_pair_unsupported:
       "Permission set '{{name}}' is shipped by read-only package '{{packageId}}', so its copy belongs in that package's paired customization package, and this deployment's metadata protocol cannot ensure one.",
     permission_set_clone_no_protocol:
@@ -712,6 +714,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_print: '打印接口',
     own_door_personal_view_delete: '个人视图删除接口',
     own_door_attachment_mutate: '附件删除和重命名接口',
+    own_door_task_note_delete: '任务和备忘删除接口',
     own_door_service_unregistered_plural: '{{door}}不可用：此内核上未注册 {{slot}} 服务。该服务由 {{producer}} 注册。',
     own_door_member_missing_plural: '{{door}}不可用：已注册的 {{slot}} 服务未实现 {{member}}。',
     comment_doors_service_unregistered:
@@ -766,6 +769,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     catalog_activation_noun_webhook: '声明的 webhook',
     catalog_activation_noun_queue: '声明的队列',
     catalog_activation_noun_assignment_rule: '声明的分配规则',
+    catalog_activation_noun_agent: '智能体',
     permission_set_clone_pair_unsupported:
       "权限集 '{{name}}' 由只读软件包 '{{packageId}}' 提供，因此它的副本应存入该软件包配对的定制包，而此部署的元数据协议无法确保该定制包存在。",
     permission_set_clone_no_protocol: '此部署没有可用于保存副本的元数据协议，因此无法在这里复制权限集。',
@@ -857,6 +861,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_print: '印刷エンドポイント',
     own_door_personal_view_delete: '個人ビュー削除エンドポイント',
     own_door_attachment_mutate: '添付ファイルの削除・名前変更エンドポイント',
+    own_door_task_note_delete: 'タスクとメモの削除エンドポイント',
     own_door_service_unregistered_plural:
       '{{door}}は利用できません。このカーネルには {{slot}} サービスが登録されていません。このサービスは {{producer}} が登録します。',
     own_door_member_missing_plural: '{{door}}は利用できません。登録されている {{slot}} サービスは {{member}} を実装していません。',
@@ -923,6 +928,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     catalog_activation_noun_webhook: '宣言された Webhook',
     catalog_activation_noun_queue: '宣言されたキュー',
     catalog_activation_noun_assignment_rule: '宣言された割り当てルール',
+    catalog_activation_noun_agent: 'エージェント',
     permission_set_clone_pair_unsupported:
       "権限セット '{{name}}' は読み取り専用パッケージ '{{packageId}}' が提供しているため、そのコピーはこのパッケージと対になるカスタマイズパッケージに属しますが、このデプロイメントのメタデータプロトコルはそれを確保できません。",
     permission_set_clone_no_protocol: 'このデプロイメントにはコピーを保存するためのメタデータプロトコルがないため、ここでは権限セットを複製できません。',
@@ -1029,6 +1035,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     own_door_print: 'el punto de acceso de impresión',
     own_door_personal_view_delete: 'el punto de acceso para eliminar vistas personales',
     own_door_attachment_mutate: 'los puntos de acceso para eliminar y renombrar adjuntos',
+    own_door_task_note_delete: 'los puntos de acceso para eliminar tareas y notas',
     own_door_service_unregistered_plural:
       '{{door}} no están disponibles: no hay ningún servicio {{slot}} registrado en este kernel. Lo registra {{producer}}.',
     own_door_member_missing_plural: '{{door}} no están disponibles: el servicio {{slot}} registrado no implementa {{member}}.',
@@ -1097,6 +1104,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     catalog_activation_noun_webhook: 'el webhook declarado',
     catalog_activation_noun_queue: 'la cola declarada',
     catalog_activation_noun_assignment_rule: 'la regla de asignación declarada',
+    catalog_activation_noun_agent: 'el agente',
     permission_set_clone_pair_unsupported:
       "El conjunto de permisos '{{name}}' lo proporciona el paquete de solo lectura '{{packageId}}', así que su copia pertenece al paquete de personalización emparejado con ese paquete, y el protocolo de metadatos de esta implementación no puede asegurarlo.",
     permission_set_clone_no_protocol:

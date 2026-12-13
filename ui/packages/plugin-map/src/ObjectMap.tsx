@@ -34,7 +34,7 @@ import {
   useHostMapStyle,
   classifyLoadError,
 } from '@object-ui/react';
-import { NavigationOverlay, DataEmptyState, LazyIcon, cn, useIsMobile } from '@object-ui/components';
+import { NavigationOverlay, DataEmptyState, LazyIcon, cn, useIsMobile, WithheldFieldsNotice } from '@object-ui/components';
 import { usePermissions } from '@object-ui/permissions';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
 import {
@@ -50,6 +50,9 @@ import {
   readWithheldFieldNames,
   withoutWithheldFilterFields,
   withoutWithheldSort,
+  withheldNamesLeftOut,
+  NO_WITHHELD_NAMES_LEFT_OUT,
+  viewBindingFieldRefs,
   type NonGridCeilingResult,
 } from '@object-ui/core';
 import MapGL, { NavigationControl, Marker, Popup } from 'react-map-gl/maplibre';
@@ -929,6 +932,22 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
   // rebuilds an equal filter does not re-query.
   const filterScope = useFilterScope();
   const queryFilter = useResolvedFilter(schema.filter, filterScope);
+  // objectstack#40991 — the withheld names this map's own read leaves out
+  // (its filter's comparisons, its sort entries), drawn as the list view's
+  // notice line. A map whose records come from a host draws none: the host
+  // prunes its own request and says so itself.
+  const withheldLeftOut = useMemo(
+    () => (fetchesForItself
+      ? withheldNamesLeftOut(readWithheldFieldNames(objectSchema), {
+          filter: queryFilter,
+          sort: schema.sort,
+          // objectstack#41020 — and its own flattened map bindings (a
+          // withheld coordinate places no marker), as the list view names them.
+          refs: viewBindingFieldRefs(mapConfig),
+        })
+      : NO_WITHHELD_NAMES_LEFT_OUT),
+    [fetchesForItself, objectSchema, queryFilter, schema.sort, mapConfig],
+  );
 
   // Fetch data based on provider
   useEffect(() => {
@@ -1465,6 +1484,7 @@ export const ObjectMap: React.FC<ObjectMapProps> = ({
 
   return (
     <div className={cn("min-w-0 overflow-hidden", className)}>
+      <WithheldFieldsNotice fields={withheldLeftOut} className="mb-2" />
       {invalidCount > 0 && (
         <div className="mb-2 p-2 text-sm text-yellow-800 bg-yellow-50 border border-yellow-200 rounded">
           {t('element.map.invalidCoordinatesExcluded', {

@@ -56,7 +56,7 @@
 
 import { isOverridableMetadataType } from '@objectstack/spec/kernel';
 import { isPairOf, type InstalledManifestLookup } from '@objectstack/metadata-core';
-import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
 import { storedRowDocument } from './item-lock.js';
 
 /**
@@ -94,7 +94,7 @@ export function isServedOverrideRowOf(
     if (row === null || row === undefined || typeof row !== 'object') return false;
     if (typeof basePackageId !== 'string' || basePackageId === '') return false;
     if (!isPairOf(row.package_id, basePackageId, installed)) return false;
-    if (typeof row.type !== 'string' || !isOverridableMetadataType(PLURAL_TO_SINGULAR[row.type] ?? row.type)) {
+    if (typeof row.type !== 'string' || !isOverridableMetadataType(pluralToSingular(row.type))) {
         return false;
     }
     let body: unknown;
@@ -138,7 +138,7 @@ export function isServedOverrideRowOf(
  * Pure, synchronous and total, as {@link isServedOverrideRowOf} is.
  */
 export function servedOverrideBaseOf(type: unknown, document: unknown): string | undefined {
-    if (typeof type !== 'string' || !isOverridableMetadataType(PLURAL_TO_SINGULAR[type] ?? type)) return undefined;
+    if (typeof type !== 'string' || !isOverridableMetadataType(pluralToSingular(type))) return undefined;
     if (document === null || typeof document !== 'object' || Array.isArray(document)) return undefined;
     const declaration = (document as { overrides?: unknown }).overrides;
     if (declaration === null || typeof declaration !== 'object' || Array.isArray(declaration)) return undefined;

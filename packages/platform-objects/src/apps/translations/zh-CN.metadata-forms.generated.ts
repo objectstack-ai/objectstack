@@ -3302,6 +3302,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "能力配置",
         description: "代理可使用的技能与知识来源"
       },
+      write_back: {
+        label: "回写",
+        description: "运行结果写回到所运行记录的哪个位置。"
+      },
       access: {
         label: "访问与安全",
         description: "谁能使用此代理以及防护措施"
@@ -3318,7 +3322,11 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       role: {
         label: "人设角色",
-        helpText: "代理人设（如：\"客户支持专家\"）"
+        helpText: "代理人设，显示在代理选择器中（如：\"客户支持专家\"）。可不填，默认为 \"A helpful assistant.\""
+      },
+      description: {
+        label: "说明",
+        helpText: "此代理做什么，供挑选、审核或停用它的管理员查看"
       },
       avatar: {
         label: "头像",
@@ -3327,14 +3335,6 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       active: {
         label: "启用",
         helpText: "启用或禁用此代理"
-      },
-      surface: {
-        label: "绑定产品界面",
-        helpText: "该智能体绑定的产品界面（ADR-0063 §1）。只有自身界面与之相符、或声明为 'both' 的技能才会挂载，而该智能体的工具集就是这些技能工具的并集。默认 'ask'。",
-        options: {
-          ask: "Ask（对话界面）",
-          build: "Build（创作界面）"
-        }
       },
       instructions: {
         label: "指令",
@@ -3360,13 +3360,9 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "技能",
         helpText: "技能名称（Agent→Skill→Tool 架构）"
       },
-      access: {
-        label: "访问",
-        helpText: "可以与此代理对话的用户 ID 或角色名"
-      },
-      permissions: {
-        label: "权限",
-        helpText: "使用此代理所需的权限"
+      writeBack: {
+        label: "回写字段",
+        helpText: "运行结果写入的对象及其文本、多行文本或 Markdown 字段。对象或字段不存在、或字段为其他类型时，发布会被拒绝。"
       },
       guardrails: {
         label: "护栏",
@@ -3463,7 +3459,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       surface: {
         label: "绑定智能体界面",
-        helpText: "该技能绑定的智能体界面（ADR-0063 §3）。把它挂到界面不相符的智能体上会在解析时直接报错，而不是悄悄跳过。默认 'ask'。",
+        helpText: "哪个智能体可以使用此技能：Ask 在对话中回答问题，Build 搭建和修改应用，也可以选「两者」。默认为 Ask。",
         options: {
           ask: "Ask（对话界面）",
           build: "Build（创作界面）",
@@ -3638,6 +3634,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "source.expand.window": {
         label: "相邻段落",
         helpText: "可选。命中段落前后各带出几段（同一文档内，1 到 9）。带出的段落不计入命中条数，答案中已有的段落不会重复带出。整篇切分（whole）下不可用：那时一篇文档只有一段。"
+      },
+      "source.expand.follow": {
+        label: "关联记录",
+        helpText: "可选。查找或主从字段，且须同时列在“筛选字段”中：每条命中会带出这些字段所指向的记录（对象、编号和显示名称），按提问人的权限读取。提问人无权读取的记录不会带出。多值查找最多带出前 10 条记录。只带一层。"
       },
       "source.where": {
         label: "要索引的记录",

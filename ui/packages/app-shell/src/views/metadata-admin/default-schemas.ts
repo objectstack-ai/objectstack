@@ -379,6 +379,28 @@ export function registerDefaultMetadataSchemas(): void {
     createFields: ['label', 'name', 'description', 'parameters', 'binding', 'effect'],
   });
 
+  // objectstack#40935 — a skill is written in one sitting: its instructions
+  // are what an `ask` skill tells the agent, so the create form offers every
+  // row the edit form does. `SkillSchema` declares `instructions`, `context`,
+  // `answersFrom` and `triggerConditions` optional, so the required-fields
+  // default would keep the AI Instructions and Triggers sections off the
+  // create form. The served form's collapsed Triggers section stays collapsed.
+  registerMetadataResource({
+    type: 'skill',
+    createFields: [
+      'label',
+      'name',
+      'description',
+      'active',
+      'surface',
+      'instructions',
+      'tools',
+      'context',
+      'answersFrom',
+      'triggerConditions',
+    ],
+  });
+
   // objectstack#26649 — two locales of one template are two members of one
   // name; the list tells them apart by `locale` and opens each by it.
   registerMetadataResource({ type: 'email_template', bundleMemberField: 'locale' });

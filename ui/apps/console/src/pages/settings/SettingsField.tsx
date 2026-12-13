@@ -311,8 +311,11 @@ function FieldHeader({
   const badge = resolved && !resolved.locked ? sourceBadgeOf(resolved, writeScope) : null;
   const defaultText =
     badge?.kind === 'modified' && describeDefault ? describeDefault(badge.defaultValue) : null;
+  // Wraps (objectstack#40969): the label and its badges — Modified, the
+  // default hint, Reset — are one nowrap line otherwise, wider than a phone,
+  // and the row's control is pushed off-screen beside it.
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <Label id={labelId} htmlFor={htmlFor} className="text-sm font-medium">
         {labelText}
         {spec.required ? <span className="ml-0.5 text-destructive">*</span> : null}
@@ -679,8 +682,10 @@ export function SettingsField(props: SettingsFieldProps) {
 
   if (spec.type === 'title_value') {
     return (
-      <div className="flex items-center justify-between py-2">
-        <FieldHeader spec={spec} resolved={resolved} labelText={fieldLabel} labels={labels} />
+      <div className="flex items-center justify-between gap-4 py-2">
+        <div className="min-w-0 flex-1">
+          <FieldHeader spec={spec} resolved={resolved} labelText={fieldLabel} labels={labels} />
+        </div>
         <span className="text-sm text-muted-foreground">{String(value ?? '—')}</span>
       </div>
     );
@@ -914,8 +919,11 @@ export function SettingsField(props: SettingsFieldProps) {
           ? labels.fieldConfirmOff(spec.key, literalConfirmOff)
           : literalConfirmOff;
       return (
-        <div className="flex items-center justify-between py-3" data-settings-key={spec.key}>
-          <div>
+        // The text column takes the width that is left and the switch keeps its
+        // own, with a gap between them (objectstack#40969): on a phone the
+        // header wraps instead of pushing the switch past the edge.
+        <div className="flex items-center justify-between gap-4 py-3" data-settings-key={spec.key}>
+          <div className="min-w-0 flex-1" data-testid="settings-toggle-text">
             <FieldHeader
               spec={spec}
               resolved={resolved}
@@ -935,15 +943,17 @@ export function SettingsField(props: SettingsFieldProps) {
             )}
             {clearSaved}
           </div>
-          <ToggleSwitch
-            id={id}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? errorId : undefined}
-            checked={Boolean(value)}
-            disabled={disabled}
-            confirmOffText={confirmOffText}
-            onChange={(checked) => onChange(checked)}
-          />
+          <div className="shrink-0" data-testid="settings-toggle-control">
+            <ToggleSwitch
+              id={id}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? errorId : undefined}
+              checked={Boolean(value)}
+              disabled={disabled}
+              confirmOffText={confirmOffText}
+              onChange={(checked) => onChange(checked)}
+            />
+          </div>
         </div>
       );
     }

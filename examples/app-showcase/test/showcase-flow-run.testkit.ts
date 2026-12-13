@@ -27,10 +27,10 @@ import { ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
 
-import { installDefaultOrganization } from './default-organization.testkit.js';
+import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 
 export const SYS = { context: { isSystem: true, positions: [], permissions: [] } as any };
-/** A user the directory holds: an inbox-only notify delivers an address only to its holder. */
+/** A user the directory holds, a member of the Default Organization: an inbox-only notify delivers an address only to its holder. */
 export const OWNER_EMAIL = 'admin@objectos.ai';
 
 export interface Emitted { audience: string[]; title: string }
@@ -125,9 +125,28 @@ export async function bootShowcaseFlowKernel(
     { name: 'sys_user', label: 'User', managedBy: 'better-auth', fields: { email: { type: 'email', label: 'Email' }, name: { type: 'text', label: 'Name' } } },
     '@objectstack/example-showcase',
   );
+  objectql.registry.registerObject(
+    {
+      name: 'sys_member',
+      label: 'Member',
+      managedBy: 'better-auth',
+      fields: {
+        user_id: { type: 'text', label: 'User' },
+        role: { type: 'text', label: 'Role' },
+        organization_id: { type: 'text', label: 'Organization' },
+      },
+    },
+    '@objectstack/example-showcase',
+  );
   await objectql.syncSchemas();
   await installDefaultOrganization(objectql);
   await objectql.getDriverForObject('sys_user')!.create('sys_user', { id: 'usr_admin', email: OWNER_EMAIL, name: 'Admin' });
+  // The admin is the Default Organization's `owner`, as on a dev boot: a
+  // notify judges who holds an address among the members of the
+  // notification's organization.
+  await objectql.getDriverForObject('sys_member')!.create('sys_member', {
+    id: 'mem_admin_owner', user_id: 'usr_admin', role: 'owner', organization_id: DEFAULT_ORGANIZATION_ID,
+  });
 
   for (const flow of flows) automation.registerFlow((flow as any).name, pointHttpNodesAt(flow, receiver) as any);
 

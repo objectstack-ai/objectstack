@@ -77,6 +77,7 @@ import {
   legacyRecordDrawerWidthKey,
   recordOverlayWidthStorageKey,
   toast,
+  WithheldFieldsNotice,
 } from '@object-ui/components';
 import {
   fieldReadOnlyByHand,
@@ -99,6 +100,9 @@ import {
   refersToWithheldField,
   withoutWithheldFilterFields,
   withoutWithheldSort,
+  withheldNamesLeftOut,
+  NO_WITHHELD_NAMES_LEFT_OUT,
+  viewBindingFieldRefs,
   type SchemaLike,
 } from '@object-ui/core';
 
@@ -841,6 +845,23 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
   // not re-query.
   const filterScope = useFilterScope();
   const queryFilter = useResolvedFilter(schema.filter, filterScope);
+
+  // objectstack#40991 — the withheld names this calendar's own read leaves out
+  // (its filter's comparisons, its sort entries), drawn as the list view's
+  // notice line. A calendar whose events come from a host draws none: the host
+  // prunes its own request and says so itself.
+  const withheldLeftOut = useMemo(
+    () => (!hasExternalData && dataProvider === 'object'
+      ? withheldNamesLeftOut(readWithheldFieldNames(objectSchema), {
+          filter: queryFilter,
+          sort: schema.sort,
+          // objectstack#41020 — and its own `calendar` block bindings (a
+          // withheld start date places no event), as the list view names them.
+          refs: viewBindingFieldRefs(calendarConfig),
+        })
+      : NO_WITHHELD_NAMES_LEFT_OUT),
+    [hasExternalData, dataProvider, objectSchema, queryFilter, schema.sort, calendarConfig],
+  );
 
   // Fetch data based on provider
   useEffect(() => {
@@ -1783,6 +1804,7 @@ export const ObjectCalendar: React.FC<ObjectCalendarComponentProps> = ({
 
   const calendarView = (
     <div ref={pullRef} className={className}>
+      <WithheldFieldsNotice fields={withheldLeftOut} />
       {pullDistance > 0 && (
         <div
           className="flex items-center justify-center text-xs text-muted-foreground"

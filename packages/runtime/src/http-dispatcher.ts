@@ -61,6 +61,7 @@ import { createWebhooksRedeliverDomain, createWebhooksTestDomain } from './domai
 import { createCommentsDomain } from './domains/comments.js';
 import { createPersonalViewsDomain } from './domains/personal-views.js';
 import { createAttachmentsDomain } from './domains/attachments.js';
+import { createTaskNotesDomain } from './domains/task-notes.js';
 import { createPrintDomain } from './domains/print.js';
 import { createAiDomain, handleAIRequest } from './domains/ai.js';
 import { createActionsDomain, handleActionsRequest } from './domains/actions.js';
@@ -1095,6 +1096,10 @@ export class HttpDispatcher {
         // per request. See `./domains/own-door-bridge.ts`.
         this.domainRegistry.register(createPersonalViewsDomain(this.domainDeps));
         this.domainRegistry.register(createAttachmentsDomain(this.domainDeps));
+        // The task and note delete doors for a kernel with no `http.server`
+        // (#40893): forwarded to the REQUEST kernel's `task-notes` member.
+        // See `./domains/task-notes.ts`.
+        this.domainRegistry.register(createTaskNotesDomain(this.domainDeps));
         // The print door for a kernel with no `http.server` (#36840): exactly
         // `POST /print/records`, forwarded to the REQUEST kernel's `print`
         // service's `handlePrintDoor`. See `./domains/print.ts`.

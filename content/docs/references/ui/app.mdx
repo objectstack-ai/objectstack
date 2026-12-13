@@ -123,7 +123,7 @@ const result = ActionNavItemSchema.parse(data);
 | **recordId** | `string` | optional | Navigate directly to this record id instead of the list view. Supports template vars: `{current_user_id}`, `{current_org_id}`. |
 | **recordMode** | `Enum<'view' \| 'edit'>` | optional | Open the record in view (default) or edit mode. Only meaningful when `recordId` is set. |
 | **filters** | `Record<string, string>` | optional | URL filter conditions — targets the /:objectName/data bare surface via filter[`<field>`]=`<value>` params instead of a saved view. Values support template vars `{current_user_id}`, `{current_org_id}`. Mutually exclusive with recordId/viewName. |
-| **runAction** | `string` | optional | Opens the action's dialog or confirmation on arrival at the object's list surface (deep-link "navigate = open action"); an action with no params and no confirmText opens nothing. Must name an action defined in the stack; validated by defineStack and lint. Not combinable with recordId. |
+| **runAction** | `string` | optional | Opens the action's own dialog (its params or its declared confirmation) on arrival at the object's list surface (deep-link "navigate = open action"). An address opens an action's dialog, never runs it: an action with no dialog of its own (no params, no confirmText) is neither opened nor run. Must name an action defined in the stack; validated by defineStack and lint. Not combinable with recordId. |
 | **children** | `({ id: string; label?: string \| Record<string, string>; keywords?: string[]; icon?: string; … } \| { type: 'separator'; id?: string; order?: number } \| … +8 more)[]` | optional | Child navigation items (e.g. specific views) |
 
 ### Nested Shape: `App.navigation[number][type='dashboard']`
@@ -558,7 +558,7 @@ Documentation entry on the app menu (ADR-0046). Targets a `book` and/or a `doc` 
 | **recordId** | `string` | optional | Navigate directly to this record id instead of the list view. Supports template vars: `{current_user_id}`, `{current_org_id}`. |
 | **recordMode** | `Enum<'view' \| 'edit'>` | optional | Open the record in view (default) or edit mode. Only meaningful when `recordId` is set. |
 | **filters** | `Record<string, string>` | optional | URL filter conditions — targets the /:objectName/data bare surface via filter[`<field>`]=`<value>` params instead of a saved view. Values support template vars `{current_user_id}`, `{current_org_id}`. Mutually exclusive with recordId/viewName. |
-| **runAction** | `string` | optional | Opens the action's dialog or confirmation on arrival at the object's list surface (deep-link "navigate = open action"); an action with no params and no confirmText opens nothing. Must name an action defined in the stack; validated by defineStack and lint. Not combinable with recordId. |
+| **runAction** | `string` | optional | Opens the action's own dialog (its params or its declared confirmation) on arrival at the object's list surface (deep-link "navigate = open action"). An address opens an action's dialog, never runs it: an action with no dialog of its own (no params, no confirmText) is neither opened nor run. Must name an action defined in the stack; validated by defineStack and lint. Not combinable with recordId. |
 | **children** | `({ id: string; label?: string \| Record<string, string>; keywords?: string[]; icon?: string; … } \| { type: 'separator'; id?: string; order?: number } \| … +8 more)[]` | optional | Child navigation items (e.g. specific views) |
 
 ### Nested Shape: `NavigationArea.navigation[number][type='dashboard']`
@@ -767,7 +767,7 @@ A navigation contribution: a package injecting nav items into an app it does not
 | **recordId** | `string` | optional | Navigate directly to this record id instead of the list view. Supports template vars: `{current_user_id}`, `{current_org_id}`. |
 | **recordMode** | `Enum<'view' \| 'edit'>` | optional | Open the record in view (default) or edit mode. Only meaningful when `recordId` is set. |
 | **filters** | `Record<string, string>` | optional | URL filter conditions — targets the /:objectName/data bare surface via filter[`<field>`]=`<value>` params instead of a saved view. Values support template vars `{current_user_id}`, `{current_org_id}`. Mutually exclusive with recordId/viewName. |
-| **runAction** | `string` | optional | Opens the action's dialog or confirmation on arrival at the object's list surface (deep-link "navigate = open action"); an action with no params and no confirmText opens nothing. Must name an action defined in the stack; validated by defineStack and lint. Not combinable with recordId. |
+| **runAction** | `string` | optional | Opens the action's own dialog (its params or its declared confirmation) on arrival at the object's list surface (deep-link "navigate = open action"). An address opens an action's dialog, never runs it: an action with no dialog of its own (no params, no confirmText) is neither opened nor run. Must name an action defined in the stack; validated by defineStack and lint. Not combinable with recordId. |
 | **children** | `({ id: string; label?: string \| Record<string, string>; keywords?: string[]; icon?: string; … } \| { type: 'separator'; id?: string; order?: number } \| … +8 more)[]` | optional | Child navigation items (e.g. specific views) |
 
 ### Nested Shape: `NavigationContribution.items[number][type='dashboard']`
@@ -973,7 +973,7 @@ This schema accepts one of the following structures:
 | **recordId** | `string` | optional | Navigate directly to this record id instead of the list view. Supports template vars: `{current_user_id}`, `{current_org_id}`. |
 | **recordMode** | `Enum<'view' \| 'edit'>` | optional | Open the record in view (default) or edit mode. Only meaningful when `recordId` is set. |
 | **filters** | `Record<string, string>` | optional | URL filter conditions — targets the /:objectName/data bare surface via filter[`<field>`]=`<value>` params instead of a saved view. Values support template vars `{current_user_id}`, `{current_org_id}`. Mutually exclusive with recordId/viewName. |
-| **runAction** | `string` | optional | Opens the action's dialog or confirmation on arrival at the object's list surface (deep-link "navigate = open action"); an action with no params and no confirmText opens nothing. Must name an action defined in the stack; validated by defineStack and lint. Not combinable with recordId. |
+| **runAction** | `string` | optional | Opens the action's own dialog (its params or its declared confirmation) on arrival at the object's list surface (deep-link "navigate = open action"). An address opens an action's dialog, never runs it: an action with no dialog of its own (no params, no confirmText) is neither opened nor run. Must name an action defined in the stack; validated by defineStack and lint. Not combinable with recordId. |
 | **children** | `[NavigationItem](#navigationitem)[]` | optional | Child navigation items (e.g. specific views) |
 
 ### Nested Shape: `NavigationItem[type='object'].dataSource`
@@ -1306,7 +1306,7 @@ Documentation entry on the app menu (ADR-0046). Targets a `book` and/or a `doc` 
 | **recordId** | `string` | optional | Navigate directly to this record id instead of the list view. Supports template vars: `{current_user_id}`, `{current_org_id}`. |
 | **recordMode** | `Enum<'view' \| 'edit'>` | optional | Open the record in view (default) or edit mode. Only meaningful when `recordId` is set. |
 | **filters** | `Record<string, string>` | optional | URL filter conditions — targets the /:objectName/data bare surface via filter[`<field>`]=`<value>` params instead of a saved view. Values support template vars `{current_user_id}`, `{current_org_id}`. Mutually exclusive with recordId/viewName. |
-| **runAction** | `string` | optional | Opens the action's dialog or confirmation on arrival at the object's list surface (deep-link "navigate = open action"); an action with no params and no confirmText opens nothing. Must name an action defined in the stack; validated by defineStack and lint. Not combinable with recordId. |
+| **runAction** | `string` | optional | Opens the action's own dialog (its params or its declared confirmation) on arrival at the object's list surface (deep-link "navigate = open action"). An address opens an action's dialog, never runs it: an action with no dialog of its own (no params, no confirmText) is neither opened nor run. Must name an action defined in the stack; validated by defineStack and lint. Not combinable with recordId. |
 
 ### Nested Shape: `ObjectNavItem.dataSource`
 
