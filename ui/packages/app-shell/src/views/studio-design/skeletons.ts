@@ -42,7 +42,10 @@ export function buildObjectSkeleton(
     name,
     label,
     sharingModel,
-    fields: { name: { type: 'text', label: nameFieldLabel } },
+    // The record's title field, required as `os generate object` declares it:
+    // left optional, a record saved without it titles as the object label plus
+    // its id (ADR-0079 D6's last resort) and the list's link column reads empty.
+    fields: { name: { type: 'text', label: nameFieldLabel, required: true } },
   };
 }
 
