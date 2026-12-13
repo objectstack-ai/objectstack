@@ -2,13 +2,12 @@
 name: objectstack-ai
 description: >
   Design ObjectStack AI skills, tools, knowledge sources, and the open-edition
-  MCP server surface. Use when the user is adding `*.skill.ts` / `*.tool.ts`,
-  configuring an LLM provider, wiring the tools a skill grants, indexing
-  ObjectStack data as a knowledge source for RAG, or writing a context pack
-  (`aiContexts`). Agents themselves are
-  platform-internal (`ask` / `build`) — third parties extend them via skills,
-  not by authoring `*.agent.ts`. Do not use for general LLM prompting questions
-  unrelated to ObjectStack metadata.
+  MCP server surface. Use when the user is adding `*.skill.ts` / `*.tool.ts` /
+  `*.agent.ts`, configuring an LLM provider, wiring the tools a skill grants,
+  indexing ObjectStack data as a knowledge source for RAG, or writing a context
+  pack (`aiContexts`). Chat agents (`ask` / `build`) are the platform's: skills
+  extend them. Do not use for general LLM prompting questions unrelated to
+  ObjectStack metadata.
 license: Apache-2.0
 compatibility: Requires @objectstack/spec 19.x (Zod v4 schemas)
 metadata:
@@ -49,12 +48,13 @@ export default defineSkill({
 });
 ```
 
-- **Skills are the one extension.** The `agent` type is closed: a stack-authored
-  `*.agent.ts` is filtered out ☁️ (`os validate` warns), and `agent.tools` /
-  `agent.knowledge` are refused. Declare the tools in a `defineSkill` under the
-  stack's `skills`; its `surface` ☁️ names the platform agent that takes
-  them. Scope retrieval on the
+- **Skills extend chat**: `agent.tools` / `agent.knowledge` are refused.
+  Declare the tools in a `defineSkill` under the stack's `skills`; its
+  `surface` ☁️ names the platform agent that takes them. Scope retrieval on the
   knowledge source (`aiExposed`, `source.where`).
+- **Your own agent is a job, not chat**: `instructions` run ☁️ on one record
+  and answer into a `writeBack` field:
+  [references/agents.md](./references/agents.md).
 - **One app's `ask` skills share 8,000 characters**
   (`PACKAGE_SKILL_TEXT_CAP`, `@objectstack/spec/ai`): each active skill with
   `surface` `'ask'` (the default) or `'both'` counts its heading (`label`,
