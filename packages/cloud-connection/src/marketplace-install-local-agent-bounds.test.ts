@@ -502,24 +502,30 @@ async function mountReal(storageDir: string) {
     };
 }
 
-/** A package declaring `range`, permitting both install modes, whose one agent carries both retired keys. */
-function retiredKeysPackage(range: string): Bag {
+/** The agent carrying both retired keys. */
+const RETIRED_AGENT = (): Bag => agent({ access: ['hr_team', 'user_42'], permissions: ['hr_reader'] });
+
+/**
+ * A package declaring `range` (no `engines` at all when `undefined`),
+ * permitting both install modes, whose one agent carries both retired keys.
+ */
+function retiredKeysPackage(range: string | undefined): Bag {
     return {
         manifest: {
-            ...meta({ engines: { protocol: range }, installModes: ['managed', 'unmanaged'] }),
+            ...meta({ ...(range !== undefined ? { engines: { protocol: range } } : {}), installModes: ['managed', 'unmanaged'] }),
             objects: [{ ...OBJECTS[0], sharingModel: 'private' }],
-            agents: [agent({ access: ['hr_team', 'user_42'], permissions: ['hr_reader'] })],
+            agents: [RETIRED_AGENT()],
         },
     };
 }
 
 /** The door's refusal of a retired key: 422, one row per key at the key, the tombstone's words, no rule. */
-function expectRetiredKeyRefusal(res: { payload: any; status: number }) {
+function expectRetiredKeyRefusal(res: { payload: any; status: number }, at = 'agents[0]') {
     expect(res.status, JSON.stringify(res.payload)).toBe(422);
     expect(envelopeViolations(res.payload)).toEqual([]);
     expect(res.payload.error.code).toBe('VALIDATION_ERROR');
     const refusals: Bag[] = res.payload.error.details?.refusals ?? [];
-    expect(refusals.map((r) => r.path)).toEqual(RETIRED_KEYS.map((k) => `agents[0].${k}`));
+    expect(refusals.map((r) => r.path)).toEqual(RETIRED_KEYS.map((k) => `${at}.${k}`));
     RETIRED_KEYS.forEach((key, i) => {
         expect(refusals[i]!.message).toContain(`\`agent.${key}\` was removed in @objectstack/spec`);
         expect(refusals[i]).not.toHaveProperty('rule');
@@ -583,4 +589,55 @@ describe('[#40906] the retired agent `access` / `permissions` at install-local: 
         expectRetiredKeyRefusal(res);
         expect(h.storedAgents()).toEqual([]);
     });
+
+    // No declared range: the registration does not convert the body, so the
+    // keys survive to this step and are refused like a current floor's.
+    it('managed, no declared `engines.protocol`: refused 422 with the tombstone prescriptions, nothing registered', async () => {
+        const h = await boot();
+        const res = await h.install(retiredKeysPackage(undefined));
+        expectRetiredKeyRefusal(res);
+        expect(h.registerCalls()).toBe(0);
+    });
+
+    it('unmanaged, no declared `engines.protocol`: refused 422 with the tombstone prescriptions, nothing copied', async () => {
+        const h = await boot();
+        const res = await h.install({ ...retiredKeysPackage(undefined), installMode: 'unmanaged' });
+        expectRetiredKeyRefusal(res);
+        expect(h.storedAgents()).toEqual([]);
+    });
+
+    // The two shapes an older floor does NOT convert to an install. These pin
+    // the door as it stands; neither is a behaviour this retirement chose.
+    for (const range of ['>=18.0.0', '^19.0.0']) {
+        // A composed artifact's `packages[i].manifest` is read raw and strictly
+        // before any conversion (step 1d), so the entry is refused as a whole.
+        it(`floor ${range}, the agent inside a composed artifact's \`packages[]\` entry: refused 422 INVALID_ARTIFACT_PACKAGE_ENTRY, nothing registered`, async () => {
+            const h = await boot();
+            const entry = retiredKeysPackage(range).manifest;
+            const res = await h.install({
+                manifest: {
+                    ...meta({ engines: { protocol: range }, installModes: ['managed', 'unmanaged'] }),
+                    packages: [{ manifest: entry }],
+                },
+            });
+            expect(res.status, JSON.stringify(res.payload)).toBe(422);
+            expect(envelopeViolations(res.payload)).toEqual([]);
+            expect(res.payload.error.code).toBe('INVALID_ARTIFACT_PACKAGE_ENTRY');
+            expect(h.registerCalls()).toBe(0);
+        });
+
+        // The forward conversion reaches a body's `agents`, not the agents of
+        // its `plugins[]` entries, so the keys survive and this step refuses
+        // them in the tombstone's words.
+        it(`floor ${range}, the agent inside a body's \`plugins[]\` entry: refused 422 with the tombstone prescriptions at that agent, nothing registered`, async () => {
+            const h = await boot();
+            const pkg = retiredKeysPackage(range);
+            const { agents: _agents, ...rest } = pkg.manifest;
+            const res = await h.install({
+                manifest: { ...rest, plugins: [{ name: 'helpdesk_extras', label: 'Extras', agents: [RETIRED_AGENT()] }] },
+            });
+            expectRetiredKeyRefusal(res, 'plugins[0].agents[0]');
+            expect(h.registerCalls()).toBe(0);
+        });
+    }
 });
