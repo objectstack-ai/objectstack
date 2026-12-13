@@ -66,7 +66,8 @@ import { ProtocolWriteGatesTables } from './protocol-write-gates-tables.js';
  * overlay (`allowEnvironmentOverlay`: `dashboard`, `report`,
  * `email_template`, which the seal never judges) and an item of which can be
  * authored at runtime (`allowRuntimeCreate`). A code-only type (`job`,
- * `sharing_rule`, `queue`, `assignment_rule`, `picklist`, `api`, `agent`) is
+ * `sharing_rule`, `queue`, `assignment_rule`, `picklist`, `api`; `agent` left
+ * this class when ADR-0164 D1 opened it to runtime authoring) is
  * left out: no item of it is authored as a stored row, so a stored row of one
  * is never a package's own item, and the reads keep declining it. Derived, so
  * a type that joins the package-scoped list, or a sealed type the static

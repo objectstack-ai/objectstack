@@ -135,6 +135,7 @@ const BODY: Record<string, Row> = {
   analytics_cube: { sql: 'select 1', measures: {}, dimensions: {} },
   ai_context: { object: 'sys_user', fields: ['name'] },
   knowledge_source: { source: { kind: 'object', object: 'hr_kb', content: ['title'] } },
+  agent: { instructions: 'do it', skills: [] },
 };
 const bodyOf = (type: string, name: string, caption: string): Row => {
   const body: Row = { ...((getMetadataCreateSeed(type) as Row | undefined) ?? {}), ...(BODY[type] ?? {}), name };

@@ -22,7 +22,7 @@ export const entry: SemanticMigration = {
   id: 'stored-row-of-an-unrelated-package-is-its-own-item',
   surface:
     'The reads of a metadata item of the types flow, action, hook, webhook, mapping, connector, app, page, dataset, '
-    + 'analytics_cube, book, tool, skill, ai_context and knowledge_source, for a name an installed package ships '
+    + 'analytics_cube, book, tool, skill, ai_context, knowledge_source and agent, for a name an installed package ships '
     + 'while the environment stores an active row of it bound to another package that ships none of the name, is no '
     + 'shipper\'s customization pair (ID.custom, or an App\'s shared pair), declares a namespace that differs from '
     + 'the namespace every shipper declares (a package or a shipper that declares none, or that the registry does not '
@@ -40,7 +40,7 @@ export const entry: SemanticMigration = {
     + 'the name without ?package= gets 409 RESOURCE_CONFLICT (reason ambiguous-in-environment) naming each holder in '
     + 'details.candidates where it got the shipper\'s item: name the package, '
     + 'GET /api/v1/meta/TYPE/NAME?package=SHIPPER for the shipped item. Not yet for action, hook, webhook, '
-    + 'connector, analytics_cube, tool, skill, ai_context and knowledge_source: the row still stands in the '
+    + 'connector, analytics_cube, tool, skill, ai_context, knowledge_source and agent: the row still stands in the '
     + 'shipper\'s registry slot, so ?package=SHIPPER, the shipper\'s entry in GET /api/v1/meta/TYPE and the runtime '
     + 'serve the row\'s body, until the slot too is judged by the row\'s package.',
   reason:
@@ -58,7 +58,7 @@ export const entry: SemanticMigration = {
   acceptanceCriteria:
     'For every such row: GET /api/v1/meta/TYPE/NAME?package=ID answers it, in both registration orders and after a '
     + 'restart; GET /api/v1/meta/TYPE?package=ID lists it; GET /api/v1/meta/TYPE lists it beside the shipper\'s item '
-    + '(for the nine types above whose registry slot the row still stands in, the shipper\'s entry carries the row\'s '
+    + '(for the ten types above whose registry slot the row still stands in, the shipper\'s entry carries the row\'s '
     + 'body until then); '
     + 'the boot census metadata_sealed_overlay_unserved does not name it; and every caller that read the name '
     + 'without ?package= reads it with ?package=PACKAGE naming the package it means, since that read now answers '
