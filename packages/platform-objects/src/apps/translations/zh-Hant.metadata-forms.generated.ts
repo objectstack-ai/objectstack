@@ -2434,6 +2434,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "依結果的成功訊息",
         helpText: "依處理程序結果顯示的成功訊息，以 JSON 填寫：每個鍵是處理程序在成功傳回中給出的 snake_case `outcome` 值，每個值是該結果顯示的文字，例如 {\"archived\": \"已封存\", \"already_archived\": \"此前已封存\"}。文字中可插入 {{ result.* }}。沒有對應條目的結果顯示成功訊息；處理程序從不傳回的鍵永遠不會顯示。不能與結果對話方塊或 `operation: 'update'` 同時使用。"
       },
+      outcomeSeverity: {
+        label: "依結果的提示語氣",
+        helpText: "依處理程序結果設定提示的語氣，以 JSON 填寫：每個鍵是上方對應中宣告的結果，每個值是 info、success、warning、error 之一。未列出的結果以成功顯示。只改變樣式：動作本身仍然成功。"
+      },
       onSuccess: {
         label: "成功後導向",
         helpText: "動作成功後的導向：要開啟的路由，以及在哪裡開啟。"

@@ -2434,6 +2434,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Mensajes por resultado",
         helpText: "Mensaje de éxito por cada resultado del manejador, en JSON: cada clave es un valor `outcome` en snake_case que el manejador devuelve en su carga útil de éxito, y cada valor es la etiqueta que se muestra para ese resultado, p. ej., {\"archived\": \"Archivado\", \"already_archived\": \"Ya estaba archivado\"}. Una etiqueta puede interpolar {{ result.* }}. Un resultado sin entrada muestra el mensaje de éxito; una clave que el manejador nunca devuelve no se muestra nunca. No se admite junto a un diálogo de resultado ni con `operation: 'update'`."
       },
+      outcomeSeverity: {
+        label: "Tono del aviso por resultado",
+        helpText: "Tono del aviso por resultado del controlador, en JSON: cada clave es un resultado que declara el mapa anterior y cada valor uno de info, success, warning, error. Un resultado no incluido se muestra como success. Solo cambia el estilo: la acción se completó igualmente."
+      },
       onSuccess: {
         label: "Al completarse",
         helpText: "Navegación tras completarse la acción: la ruta que se abre y dónde se abre."
