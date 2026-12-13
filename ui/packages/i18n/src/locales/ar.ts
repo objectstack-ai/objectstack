@@ -5420,6 +5420,8 @@ const ar = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'إرسال الرسالة',
     scrollToBottom: 'الانتقال إلى أحدث رسالة',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: 'تمت قراءة الصفوف في {{time}}',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: "سيُرسل عند انتهاء الرد الحالي",

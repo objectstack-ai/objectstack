@@ -5016,6 +5016,8 @@ const ja = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'メッセージを送信',
     scrollToBottom: '最新のメッセージまでスクロール',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: '{{time}} に読み込んだ行',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: "現在の返信が終わると送信されます",

@@ -5361,6 +5361,9 @@ importers:
       '@object-ui/i18n':
         specifier: workspace:*
         version: link:../i18n
+      '@object-ui/plugin-grid':
+        specifier: workspace:*
+        version: link:../plugin-grid
       '@object-ui/react':
         specifier: workspace:*
         version: link:../react
