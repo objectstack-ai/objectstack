@@ -76,12 +76,19 @@ describe('reading the stored packages of the dev database the build does not car
     const artifact = {
       manifest: { id: 'com.example.app', name: 'app', version: '1.0.0' },
       packages: [
-        { manifest: { id: 'com.example.app', name: 'app', version: '1.0.0' } },
-        { manifest: { id: 'com.example.second', name: 'second', version: '1.0.0' } },
+        { manifest: { id: 'com.example.app', name: 'app', version: '1.0.0', type: 'app' } },
+        { manifest: { id: 'com.example.second', name: 'second', version: '1.0.0', type: 'app' } },
       ],
     };
     const reading = await readLocalCustomizations({ projectRoot: root, artifact, env: {} });
     expect(reading).toEqual({ status: 'found', filename: file, packages: [{ id: 'com.example.app.custom', items: 1 }] });
+  });
+
+  it('answers unknown, never a list holding the build\'s own packages, when the artifact\'s packages cannot be read', async () => {
+    const root = tempProject();
+    const file = devDatabase(root, [['view', 'own', 'com.example.app']]);
+    const reading = await readLocalCustomizations({ projectRoot: root, artifact: { packages: null }, env: {} });
+    expect(reading).toMatchObject({ status: 'unknown', filename: file });
   });
 
   it('answers none for a database holding only what the artifact carries, or not yet booted into tables', async () => {
