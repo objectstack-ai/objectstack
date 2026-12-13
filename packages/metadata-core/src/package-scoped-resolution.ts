@@ -375,9 +375,9 @@ export function isPlatformRequestedBareName(type: PackageScopedType, name: strin
  * the copy `composeStacks` reads for the same pair in one artifact.
  *
  * Here, not in objectql, so a reader objectql depends on asks the same copy:
- * the metadata protocol's managed seal judges a package's save of its own
- * item of a bare-name type by it (#34402). objectql re-exports it under the
- * same name.
+ * the metadata protocol's managed seal judges a package's own stored item of a
+ * bare-name type by it on the reads (#34402), and is to judge its save by it
+ * too. objectql re-exports it under the same name.
  */
 export function bareNameHoldersMeet(
   type: BareNameOneHolderType,

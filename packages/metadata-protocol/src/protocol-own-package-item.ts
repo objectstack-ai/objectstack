@@ -18,10 +18,12 @@
  * The managed seal (ADR-0131 D6) is about the SHIPPED item: a write that
  * would replace it, or a stored row that would stand in its place, is refused
  * and declined. A package's own item of the name replaces nothing a package
- * ships. So every door that judges "does this write, or this stored row,
+ * ships. So a door that judges "does this write, or this stored row,
  * override a shipped item?" asks {@link isOwnPackageItem}, never the name
- * alone, so that the save, the reads, the lists, the boot report and the
- * registry slot answer one verdict per row:
+ * alone, so that every door that asks answers one verdict per row. The reads,
+ * the lists and the boot report ask it now; the registry slot and the save,
+ * publish and delete doors are to ask it when they are judged the same way
+ * (#34402's later parts):
  *
  *  - a write is its package's own item when it is addressed to a package
  *    that is no shipper of the name, no shipper's customization pair, does
@@ -106,9 +108,10 @@ export function declaresOverride(body: unknown): boolean {
  * {@link OWN_PACKAGE_ITEM_TYPES}, for no package, and, when `body` is given
  * (a stored row's), for a body that declares `overrides`.
  *
- * The write doors ask it with the address alone: a write that carries
+ * The read doors pass the row's body. A write door, once it asks this
+ * (#34402's write part), asks it with the address alone: a write that carries
  * `overrides` is judged by the override write gate, which answers for it
- * before any door that asks this. The read doors pass the row's body.
+ * before any door that asks this.
  */
 export function isOwnPackageItem(
     engine: unknown,

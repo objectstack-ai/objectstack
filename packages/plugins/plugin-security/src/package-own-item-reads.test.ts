@@ -95,6 +95,10 @@ const CRM_TWO = 'com.qa.crm_two';
 const CRM_PAIR = `${CRM}.custom`;
 /** A package that depends on crm (ADR-0146 D2: inside crm's closure). */
 const DEP = 'com.qa.dep';
+/** A package that declares no namespace: it meets every holder (ADR-0150 D2), so its X is no own item. */
+const NO_NS = 'com.qa.nons';
+/** A package id the registry does not list: no namespace can be read for it, so it meets every holder. */
+const UNLISTED = 'com.qa.unlisted';
 const NS: Record<string, string> = { [CRM]: 'crm', [HR]: 'hr', [CRM_TWO]: 'crm', [CRM_PAIR]: 'crmx', [DEP]: 'dep' };
 const X = 'qa_shared_x';
 
@@ -186,6 +190,7 @@ function registryOf(type: string, steps: ReadonlyArray<'crm' | 'ship' | 'hr' | '
       install(CRM_TWO, { [CRM]: '^1.0.0' });
       install(CRM_PAIR, { [CRM]: '^1.0.0' });
       install(DEP, { [CRM]: '^1.0.0' });
+      install(NO_NS);
     }
   }
   return registry;
@@ -328,6 +333,8 @@ describe("CONTROL: a row that is no package's own item is judged as before (#344
     { what: 'no package', packageId: null },
     { what: "hr, declaring it overrides crm's item", packageId: HR, atOwn: 'null', extra: { overrides: { package: CRM } } },
     { what: 'a dependent of crm, on a type a declared override applies to (ADR-0146 D2)', packageId: DEP, atOwn: 'null', applies: OVERRIDABLE },
+    { what: 'a package that declares no namespace (it meets every holder, ADR-0150 D2)', packageId: NO_NS, atOwn: 'null' },
+    { what: 'a package id the registry does not list', packageId: UNLISTED, atOwn: 'null' },
   ];
   for (const type of READ_TYPES) {
     for (const control of CONTROLS) {

@@ -157,8 +157,10 @@ export function declinesStoredRow(
     // taking an overridable base item's name, and whose row declares no
     // `overrides`) overrides nothing a package ships: it is served at its
     // package's address, as a permission set's is (#34224), never declined
-    // as an overlay of the shipped item.
-    if (row !== undefined && row !== null && isOwnPackageItemRow(this.engine, type, name, row)) return false;
+    // as an overlay of the shipped item. Asked only where the row would
+    // otherwise be declined, after the cheaper early outs below, so a row of a
+    // name no package ships costs what it did.
+    const ownPackageItem = (): boolean => row !== undefined && row !== null && isOwnPackageItemRow(this.engine, type, name, row);
     const installed = installedManifestsOfEngine(this.engine);
     // [ADR-0150 D4, #31696, #32613] Whether `row` is the declared override of
     // a package that ships `(type, name)`, judged against EVERY such package:
@@ -178,11 +180,12 @@ export function declinesStoredRow(
         // packaged flow now: the shipping package's declared override, judged
         // on the row's own `package_id` and body by the one served-override
         // predicate. Every other stored row of the name stays declined.
-        return !servedOverrideOfAShipper('flow', name as string);
+        return !servedOverrideOfAShipper('flow', name as string) && !ownPackageItem();
     }
     if (typeof name !== 'string' || name === '') return false;
     if (this.isDeclaredCodeDatasource(type, name)) return true;
     if (!this.isUnservedSealedOverlay(type, name)) return false;
+    if (ownPackageItem()) return false;
     // [#29613, ADR-0146 D8 item 2] …except, for a page, app, dataset, doc,
     // book or [#30062] mapping, the shipping package's declared override: judged as the flow's
     // above, on the row's own `package_id` and body, against the package
