@@ -29,6 +29,7 @@ import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 // collection, not inside a case's bounded wait.
 import { runAuthoringRules } from '@objectstack/lint';
 import '@objectstack/formula';
+import '@objectstack/metadata-core';
 
 const h = vi.hoisted(() => {
   const CATALOG: Array<Record<string, unknown>> = [{ name: 'vendor', label: 'Vendor' }];
