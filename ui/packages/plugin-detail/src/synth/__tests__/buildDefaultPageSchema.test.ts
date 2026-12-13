@@ -1127,4 +1127,20 @@ describe('declared relatedLists arranges the tabs (objectstack#35897)', () => {
       'details', 'timeline', 'related:contact.account_id', 'related:task.account_id', 'approvals',
     ]);
   });
+  // objectstack#41112 — a child `call` holding both a lookup here and a record
+  // pointer: the bare `call` names the FK list alone (the host flags the
+  // pointer list `byFieldOnly`), so the pointer tab sits at `call.record_id`.
+  it("['call', 'x', 'call.record_id'] with a flagged pointer list: call.project, x, then call.record_id", () => {
+    const pointerRelated = [
+      { objectName: 'call', relationshipField: 'project' },
+      { objectName: 'x', relationshipField: 'account_id' },
+      { objectName: 'call', relationshipField: 'record_id', byFieldOnly: true },
+    ];
+    const order = (rel: typeof pointerRelated) =>
+      tabItems(buildDefaultTabs(def(['call', 'x', 'call.record_id'], false), { related: rel })).map((t: any) => t.value);
+    expect(order(pointerRelated)).toEqual(['details', 'related:call.project', 'related:x.account_id', 'related:call.record_id', 'timeline']);
+    // Control: unflagged (a child with no FK here, as sys_task), the bare name places every list of the child.
+    const unflagged = pointerRelated.map(({ objectName, relationshipField }) => ({ objectName, relationshipField }));
+    expect(order(unflagged)).toEqual(['details', 'related:call.project', 'related:call.record_id', 'related:x.account_id', 'timeline']);
+  });
 });

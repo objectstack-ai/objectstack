@@ -444,6 +444,10 @@ describe('deriveRelatedLists — record pointer lists (objectstack#40888)', () =
     const both = { ...project, relatedLists: ['call', 'call.record_id'] };
     expect(deriveRelatedLists(both, [both, call]).map((l) => `${l.childObject}.${l.referenceField}`))
       .toEqual(['call.project', 'call.record_id']);
+    // objectstack#41112 — the pointer list carries the flag the tab rankers read; the FK list does not.
+    const [fkList, pointerList] = deriveRelatedLists(both, [both, call]);
+    expect(pointerList.byFieldOnly).toBe(true);
+    expect(fkList.byFieldOnly).toBeUndefined();
   });
 
   it('gives a child.field pointer entry its own title, columns and position when a bare FK entry comes first', () => {
