@@ -108,6 +108,10 @@ const OBJECTS_READERS: Record<string, { kind: Kind; why: string }> = {
     kind: 'action',
     why: 'the global search block reads every object only once the user types, after ensureType(\'object\') (objectui#12980)',
   },
+  'packages/plugin-form/src/RecordPointerPicker.tsx': {
+    kind: 'action',
+    why: "a record-pointer field's picker reads every object only once the user opens it and types, after ensureType('object'), as the global search block does (objectstack#40890)",
+  },
   'packages/app-shell/src/views/InterfaceListPage.tsx': {
     kind: 'scope',
     why: 'the interface page reads its source object by name (objectui#12980); a record overlay reads objects once opened',

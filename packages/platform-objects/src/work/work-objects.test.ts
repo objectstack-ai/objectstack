@@ -104,7 +104,14 @@ describe('sys_task / sys_note — declarations', () => {
   });
 
   it('ships the default views the card names, in order', () => {
-    expect(Object.keys(SysTask.listViews ?? {})).toEqual(['assigned_to_me', 'created_by_me', 'all']);
+    expect(Object.keys(SysTask.listViews ?? {})).toEqual(['by_due_date', 'assigned_to_me', 'created_by_me', 'all']);
+    // objectstack#40888 (ruling 7662341675) — the FIRST declared view is the
+    // default list: no filter, the soonest due first, so a record page's
+    // Tasks tab lists every task it may read, done ones included, by due date.
+    const byDue = SysTask.listViews!.by_due_date as any;
+    expect(byDue).toMatchObject({ type: 'grid', name: 'by_due_date', data: { provider: 'object', object: 'sys_task' } });
+    expect(byDue.filter).toBeUndefined();
+    expect(byDue.sort).toEqual([{ field: 'due_at', order: 'asc' }]);
     const assigned = SysTask.listViews!.assigned_to_me as any;
     expect(assigned.filter).toEqual([
       { field: 'assignee_id', operator: 'equals', value: '{current_user_id}' },

@@ -130,7 +130,7 @@ import {
 import { useObjectGridRowHeightSync } from './objectGridRowHeight';
 import { useObjectGridColumnState } from './objectGridColumnState';
 import { useObjectGridMobile } from './objectGridMobile';
-import { phoneCardHostTitleKey, phoneCardPartIsNumeric, phoneCardPercentPart, PhoneCardFigures, PhoneCardSubtitle } from './objectGridPhoneCardFace';
+import { phoneCardHostTitleKey, phoneCardPartIsNumeric, phoneCardPercentPart, phoneCardTitleDrawsFace, PhoneCardFigures, PhoneCardSubtitle, PhoneCardTitleFace } from './objectGridPhoneCardFace';
 import { useObjectGridGenerateColumns } from './objectGridGenerateColumns';
 import { resolveObjectGridPersistedColumns } from './objectGridPersistedColumns';
 import { resolveObjectGridActionsColumn, resolveObjectGridRowActionOffer } from './objectGridActionsColumn';
@@ -4576,6 +4576,14 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
       ? colMap.get(hostTitleKey)
       : nameFieldKey !== undefined ? colMap.get(nameFieldKey) : displayColumns[0];
     const titleKey = hostTitleKey ?? titleCol?.accessorKey ?? nameFieldKey;
+    // objectstack#40742 — a title field that stores a pointer (a reference, a
+    // `referenceVia` pair, a `widget` face such as `recipient-picker`) is drawn
+    // through the field's own face, as the table's cell names it, never as the
+    // stored id. The face is the synthesized grid's draft: the field's renderer
+    // with no record link around it, since the card itself opens the record.
+    const titleFace = titleKey !== undefined && phoneCardTitleDrawsFace(objectFields?.[titleKey])
+      ? synthesizeFieldColumn(titleKey)
+      : null;
     // The body never repeats the title: it is every shown column but the one
     // that titles the card, so a first column the name field displaced (the
     // Owner above) reads as an ordinary body row.
@@ -4860,6 +4868,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
                       // A masked name field no column shows has no `cell`
                       // to draw its mask, so the mask is drawn here.
                       : <MaskedCellRenderer value={row[titleKey]} />)
+                  : titleFace?.cell
+                  ? <PhoneCardTitleFace>{titleFace.cell(row[titleKey], row)}</PhoneCardTitleFace>
                   : (coerceToSafeValue(row[titleKey]) ?? '—')}
                 {/* objectui#13330 — the host's node beside the title. */}
                 {rowAdornment ? <span className="ml-1.5 inline-flex align-middle">{rowAdornment(row)}</span> : null}

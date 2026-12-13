@@ -193,13 +193,18 @@ function packageOf(prefix: string) {
  * [#31514] A package that ships one agent and no object, the shape a package
  * contributing only AI metadata has: the agent lives in the registry the
  * protocol reads, and on a kernel with an `environmentId` the `metadata`
- * service holds no copy of it.
+ * service holds no copy of it. [#41064] It ships one skill too: the skill
+ * keeps the stdio prompt surface up, so an `agent_prompt` absent from it is
+ * the prompt's own rule (it serves the platform's own agents only), not a
+ * surface that is down.
  */
 function agentPackageOf(prefix: string) {
   const agent = `${prefix}_helper`;
+  const skill = `${prefix}_skill`;
   return {
     id: `com.qa.${prefix}`,
     agent,
+    skill,
     instructions: `You help with what the ${prefix} package ships.`,
     artifact() {
       return {
@@ -209,6 +214,7 @@ function agentPackageOf(prefix: string) {
         type: 'app',
         objects: [],
         agents: [{ name: agent, label: 'QA Helper', role: 'assistant', instructions: this.instructions }],
+        skills: [{ name: skill, label: 'QA Skill', description: 'QA skill', instructions: `The ${prefix} skill.`, tools: [] }],
       };
     },
   };
@@ -603,12 +609,14 @@ for (const { shape, environmentId } of SHAPES) {
 
 // [#31514] `agent_prompt` reads an agent through the protocol, the read
 // `GET /api/v1/meta/agent/NAME` serves, and is advertised from the protocol's
-// listing. Before, both read the `metadata` service, so on a kernel whose
-// metadata service holds no copy of a package's agent the prompt was not
-// listed and a get could not serve it, while `/meta/agent/NAME` served it.
+// listing. [#41064] A package's agent is a customer agent, and `agent_prompt`
+// serves the platform's own agents only: the protocol still finds the
+// package's agent by name, while the stdio door neither advertises the prompt
+// for it nor serves its instructions; a get naming it is answered as a name no
+// layer holds is.
 for (const { shape, environmentId } of SHAPES) {
   for (const { label, when } of REGISTRATIONS) {
-    describe(`[#31514] the MCP stdio door and a package's agent — ${shape}, ${label}`, () => {
+    describe(`[#31514, #41064] the MCP stdio door and a package's agent — ${shape}, ${label}`, () => {
       const pkg = agentPackageOf('qa_agentpkg');
       let k: Booted | undefined;
 
@@ -620,30 +628,29 @@ for (const { shape, environmentId } of SHAPES) {
         await shutdown(k);
       }, 60_000);
 
-      it('prompts/list advertises agent_prompt, naming the package agent, on a boot whose only agent the package ships', async () => {
+      it('[#41064] prompts/list does not advertise agent_prompt on a boot whose only agent the package ships; the package skill keeps the surface up', async () => {
         const frame = await k!.rpc('prompts/list', {});
         expect(frame.error).toBeUndefined();
-        const prompt = frame.result.prompts.find((p: { name: string }) => p.name === 'agent_prompt');
-        expect(prompt).toBeDefined();
-        const argument = prompt.arguments.find((a: { name: string }) => a.name === 'agentName');
-        expect(argument.description).toContain(`"${pkg.agent}"`);
+        const names = frame.result.prompts.map((p: { name: string }) => p.name);
+        expect(names.some((n: string) => n.endsWith(pkg.skill))).toBe(true);
+        expect(names).not.toContain('agent_prompt');
+        expect(JSON.stringify(frame.result)).not.toContain(`"${pkg.agent}"`);
       });
 
-      it('prompts/get agent_prompt serves the instructions GET /meta/agent/NAME serves, and a miss keeps its answer', async () => {
+      it('[#41064] prompts/get agent_prompt naming the package agent serves no instructions, answered as a name no layer holds, while GET /meta/agent/NAME still finds it', async () => {
         const meta = (await k!.kernel.getService<{ getMetaItem(r: { type: string; name: string }): Promise<any> }>('protocol')
           .getMetaItem({ type: 'agent', name: pkg.agent })) as { item?: { instructions?: string } };
         expect(meta.item?.instructions).toBe(pkg.instructions);
 
-        const served = await k!.rpc('prompts/get', { name: 'agent_prompt', arguments: { agentName: pkg.agent } });
-        expect(served.error).toBeUndefined();
-        expect(served.result.messages).toEqual([
-          { role: 'assistant', content: { type: 'text', text: meta.item!.instructions } },
-        ]);
+        const refused = await k!.rpc('prompts/get', { name: 'agent_prompt', arguments: { agentName: pkg.agent } });
+        expect(refused.result).toBeUndefined();
+        expect(refused.error?.code).toBe(-32602);
+        expect(JSON.stringify(refused)).not.toContain(pkg.instructions);
 
-        const miss = await k!.rpc('prompts/get', { name: 'agent_prompt', arguments: { agentName: 'qa_agentpkg_nowhere' } });
-        expect(miss.result.messages).toEqual([
-          { role: 'user', content: { type: 'text', text: 'Error: Agent "qa_agentpkg_nowhere" not found' } },
-        ]);
+        const missName = 'qa_agentpkg_nowhere';
+        const miss = await k!.rpc('prompts/get', { name: 'agent_prompt', arguments: { agentName: missName } });
+        const masked = (frame: { error?: unknown }, name: string) => JSON.stringify(frame.error).split(name).join('NAME');
+        expect(masked(refused, pkg.agent)).toBe(masked(miss, missName));
       });
     });
   }

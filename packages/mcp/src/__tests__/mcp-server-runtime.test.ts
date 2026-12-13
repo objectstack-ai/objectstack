@@ -75,6 +75,8 @@ function createMockMetadataService() {
       role: 'Business Data Analyst',
       instructions: 'You are a helpful data assistant.',
       active: true,
+      // [#41064] agent_prompt serves only the platform's own agents.
+      _provenance: 'platform',
     },
     metadata_assistant: {
       name: 'metadata_assistant',
@@ -82,6 +84,7 @@ function createMockMetadataService() {
       role: 'Schema Designer',
       instructions: 'You help design data schemas.',
       active: true,
+      _provenance: 'platform',
     },
   };
 

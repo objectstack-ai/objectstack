@@ -5044,6 +5044,13 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
+      by_due_date: {
+        label: "마감일순",
+        emptyState: {
+          title: "아직 작업이 없습니다",
+          message: "볼 수 있는 작업이 마감일이 가까운 순서로 여기에 표시됩니다."
+        }
+      },
       assigned_to_me: {
         label: "나에게 할당됨",
         emptyState: {

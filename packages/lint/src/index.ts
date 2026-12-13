@@ -397,6 +397,7 @@ export type { CapabilityRefFinding, CapabilityRefSeverity } from './validate-cap
 export {
   validateBookAudienceClaims,
   BOOK_GATED_CATCH_ALL_INCLUDE,
+  BOOK_PUBLIC_CATCH_ALL_INCLUDE,
 } from './validate-book-audience-claims.js';
 export type { BookAudienceClaimFinding } from './validate-book-audience-claims.js';
 
@@ -1176,13 +1177,18 @@ export type {
 
 export {
   validateAiAgentAuthoring,
+  validateAgentDeclarations,
+  customerAgentBoundViolations,
   AGENT_AUTHORING_WITHDRAWN,
   DEFAULT_AGENT_OUTSIDE_ROSTER,
   DEFAULT_AGENT_LEGACY_ALIAS,
 } from './validate-ai-agent-authoring.js';
 export type {
+  AgentDeclarationOptions,
+  AgentSkillCatalog,
   AiAgentAuthoringFinding,
   AiAgentAuthoringSeverity,
+  CustomerAgentBoundViolation,
 } from './validate-ai-agent-authoring.js';
 
 export {

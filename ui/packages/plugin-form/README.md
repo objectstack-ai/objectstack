@@ -796,6 +796,38 @@ gets the inline form whatever its `formType` says, and opens its own drawer or
 dialog around it — the console's New and Edit dialogs mount `ModalForm`
 themselves.
 
+### How a record-pointer pair is drawn
+
+`@objectstack/spec`'s `FieldSchema.referenceVia` declares a `text` field as the
+id half of a pointer pair (ADR-0052 §5): its value is the id of a record of the
+object its sibling column names on the same row — `record_id` with
+`referenceVia: 'object_name'`, say. The rule is generic: every pair an object
+declares gets the same control, and no object is named in this package.
+
+A record form draws the pair as one control, `field:record-pointer`
+(`src/RecordPointerField.tsx`), and folds the object half into it rather than
+drawing a text box of its own (`src/recordPointerPair.ts`). An id half whose
+author chose a `widget` keeps it, and nothing is folded.
+
+| The pair the form holds | What the control draws |
+|---|---|
+| id and object both set | the record's card — the face `@object-ui/fields` registers under `RECORD_POINTER_CARD_TYPE`, the one the record page's details grid draws the same pair with — and, for an editor, a clear button |
+| id set, object blank | the stored id as text |
+| both blank | *No value*; for an editor, the cross-object picker, where the host hands the form's sibling writer (`onAutofill`) |
+
+- **Clear.** One button empties both halves in one change. Where the host does
+  not hand the form's sibling writer, the save clears the object half when it
+  clears the id half the form opened with (`withClearedPointerObjects`), so the
+  pair stays "both or neither".
+- **Picker** (`src/RecordPointerPicker.tsx`). One search box over the records of
+  every searchable object, each hit grouped under its object's plural label. The
+  hits are global search's (`useRecordSearch`, the platform's search door), so a
+  record the user cannot read is never offered. The object registry is loaded
+  only once the user opens the picker and types. A pick writes the hit's object
+  and id together, never one half alone.
+- **Locked.** On a read-only form, or with either half locked, the control
+  draws the pair with no clear and no picker.
+
 ## Examples
 
 ### Basic Form

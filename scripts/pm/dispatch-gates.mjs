@@ -14,6 +14,7 @@
  *   node scripts/pm/dispatch-gates.mjs --ran <file> ...      # VERDICT: reconcile what you RAN against what this derives; exit 1 if any family is unrun
  *   node scripts/pm/dispatch-gates.mjs                       # NO paths: derive them from git, off the merge base
  *   node scripts/pm/dispatch-gates.mjs --changed             # the same, said out loud
+ *   node scripts/pm/dispatch-gates.mjs --base <ref> [--commands | --ran <file>]  # the same, off merge-base(<ref>, HEAD): a branch cut from a trunk names the trunk
  *   node scripts/pm/dispatch-gates.mjs --repo <owner>/<name> ...  # refuse unless this checkout IS that repo
  *   node scripts/pm/dispatch-gates.mjs --tier --repo <sister> <path> ...  # a GOVERNED sister repo's tier verdict, from the path globs ALONE
  *   node scripts/pm/dispatch-gates.mjs --self-test [--fast]   # the battery; --fast runs the fast tier alone
@@ -15655,6 +15656,38 @@ export function runRecordKillLabel(code) {
 }
 
 /**
+ * The code `scripts/pm/os-verify-lock.sh` exits with when the call NEVER
+ * ACQUIRED the shared verify lock (a queue-timeout, or a lock it could not
+ * use). The wrapped command never started, so there is no verdict to count —
+ * the lock's own header says a caller records that as NOT MEASURED.
+ *
+ * ## Why the digit and not the lock's own marker
+ *
+ * The lock tells the two 99s apart only on its stderr VERDICT line
+ * (`queue-timeout (exit 99)` against `command-exit 99`), and a run record
+ * carries no such marker: its one datum is `exit <code>`. So the class is read
+ * off the digit, and over-inclusion is the safe direction this module always
+ * takes — a gate whose own exit is 99, recorded bare, costs a rerun or a
+ * stated reason, never a false green. No gate this tool derives exits 99 of
+ * its own accord today; the lock is the one producer of the number.
+ */
+export const RUN_RECORD_LOCK_NOT_ACQUIRED_EXIT = 99;
+
+/**
+ * Why a recorded code is NOT-MEASURED by derivation — or `null` when it is a
+ * verdict (or a kill, which `runRecordKillLabel` answers). The one place the
+ * two non-verdict codes a gate run can record are compared, so no branch and
+ * no rendering line carries a bare number of its own.
+ */
+export function runRecordUnmeasuredLabel(code) {
+  if (code === EXIT_PREREQUISITE_NOT_MET) return 'PREREQUISITE NOT MET';
+  if (code === RUN_RECORD_LOCK_NOT_ACQUIRED_EXIT) {
+    return 'the verify lock was never acquired (os-verify-lock.sh queue-timeout), so the command never ran';
+  }
+  return null;
+}
+
+/**
  * The `source` a NOT-MEASURED row carries when the runner recorded a KILL code
  * AND declared the family with a stated reason.
  *
@@ -15935,7 +15968,7 @@ export function runReconciliation({
           // reading that costs a rerun, never the one that costs a false green.
           // Two lines disagreeing about one family is a record defect either
           // way, and it is REPORTED — the resolution is not a repair.
-          if (entry.exitCode === EXIT_PREREQUISITE_NOT_MET) recordedExits.set(entry.command, { code: entry.exitCode, line: entry.line });
+          if (runRecordUnmeasuredLabel(entry.exitCode)) recordedExits.set(entry.command, { code: entry.exitCode, line: entry.line });
         }
       }
       continue;
@@ -15971,10 +16004,11 @@ export function runReconciliation({
       // measuring the gate — it did not run it — it is the tool reading a
       // datum the runner captured, which is a strictly different thing from
       // the runner's own classification of it.
-      if (recorded.code === EXIT_PREREQUISITE_NOT_MET) {
+      const unmeasured = runRecordUnmeasuredLabel(recorded.code);
+      if (unmeasured) {
         notMeasured.push({
           command,
-          reason: `recorded ${RUN_RECORD_EXIT_PREFIX}${recorded.code} on line ${recorded.line} — PREREQUISITE NOT MET`,
+          reason: `recorded ${RUN_RECORD_EXIT_PREFIX}${recorded.code} on line ${recorded.line} — ${unmeasured}`,
           line: recorded.line,
           source: 'exit-code',
           exitCode: recorded.code,
@@ -16140,8 +16174,10 @@ export function runReconciliationLines(recon, outside = {}) {
   );
   if (derivedNotMeasured.length > 0) {
     lines.push(
-      `  ${marker} · DERIVED (${derivedNotMeasured.length}) — your record carries ${RUN_RECORD_EXIT_PREFIX}${EXIT_PREREQUISITE_NOT_MET} for these,`
-        + ` the number a gate refusing its own prerequisite exits with. ⛔ This tool did not run them either — it classified the code YOU recorded,`
+      `  ${marker} · DERIVED (${derivedNotMeasured.length}) — your record carries ${derivedExitPhrase(derivedNotMeasured)} for these,`
+        + `${derivedNotMeasured.some((e) => e.exitCode === EXIT_PREREQUISITE_NOT_MET) ? ' the number a gate refusing its own prerequisite exits with' : ''}`
+        + `${derivedNotMeasured.some((e) => e.exitCode === RUN_RECORD_LOCK_NOT_ACQUIRED_EXIT) ? `${derivedNotMeasured.some((e) => e.exitCode === EXIT_PREREQUISITE_NOT_MET) ? ', or' : ''} the number the verify lock exits with when it never ran the command` : ''}.`
+        + ' ⛔ This tool did not run them either — it classified the code YOU recorded,'
         + ' which is the one channel here that cannot be left undeclared:',
     );
     for (const { command, reason } of derivedNotMeasured) lines.push(`    - ${command}   [${reason}]`);
@@ -16207,7 +16243,7 @@ export function runReconciliationLines(recon, outside = {}) {
   for (const { command, held, also, line } of recon.exitContradictions ?? []) {
     lines.push(
       `  ⚠️ '${command}' is recorded with TWO different exit codes (${held}, then ${also} on line ${line}).`
-        + ` Read as ${held === EXIT_PREREQUISITE_NOT_MET || also === EXIT_PREREQUISITE_NOT_MET ? EXIT_PREREQUISITE_NOT_MET : held}`
+        + ` Read as ${runRecordUnmeasuredLabel(also) ? also : held}`
         + ' — the reading that costs a rerun rather than a false green; fix the record so it states one thing.',
     );
   }
@@ -16223,7 +16259,7 @@ export function runReconciliationLines(recon, outside = {}) {
     const both = `  ⚠️ '${command}' is recorded BOTH as run and as ${marker}.`;
     if (landedNotMeasured?.source === 'exit-code') {
       lines.push(
-        `${both} Read as ${marker}, derived from its recorded ${RUN_RECORD_EXIT_PREFIX}${EXIT_PREREQUISITE_NOT_MET}; fix the record so it states one thing.`,
+        `${both} Read as ${marker}, derived from its recorded ${RUN_RECORD_EXIT_PREFIX}${landedNotMeasured.exitCode}; fix the record so it states one thing.`,
       );
       continue;
     }
@@ -16262,6 +16298,16 @@ export function runReconciliationLines(recon, outside = {}) {
       : `✗ dispatch-gates --ran: ${recon.unrun.length} of ${recon.derivedTotal} derived famil(ies) UNRUN.`,
   );
   return lines;
+}
+
+/**
+ * `exit 3`, `exit 99` or `exit 3 or 99` — the codes the DERIVED NOT-MEASURED
+ * rows were read off, in the order the codes sort. A record that carries only
+ * `exit 3` reads byte-identically to before the lock code was classified.
+ */
+function derivedExitPhrase(notMeasured) {
+  const codes = [...new Set(notMeasured.filter((e) => e.source === 'exit-code').map((e) => e.exitCode))].sort((a, b) => a - b);
+  return `${RUN_RECORD_EXIT_PREFIX}${(codes.length ? codes : [EXIT_PREREQUISITE_NOT_MET]).join(' or ')}`;
 }
 
 /**
@@ -16327,15 +16373,15 @@ function notMeasuredEvidenceTerm(recon) {
       // kill rule for a structural reason: this sentence is only ever reached
       // from the ✓ line, so every derived family is in `ran` — and a killed
       // family can no longer be there (#18074).
-      return ` (a DERIVED zero — all ${accounted} recorded an exit code and none of them is ${code})`;
+      return ` (a DERIVED zero — all ${accounted} recorded an exit code and none of them is ${code} or ${RUN_RECORD_LOCK_NOT_ACQUIRED_EXIT})`;
     }
-    return ` (${derivedFromExit} DERIVED from a recorded ${RUN_RECORD_EXIT_PREFIX}${code}${killedTerm}${claimed > 0 ? `, ${claimed} claimed` : ''})`;
+    return ` (${derivedFromExit} DERIVED from a recorded ${derivedExitPhrase(recon.notMeasured)}${killedTerm}${claimed > 0 ? `, ${claimed} claimed` : ''})`;
   }
   if (kind === 'claimed') {
     return ` (⛔ CLAIMED — ${silent} of ${accounted} recorded no exit code, so this`
       + ` ${recon.notMeasured.length === 0 ? 'zero' : 'count'} is what the runner declared, not what the record shows)`;
   }
-  return ` (⛔ a FLOOR — ${derivedFromExit} derived from ${RUN_RECORD_EXIT_PREFIX}${code}${killedTerm}${claimed > 0 ? `, ${claimed} claimed` : ''};`
+  return ` (⛔ a FLOOR — ${derivedFromExit} derived from ${derivedExitPhrase(recon.notMeasured)}${killedTerm}${claimed > 0 ? `, ${claimed} claimed` : ''};`
     + ` ${silent} of ${coded + silent + claimed} recorded no exit code)`;
 }
 
@@ -17270,7 +17316,7 @@ export function changedPathsFromGit({ cwd = ROOT, base = DEFAULT_BASE_REF } = {}
   if (!baseSha) {
     throw new Error(
       `base ref '${base}' does not resolve in this checkout — fetch it first ` +
-        `(git fetch ${DEFAULT_BASE_REMOTE} ${DEFAULT_BASE_BRANCH}), or pass explicit paths.`,
+        `(git fetch ${DEFAULT_BASE_REMOTE} ${base === DEFAULT_BASE_REF ? DEFAULT_BASE_BRANCH : '<its branch>'}), or pass explicit paths.`,
     );
   }
 
@@ -17478,6 +17524,20 @@ export const REPO_FLAG = '--repo';
  * path this tool reads at runtime rather than a literal it declares.
  */
 export const RAN_FLAG = '--ran';
+
+/**
+ * The derivation-base flag. With no paths the change set is derived from
+ * `merge-base(<ref>, HEAD)`, and `<ref>` defaults to `DEFAULT_BASE_REF`. A
+ * branch cut from a TRUNK rather than from main has its merge base with main
+ * below the trunk's own commits, so the default counts every file the trunk
+ * changed as this branch's diff — measured at 140 families against 72 for the
+ * slice's own three files. `--base <ref>` names the trunk instead, the way
+ * `overlap-check.mjs --base=REF` does; with no `--base` nothing changes. It
+ * names a DERIVATION base, so beside explicit paths (which carry no diff) it
+ * is refused rather than silently ignored. `--ran` derives through the same
+ * call, so it reads the same base.
+ */
+export const BASE_FLAG = '--base';
 
 /**
  * `<owner>/<name>` out of a git remote URL, or null when it is not recoverable.
@@ -17959,6 +18019,7 @@ export function driftLines(drift) {
 const VALUE_FLAGS = new Map([
   [REPO_FLAG, 'the repo this answer must be about, as an owner and a name'],
   [RAN_FLAG, 'the run record to reconcile against, as a readable file path'],
+  [BASE_FLAG, 'the ref the change set is derived against (its merge base with HEAD), as a git ref'],
 ]);
 
 /**
@@ -18002,7 +18063,7 @@ export function splitArgv(argv) {
     if (arg.startsWith('-')) flags.push(arg);
     else paths.push(arg);
   }
-  return { paths, flags, assertion: values.get(REPO_FLAG), runRecord: values.get(RAN_FLAG), malformed };
+  return { paths, flags, assertion: values.get(REPO_FLAG), runRecord: values.get(RAN_FLAG), base: values.get(BASE_FLAG), malformed };
 }
 
 /**
@@ -18299,7 +18360,7 @@ export const NO_DIFF_REFUSAL = 'changes nothing against';
 export const USAGE_LINE =
   'usage: node scripts/pm/dispatch-gates.mjs'
   + ' [--tier | [--residue] [--commands | --json | --ran <file>]]'
-  + ' [--repo owner/name] [<path> ... | --changed] | --self-test';
+  + ' [--repo owner/name] [--base <ref>] [<path> ... | --changed] | --self-test';
 
 /**
  * Executed only as a CLI. Importing this module must have NO side effect.
@@ -18435,6 +18496,11 @@ if (invokedDirectly) {
     // word, which is the class of failure this whole file is about.
     console.error('dispatch-gates: --changed derives the paths itself — do not pass paths with it.');
     process.exit(2);
+  } else if (argv.base !== null && argvPaths.length > 0) {
+    // `--base` names the ref a DERIVED change set is measured against; explicit
+    // paths carry no diff, so the flag would be dropped without a word.
+    console.error(`dispatch-gates: ${BASE_FLAG} names the ref the change set is derived against — explicit paths carry no diff, so do not pass paths with it.`);
+    process.exit(2);
   } else {
     // Whose tree is about to answer? Printed BEFORE the answer and before the
     // change-set provenance, so no run of this tool can be read without reading
@@ -18540,7 +18606,7 @@ if (invokedDirectly) {
       // thing out for a caller that would rather say it than imply it.
       let derived;
       try {
-        derived = changedPathsFromGit();
+        derived = changedPathsFromGit(argv.base !== null ? { base: argv.base } : {});
       } catch (err) {
         console.error(`dispatch-gates: could not derive the change set — ${err.message}`);
         console.error(USAGE_LINE);
