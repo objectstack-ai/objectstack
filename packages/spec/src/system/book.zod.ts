@@ -106,9 +106,12 @@ export const BookGroupSchema = lazySchema(() =>
       .optional()
       .describe(
         'Scope the rule to a package id (default: the book package; cross-package via ADR-0048). '
-          + "In a 'public' book a rule reaches only the docs owned as the book is owned, whatever this names; "
-          + "pin another package's doc by its exact name in `pages`, and keep `'...'` there to keep the group's "
-          + "rule members (a group with `pages` keeps its rule members only through `'...'`) (ADR-0046 §6.7)",
+          + "Scoping places docs in the tree and never decides who reads them: a doc's readers are decided by "
+          + "its governing books, the books of its own package and the environment's own. In a 'public' book a "
+          + "rule reaches only the docs owned as the book is owned, whatever this names; pinning another "
+          + "package's doc by its exact name in `pages` lists it without publishing it. To publish such a doc, "
+          + "claim it from a 'public' book of its own package, move it into a package (Studio's package menu) "
+          + "and publish it from that package's book, or declare an override of its package's book (ADR-0046 §6.7)",
       ),
     // `xReference: 'doc'` declares the binding the property NAME misstates:
     // every string here names a DOC (or is a `'---'` / `'...'` literal), never
@@ -361,8 +364,10 @@ function matchesInclude(doc: ResolverDoc, include: BookInclude, scopePackage?: s
  * book's own package, or, for a book bound to no package, bound to none
  * either. A `'public'` book's rules — a name pattern, a tag, a `...` rest —
  * and a doc's own `group` placement reach only such docs; any other doc
- * enters a public book only where the book pins it by its exact name. So
- * what a public book publishes is always its own author's decision.
+ * enters a public book only where the book pins it by its exact name, and is
+ * then listed there, not published: who reads it is its governing books'
+ * decision ({@link governsDoc}). This answers what a public book's rules
+ * REACH; {@link governsDoc} answers whose audience COUNTS.
  */
 function ownedAsBook(doc: ResolverDoc, bookPackage?: string): boolean {
   return (doc.packageId || undefined) === (bookPackage || undefined);
@@ -447,9 +452,11 @@ function namesStampedBy(docs: readonly ResolverDoc[], packages: readonly string[
  *    §6.7): its rules — a name pattern, a tag, a `...` rest — and a doc's
  *    own `group` placement reach only a doc owned as the book is owned (its
  *    own package's; for a book bound to no package, a doc bound to none). Any
- *    other doc enters it only where a group pins the doc's exact name. A doc
- *    a rule or placement names but does not reach is listed in
- *    {@link BookPlacement.unreached}, never dropped without a word.
+ *    other doc enters it only where a group pins the doc's exact name, and
+ *    is listed there without being published (its governing books decide
+ *    who reads it, {@link audiencesOf}). A doc a rule or placement names but
+ *    does not reach is listed in {@link BookPlacement.unreached}, never
+ *    dropped without a word.
  *  - A name stands for ONE doc of the book (ADR-0046 §6.7, the doc is the
  *    envelope a read serves): where several docs share a name — a package's
  *    doc and the environment's own, or two packages' — a pinned page, a rule
@@ -841,9 +848,9 @@ function claimedByBooks(books: readonly AudienceBook[], docs: ResolverDoc[]): Se
 
 /**
  * Effective audience of every doc NAME = the union over the books that claim
- * a doc of that name (ADR-0046 §6.7), each doc judged by its own books — its
- * package's and the environment's — wherever one claims it, a book of another
- * package never opening it wider ({@link audiencesOf}). A name claimed by no authored book
+ * a doc of that name (ADR-0046 §6.7), each doc judged by its governing books —
+ * its package's and the environment's — wherever one claims it, any other
+ * book never opening it wider ({@link audiencesOf}). A name claimed by no authored book
  * falls back to `'org'` — the §3.6 package-grant default (equivalently: the
  * implicit per-package book, §6.4, whose audience is `'org'`). Exposure is
  * therefore always an authored decision: nothing becomes `public` or
@@ -862,11 +869,14 @@ export function resolveDocAudiences(
 }
 
 /**
- * Whether `book` is one of `doc`'s own books (ADR-0046 §6.7): a book of the
- * doc's own package, or one of the environment's own books (bound to no
- * package), which govern every doc of the environment.
+ * Whether `book` is one of `doc`'s GOVERNING books (ADR-0046 §6.7): a book of
+ * the doc's own package, or one of the environment's own books (bound to no
+ * package), which govern every doc of the environment. A governing book's
+ * audience decides who reads the doc; any other book that lists the doc is a
+ * pointer ({@link audiencesOf}). Distinct from {@link ownedAsBook}, which
+ * answers what a public book's rules REACH.
  */
-function ownsDoc(book: AudienceBook, doc: ResolverDoc): boolean {
+function governsDoc(book: AudienceBook, doc: ResolverDoc): boolean {
   const bookPackage = book.packageId || undefined;
   return bookPackage === undefined || (doc.packageId || undefined) === bookPackage;
 }
@@ -876,13 +886,18 @@ function ownsDoc(book: AudienceBook, doc: ResolverDoc): boolean {
  * audience by the doc itself, and by its name (the union over the docs of
  * the name). Both §6.7 unions; unclaimed → `'org'`.
  *
- * A doc's audience is judged by its OWN books ({@link ownsDoc}) wherever one
- * of them claims it. A book of another package may still PLACE the doc in its
- * tree (an ADR-0048 cross-package group, a pinned page, an explicit
- * `doc.group`), but it never opens the doc wider than its own books do: where
- * an own book claims the doc, another package's claim is not counted, and
- * where none does, another package's claim may gate the doc but never makes
- * it `public` — that claim reads as `'org'`, the default the doc already has.
+ * A doc's audience is judged by its GOVERNING books ({@link governsDoc})
+ * wherever one of them claims it. A book that does not govern the doc is a
+ * pointer: it may still PLACE the doc in its tree (an ADR-0048 cross-package
+ * group, an explicit `doc.group`, or a pinned page — an exact-name pin in a
+ * `'public'` book included), but it never opens the doc wider than its
+ * governing books do: where a governing book claims the doc, the pointer is
+ * not counted, and where none does, the pointer may gate the doc but never
+ * makes it `public` — its claim reads as `'org'`, the default the doc already
+ * has. So a public book's pin of a doc it does not govern lists the doc there
+ * and never publishes it, whichever doc of the name the pin resolves to
+ * ({@link docInScope}'s namesake order included): anonymous readers are
+ * refused it, and members read it as its governing books say.
  */
 function audiencesOf(
   books: readonly AudienceBook[],
@@ -893,7 +908,7 @@ function audiencesOf(
   const foreign = new Map<ResolverDoc, number[]>(docs.map((d) => [d, []]));
   const claims = [...claimsPerBook(books, docs)];
   claims.forEach(([book, claimed], i) => {
-    for (const doc of claimed) (ownsDoc(book, doc) ? own : foreign).get(doc)?.push(i);
+    for (const doc of claimed) (governsDoc(book, doc) ? own : foreign).get(doc)?.push(i);
   });
   const audienceOf = (i: number, owned: boolean): BookAudience => {
     const audience: BookAudience = claims[i]![0].audience ?? 'org';
@@ -938,7 +953,7 @@ export interface DocIdentity {
 /**
  * THE per-doc audience verdicts of one caller over one doc corpus
  * (ADR-0046 §6.7). Every verdict is the union over the books that claim the
- * doc, judged by its own books wherever one claims it ({@link audiencesOf}),
+ * doc, judged by its governing books wherever one claims it ({@link audiencesOf}),
  * unclaimed → `'org'`, and none ever admits a caller the name's union
  * ({@link resolveDocAudiences}) refuses.
  */

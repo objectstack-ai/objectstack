@@ -873,8 +873,11 @@ describe('a doc\'s audience is judged by the books of its own package and the en
   it.each(LOOSE_FORMS)('a package\'s public book (%s) does not make the environment\'s doc no environment book claims public', (form) => {
     const books = [publicReaching(form)];
     const corpus = [looseDoc];
-    // The package's book still places the doc in its tree: the rule is about audience, not placement.
-    expect(resolveBookTree(books[0]!, corpus, BETA).groups[0]!.entries.map((e) => e.doc)).toEqual([NAME]);
+    // A pin places the doc in the book's tree; a public book's rule or a doc's
+    // own placement does not reach it, so it is at most an orphan of the
+    // book's *Uncategorized* group, which claims nothing. Neither decides its audience.
+    const claimedGroups = resolveBookTree(books[0]!, corpus, BETA).groups.filter((g) => g.key !== 'uncategorized');
+    expect(claimedGroups.flatMap((g) => g.entries.map((e) => e.doc))).toEqual(form === 'pinned page' ? [NAME] : []);
     expect(resolveDocAudiences(books, corpus).get(NAME)).toEqual(['org']);
     const reader = resolveDocAudienceReader(books, corpus, anonymous);
     expect([reader.doc({ name: NAME }), reader.address(NAME), reader.name(NAME)]).toEqual([false, false, false]);
@@ -904,6 +907,71 @@ describe('a doc\'s audience is judged by the books of its own package and the en
     // CONTROL: a member reads both.
     const signedIn = resolveDocAudienceReader(books, corpus, member);
     expect([signedIn.doc({ name: NAME, packageId: ALPHA }), signedIn.doc({ name: NAME, packageId: BETA })]).toEqual([true, true]);
+  });
+});
+
+describe('a public book\'s exact-name pin of a doc it does not govern lists it and never publishes it (§6.7)', () => {
+  const ALPHA = 'com.qa.alpha';
+  const BETA = 'com.qa.beta';
+  const GAMMA = 'com.qa.gamma';
+  const NAME = 'pricing';
+  const envDoc: ResolverDoc = { name: NAME, label: 'environment pricing' };
+  const betaDoc: ResolverDoc = { name: NAME, label: 'beta pricing', packageId: BETA };
+  const gammaDoc: ResolverDoc = { name: NAME, label: 'gamma pricing', packageId: GAMMA };
+  const alphaDoc: ResolverDoc = { name: NAME, label: 'alpha pricing', packageId: ALPHA };
+  /** The alpha package's public book, pinning the name. */
+  const pinning: Book & { packageId?: string } = {
+    name: 'alpha_help', audience: 'public', packageId: ALPHA,
+    groups: [{ key: 'start', label: 'Start', pages: [NAME] }],
+  };
+  const anonymous = { authenticated: false };
+  const member = { authenticated: true, permissionSets: [], systemPermissions: [] };
+  /** The doc the book's one entry stands for. */
+  const pinnedDoc = (corpus: ResolverDoc[], book: Book & { packageId?: string } = pinning) => {
+    const placement = resolveBookPlacement(book, corpus, book.packageId);
+    return placement.docOf(placement.tree.groups[0]!.entries[0]!);
+  };
+  const identity = (d: ResolverDoc) => ({ name: d.name, packageId: d.packageId });
+
+  // The pin resolves by NAME: the book's own doc, else the doc bound to no
+  // package, else the last listed doc of any package. Each of those, when it
+  // is not the book's own, is listed and not published.
+  it.each([
+    ['the doc bound to no package', [betaDoc, envDoc, gammaDoc], envDoc],
+    ['the last listed doc of another package', [betaDoc, gammaDoc], gammaDoc],
+  ] as const)('the book ships none of the name: the pin falls to %s, listed and refused to an anonymous reader', (_, corpus, resolved) => {
+    expect(pinnedDoc([...corpus])).toBe(resolved);
+    const reader = resolveDocAudienceReader([pinning], [...corpus], anonymous);
+    expect(corpus.map((d) => [d.label, reader.doc(identity(d))])).toEqual(corpus.map((d) => [d.label, false]));
+    expect(reader.name(NAME)).toBe(false);
+    // CONTROL: a signed-in member reads the pinned doc at the default its governing books leave it.
+    expect(resolveDocAudienceReader([pinning], [...corpus], member).doc(identity(resolved))).toBe(true);
+  });
+
+  it('a pinned doc of another package keeps its own package\'s gate, for a member too', () => {
+    const betaGate: Book & { packageId?: string } = {
+      name: 'beta_admin', audience: { permissionSet: 'beta_admin' }, packageId: BETA,
+      groups: [{ key: 'admin', label: 'Admin', pages: [NAME] }],
+    };
+    const corpus = [betaDoc];
+    expect(pinnedDoc(corpus)).toBe(betaDoc);
+    expect(resolveDocAudiences([pinning, betaGate], corpus).get(NAME)).toEqual([{ permissionSet: 'beta_admin' }]);
+    expect(resolveDocAudienceReader([pinning, betaGate], corpus, member).doc(identity(betaDoc))).toBe(false);
+  });
+
+  it('CONTROL: the book\'s own doc of the name is the one pinned, and it is public; the namesakes are not', () => {
+    const corpus = [betaDoc, envDoc, alphaDoc];
+    expect(pinnedDoc(corpus)).toBe(alphaDoc);
+    const reader = resolveDocAudienceReader([pinning], corpus, anonymous);
+    expect(corpus.map((d) => [d.label, reader.doc(identity(d))]))
+      .toEqual([['beta pricing', false], ['environment pricing', false], ['alpha pricing', true]]);
+  });
+
+  it('CONTROL: an environment book governs every doc, so its public pin publishes the doc it resolves to', () => {
+    const envHelp: Book & { packageId?: string } = { ...pinning, name: 'env_help', packageId: undefined };
+    const corpus = [betaDoc];
+    expect(pinnedDoc(corpus, envHelp)).toBe(betaDoc);
+    expect(resolveDocAudienceReader([envHelp], corpus, anonymous).doc(identity(betaDoc))).toBe(true);
   });
 });
 
@@ -1094,14 +1162,16 @@ describe('a public book reaches only the docs it owns, or names (§6.7)', () => 
     expect(claimed(book)).toEqual([]);
   });
 
-  it('pinning the exact name brings any doc into a public book', () => {
+  it('pinning the exact name brings any doc into a public book\'s tree, and does not publish it', () => {
     const pins = [{ key: 'pins', label: 'Pins', pages: ['other_any', { doc: 'loose_any' }] }];
     const book = publicBook(PKG, pins);
     expect(claimed(book)).toEqual(expect.arrayContaining([other[0], loose[0]]));
+    // The book governs neither doc, so its pin lists them and never publishes them.
     const reader = resolveDocAudienceReader([book], corpus, anonymous);
-    expect([reader.doc(other[0]!), reader.doc(loose[0]!)]).toEqual([true, true]);
-    // Only the pinned docs: their unpinned siblings stay out.
-    expect([reader.doc(other[1]!), reader.doc(loose[1]!)]).toEqual([false, false]);
+    expect([reader.doc(other[0]!), reader.doc(loose[0]!)]).toEqual([false, false]);
+    // CONTROL: a signed-in member reads both at the default their governing books leave them.
+    const signedIn = resolveDocAudienceReader([book], corpus, member);
+    expect([signedIn.doc(other[0]!), signedIn.doc(loose[0]!)]).toEqual([true, true]);
   });
 
   it('a doc a public book no longer reaches is read signed in, and the placement names why', () => {
