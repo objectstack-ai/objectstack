@@ -4,8 +4,8 @@
  * [ADR-0164 D1, point 1] What a CUSTOMER agent may declare, judged where a
  * package is built (`os build`, `os validate`, `os lint`) and where an agent
  * is published (the runtime publish gate, `agent` writes) — one judgement,
- * {@link customerAgentBoundViolations}, exported for the install door
- * (install-local, `@objectstack/cloud-connection`), which does not ask it yet.
+ * {@link customerAgentBoundViolations}, which the install door (install-local,
+ * `@objectstack/cloud-connection`, step 1c-agent-bounds) asks too.
  *
  * ## History: from "withdrawn" to "bounded"
  *
@@ -42,8 +42,9 @@
  * judged here. A per-write snapshot at the publish gate carries no manifest
  * and is judged: the save door writes only into a writable package, which is
  * never a platform one. The scope is the author's own word at build time, so
- * the install door, where a package arrives from elsewhere, is to judge every
- * package.
+ * the install door, where a package arrives from elsewhere, judges every
+ * package whatever its scope: a platform package loads in-process and never
+ * arrives there.
  *
  * ## What the build can and cannot see
  *
@@ -53,7 +54,9 @@
  * it may be a platform skill. A skill the stack declares with `surface:
  * 'build'` is refused. At publish the host states the skills
  * the deployment holds ({@link AgentSkillCatalog}, `complete: true`), and a
- * name none of them carries is refused there too.
+ * name none of them carries is refused there too; the install door states the
+ * deployment's skills and the delivered packages' own, complete when the
+ * protocol's listing answered.
  *
  * ## The value half (issue #6041)
  *
@@ -209,8 +212,7 @@ function present(v: unknown): boolean {
 
 /**
  * The bounds of ADR-0164 D1 a customer agent breaks, in declaration order —
- * the one judgement the build and the publish gate share, exported for the
- * install door.
+ * the one judgement the build, the publish gate and the install door share.
  * Empty when the agent is within them.
  */
 export function customerAgentBoundViolations(

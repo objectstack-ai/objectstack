@@ -10,15 +10,18 @@ export const entry: SemanticMigration = {
   surface:
     'agents[] of a package whose manifest scope is not system or cloud: an agent named ask, build, data_chat or '
     + 'metadata_assistant; surface: \'build\'; access or permissions set; skills[] naming a skill whose surface is '
-    + 'build. Judged by os validate, os build and os lint, and by the metadata publish door for agent writes, which '
-    + 'also refuses a skill name the environment does not hold',
+    + 'build. Judged by os validate, os build and os lint, by the metadata publish door for agent writes, and by '
+    + 'the install-local door for every package it receives whatever its scope (422 VALIDATION_ERROR, nothing '
+    + 'installed); publish and install also refuse a skill name the environment (or, at install, the package) '
+    + 'does not hold',
   replacement:
     'Rename the agent (for example name: \'case_triage\') and update what names it; remove surface or write '
     + 'surface: \'ask\'; remove access and permissions; name an ask-surface skill, or set the skill\'s surface to '
     + '\'ask\' or \'both\'',
   reason:
     'ADR-0164 D1 opens the agent type to customer authoring within bounds, and its point 1 holds the bounds at '
-    + 'publish, at package build and at install. The rule agent-authoring-withdrawn used to warn on every agent a '
+    + 'publish, at package build and at install, and all three refuse them. The rule agent-authoring-withdrawn '
+    + 'used to warn on every agent a '
     + 'stack declared; it now refuses, at error, the agents outside the bounds and accepts the rest. A platform '
     + 'agent name would shadow a platform agent, surface build is the platform\'s authoring product, access and '
     + 'permissions grant nothing on a run that acts as the person who started it, and a build-surface skill never '
