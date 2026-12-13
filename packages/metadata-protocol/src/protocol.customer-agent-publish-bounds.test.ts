@@ -5,8 +5,10 @@
  * publish against the customer-agent bounds `os validate` judges at build.
  *
  * Through the real save, publish and batch doors over a stub engine whose
- * registry lists the platform's skills. What is pinned: the four bounds
- * refuse with the rule `os validate` names (`agent-authoring-withdrawn`); the
+ * registry lists the platform's skills. What is pinned: the bounds refuse
+ * with the rule `os validate` names (`agent-authoring-withdrawn`), and the
+ * retired `access` / `permissions` are refused by the save door's own strict
+ * parse with the tombstone's prescription, never by that rule (#40906); the
  * skill read is the host's whole skill universe (registry and stored rows
  * folded), so a platform skill registered at runtime resolves where a build
  * cannot see it; a skill drafted in the same batch resolves too; a host whose
@@ -147,8 +149,6 @@ describe('[ADR-0164 D1] a customer agent is judged at publish against the bounds
     for (const [what, item, fragment] of [
         ['a platform agent name', agent({ name: 'ask' }), 'platform agent name'],
         ["`surface: 'build'`", agent({ surface: 'build' }), "`surface: 'build'`"],
-        ['`access`', agent({ access: ['everyone'] }), '`access` grants nothing'],
-        ['`permissions`', agent({ permissions: ['modify_all_data'] }), '`permissions` grants nothing'],
         ['a skill that exists nowhere', agent({ skills: ['no_such_skill'] }), 'skill "no_such_skill" does not exist here'],
         ['a build-surface platform skill', agent({ skills: ['metadata_authoring'] }), 'skill "metadata_authoring" is a `build`-surface skill'],
     ] as const) {
@@ -159,6 +159,27 @@ describe('[ADR-0164 D1] a customer agent is judged at publish against the bounds
             const errors = errorsOf(e);
             expect(errors.map((i) => i.rule)).toEqual([RULE]);
             expect(errors[0]!.message).toContain(fragment);
+            expect(stored()).toEqual([]);
+        });
+    }
+
+    // `access` and `permissions` are no bounds of this rule any more: both keys
+    // are retired from the agent (#40906), and the save door's strict parse
+    // refuses each with the tombstone's own prescription before the authoring
+    // rule reads the agent. One refusal per key, at the key, and no
+    // `agent-authoring-withdrawn` row beside it.
+    for (const [key, item] of [
+        ['access', agent({ access: ['everyone'] })],
+        ['permissions', agent({ permissions: ['modify_all_data'] })],
+    ] as const) {
+        it(`\`${key}\` is refused by the retired key's own parse, not by the bounds rule, and nothing is stored`, async () => {
+            const { protocol, stored } = harness();
+            const e = await thrown(protocol.saveMetaItem({ type: 'agent', name: item.name, packageId: APP, item }));
+            expect(shape(e), String(e?.message)).toEqual(REFUSED);
+            const issues = (e?.issues ?? []) as Rec[];
+            expect(issues.map((i) => i.path)).toEqual([key]);
+            expect(issues[0]!.message).toContain(`\`agent.${key}\` was removed`);
+            expect(issues.some((i) => i.rule === RULE)).toBe(false);
             expect(stored()).toEqual([]);
         });
     }

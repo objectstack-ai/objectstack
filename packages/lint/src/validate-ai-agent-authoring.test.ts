@@ -290,13 +290,11 @@ describe('[#22161] one-line verdicts — the three agent-authoring ids', () => {
   it('reads as one sentence per arm', () => {
     const declared = validateAgentDeclarations({
       skills: [{ name: 'designer', surface: 'build' }],
-      agents: [{ name: 'build', surface: 'build', access: ['x'], permissions: ['y'], skills: ['designer', 'gone'] }],
+      agents: [{ name: 'build', surface: 'build', skills: ['designer', 'gone'] }],
     }, { agentSkills: { skills: [{ name: 'designer', surface: 'build' }], complete: true } });
     expect(declared.map((f) => f.message)).toEqual([
       'agent "build": "build" is a platform agent name, which no package\'s agent may take',
       'agent "build": `surface: \'build\'` is the platform\'s authoring product; a package\'s agent is an `ask` agent',
-      'agent "build": `access` grants nothing on a package\'s agent: a run acts as the person who started it',
-      'agent "build": `permissions` grants nothing on a package\'s agent: a run acts as the person who started it',
       'agent "build": skill "designer" is a `build`-surface skill; a package\'s agent takes `ask`-surface skills only',
       'agent "build": skill "gone" does not exist here, so the agent would run without it',
     ]);
@@ -317,7 +315,7 @@ describe('[#22161] one-line verdicts — the three agent-authoring ids', () => {
   it('`os explain` carries what the verdicts no longer say', () => {
     const facts: Record<string, string[]> = {
       [AGENT_AUTHORING_WITHDRAWN]: ['ADR-0164 D1', 'at publish, at package build and at install', 'kept this rule a warning',
-        "`scope: 'system'`", 'ADR-0164 D5', 'leaves an unknown name to publish and install',
+        "`scope: 'system'`", 'leaves an unknown name to publish and install',
         'all three refuse them', 'The install door judges every package'],
       [DEFAULT_AGENT_OUTSIDE_ROSTER]: ['ADR-0063 §1', 'snake_case identifier', 'walked back once',
         'by `surface` affinity', 'not through a custom agent or a custom `defaultAgent` value'],
@@ -352,7 +350,7 @@ describe('[#22161] one-line verdicts — the three agent-authoring ids', () => {
 // [ADR-0164 point 1 「三处都拦」] The same judgement at the build commands and
 // at the runtime publish door — one registry entry, gating on both.
 describe('[ADR-0164 point 1] the build and the publish door refuse the same agent', () => {
-  const refused = { name: 'ticket_triage', label: 'Triage', surface: 'build', permissions: ['crm_admin'] };
+  const refused = { name: 'ask', label: 'Triage', surface: 'build' };
   const within = { name: 'ticket_triage', label: 'Triage', skills: ['triage_rules'] };
 
   it.each(['validate', 'build', 'lint'] as const)('`os %s` fails on a refused agent and passes one within the bounds', (command) => {
@@ -361,8 +359,8 @@ describe('[ADR-0164 point 1] the build and the publish door refuse the same agen
         .filter((f) => f.rule === AGENT_AUTHORING_WITHDRAWN)
         .map((f) => [f.severity, f.path]);
     expect(ids({ agents: [refused] })).toEqual([
+      ['error', 'agents[0].name'],
       ['error', 'agents[0].surface'],
-      ['error', 'agents[0].permissions'],
     ]);
     expect(ids({ agents: [within] })).toEqual([]);
     expect(ids({ manifest: { id: 'com.objectstack.ai', scope: 'system' }, agents: [refused] })).toEqual([]);
@@ -373,7 +371,7 @@ describe('[ADR-0164 point 1] the build and the publish door refuse the same agen
     const atPublish = (item: Record<string, unknown>, agentSkills?: { skills: unknown[]; complete: boolean }) =>
       runRuntimeAuthoringRules({ type: 'agent', item, context: {}, ...(agentSkills ? { agentSkills } : {}) })
         .errors.filter((f) => f.rule === AGENT_AUTHORING_WITHDRAWN).map((f) => f.path);
-    expect(atPublish(refused)).toEqual(['agents[0].surface', 'agents[0].permissions']);
+    expect(atPublish(refused)).toEqual(['agents[0].name', 'agents[0].surface']);
     expect(atPublish(within)).toEqual([]);
     // With the environment's skills stated, a name none of them carries is refused…
     expect(atPublish(within, { skills: [{ name: 'other' }], complete: true })).toEqual(['agents[0].skills[0]']);

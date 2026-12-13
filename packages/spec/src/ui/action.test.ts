@@ -1127,6 +1127,22 @@ describe('ActionSchema - ai block (ADR-0011)', () => {
       ActionSchema.parse({ name: 'opted_out', label: 'Out', target: 'noop', ai: { exposed: false } }),
     ).not.toThrow();
   });
+
+  it('REJECTS `ai.permissions` and says what decides a call — the caller\'s own permissions, never an agent field', () => {
+    // The guidance used to send the author on to the agent's `access` /
+    // `permissions`; both are retired (#40906), so it may not point at them.
+    const result = ActionSchema.safeParse({
+      name: 'triage_case',
+      label: 'Triage',
+      target: 'noop',
+      ai: { exposed: true, description: longDescription, permissions: ['case.triage'] },
+    });
+    expect(result.success).toBe(false);
+    const issue = result.success ? undefined : result.error.issues.find((i) => i.path.join('.') === 'ai.permissions');
+    expect(issue?.message).toContain('AI invocation is not gated by a key here');
+    expect(issue?.message).toContain("that person's permission sets allow the action");
+    expect(issue?.message).not.toMatch(/agent's `access`|`access` \/ `permissions`|agent\.(access|permissions)/);
+  });
 });
 
 // #20323 — inverted in place, not respelled: this block pinned exactly the
