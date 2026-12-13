@@ -1,0 +1,37 @@
+{
+  "number": 41174,
+  "kind": "issue",
+  "title": "spec(stack): `agents` describe text and docblock still say platform-internal after customer agents shipped (ADR-0164, PR #41062)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "documentation",
+    "domain:spec",
+    "priority:p2"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-13T08:56:42Z",
+  "updated_at": "2026-12-13T11:50:50Z",
+  "closed_at": "2026-12-13T11:49:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41174",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcTVWF9UDQcb6CXxvcp\n\nFiling gate: ① (shipped text contradicts shipped behaviour) · Source: fleet — follow-up owed by landed work: PR #41062 (card #40903, closed) opened customer-built agents; the finding was logged on #40903 (comment 7665797521) from the contract review of PR #41145, and #40903 closed without carrying it.\nIf-never-done: shipped-text\nDedupe: `\"platform-internal\" agents` open hits listed in the filing seat's read; none carries this docblock. `agent.zod.ts` steering to `access`/`permissions` stays with #40906.\nReader: a lane that claims `domain:spec` text cards (the s8-ai zone of seat repo:objectstack#8, or the next sweep), one os-dev dispatch.\n\nGrading: `area:ai` · Task · p2 · evidence: `packages/spec/src/stack.zod.ts` on main, read at filing.\n\n## Problem\n`packages/spec/src/stack.zod.ts` still teaches the retired rule:\n- L1206 docblock: \"**agents**: PLATFORM-INTERNAL (ADR-0063 §2). The kernel ships exactly …\"\n- L1232 describe: `'AI Agents — platform-internal (ADR-0063 §2): the kernel ships exactly two (ask/build); third parties extend via skills, not agents'`\n\nSince PR #41062 (ADR-0164) a package may declare its own agents. The describe text is published (JSON schema, docs, editor hovers), so an AI or author reading it is told not to write what the platform now accepts.\n\n## Asked\n- Rewrite the docblock and the `.describe()` to state the ADR-0164 rule (customer agents are allowed, with the bounds the authoring gate enforces), citing ADR-0164 rather than ADR-0063 §2.\n- Regenerate whatever the describe text feeds (schema JSON, docs) per the spec package's generators.\n- Also fix the objectstack-platform skill eval that still gives \"platform-internal\" as its reason, if it is the same sentence (else leave it to the skills sweep).\n\n## Business reason\nCustomers building agents read this text through the AI and the docs; leaving it contradicts the feature just shipped and makes the AI refuse or mis-author customer agents."
+}

@@ -1,0 +1,32 @@
+{
+  "number": 41191,
+  "kind": "pull_request",
+  "title": "docs(data-modeling): say which door extends a kernel object",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T11:23:09Z",
+  "updated_at": "2026-12-13T14:02:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41191",
+  "body": "Fixes #41136\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 读对象扩展文档的管理员和 AI 作者,现在能看到:用户、会话这类内核对象不能从界面或草稿通道加字段,会被拒绝,并告诉他们改用自建对象加关联;用代码发布的包仍可扩展。\n- 为内核对象收紧那次改动补文档(任务与笔记专题),此前文档还把用户对象当作扩展示例。\n- 只改文档,出错的后果是读者被文字误导,不影响任何运行行为,可直接撤回。\n- 无\n\n## What changes\n\n`content/docs/data-modeling/object-extensions.mdx`, docs only (landing as the dispatch named it):\n\n- **\"When to reach for one\" table**: the example target `sys_user` is replaced by `sys_task` (a platform business package object, scope `project`, still extendable from a pair), and a new row says that extra data on a kernel object from Studio, the draft door or MCP goes in an object of your own with a lookup, linking the new section.\n- **New section \"Kernel objects\"**: defines a kernel object (owning package's manifest scope `system` or `cloud`); a two-row door table: a code package's `objectExtensions` is registered and not judged; an `object_extension` saved, published or restored at runtime is refused `400 VALIDATION_ERROR` at `extend`, naming the object, its package and its scope. Then: Tasks and Notes and Workbench are not kernel packages; the way out; and the stored-row behaviour (boot `error` line `[metadata_kernel_object_extension]`, next save refused, the kernel pair's own rows left in place) under the upgrade entry `object-extension-kernel-object-refused`.\n- **\"Customizing an installed package's object\"**: the Studio **Add field** bullet points to the new section.\n\nWords follow, on main after #41132 (3e3199c1): the refusal sentence in `packages/metadata-protocol/src/protocol-object-extension-item.ts` (step 5a), the stored-row line `storedKernelObjectExtensionLine` there, the migration entry `packages/spec/src/migrations/entries/semantic/19.object-extension-kernel-object-refused.ts`, and the changeset `.changeset/41096-kernel-object-extension-refused.md`. Ruling 7652307414 Q2 is documented, not re-ruled.\n\nLine 131 (`a platform object such as sys_user resolves in any build`) is kept: it is about a child object's **lookup** to `sys_user`, which is exactly the way out the refusal names, not an extension target.\n\n## Tests\n\nDocs only: no package code changed, so no package test or typecheck is owed. The gate families `dispatch-gates --commands` derives for this path were run locally at head 75a25322.\n\n<details><summary>Local gates at 75a25322 (45 derived: 44 exit 0, 1 NOT MEASURED)</summary>\n\n- exit 0: check-adr-links (+self-test), check-closing-keyword-parity (+self-test), check-comment-mask-corpus, check-doc-route-spelling --advisory (+self-test), check-docs-section-name (+self-test), check-section-landing-index (+self-test), plan-test-core-shards --self-test, lint check:doc-formula-expressions, lint check:doc-security-posture, spec check:docs / check:empty-state / check:liveness / check:strictness-ledger / check:variant-docs / check:yaml-examples, check:adr-anchors, check:ci-filter-parity, check:closed-ceremony-text, check:corpus-claim-drift, check:cross-package-test-inputs, check:doc-anchors, check:doc-authoring, check:doc-frontmatter, check:docs-audit-scope, check:docs-redirects, check:docs-single-h1, check:docs-spec-enumerations, check:docs-transcript-drift, check:driver-memory-census, check:gitlink-declared, check:nul-bytes, check:pm-expected-skips, check:published-readme-links, check:react-page-adapter-contract, check:refd-timer-probe, check:role-word, check:skill-identifier-liveness, check:vendor-version-stamps, check:watch-hint-literal.\n- NOT MEASURED: spec check:skill-examples, exit 3 PREREQUISITE NOT MET (`@objectstack/client-react` dist not built); the diff adds no code block. CI runs it.\n- `dispatch-gates --ran`: 45 derived, 44 run, 1 NOT-MEASURED, 0 UNRUN.\n\n</details>\n\n## Acceptance notes\n\n- `skip-changeset`: `content/docs/**` is in no package's `files[]`; nothing publishes.\n- The objectstack-data skill does not teach extending a kernel object from a pair or Studio; it omits the kernel exception where it describes Studio's Add field. Reported to the seat for a `domain:skills` card, not changed here.\n\n## Verification\n\nRead first: the new \"Kernel objects\" section (risk: a sentence that drifts from the refusal text), then the first table's two rows.\n\nTwo-minute check: open `/docs/data-modeling/object-extensions#kernel-objects` in the docs site; expect the door table with the code row accepted and the runtime row refused `400 VALIDATION_ERROR`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmQpZ1zBGfVzvkQwUvd\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmQpZ1zBGfVzvkQwUvd -->\n"
+}

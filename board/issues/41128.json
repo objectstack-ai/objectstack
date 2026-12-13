@@ -2,8 +2,8 @@
   "number": 41128,
   "kind": "issue",
   "title": "docs(settings): name the cloud-managed write refusal among the settings service error types",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:cloud",
     "documentation",
     "domain:devx",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bob"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-13T01:00:35Z",
-  "updated_at": "2026-12-13T05:45:36Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-13T12:51:52Z",
+  "closed_at": "2026-12-13T12:50:29Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41128",
   "body": "repo:objectstack@os-bob · os-bob · session_012dn2AbbwQkjELDSVQsn2Up\n\nFiling gate: ② a seat finding — the `Skills-docs:` follow-up owed by PR #41127 (#34288, ruling D 7662474691). ⛔ Not a claim.\n\n## 维护者速读\n\n- **问题:** PR #41127 让托管环境里设置服务的写入口对所有调用方拒绝平台代管的键,但文档页的错误类型列表里没有这一项。\n- **要做:** 在 `settings-service.mdx` 和 `config-resolution.mdx` 的 Error Types 里补上这条拒绝,说明只在托管进程上发生、拒绝哪些键、在写任何记录之前拒绝。\n- **需要你做的:** 无。\n\n## Reading (PR #41127 head fc65565f3)\n\n- `content/docs/kernel/runtime-services/settings-service.mdx`: its Error Types list names no cloud-managed refusal.\n- PR #41127: `SettingsService.setMany` runs `assertWriteServed` first; on a cloud-managed process it refuses a write naming a storage key or a hidden `ai` key (`CLOUD_MANAGED_HIDDEN_SETTINGS`, `packages/services/service-settings/src/cloud-managed-settings.ts`) with `SettingsCloudManagedError`, for every caller including the in-process system caller.\n\n## Expected\n\n1. One entry for the refusal under Error Types: when it happens (cloud-managed process only), what it refuses, the error and its details, and that nothing is written.\n2. ⛔ Do not write that a hosted environment never shows these settings: ruling D keeps rows stored before the hide.\n\n## Widened at 2026-12-13T01:43Z (L1 7663706563, L2 7663821957 N3 on PR #41127)\n\n3. `content/docs/protocol/kernel/config-resolution.mdx`: on a hosted process the sentence \"An in-process caller … keeps full access\" (around L389–390) becomes false for platform-managed keys; correct it, and add the refusal to the \"Writes fail loudly\" table (around L237–243).\n\n## Acceptance\n\n- Docs only; `Clause-②: no`, `Metadata-protocol: none`.\n\nBlocked-by: #41127\n\nSuggested grade: p3. Dedupe: searched open issues 2026-12-13 for \"settings-service.mdx cloud-managed\" and \"SettingsCloudManagedError docs\": no hit. **New.**\n"

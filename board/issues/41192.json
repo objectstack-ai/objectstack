@@ -1,0 +1,32 @@
+{
+  "number": 41192,
+  "kind": "pull_request",
+  "title": "docs(hono): serve the API with createHonoApp in the hardening recipe and README embed example",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T11:35:54Z",
+  "updated_at": "2026-12-13T14:03:09Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41192",
+  "body": "Fixes #41177\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 照着安全加固文档和 Hono 适配器说明抄示例的开发者,以前抄出来的服务对每个接口请求都答\"找不到\",现在抄出来能正常服务,限流仍先于业务执行。\n- 属于搭建与运行项目这一块,替照文档自行组装服务的开发者解决示例不可用的问题。\n- 只改了两份文档和一条更新说明,不动任何代码;出错也只是示例写法不对,可直接撤回。\n- 无。\n\n## What changes\n\n`objectStackMiddleware(kernel)` (`packages/adapters/hono/src/index.ts`) only does `c.set('objectStack', kernel)` and `next()`. It answers no request. Two shipped examples ended on it as if it were the serving entry:\n\n- `docs/HARDENING.md`, per-class rate-limit recipe: last line was `app.use('/api/v1/*', objectStackMiddleware(kernel)); // dispatcher last`. It now mounts the app `createHonoApp` builds after the limiter: `app.route('/', createHonoApp({ kernel, prefix: '/api/v1' }))`. The recipe states why `objectStackMiddleware` is not the last line. The rate-limit guidance itself is unchanged.\n- `packages/adapters/hono/README.md`, \"Embed into an existing Hono app\": made the same promise (`app.use('/api/*', objectStackMiddleware(kernel))` under an \"embed\" heading). It now shows `app.route('/', createHonoApp({ kernel, prefix: '/api' }))` after the host's own middleware. The Key Exports row now describes `objectStackMiddleware` as a context setter that serves no request.\n- `.changeset/41177-hardening-serving-entry.md`: `@objectstack/hono` patch, because `README.md` is in that package's `files[]`.\n\nNo code changes.\n\n## Tests\n\nMeasured on a throwaway vitest file in `packages/adapters/hono/src/`, with the same `HttpDispatcher` mock `hono.test.ts` uses. The file was deleted and not committed. Run on the `@objectstack/hono^...` closure built at base 8b4646d9:\n\n<details><summary>old recipe vs new recipe (3 passed)</summary>\n\n```\nOLD 404 404 Not Found [ '/api/v1/data/account' ]        # limiter ran, nothing served\nNEW 200 {\"success\":true} [ '/api/v1/data/account' ] 1   # limiter ran, then dispatcher\nNEW discovery 200\nDENY 429 0                                              # limiter's 429 stops the dispatcher (0 dispatch calls)\n      Tests  3 passed (3)\nos-verify-lock: VERDICT command-exit 0\n```\n</details>\n\n<details><summary>derived gates at f3642081</summary>\n\n`node scripts/pm/dispatch-gates.mjs --ran` reported `60 derived, 50 run, 10 NOT-MEASURED, 0 UNRUN`. All 50 local runs exited 0. Relevant ones: `check:nul-bytes`, `check:doc-authoring`, `check:issue-citations`, `check:published-files`, `docs-audit/check-affected-docs`, `docs-audit/check-drift-comment`, `check-empty-changeset`, `check-changeset-no-major`.\n\nNOT MEASURED locally, left to CI:\n- `check:published-readme-exports`: exit 3, PREREQUISITE NOT MET (33 packages unbuilt).\n- `check-plugin-teardown-shape --self-test`: exit 3, shallow clone.\n- `check:changeset-gate-self-tests`, `check:slot-lookup`: local timeout.\n- `dts-closure`, `dual-build-cjs-loads`, `lean-entry-closure`, `platform-object-tenancy-census`, `sourcemap-no-sources-content`, `undeclared-dep-imports`: these read built output of packages this diff does not change.\n</details>\n\n## Acceptance notes\n\n- The README embed example uses the default-style prefix `/api`, and the hardening recipe uses `/api/v1`. That matches the limiter's mount and the recipe's `/api/v1/auth/` bucket test. `createHonoApp` refuses at creation when the auth service's `basePath` is outside the prefix, so a mismatched composition fails loudly instead of silently.\n\n## Verification\n\nRead first, in order of risk:\n1. `docs/HARDENING.md`: the last three lines of the rate-limit recipe.\n2. `packages/adapters/hono/README.md`: the embed section.\n\nTwo-minute check: paste the new recipe's composition into a vitest file next to `hono.test.ts`, then request `/api/v1/anything`. Expected: the limiter runs, then the dispatcher answers. With the old last line, the same request answers 404.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmQpZ1zBGfVzvkQwUvd\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmQpZ1zBGfVzvkQwUvd -->\n"
+}

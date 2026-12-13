@@ -1,0 +1,36 @@
+{
+  "number": 41180,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the app made with a new package carries its description",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T10:01:07Z",
+  "updated_at": "2026-12-13T12:01:47Z",
+  "closed_at": "2026-12-13T12:01:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-13T12:01:45Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41180",
+  "body": "Part of #41095 (item 4 only; items 1, 2, 3, 5 and 6 stay on the card, see Acceptance notes)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 在控制台新建软件包并勾选「同时创建应用」时，填写的描述现在会带到新建的应用上；以前应用的描述是空的。\n- 属于「中文控制台首次建包体验」这张卡的六项修正之一，其余五项留在原卡上。\n- 出错时最坏是新应用仍然没有描述，不影响软件包本身，可以直接撤回。\n- 无。\n\n## What changes\n\nCreating a package in Studio with 「同时创建应用」 ticked made the app with a label but no description, so Studio · 应用 listed the new app with 描述 「—」 and the app editor's description was blank, although the author had typed one for the package in the same confirm (card item 4).\n\n- **`newAppDoor.ts` (`@object-ui/app-shell`).** `NewAppStep.create` takes an optional `description`; when it is non-blank, the app draft is written with it on top of `buildAppSkeleton`'s body. Blank or absent: the body is exactly what it was.\n- **`PackageFormDialog.tsx`.** The create path hands the package's description (the stored manifest's, else the one sent) to the app step.\n\nNo server or spec change: `description` is an existing key on the app schema.\n\n## Tests\n\n<details><summary>Pin, in the existing harness file (new top-level describe)</summary>\n\n`ui/packages/app-shell/src/views/metadata-admin/PackageFormDialog.newAppStep-36748.test.tsx`, describe \"the package description carries to its app (objectstack#41095)\":\n\n- PIN: name + description typed in the real dialog, confirm; the package POST carries the description and the app draft PUT carries the same description.\n- CONTROL: no description typed; the app draft body has no `description` key.\n\nFrom `ui/`, at head d2d53ec94d: `pnpm exec vitest run --maxWorkers=2 packages/app-shell/src/views/metadata-admin/PackageFormDialog.newAppStep-36748.test.tsx` -> Test Files 1 passed (1), Tests 22 passed (22) (verify-lock VERDICT command-exit 0).\n</details>\n\n<details><summary>Ablation</summary>\n\nOn-disk mutation of `newAppDoor.ts` back to `const body = buildAppSkeleton(name, label)`, then `-t 41095`: PIN failed with `expected undefined to be 'Office equipment repair tracking'`, CONTROL passed (Tests 1 failed, 1 passed). Restored with `git checkout HEAD --`; `git status --porcelain` empty afterwards.\n</details>\n\n<details><summary>Not measured</summary>\n\n- `pnpm --filter @object-ui/app-shell run type-check`: NOT MEASURED, reason: the `@object-ui/*` workspace dependencies have no built declarations in this worktree, so tsc answers TS2307 for every cross-package import; building the ui closure did not fit the time box. CI's Type Check UI is the verdict.\n- Screenshots (zh-Hans 1440 / 390): NOT MEASURED, reason: no live Console boot within the time box; the change is a write-body change covered by the pin above.\n</details>\n\n## Acceptance notes\n\nThe card lists six items; this PR carries item 4 only. Each other item was re-read on main 1fbcf1a08b and still reproduces in code; why each is not here:\n\n- **Item 1 (package type shows `app`).** Reproduces: the create dialog renders `type` from the schema enum through `translateEnumOption('type', …)`, which has no row for the package types, so it echoes `app`. The fix needs new label strings in the Studio catalogs (`ui/packages/i18n/src/namespaces/studio/en.ts`, `zh.ts`), which another in-flight claim (#41133) holds. Not edited.\n- **Item 3 (Latin spaces around the type name in Chinese empty states).** Reproduces: `engine.list.emptyType` is `暂无 {type} 条目` and `engine.list.createHint` is `点击上方\"新建\"创建第一个 {type}。` in `studio/zh.ts`. The fix is the zh template itself (the en template keeps its spaces), in the same held catalog. Not edited.\n- **Item 2 (installed-apps names).** The list is `PackagesPage.tsx`, held by #41143; the \"Acme Crm\" name is the manifest's own `name`, and \"Workbench\" needs a zh `packages.<id>.name` row in the platform package's translation bundle (outside `ui/`). Not edited.\n- **Item 5 (app editor's navigation field disagrees with the design pane).** Not traced to its mechanism within this run's time box; left on the card.\n- **Item 6 (Studio tab title).** Reproduces: the only tab-title writer is `useAppShellBranding` under `ConsoleLayout`, and `/studio/*` mounts outside it (`ui/apps/console/src/components/StudioRoute.tsx`), so nothing sets a Studio title. Left on the card: it needs a choice of what the title names and a writer placed so it never races the console's.\n- Same file, not on the card: `ResourceListPage.tsx` renders \"No project packages installed\" and its description as hard-coded English (not catalog keys), so a zh-Hans Console shows English there.\n\n## Verification\n\nRead first: `ui/packages/app-shell/src/views/studio-design/newAppDoor.ts` (`create`, the draft body), `ui/packages/app-shell/src/views/metadata-admin/PackageFormDialog.tsx` (the `appStep.create` call).\n\nTwo minutes: Studio, 新建应用, type a name and a description, keep 「同时创建应用」 ticked, confirm; Studio · 应用 lists the new app with that description.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcW8mPa7aTSoYenvLNp\n"
+}

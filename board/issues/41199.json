@@ -1,0 +1,37 @@
+{
+  "number": 41199,
+  "kind": "pull_request",
+  "title": "fix(record-page): a record-pointer tab ranks at the entry that names it",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T12:56:27Z",
+  "updated_at": "2026-12-13T14:00:13Z",
+  "closed_at": "2026-12-13T14:00:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-13T14:00:11Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41199",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoK4L6UsFnKm5EAuVXN211JW)_\n\nFixes #41112\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感居多:记录页上同一个子对象既有查找关系又有记录指针时,页签按作者写的顺序排,指针页签不再插到前面。\n- 属于任务和备忘专题,补上记录页任务、备忘页签上线后留下的页签排位问题。\n- 出错时只是页签位置不对,标题、列、行都不受影响;改动可直接撤回。\n- 无\n\n## What changes\n\nOne reading of a `relatedLists` entry for the derivation, the record page's tab strip and the record-tabs editors:\n\n- `relatedListEntryNames` (`ui/packages/plugin-detail/src/synth/relatedListEntry.ts`) reads an optional `byFieldOnly` on the list: a list carrying it is named only by `child.field`, never by the bare child name. The docblock now says so and names every reader.\n- `deriveRelatedLists` keeps that fact on the list it returns (`byFieldOnly?: true`, set on a record pointer's list whose child also holds a counted lookup / master_detail to the object) instead of stripping its private `_pointerByField`, and drops its local reading in favour of `relatedListEntryNames`. The `names` parameter of `resolveRelatedListOrder` / `relatedListNamingEntries` existed only for that local copy and is gone (no caller passed it).\n- `buildDefaultTabs`' `related` option accepts `byFieldOnly`; `arrangeDeclaredTabs` looks up the tab's own related entry and ranks with the flag. `RecordDetailView` forwards the flag from the derived list (claim amendment 7671913293).\n- `arrangeTabIds` (installed-tabs editor) and the editors' `namingEntry` / `baseIndexOf` / `handled` already pass the derived list to `relatedListEntryNames`, so they read the flag with no edit.\n\nFor `['call', 'x', 'call.record_id']` (child `call` with a lookup `project` and a pointer `record_id`), the strip now reads `call.project`, `x`, `call.record_id` (was `call.project`, `call.record_id`, `x`).\n\n## Tests\n\n- `buildDefaultPageSchema.test.ts`: the three-entry case with a flagged pointer list, plus an unflagged control (a child with no FK here, as `sys_task`) where the bare name still places every list of the child.\n- `recordTabsInstalled-36499.test.ts`: the same case through `initialInstalledTabsDraft` (arrangeTabIds), plus the no-lookup control.\n- `recordTabsConfigModel-36499.test.ts`: the side effect on the plain editor: a bare `{ list: 'call', label: 'Calls' }` no longer titles the pointer tab; `call.record_id`'s own entry does.\n- `deriveRelatedLists.test.ts`: the pointer list carries `byFieldOnly`, the FK list does not.\n- The editor rows add the derived pointer list to the catalog by hand (hand-built fixture): `recordTabsCatalog` derives over the undeclared object, so it never holds a pointer list (see Acceptance notes).\n- Ablation: with `relatedListEntry.ts` and `buildDefaultPageSchema.ts` restored to `55d276c3`, the three ranking/label rows go red (3 failed, 114 passed); controls stay green. Restored, all green.\n\n<details><summary>Local test readings at 288babd4</summary>\n\n- `pnpm --dir ui exec vitest run` on the four touched test files: 4 files, 151 tests passed.\n- Ablation (sources at 55d276c3, tests at HEAD): 3 failed, 114 passed, exactly the three new ranking/label rows.\n- `pnpm --filter @object-ui/plugin-detail --filter @object-ui/app-shell type-check` (after rebuilding plugin-detail): exit 0.\n\n</details>\n\n## Acceptance notes\n\n- `byFieldOnly` widens two published types of `@object-ui/plugin-detail` (the `relatedListEntryNames` parameter and the `related` option of `buildDefaultTabs` / `buildDefaultPageSchema`), both optional; hence `Clause-②: yes (widening)`, per the zone's instruction. The changeset is `patch` for both packages: `Metadata-protocol: none` and AGENTS.md's Post-Task step 3 ship a non-protocol widening as `patch`.\n- The record-tabs editors' catalog (`recordTabsCatalog`) derives over the object with no declared list, and a record pointer list is derived only where an entry names it, so the catalog never offers a pointer tab: the editors neither show nor arrange the Tasks / Notes tabs an object names through `sys_task.record_id`. Reported to the seat as a finding; not changed here.\n- No producer writes the three-entry shape today (card grading).\n- No browser check: the shape needs a hand-authored object with both a lookup and a pointer child, which neither showcase nor CRM ships.\n\n## Verification\n\nRead first: `relatedListEntry.ts` (the one reading), `deriveRelatedLists.ts` around the pointer branch, `arrangeDeclaredTabs` in `buildDefaultPageSchema.ts`.\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/plugin-detail/src/synth/__tests__/buildDefaultPageSchema.test.ts -t \"flagged pointer\"` passes; the row expects `call.project`, `x.account_id`, `call.record_id` after the overview.\n\n<details><summary>Local gates at 288babd4</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 40 families from this diff; all 40 ran locally, each exit 0 (`pnpm --dir ui exec vitest run scripts/`: 172 files passed, 2 skipped). `--ran` reconciliation: 40 derived, 40 run, 0 NOT-MEASURED, 0 UNRUN. Repo-wide scans (`pnpm lint`, Test UI, Type Check UI, Build & E2E UI) are CI's.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes (CI).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` untouched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01L9qibwdyqGQNnCQ4yj9jDp)_\n"
+}

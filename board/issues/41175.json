@@ -1,0 +1,36 @@
+{
+  "number": 41175,
+  "kind": "pull_request",
+  "title": "docs(spec): stack `agents` describe states ADR-0164 customer agents and their bounds",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T09:23:53Z",
+  "updated_at": "2026-12-13T11:49:56Z",
+  "closed_at": "2026-12-13T11:49:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-13T11:49:54Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41175",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs4JuiSZzLpeSpkfGJLtH1T3)_\n\nFixes #41174\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:写元数据的人和 AI 在文档、编辑器提示里读到的「智能体」说明,从「只有平台能建」改成「客户包可以建自己的智能体,以及哪几种写法会被拒」。\n- 为什么做:客户自建智能体功能已合并（#41062）,这段说明还在叫人别写,替「客户自建智能体」专题补上这一处。\n- 出错会怎样:只改说明文字,能写什么、拒什么都不变;有问题直接撤回即可。\n- 要你做什么:无。\n\n## What changes\n\n`packages/spec/src/stack.zod.ts`, the AI layer docblock and the `agents` `.describe()`:\n\n- The docblock's opening sentence no longer says skills are the *only* third-party extension primitive: skills extend the two chat agents (ADR-0063 §1, §3, unchanged), and ADR-0164 D1 (amending ADR-0063 §2) adds a package's own agents for a different job.\n- The `agents` bullet and the describe now state that a package may declare its own agents, run on one record, with the platform writing the answer to `writeBack` when one is declared (that target's own refusals are pointed at, not restated), and list exactly the bounds `customerAgentBoundViolations` (`packages/lint/src/validate-ai-agent-authoring.ts`) refuses: at build, publish and install a platform agent name (`ask`, `build`, `data_chat`, `metadata_assistant`), `surface: 'build'`, `access` or `permissions` set, or a `build`-surface skill (at build only one the stack declares); at publish and install where every skill is known, also a skill that does not exist. A build never refuses an unknown skill name. The docblock also states the build-time exemption for a platform package's own stack (manifest `scope` `system` / `cloud`) and that install judges every package. No bound is added beyond the function's.\n- `packages/spec/docs/references/api/package-api-assembled.md` regenerated with `gen:docs` (the only artifact `check:generated` reported stale).\n- The `skills` describe now reads \"how a third party extends the ask/build chat agents\" instead of \"the third-party AI extension primitive\".\n- Patch changeset for `@objectstack/spec`.\n\nNo schema shape changes: the accept set is byte-identical, so `Clause-②: no` and `Metadata-protocol: none` as the claim states.\n\n## Tests\n\n<details><summary>Local gates at 1862836f (rework round; 37c4aa0f read the same) — 88 of 90 derived run, all exit 0; 2 NOT MEASURED</summary>\n\n- `pnpm --filter @objectstack/spec build`: os-verify-lock VERDICT command-exit 0.\n- `pnpm --filter @objectstack/spec check:generated`: before `gen:docs`, 1 of 14 stale (`content/docs/references/**`); after, \"All 14 generated artifacts are up to date\".\n- `pnpm --filter @objectstack/spec exec tsc --noEmit`: VERDICT command-exit 0, 0 errors.\n- `node scripts/pm/dispatch-gates.mjs --ran`: \"90 derived famil(ies) accounted for — 88 run, 2 NOT-MEASURED\". Includes `check:docs`, `check:api-surface`, `check:llms-txt`, `check:spec-docblock-symbol-anchors`, `check:adr-anchors`, `check:doc-formula-expressions` (after building formula + lint), `check-comment-mask-corpus.mjs` (172 s), `check:nul-bytes`, `check:role-word`.\n- NOT MEASURED: `check:dual-build-cjs-loads` and `check:lean-entry-closure` exit 3 here (\"Run `pnpm build` first … NOT MEASURED\"); they need every package built and CI runs them.\n- `check-plugin-teardown-shape.mjs --self-test` first exited 3 on the shallow clone (pinned fixture commit unreachable); after fetching that commit it passed (48 cases).\n\n</details>\n\n## Acceptance notes\n\n- The card's third ask (the objectstack-platform skill eval) is a different sentence: `skills/objectstack-platform/evals/config-plugins-ops.json` L334 explains that `os generate agent` is retired \"(agents are platform-internal, ADR-0063 §2)\". It is left to the skills sweep, as the card allows. The same stale reason is the CLI's own refusal text, `packages/cli/src/commands/generate.ts` L1277 (`reason: 'agents are platform-internal (ADR-0063 §2).'`); both are carried by #41179, not changed here.\n- Rework round (contract L2 record 7670104227, S1 + N1 to N3) at 1862836f: skill limb qualified by door, platform-writes wording, writeBack pointer, `skills` describe.\n\n## Verification\n\nRead first: the `agents` bullet of the AI-layer docblock in `packages/spec/src/stack.zod.ts`, against `customerAgentBoundViolations` in `packages/lint/src/validate-ai-agent-authoring.ts`.\n\nTwo-minute check: `grep -n \"agents:\" packages/spec/src/stack.zod.ts` shows the new describe; the same text appears in the `agents` row of `packages/spec/docs/references/api/package-api-assembled.md`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcUc97y7DKVqyGVsfq2\n\n<!-- signed: repo:objectstack#8 · sunhaolin · session_017xRBcUc97y7DKVqyGVsfq2 -->\n"
+}

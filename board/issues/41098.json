@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:build",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-12T14:19:04Z",
-  "updated_at": "2026-12-12T15:14:50Z",
+  "updated_at": "2026-12-13T12:30:38Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41098",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced by reading the gate against a measured database** · Source: fleet (UI package-building walkthrough on the maintainer's order of 2026-12-12 「你应该重新测试在界面上创建软件包和开发的完整过程」, main 63416b1309, fresh project and database; design analysis by Fable on the maintainer's order 「用 fable 分析。」, claim re-read by this seat).\nDedupe: `os build local customizations`, `LOCAL_CUSTOMIZATION_QUERY` — no card.\n\nIf-never-done: shipped-text — a developer who builds a whole package in Studio under `os dev`, then runs `pnpm run build` and deploys, gets no warning that the package stays behind; the notice exists precisely for this and stays silent.\n\nGrading: area:build · Bug · p2 · reach: every code project whose local database holds a package `src/` does not register (Studio's 新建软件包 / 工作台 · 新建空白应用) · evidence: database measured on main 63416b1309 (`sys_metadata` rows `app|shebei_bao_xiu` and `object|shebei_bao_xiu_bao_xiu_gong_dan` under `package_id = com.default.shebei-bao-xiu`); gate read on the same commit.\n\n## What happens\n\n- The build-time notice counts `sys_metadata` rows whose `package_id` ends in the `.custom` suffix only (`packages/cli/src/utils/local-customizations.ts:28-33`, `LOCAL_CUSTOMIZATION_QUERY` :104-106).\n- A package created in the Console (`com.default.shebei-bao-xiu`, with an app and an object) has no `.custom` suffix, so it is never counted, while `os package export` does carry it (`packages/cli/src/commands/package/export.ts:9-12`: every package the database holds that `src/` does not register).\n- The project's own README/AGENTS (「A Studio change is not in the image」) describe the export path; the build is the one moment a developer would be reminded, and it is not.\n\n## Fix\n\n- Count every package with `sys_metadata` rows that the stack built from `src/` does not register (the same set `os package export` writes), naming each with its item count and the `os package export` command, as the notice does for `.custom` today.\n\n## Acceptance\n\n- In a project whose local database holds a Studio-built package, `pnpm run build` prints that package in the notice; a project with no such package prints nothing new."

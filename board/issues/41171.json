@@ -1,0 +1,36 @@
+{
+  "number": 41171,
+  "kind": "pull_request",
+  "title": "fix(plugin-list,plugin-grid): the phone card names a reference no column shows",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T08:38:05Z",
+  "updated_at": "2026-12-13T13:07:27Z",
+  "closed_at": "2026-12-13T13:07:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-13T13:07:25Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41171",
+  "body": "Fixes #41073\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 成员在手机上打开任务列表（如「分配给我」）时，卡片上的负责人一行从一串用户编号加问号图标变为显示人名，与电脑上的表格一致；其它对象的手机卡片同样受益。\n- 属于控制台手机端可读性的收尾，替每天在手机上看任务的成员解决「这条任务归谁」读不出来的问题。\n- 出错时最坏是卡片仍显示编号或列表多取一些关联数据，不会改写任何数据，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nA phone card draws the object's `highlightFields` (its body lines, objectstack#37891) and its declared name field (its title, objectstack#40742) whether or not the view shows a column for them. Both list fetches already put those fields in `$select`, but `$expand` was built from the shown columns only. So on `sys_task`'s \"Assigned to Me\" view (columns `title, status, due_at, owner_id`; `assignee_id` is a highlight field, not a column) the `Field.user` assignee arrived as its bare id and the card drew `4lB0r8Ys…` with the unresolved marker, while the wide table, which lists the field as a column, drew the name. Root cause was the fetch, not the lookup cell renderer and not `ObjectGrid.tsx`'s `cardCell`: the card already draws through the column's own cell, which renders an expanded value as the name.\n\n- `ui/packages/plugin-list/src/ListView.tsx`, `expandFields` (the fetch the console's lists use): adds the declared name field and `highlightFields` to the collected expand roots, only when the list already narrows the expansion (a column-less list expands every relation, and adding these would narrow it). The objectui#7215 FLS gate on the output is unchanged, so a highlight field the reader may not read is still not expanded. `objectDef` joins the memo's deps.\n- `ui/packages/plugin-grid/src/objectGridRowLoad.ts` (the fetch a grid makes for itself, e.g. grouped): the same arm, appended to the column list it hands `buildExpandFields`.\n\nGeneric for every object: it reads `highlightFields` and `nameField`, no object is named.\n\n## Tests\n\n<details><summary>Pins</summary>\n\n- `ui/packages/plugin-grid/src/__tests__/phoneCardLookupName-41073.test.tsx` (new): a real `ObjectGrid` at 390 px over a data source that answers like the server (a reference in `$expand` comes back as the record, otherwise as the bare id). The card over a row with a `user` assignee no column shows draws \"Ada Lovelace\", not the id, and the fetch expands `assignee_id`. CONTROL: a lookup whose target the reader cannot see (expansion keeps the bare id, the reader's own read answers \"not found\") still draws the \"Restricted record\" face, not the id.\n- `ListView.harness.test.tsx`, new block `ListView.cardReadExpand-41073`: the list fetch expands a highlighted user field no column shows; controls: a column-less list still expands every relation; an object with no `highlightFields` expands only its shown reference columns.\n\nRuns (from `ui/`, under the verify lock):\n- `pnpm exec vitest run --maxWorkers=2 packages/plugin-grid/src/__tests__/phoneCardLookupName-41073.test.tsx` -> Tests 2 passed (2)\n- `pnpm exec vitest run --maxWorkers=2 packages/plugin-list/src/__tests__/ListView.harness.test.tsx -t \"cardReadExpand-41073\"` -> Tests 3 passed, 148 skipped\n</details>\n\n<details><summary>Ablations (each restored from a byte copy, tests read src)</summary>\n\n- `objectGridRowLoad.ts`: `...cardReadRoots` removed from the expand input -> the name pin fails (no `$expand`), the CONTROL stays green.\n- `ListView.tsx`: the new arm disabled -> \"expands a highlighted user field no column shows\" fails, both controls stay green.\n</details>\n\n## Screenshots\n\nLive, light theme, Workbench, Tasks, \"Assigned to Me\", signed in as the seeded member persona `phone.demo@example.com` (positions `org_member`, `everyone`; not a platform admin). Fresh showcase per tree (`os dev --ui --seed-admin`, own file DB), two tasks assigned to that member: one created by the dev admin, one by the member. Project files, `card-41073/`:\n\n| Shot | Tree | What it shows |\n|:---|:---|:---|\n| `before-390-light-assigned-to-me-main-8b4646d906.png` | origin/main `8b4646d906` | 390 px: each card's assignee line reads the raw id `usr_showcase_phone_demo` beside the question-mark (unresolved reference) icon |\n| `after-390-light-assigned-to-me-pr-144af6b21d.png` | PR head `144af6b21d` | 390 px: the same two cards read the avatar and the name \"Mei Phone (demo)\" |\n| `after-1280-light-assigned-to-me-pr-144af6b21d.png` | PR head `144af6b21d` | 1280 px neighbour: the grid unchanged, Owner column reads \"Dev Admin\" and \"Mei Phone (demo)\" |\n\nThe id in the before shot is the seeded persona's fixed id, not a random user id like the one the card quotes; the face (raw id plus the question-mark icon) is the same. The backend is each tree's own build (the diff is `ui/` only). No restricted reference appears on this list for this member (the one other-user reference, the admin owner, is readable and shows its name), so the restricted face is not shown live here; it stays pinned by the CONTROL case in `phoneCardLookupName-41073.test.tsx`.\n\n## Acceptance notes\n\n- The claim's file surface named `ObjectGrid.tsx`. The fix is not there and not in the lookup cell renderer: it is in the two fetches that build `$expand` (`ListView.tsx`, `objectGridRowLoad.ts`). `ObjectGrid.tsx` is untouched. `check-handover.mjs --inflight` on those two paths read no overlap.\n- A related list's `cardFields` (objectstack#38895) is fetched by `RelatedList`, not by these two paths; not changed here.\n- With a lookup title that is not a shown column, the title now also arrives expanded; PR #41141's title face draws an expanded value as the name.\n\n## Verification\n\nRead first: the new arm in `ListView.tsx` `expandFields` (the `collected.size > 0` guard), the `cardReadRoots` arm in `objectGridRowLoad.ts`, then `phoneCardLookupName-41073.test.tsx`.\n\nTwo minutes: start the showcase, sign in as a member, open Tasks, \"Assigned to Me\" at 390 px wide. Expected: each card's assignee line reads the person's name, not an id with a question-mark icon.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcW8mPa7aTSoYenvLNp\n\n<!-- signed: repo:objectstack#8 · sunhaolin · session_017xRBcW8mPa7aTSoYenvLNp -->\n"
+}

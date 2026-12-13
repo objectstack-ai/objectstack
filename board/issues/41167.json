@@ -2,9 +2,9 @@
   "number": 41167,
   "kind": "pull_request",
   "title": "feat(lint): app-navigation-empty advisory reads in the user’s language",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-13T07:35:11Z",
-  "updated_at": "2026-12-13T08:14:36Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 2,
+  "updated_at": "2026-12-13T09:49:03Z",
+  "closed_at": "2026-12-13T09:49:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-13T09:49:01Z",
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/41167",
   "body": "Fixes #41094\n\nRuling-ref: 6819749037\nRuling-ref: 7667830637\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在中文（以及其他平台语言）控制台里发布一个菜单为空的应用时，发布提示改为当前语言的一句完整说明，不再显示英文原文、规则编号和代码。\n- 为什么做：属于「新建软件包时同时创建应用」那张卡的第二项，按维护者选定的方案 A，由平台随提示给出各语言句子。\n- 出错会怎样：只影响这一条提示的显示文字，最坏情况是句子措辞不佳；规则本身、判定结果和开发者看到的英文信息都不变，可直接撤回。\n- 要你做什么：无\n\n## What changes\n\n- `packages/lint/src/validate-app-shell-reach.user-text.ts` (new): the sibling catalog for `app-navigation-empty`, one sentence per platform locale (en, zh-Hans, zh-Hant, es, ar, fr, pt-BR, ru, de, ja, ko). The wording follows the console's own words for the empty-menu state (menu, App Studio, Design mode as each locale pack spells them, the app root's empty-menu screen from #36748). No rule id, no code.\n- `packages/lint/src/validate-app-shell-reach.ts`: the finding carries `userTextParams: { app }`, the app's stored label, else its API name (blank label or inline locale map falls back too). `rule`, `where`, `path`, `message`, `hint` unchanged.\n- `packages/lint/src/finding-user-text.ts`: merges the catalog into `FINDING_USER_TEXT_CATALOG`.\n- `packages/lint/src/finding-user-text.app-shell.test.ts` (new): renders the sentence from the rule's real finding in every platform locale, pins the label fallback, and carries the advisory from `runRuntimeAuthoringRules({ type: 'app' })` to a parsed `RuntimeAuthoringIssueSchema` with a zh-CN `userMessage`.\n- `.changeset/app-navigation-empty-user-text.md`: `@objectstack/lint` patch.\n\nRead first (by risk):\n1. `validate-app-shell-reach.user-text.ts`: the sentences themselves (native wording is the deliverable).\n2. `validate-app-shell-reach.ts` push site: the one added `userTextParams` line and the `userTextName` helper.\n3. `finding-user-text.ts`: the merge line.\n\nTwo-minute verification: `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/finding-user-text.app-shell.test.ts` — expect 6 tests passed.\n\n## Tests\n\n<details><summary>Lint package, typecheck, ablation (head 78359323c7)</summary>\n\n- `pnpm --filter @objectstack/lint typecheck && pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2`: Test Files 276 passed (276), Tests 10826 passed, 5 skipped; VERDICT command-exit 0.\n- Ablation: the `userTextParams` line deleted from the push site via `scripts/ablation-replace.mjs` (anchor 1 -> 0): 4 of the 6 new tests fail; restored, `git diff HEAD` empty, all pass.\n\n</details>\n\n## Acceptance notes\n\n- Item 1 of #41094 (the package dialog's app step declares the expected advisory) lands separately as #41129; this PR closes item 2, the advisory sentence in the UI language, per ruling record 7667830637 (option A). No per-rule UI strings or table and no generic consumer sentence: the console already renders `userMessage` alone when present.\n- The rule file's other two ids (`object-unreachable-from-navigation`, `object-without-view`) never reach the publish door, so they get no sentence; the test pins that.\n\n## Verification\n\n- Local derived gate families (`dispatch-gates.mjs --commands`, head 78359323c7): see the report on #41094; three families read PREREQUISITE NOT MET (need a whole-repo build) and are left to CI.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcW8mPa7aTSoYenvLNp\n\nClaim: comment 7668756801 on #41094 names this branch.\n\n<!-- signed: repo:objectstack#8 · sunhaolin · session_017xRBcW8mPa7aTSoYenvLNp -->\n"

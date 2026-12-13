@@ -2,8 +2,8 @@
   "number": 41099,
   "kind": "issue",
   "title": "Studio's new object gives its `name` field no `required`, unlike `os generate object`: a newcomer's records title as 「报修工单 1bYed2am」 and the list's link column reads 「—」",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:ux",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -21,11 +20,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-12T14:19:14Z",
-  "updated_at": "2026-12-13T04:17:45Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-13T09:21:43Z",
+  "closed_at": "2026-12-13T09:08:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 7,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41099",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nFiling gate: **① product defect, reproduced** · Source: fleet (UI package-building walkthrough on the maintainer's order of 2026-12-12 「你应该重新测试在界面上创建软件包和开发的完整过程」: main 63416b1309, fresh project and database, Studio · 对象 · 新建对象 「报修工单」 → four fields added (设备名称 required, 故障描述, 优先级, 期望完成日期) → app opened → one record created with 名称 left empty; cause confirmed by Fable's analysis on the maintainer's order 「用 fable 分析。」 and re-read by this seat).\nDedupe: `record title random id`, `studio skeleton name required` — no card. ADR-0079 D6's id fallback (`docs/adr/0079-record-display-name.md:209-212`) is the intended last resort, not the bug.\n\nIf-never-done: shipped-text — every object built in Studio lets the record title stay empty, so the first records a newcomer makes read as an object label plus a random id and cannot be opened from the list's first column without guessing.\n\nGrading: area:ux · Bug · p2 · reach: every object created from Studio's 新建对象 · evidence: measured on main 63416b1309 from packed tarballs.\n\n## What happens\n\n- Studio's object skeleton declares `fields: { name: { type: 'text', label } }` with no `required` (`ui/packages/app-shell/src/views/studio-design/skeletons.ts:40-46`); `os generate object` declares `name: Field.text({ required: true, maxLength: 255 })` (`packages/cli/src/commands/generate.ts:343-346`).\n- Nothing in Studio says `名称` is the record title. A newcomer adds their own 设备名称 (required); the create form then shows 名称 (optional) above 设备名称 *; left empty, the record titles as 「报修工单 1bYed2am」 and the list's first column, the one that opens the record, reads 「—」.\n\n## Fix\n\n- Make the Studio skeleton's `name` required, as the CLI's.\n- Mark the title field in Studio's field list (e.g. a 「记录标题」 badge) and point it at the object settings' existing title-field picker (`ObjectSettingsPanel.tsx:416-428`), so an author who adds their own name-like field can choose it instead.\n\n## Acceptance\n\n- A new Studio object's create form requires 名称; the field list marks which field is the record title and links to where it is changed."

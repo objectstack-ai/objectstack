@@ -1,0 +1,36 @@
+{
+  "number": 41193,
+  "kind": "pull_request",
+  "title": "docs(settings): name the cloud-managed write refusal among the settings error types",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T12:09:03Z",
+  "updated_at": "2026-12-13T12:50:30Z",
+  "closed_at": "2026-12-13T12:50:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-13T12:50:28Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41193",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bob\"} -->\n_Requested by **bob** · [project thread](https://claude.ai/code/project/chan_013Ae3mTPsPLvKnjVpJF7Hgc?thread=cmsg_013Ae3mTPsPLvKnjVpJF7HgcGnRYd7hE4ACug7TNfCHbrF)_\n\nFixes #41128\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用户无感;读平台文档的开发者能在设置服务的错误列表里查到「托管环境拒绝改平台代管设置」这一条。\n- 为什么做:补上托管环境隐藏存储与模型设置那项工作落地后欠下的文档说明。\n- 出错会怎样:只改两页文档文字,行为不变,有误可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nDocs only, two pages, every claim read against `packages/services/service-settings/src/cloud-managed-settings.ts` and `settings-service.ts` on `main` (7bce322d7):\n\n- `content/docs/kernel/runtime-services/settings-service.mdx`, Error Types: one entry for `SettingsCloudManagedError`. When: only on a cloud-managed process (`OS_CLOUD_MANAGED=1`), thrown by `setMany` and so by `set`, `resetNamespace` and the built-in `reset` action. What: any `storage` key or a hidden `ai` key per `CLOUD_MANAGED_HIDDEN_SETTINGS`, a clear included, for every caller including in-process (`assertWriteServed` runs first in `setMany`). Effect: the whole batch is refused, no row, no audit row, no change event. Details `{ namespace, managedBy: 'platform', keys }` (no `keys` on a `storage` refusal); no `code` on the error, REST answers `409 RESOURCE_CONFLICT`. Recognition: the class is not exported from the package entry (that export is #41135, still open), so the page says `err.name` plus `err.details.managedBy`.\n- `content/docs/protocol/kernel/config-resolution.mdx`: a row in the \"Writes fail loudly\" table, and the sentence \"An in-process caller ... keeps full access\" corrected: the in-process caller skips the permission checks, except that on a hosted process a write naming a platform-managed key is refused for it too; in-process reads still answer.\n- Per the card (ruling D 7662474691), neither page says a hosted environment never shows these settings.\n\nChangeset: none, `skip-changeset` label. `content/docs/**` is in no published package's `files[]` (checked every non-private `package.json`).\n\n## Tests\n\nNo code changed, no tests owed.\n\n## Acceptance notes\n\nNone.\n\n## Verification\n\nRead first: `config-resolution.mdx` around the \"Writes fail loudly\" table and the `/api/settings` section (the corrected sentence), then the new bullet in `settings-service.mdx`.\n\nTwo-minute check: `grep -n \"assertWriteServed\" packages/services/service-settings/src/settings-service.ts` shows it as the first statement of `setMany`, before `assertEngineBound` and any permission check.\n\n<details><summary>Local gates at b61a2063c (46 derived by dispatch-gates --commands, all exit 0)</summary>\n\n`dispatch-gates --ran`: \"46 derived famil(ies) accounted for — 46 run, 0 NOT-MEASURED (a DERIVED zero — all 46 recorded an exit code and none of them is 3 or 99).\" Five families first exited 3 (prerequisite not built: lint, formula, spec, client-react); after building those packages they ran green. `check:nul-bytes` OK.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_012dn2AbbwQkjELDSVQsn2Up\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 41173,
+  "kind": "pull_request",
+  "title": "test(cli): read the form scaffold's name with its object binding in the nightly reach e2e",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-tesla"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T08:55:58Z",
+  "updated_at": "2026-12-13T09:49:20Z",
+  "closed_at": "2026-12-13T09:49:18Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-13T09:49:18Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41173",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-tesla\"} -->\n_Requested by **Tesla** · [project thread](https://claude.ai/code/project/chan_01AXsQkLFKRdQCqQ3RTr6Jao?thread=cmsg_01AXsQkLFKRdQCqQ3RTr6JaoC79JAKT6Z61GGGfVBK6oPE)_\n\nPart of #41155 — item 1 (the `os g form` failure in the scaffold reach e2e). Item 2 (`console-live-specs.live.test.ts`) moved to its own card per the claim, so this PR does not close the nightly card; the next nightly refreshes it.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用户无感;只是每晚跑的脚手架端到端测试恢复为绿。\n- 为什么做:上周新加的「生成表单」脚手架让每晚测试变红,替平台夜间巡检解决这一项。\n- 出错会怎样:只改测试文件,不碰产品代码;有问题直接撤回即可。\n- 要你做什么:无。\n\n## What changes\n\n`packages/cli/test/generate-scaffolds-reach-stack.e2e.test.ts` read every generator's registered name with `target.itemName(STEM, NS)` — no bindings. The form scaffold added by #41046 registers as `OBJECT.KEY`, so its `itemName` calls `requireBinding('form', bindings, 'object')` and throws `generate: the form scaffold binds a object and was rendered without one` before either assertion runs (nightly run 49072310757 at 3e3199c1, tests at lines 169 and 191).\n\nThe product command was never broken: the CLI resolves the binding itself before it names the item (`runMetadataGeneration` → `resolveScaffoldBindings`). Only the test's read of the expected name skipped that step.\n\nThe fix hands the test's two `itemName` reads the binding `os g` used: the object generated first, which every `--object STEM` in the chain names (`BINDINGS.object.name` = the object target's own `itemName(STEM, NS)`). Every other target ignores the binding or (the view) returns the same object name it falls back to, so their expected names are unchanged. `packages/cli/src/commands/generate.ts` is not touched.\n\n## Tests\n\n- `OS_TEST_TIERS=nightly pnpm --filter @objectstack/cli exec vitest run --maxWorkers=2 test/generate-scaffolds-reach-stack.e2e.test.ts` at 2cb1944d: **15 passed (15)**, 1 file (os-verify-lock VERDICT command-exit 0). The nightly at 3e3199c1 read 2 failed / 13 passed on the same file; `generate.ts` and this test are byte-identical between 3e3199c1 and this branch's base, so that run is the before reading.\n- `pnpm --filter @objectstack/cli typecheck` at 2cb1944d: exit 0 (`check:test-typecheck: OK`, test layer compiled under `tsconfig.test.json`).\n- The `integration` tier of `packages/cli` is CI's per the dev contract; this file is `.e2e` and runs only in the nightly, so the local nightly-tier run above is its only pre-merge reading.\n\n## Acceptance notes\n\n- None.\n\n## Verification\n\nRead first: the `BINDINGS` constant and the two `itemName(STEM, NS, BINDINGS)` reads in the test.\n\nTwo-minute check: `OS_TEST_TIERS=nightly pnpm --filter @objectstack/cli exec vitest run test/generate-scaffolds-reach-stack.e2e.test.ts` → 15 passed, including `os g form exits 0 and reports no wiring to add`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01L9qibvnoNqdNSN5KNjejk6\n"
+}

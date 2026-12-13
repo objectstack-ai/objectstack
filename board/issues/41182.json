@@ -1,0 +1,37 @@
+{
+  "number": 41182,
+  "kind": "pull_request",
+  "title": "fix(spec): email template Subject row is a single-line input",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:system",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T10:27:49Z",
+  "updated_at": "2026-12-13T13:39:00Z",
+  "closed_at": "2026-12-13T13:38:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-13T13:38:58Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41182",
+  "body": "Fixes #41041\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在 Studio 编辑邮件模板时，空的或较短（80 字以内）的主题显示为单行输入框；超过 80 字的仍是多行框，另卡修（#41184，主题输入框对长主题的显示）。\n- 为什么做：邮件主题只能是一行，多行框会让管理员写出邮件客户端显示不出来的带换行主题。\n- 出错会怎样：碰到的只是编辑邮件模板的管理员，看到的是输入框形状变化，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n- `packages/spec/src/system/email-template.metadata-form.ts`: the Subject row drops `widget: 'textarea'` and declares no widget, the same shape as the form's other single-line string rows (`label`, `replyTo`). The metadata-admin form then mounts a one-line input for an empty or short subject (80 characters or fewer). A subject over 80 characters still opens a multi-line box: with no widget declared, the builtin string control picks a textarea from the value's length (tracked as #41184). No authorable key, accepted value or form record shape changes; `check:generated` reports all 14 generated artifacts up to date, so nothing was regenerated.\n- `ui/packages/app-shell/src/views/metadata-admin/__tests__/skill-instructions-textarea-40936.test.tsx`: the registry walk enumerates declared-textarea rows from the real forms, so `email_template.subject` leaves its set by construction. A new top-level `describe` in the same harness pins: the walk no longer lists `email_template.subject` (and still reaches the form through `email_template.bodyText`), and the real email template form draws `subject` as an `INPUT` when unset, empty and short.\n- `.changeset/email-template-subject-single-line.md`: `@objectstack/spec` patch, both declaration lines (`Clause-②: no`, `Metadata-protocol: none`); the body states the 80-character limit.\n\n## Why\nAfter the declared-textarea fix for skill instructions, the metadata-admin form honours a declared `textarea` whatever the value, so the Subject row became a multi-line box for every template, empty ones included, and accepted line breaks mail clients do not show as written.\n\n## Tests\nCode readings at a1d114e35c (the only later commit, 5e7d2de22c, edits the changeset alone).\n\n- `cd ui && pnpm exec vitest run --maxWorkers=2 packages/app-shell/src/views/metadata-admin/__tests__/skill-instructions-textarea-40936.test.tsx`: `Test Files 1 passed (1)`, `Tests 11 passed (11)`.\n- Ablation (the test reads `@objectstack/spec` from `dist/`): put `widget: 'textarea'` back through `scripts/ablation-replace.mjs`, rebuilt spec, `ablation-dist-preflight.mjs` found the marker in 2 built files; the suite went `4 failed | 7 passed (11)` (`expected 'TEXTAREA' to be 'INPUT'`, and `to not include 'email_template.subject'`). Restore leg: blob equal to HEAD, `git diff HEAD` empty, rebuilt, preflight `--absent` clean, suite back to `11 passed`. A first attempt mutated the source without rebuilding and stayed green; it measured nothing and is not counted.\n- `pnpm --filter @objectstack/spec build && pnpm --filter @objectstack/spec check:generated`: exit 0, all 14 generated artifacts up to date.\n- Live check at 5e7d2de22c: showcase backend (`objectstack dev --seed-admin`, own port) plus the Console Vite dev server proxied to it, Chrome 1440x900 light, admin sign-in, Studio, email template `showcase_task_done_email`. DOM reading: `INPUT#mdf-subject` for the stored 22-character subject; after typing an 88-character subject the same row reads `TEXTAREA#mdf-subject`. Nothing was saved.\n\n## Screenshots\nStored on the project share under `card-41041/` (1440x900, light):\n- `41041-subject-one-line-1440-light.png`: the Studio email template edit form, Subject is a one-line input (stored subject, 22 characters).\n- `41041-subject-over-80-multiline-1440-light.png`: the same form after typing an 88-character subject; the row opens as a multi-line box, the stated limit tracked in #41184.\n\n## Acceptance notes\n- A subject longer than 80 characters still opens as a multi-line box: the builtin string control picks a textarea from the value length when a row declares no widget, and it does not honour a declared `text` widget either, so no form-side spelling keeps a long subject on one line. Tracked as #41184, outside this card's file surface.\n- Two code comments in `packages/spec/src/system/email-template.metadata-form.ts` overclaim for long subjects: the docblock's \"The subject is a single-line input.\" and the row comment's \"The plain string row is the single-line input.\" Both hold for a subject of 80 characters or fewer. Left as they are in this PR (a spec source edit, not changeset prose); they become true once #41184 lands.\n\n## Verification\nTwo-minute check: open Studio, Setup, Email templates, edit any template (or create one). With an empty or short subject (80 characters or fewer) the Subject row is a one-line input and Enter adds no line break. Paste a subject over 80 characters: the row turns into a multi-line box, the known limit tracked in #41184.\n\nFiles to read first: `packages/spec/src/system/email-template.metadata-form.ts` (the one-line declaration change).\n\n<details><summary>Local gate readings (dispatch-gates --commands, 93 derived)</summary>\n\nSee the os-dev report comment on the card for the full reconciliation. Not measured locally, CI owns them: `check:comment-mask-corpus`, `pnpm --dir ui exec vitest run scripts/` and `check:query-options-erasure` (240 s local timeout on the shared box); `check:dual-build-cjs-loads` and `check:i18n` (prerequisite not met: whole-workspace build absent). Every other derived command exited 0. The rework commit 5e7d2de22c touches only the changeset.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcW8mPa7aTSoYenvLNp\n\n<!-- signed: repo:objectstack#8 · sunhaolin · session_017xRBcW8mPa7aTSoYenvLNp -->\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 41181,
+  "kind": "pull_request",
+  "title": "fix(platform-objects): re-translate task and note record_id help in ten catalogs",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T10:01:07Z",
+  "updated_at": "2026-12-13T12:01:46Z",
+  "closed_at": "2026-12-13T12:01:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-13T12:01:45Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41181",
+  "body": "Fixes #41170\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:十种语言的任务与备忘表单里,「关联记录」字段下的说明文字不再提到已隐藏的「关联对象」字段,改为与英文一致的说法。\n- 为什么做:英文说明已在上一轮改好,这十种语言的译文还停在旧说法,指向一个用户看不到的字段。\n- 出错会怎样:只影响这一行说明文字的措辞,可直接撤回,不影响数据与功能。\n- 要你做什么:无\n\n## What changes\n\nHand edits to two translated values per locale, in the ten translated object catalogs under `packages/platform-objects/src/apps/translations/` (ar, de, es-ES, fr, ja-JP, ko, pt-BR, ru, zh-CN, zh-Hant): `objects.sys_task.fields.record_id.help` and `objects.sys_note.fields.record_id.help`. No key is added or dropped and no other value changes.\n\nThe en source on `main` (`packages/platform-objects/src/work/sys-task.object.ts` and `sys-note.object.ts`) reads \"The record this task is about. It can be a record of any object.\" (and the same for a note). Each locale now says that, in native wording, instead of \"the ID of the record, in the object named in Related Object\". For example zh-CN: 这条任务所关联的记录，可以是任意对象的记录。\n\nA changeset ships the text change as a `@objectstack/platform-objects` patch.\n\n## Why\n\nThe en text dropped the hidden \"Related Object\" field in the earlier en-half PR; extract runs in merge mode, which keeps translated values, and no gate reports a translated value that no longer matches its source here (these paths carry no source-hash entry), so the ten catalogs still named a field the form hides.\n\n## Tests\n\nRun at head `95103f7f20`.\n\n<details><summary>platform-objects test and typecheck</summary>\n\n`pnpm --filter @objectstack/platform-objects test && pnpm --filter @objectstack/platform-objects typecheck` under the shared verify lock: `VERDICT command-exit 0`; `Test Files  148 passed (148)`, `Tests  2621 passed (2621)`.\n\n</details>\n\n<details><summary>Derived gate families</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 62 commands for this change set. 59 exited 0, including `pnpm check:i18n` (`check-i18n-bundles: OK (10 package(s) — all bundles in sync, no undeclared authoring keys)`, run after building its stated prerequisite closure; the extract left the tree clean, so merge mode kept every edited value) and `pnpm check:nul-bytes`. Three exited 3 on their own stated prerequisite (a whole-workspace build) and are NOT MEASURED locally, left to CI: `check:dts-closure`, `check:dual-build-cjs-loads`, `check:sourcemap-no-sources-content`. `--ran` reconciliation: 62 derived, 59 run, 3 NOT-MEASURED, 0 UNRUN.\n\n</details>\n\n## Acceptance notes\n\n- Re-check: `git grep -n \"关联对象\" -- packages/platform-objects/src/apps/translations/` no longer hits either `record_id` help value. It still hits three times in `zh-CN.objects.generated.ts` (lines 3434, 5035, 5089): those are `object_name` field labels (\"Related Object\"), which are correct translations of the en label and outside this card.\n- Reviewer nit carried from the en-half PR: the help text should keep that the value is an id (\"The id of the record this task/note is about; it can be a record of any object.\"). The en source on `main` does not say \"id\", and en is outside this card's file surface, so the ten locales translate the en source as it stands and no longer mention the id either. Adding \"id\" belongs in the en source first (`sys-task.object.ts`, `sys-note.object.ts`), then the ten locales follow.\n\n## Verification\n\nRead first: `packages/platform-objects/src/apps/translations/zh-CN.objects.generated.ts` around line 5040, then any other locale at the same line.\n\nTwo-minute check: `git grep -n -A2 \"record_id: {\" -- 'packages/platform-objects/src/apps/translations/*.objects.generated.ts'` — every locale's help line for task and note says \"the record ... can be a record of any object\", and none names a Related Object field.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (Lint is CI's run; the diff is string values only.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n"
+}

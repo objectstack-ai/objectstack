@@ -11,18 +11,21 @@
     "type": "Bot"
   },
   "labels": [
-    "area:ux",
-    "priority:p3"
+    "area:ai",
+    "pm:dispatched",
+    "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "sunhaolin"
+  ],
   "milestone": null,
-  "type": null,
+  "type": "Bug",
   "created_at": "2026-12-13T08:13:41Z",
-  "updated_at": "2026-12-13T08:13:41Z",
+  "updated_at": "2026-12-13T10:30:22Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41168",
   "body": "repo:objectstack#8 · sunhaolin · session_017xRBcW8mPa7aTSoYenvLNp\n\nFiling gate: ② Skills-docs follow-up owed by PR #41144 (#40960, ruling 7636978050 term 7), `Metadata-protocol: added`. ⛔ Not a claim.\nDedupe: `outcomeSeverity skill` → none open.\nIf-never-done: agents writing app metadata never learn the new `outcomeSeverity` key, so failure outcomes keep showing green success toasts in AI-built apps.\n\n## Asked\n- Teach `outcomeSeverity` beside `outcomeMessages` in `skills/objectstack-ui/rules/actions.md`: the four tones, the undeclared default (success), and that publish refuses a wrong value. Use one example from the webhook send-test action.\n- Add an eval case if the skill's evals cover action outcomes.\n\nGoverned path (`skills/**`): this card's PR is Tier H.\nRe-check: `git grep -n outcomeSeverity -- skills/`\n"

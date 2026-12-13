@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:ai",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -21,7 +20,7 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-11T14:56:37Z",
-  "updated_at": "2026-12-13T08:05:59Z",
+  "updated_at": "2026-12-13T09:45:32Z",
   "closed_at": "2026-12-13T08:05:59Z",
   "closed_by": {
     "login": "os-zhuang",

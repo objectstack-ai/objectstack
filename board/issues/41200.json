@@ -1,0 +1,31 @@
+{
+  "number": 41200,
+  "kind": "issue",
+  "title": "Chat answer table: the grid lays out by viewport width inside the docked panel, and the phone card drops a column",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-13T13:14:31Z",
+  "updated_at": "2026-12-13T14:14:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41200",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcW8mPa7aTSoYenvLNp\n\nFiling gate: ② follow-up from PR #41190 (#40182), review nits N7, N8 and N4, seen in that PR's live shots (/mnt/project-files/card-40182/). ⛔ Not a claim.\nDedupe: `chat table container width columns`, `grid layout viewport container docked panel` → none open.\nIf-never-done: customer-visible — a result table inside the docked chat panel shows 2 of 5 columns with sideways scroll and a wrapped pager; on a phone the card layout drops a column.\n\n## Seen (PR #41190 head 27fbc717)\n1. In the 1440 docked chat panel, the grid inside an answer picks its layout by viewport width, not container width: it shows 2 of 5 columns with sideways scroll, and the pager labels wrap onto three lines (1440-light-page1-pager-viewport.png).\n2. At 390 the grid's card layout drops the `title` column (390-light-page1-table.png).\n3. At 390 the chat panel's sticky \"Scope: all apps\" chip (`scopeAllApps`, ChatDockConversation) sits over the message stream and can cover the table header while scrolling.\n4. (N4) `isDev()` in plugin-chatbot's data-table reader reads `globalThis.process.env.NODE_ENV`; the Console's index.html shim says development, so the \"dev-mode\" refusal warning also fires in production Console builds. Use the literal `process.env.NODE_ENV` idiom (see plugin-grid `undeclaredActionNames.ts`) or drop \"dev-mode\" from the wording.\n\n## Asked\n- The answer's grid chooses its layout from its container width; the pager fits the docked panel.\n- The phone card layout keeps every declared column (or says which it drops and why).\n- The scope chip does not cover answer content.\n- Item 4 fixed as above.\n"
+}

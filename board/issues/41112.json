@@ -2,8 +2,8 @@
   "number": 41112,
   "kind": "issue",
   "title": "Record page tab strip ranks a record-pointer tab at its child's bare entry",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,23 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-12T17:48:15Z",
-  "updated_at": "2026-12-13T04:01:31Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-13T14:01:17Z",
+  "closed_at": "2026-12-13T14:00:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41112",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibzZT4Xb1x3zW1iywjg\n\nFiling gate: ③ maintainer direct order · Source: topic #35947 — finding R1 of the contract review of PR #41106 (record 7656794381), the second half of should-fix S3 (record 7655970779) that the PR could not carry: the two files are off its claim (7655938106) and beside another seat's in-flight claim. Topic owner word: Tesla 2026-12-12T13:59Z 「这个专题你继续负责开发完。」\n\nDedupe: `arrangeDeclaredTabs pointer` (1 hit, #40888 = the source card), `tab strip rank relatedLists pointer` (2 hits: #40888, #6015 a seat post), `arrangeTabIds` (1 hit, #40888). No card covers it.\nGrading: `area:data` · p3 · evidence: traced by the reviewer at PR #41106 head 84c5f333; no producer writes the shape today (record 7656794381, ④ R1).\nIf-never-done: shipped-text — after #41106 a parent may write `relatedLists: ['call', 'x', 'call.record_id']` for a child `call` holding both a lookup to the parent and a record pointer; the tab strip then shows the pointer tab before `x`, against the order written and the order `deriveRelatedLists` derives.\nParent: #35947.\n\n## Today\nAfter PR #41106, `ui/packages/app-shell/src/utils/deriveRelatedLists.ts` reads an entry with one rule: for a child with a counted lookup / master_detail to the object, only `child.field` names its pointer list. The visible tab strip is ranked elsewhere, by `arrangeDeclaredTabs` in `ui/packages/plugin-detail/src/synth/buildDefaultPageSchema.ts` and its Studio mirror `arrangeTabIds` in `ui/packages/app-shell/src/views/recordTabsInstalled.ts`; both rank a tab at the first entry for which the general `relatedListEntryNames` is true, which reads a bare name as every list of the child. For `['call', 'x', 'call.record_id']` the strip reads `call.project`, `call.record_id`, `x`. Title, columns, rows and existence of each tab are right; only the position is wrong. `sys_task` and `sys_note` hold no counted FK, so their tabs rank correctly.\n\n## Asked\n- `arrangeDeclaredTabs` and `arrangeTabIds` rank with the same pointer-aware reading the derivation uses (one shared function, not a third copy).\n- The docblock of `ui/packages/plugin-detail/src/synth/relatedListEntry.ts` (\"The ONE reading of an entry\") is brought in line.\n- Test rows: the three-entry case above in both rankers.\n\n## Business reason\nAn AI author arranging record tabs gets the order it wrote; a silent reorder is the kind of tolerance that hides authoring mistakes.\n\nReader: the seat holding topic #35947 (os-tesla, zone ot-handover), after #41106 merges and once `ui/packages/app-shell` is free of the in-flight claim on #40905.\nBlocked-by: #41106"

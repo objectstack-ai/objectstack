@@ -1,0 +1,36 @@
+{
+  "number": 41187,
+  "kind": "pull_request",
+  "title": "test(e2e): read the invoice line grid's authored heading 'Line Items' in two live specs",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/xs",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "baozhoutao"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T10:45:16Z",
+  "updated_at": "2026-12-13T11:49:56Z",
+  "closed_at": "2026-12-13T11:49:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-13T11:49:54Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41187",
+  "body": "Fixes #41172\n\nClause-②: no\nMetadata-protocol: none\n\nRefs #41155 (this card carries its item 2).\n\n## 维护者速读\n\n- 用户能看到什么变化:用户无感。只改两条夜间端到端测试里读取的标题文字,产品界面与数据都不变。\n- 为什么做:夜间端到端测试一直报红,是上一次「子表标题改用分组名」的改动把测试期望写错了;示例发票的明细字段本身写明了标题「Line Items」,平台按规则优先显示作者写的标题,所以测试应读回这个标题。\n- 出错会怎样:只影响夜间测试结果,不影响任何用户;如有问题直接撤回本次合并即可。\n- 要你做什么:无。\n\n## What changes\n\nTwo live specs go back to the heading text the platform actually draws, and is contracted to draw, in the New Invoice modal.\n\n- The showcase FK `showcase_invoice_line.invoice` authors `inlineTitle: 'Line Items'` (`examples/app-showcase/src/data/objects/invoice.object.ts:358`). The spec contract defines `inlineTitle` as \"the inline child grid's heading on the parent's form\" (`packages/spec/src/system/i18n-resolver.ts:4413`).\n- #41082's `collectionHeading` ranks the authored title first, then the placing group's label, then the child's plural label. That order is pinned in `MasterDetailForm.groupPlacement-35889.test.tsx:340` (\"an authored title still wins over the group's label\"). So the modal heads the grid 'Line Items', as it should.\n- The same PR changed these two specs to expect 'Lines' (the group's label), which the showcase metadata never asks for. The live tier runs only nightly, so the mismatch first showed up there (nightly 49072310757 at `3e3199c19`).\n- This PR reverses #41082's hunks in `ui/e2e/live/form-view-subforms.spec.ts` (`:8`, `:35`) and `ui/e2e/live/grid-file-upload.spec.ts` (`:9`, `:51`). The only difference from `63416b130^` is that the locator keeps `exact: true`. No product, metadata or translation change.\n\n## Tests\n\nLive stack, run the way `examples/app-showcase/test/console-live-specs.live.test.ts` runs it: backend from `ui/e2e/live/ci/start-backend.sh` on a scratch port, Console `vite build` with `VITE_BASE_PATH=/` served by `vite preview`, then `playwright test --config=playwright.live.config.ts form-view-subforms.spec.ts grid-file-upload.spec.ts`.\n\n<details><summary>This branch, head f8b636dc2 (main 8b4646d90 plus this commit): 2 passed</summary>\n\n```text\n✓  1 [chromium] › e2e/live/form-view-subforms.spec.ts:20:1 › New object modal renders relationship-derived subforms and submits an atomic batch (6.7s)\n✓  2 [chromium] › e2e/live/grid-file-upload.spec.ts:36:1 › inline line-item grid uploads a per-row file and persists it in the batch (6.5s)\n2 passed (14.5s)\n```\n</details>\n\n<details><summary>Control, main b2c2d2af1 with the 'Lines' text: 2 failed</summary>\n\n```text\nLocator: getByRole('dialog').getByRole('heading', { name: 'Lines', exact: true })\nError: element(s) not found   (form-view-subforms.spec.ts:35:77 and grid-file-upload.spec.ts:51:77)\naria snapshot: navigation \"Form sections\" [button \"Invoice\", button \"Lines\"] ... heading \"Line Items\" [level=3]\n```\n</details>\n\n<details><summary>Cause isolation (scratch probe, not committed): the modal path resolves the group label</summary>\n\nWith only `showcase_invoice_line.fields.invoice.inlineTitle` removed from the served `/api/v1/meta/object` answers in flight, the same modal heads the grid 'Lines', with 1 dialog match for the 'Lines' heading by role. With the metadata as served, it shows 'Line Items' and 0 matches. So the heading resolver is correct in the modal; only the spec text was wrong.\n</details>\n\nNo ablation: this diff reverts test text, and the control above is the round-1 red on the same specs.\n\n## Acceptance notes\n\n- Changeset: none. `ui/e2e/**` belongs to the private `object-ui-monorepo` root package and publishes nothing, so this PR carries `skip-changeset`.\n- Gates: see Verification.\n\n## Verification\n\nFirst to read: `ui/e2e/live/form-view-subforms.spec.ts` line 35 (the heading locator).\n\nTwo-minute check: with a showcase live stack up, `pnpm --dir ui exec playwright test --config=playwright.live.config.ts form-view-subforms.spec.ts grid-file-upload.spec.ts` should print `2 passed`.\n\n<details><summary>Derived gates at f8b636dc2: 21 derived, 21 run, all exit 0</summary>\n\n`node scripts/pm/dispatch-gates.mjs --repo objectstack-ai/objectstack --commands` (change set: the 2 spec files vs merge base 8b4646d90), then `--ran`: \"21 derived famil(ies) accounted for — 21 run, 0 NOT-MEASURED (a DERIVED zero — all 21 recorded an exit code and none of them is 3 or 99)\".\n\n```text\nnode scripts/check-closing-keyword-parity.mjs :: exit 0\nnode scripts/check-closing-keyword-parity.mjs --self-test :: exit 0\nnode scripts/check-comment-mask-corpus.mjs :: exit 0\npnpm --dir ui exec vitest run scripts/ :: exit 0\npnpm check:adr-anchors :: exit 0\npnpm check:cross-package-test-inputs :: exit 0\npnpm check:driver-memory-census :: exit 0\npnpm check:engine-double-contract :: exit 0\npnpm check:gitlink-declared :: exit 0\npnpm check:nul-bytes :: exit 0\npnpm check:published-files :: exit 0\npnpm check:query-options-erasure :: exit 0\npnpm check:refd-timer-probe :: exit 0\npnpm check:registry-log-declared :: exit 0\npnpm check:rest-log-spy-declared :: exit 0\npnpm check:tier-file-adoption :: exit 0\npnpm check:type-check-coverage :: exit 0\npnpm check:type-check-debt :: exit 0\npnpm check:undeclared-dep-imports :: exit 0\npnpm check:watch-hint-literal :: exit 0\npnpm check:where-matcher :: exit 0\n```\n\n`pnpm --dir ui exec vitest run scripts/`: Tests 5216 passed, 2 skipped (5218). No changeset, so the 13 changeset-pending families do not apply. The type-check lanes and wide-population families run in CI; this diff touches no compiled source.\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01RKKVngFfp7HBk6JUUr5vfN)_\n"
+}

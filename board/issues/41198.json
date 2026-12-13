@@ -1,0 +1,30 @@
+{
+  "number": 41198,
+  "kind": "issue",
+  "title": "The References tab tells the admin a permission set every member holds is \"safe to delete\": the scan reads only the metadata graph, never who holds the set",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-13T12:44:34Z",
+  "updated_at": "2026-12-13T13:13:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41198",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Seen\n\n- **Where:** a project scaffolded from the Starter template, 19.0.0-next, `os dev` on localhost. In Studio, open 访问 → 权限集 → 入门示例成员 (`acme_crm_member`), then the 被引用 tab.\n- **The set is held by every member.** It is `isDefault: true`: the header reads 「随应用提供 · 新用户默认」, and the Starter binds it to `everyone` at boot.\n- **The tab shows:** 「未找到引用」 / 「元数据图中没有任何项指向它,可以安全删除。」 (`engine.edit.refsEmptyDesc`, `ui/packages/i18n/src/namespaces/studio/zh.ts:1527` on `origin/main` `7e95101434`).\n\n## Why it is wrong\n\n- `ReferencesPanel` (`ui/packages/app-shell/src/views/item-tools/ReferencesPanel.tsx`) reads `client.references(type, name)`, which answers \"what in the metadata graph points at this item\". For a permission set, that graph does not include what actually distributes it:\n  - the audience binding to `everyone`;\n  - a position's binding;\n  - direct user assignments.\n- **The panel was already fixed so a failed scan is no longer shown as \"safe to delete\"** (objectui#5110, see the panel header), because \"the operator is on this panel precisely because they are about to delete something\". This case is the same harm through a successful scan: deleting this set removes companies, contacts and articles from every member.\n- **The same copy applies to any type whose real dependents are runtime bindings or holders, not metadata edges.** Positions are one example.\n\n## Fix\n\n1. **Say only what was measured.** For permission sets and positions, the empty state must not assert deletion safety. Either:\n   - (a) also read who holds the set, as the position page and the Setup assignment page already do, and say \"held by N people / bound to 全体成员\" when the answer is non-empty; or\n   - (b) at minimum, replace the safe-to-delete sentence with \"No metadata points at it. Who holds it is not checked here.\"\n\n   Prefer (a). When the holder read fails, follow the panel's existing error arm: assert nothing.\n2. **Keep the generic copy for other types**, but drop 「可以安全删除」 wherever the scan does not cover runtime dependents. The caller passes a per-type flag, so the panel does not guess.\n\n## Acceptance\n\n- [ ] On `acme_crm_member` (bound to `everyone`), the References tab does not say safe to delete. With fix (a), it names the binding.\n- [ ] On a permission set with no holders and no metadata referrers, the tab may still say it is unreferenced, and says who-holds-it was checked (a) or not checked (b).\n- [ ] A test pins the permission-set case. The holder read failing renders the error arm, not an all-clear.\n- [ ] i18n keys exist for all shipped locales.\n\n## Grading\n\np2. Misleading copy on the screen an admin opens right before a delete. The delete flow itself is not changed here."
+}

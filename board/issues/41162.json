@@ -2,9 +2,9 @@
   "number": 41162,
   "kind": "pull_request",
   "title": "fix(platform-objects): task and note record_id help names the record; document the record-pointer control",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-13T06:40:43Z",
-  "updated_at": "2026-12-13T06:42:43Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-13T09:10:15Z",
+  "closed_at": "2026-12-13T09:10:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-13T09:10:13Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/41162",
   "body": "Fixes #41158\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 打开任务或备忘表单的用户，在「关联记录」下方看到的说明不再提一个表单上已不存在的「关联对象」栏，而是直接说明这里填的是这条任务或备忘所关联的记录，可以是任何对象的记录；前端文档也补上了这个记录指针控件的说明（显示、清除、跨对象选择）。\n- 属于「任务和备忘挂到记录上」这件事的收尾：上一步把两个文本框换成了一个控件，这里把说明文字和文档跟上。\n- 出错时最坏是英文说明文字不准确或文档描述有出入，不影响数据；只改文字和文档，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\n- **`record_id` help text** on `sys_task` and `sys_note` (`packages/platform-objects/src/work/`). It read \"Id of the record this task is about, in the object named by Related Object.\", but the record form now folds the object half into one record-pointer control, so no \"Related Object\" box is drawn. It now reads \"The record this task is about. It can be a record of any object.\" (and the same for a note). The two files stay in step. The `object_name` half keeps its own description, which still states the both-or-neither rule for API readers.\n- **English catalog regenerated** with `node scripts/check-i18n-bundles.mjs --write`: only `en.objects.generated.ts` moved (2 lines). Translated locales keep their existing values by design of the merge mode (see Acceptance notes).\n- **Docs.** `content/docs/frontend/plugins/plugin-form.mdx` gains \"A record-pointer pair\": what a `referenceVia` pair is, that every record-form layout draws it as one `field:record-pointer` control generic over any pair, a table of what the control draws per pair state, and the clear, pick and read-only behaviour.\n- **Changeset**: `@objectstack/platform-objects` patch.\n\n## Tests\n\n<details><summary>platform-objects test + typecheck, at 72276acb3b</summary>\n\n```\npnpm --filter @objectstack/platform-objects exec vitest run --maxWorkers=2\n Test Files  148 passed (148)\n      Tests  2621 passed (2621)\npnpm --filter @objectstack/platform-objects typecheck   exit 0\nos-verify-lock: VERDICT command-exit 0\n```\n</details>\n\n<details><summary>Derived gate families (dispatch-gates --commands), at 72276acb3b</summary>\n\n94 derived; 92 run, each exit 0 (includes `check:i18n`, `check:i18n-stale-fill`, `check:doc-authoring`, `check:doc-anchors`, `check:docs-single-h1`, `check:nul-bytes`, `check:issue-citations`). Two NOT MEASURED, both PREREQUISITE NOT MET (exit 3) on build output this diff does not produce: `check:skill-examples` (no `client-react` dist) and `check:dual-build-cjs-loads` (several packages without dist). CI's Lint & Repo Gates runs both. `--ran` reconciliation: \"94 derived famil(ies) accounted for — 92 run, 2 NOT-MEASURED\".\n</details>\n\nNo behaviour changed, so no ablation.\n\n## Acceptance notes\n\n- **Landing order: after #41115.** The docs section describes the cross-object picker (the \"Pick\" bullet and the \"both blank\" row). On `origin/main` at db00998a7 the picker is not there yet: it is #41115, accepted and still open. Landing this first would document a control the Console does not yet draw. The help text itself is true on either side of that merge.\n- **Translated locales still name the hidden field.** All ten translated catalogs (ar, de, es-ES, fr, ja-JP, ko, pt-BR, ru, zh-CN, zh-Hant) carry a hand-written `record_id` help for both objects that still points at \"Related Object\" (for example zh-CN reads 这条任务所关联记录的 ID，属于\"关联对象\"指定的对象。). The regenerator keeps translated values by design and no gate reports them, since they are translator text rather than source copies. Updating them is a value edit in generated files, which this change did not make; reported to the dispatching seat.\n- **Package README.** `ui/packages/plugin-form/README.md` on main does not describe the control; #41115 adds that section, so this PR leaves the README alone.\n\n## Verification\n\nRead first: `content/docs/frontend/plugins/plugin-form.mdx` (the new section: check each claim against `ui/packages/plugin-form/src/recordPointerPair.ts` and, for the picker, #41115), then `sys-task.object.ts` / `sys-note.object.ts`.\n\nTwo minutes: `git grep -n \"named by Related Object\" -- packages/platform-objects/src/work` answers nothing.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcW8mPa7aTSoYenvLNp\n"

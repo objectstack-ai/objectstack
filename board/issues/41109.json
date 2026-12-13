@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:ai",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-12T16:56:45Z",
-  "updated_at": "2026-12-13T04:01:02Z",
+  "updated_at": "2026-12-13T12:53:17Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41109",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibzZT4Xb1x3zW1iywjg\n\nFiling gate: ③ maintainer direct order · Source: topic #35947 — the `Skills-docs: follow-up owed` line of PR #41106 (card #40888, a child of topic #35947), which the seat files before ACCEPT. Topic owner word: Tesla 2026-12-12T13:59Z 「这个专题你继续负责开发完。」\n\nDedupe: `relationships.md pointer relatedLists` (6 hits, 1 open: #6015, a seat post), `record-pointer relatedLists skills` (6 hits, open #35947 = the parent topic, #6015), `referenceVia relatedLists` (5 hits, open #40888 = the source card, #35947, #6015). No card covers teaching the pointer list in `skills/**`.\nGrading: `area:data` · p2 (the source card's grade) · evidence: PR #41106 body line `Skills-docs: follow-up owed — skills/objectstack-data/rules/relationships.md`.\nParent: #35947.\n\n## Today\nPR #41106 (`Metadata-protocol: added`) lets a parent's `relatedLists` name a record-pointer child (an object whose `object_name` / `record_id` pair, declared with `referenceVia`, points at any record, such as `sys_task` and `sys_note`): a bare child name draws its pointer list when the child has no lookup / master_detail to the parent, and `child.field` names the pointer list otherwise; a field group cannot place a pointer list (`fieldGroupPointerListRefusal`, lint `related-list-group-not-body`). `skills/objectstack-data/rules/relationships.md` teaches none of this, and its Related Lists paragraph says a bare child's name \"covers each of its `child.field` lists too\", which after #41106 is false for the pointer list of a child that also has an FK to the parent.\n\n## Asked\n- In `skills/objectstack-data/rules/relationships.md`, teach: naming a pointer child in `relatedLists` (bare name vs `child.field`, and which one names what), that a field group cannot place a pointer list and the refusal it gets, and correct the \"covers each of its `child.field` lists\" sentence for that case. Words follow the `relatedLists` describe in `packages/spec/src/data/object.zod.ts` on main after #41106, not this card.\n- The skill's evals exercise it (one case naming `sys_task` on a business object).\n\n## Business reason\nAn AI author asked to \"show tasks and notes on the account page\" reads the skill, not the describe; without it, it writes a field group or a wrong bare name and gets a refusal it cannot explain.\n\nReader: the seat holding topic #35947 (os-tesla, zone ot-handover), after PR #41106 merges.\nBlocked-by: #41106"
