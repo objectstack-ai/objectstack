@@ -663,6 +663,13 @@ export const CEILINGS = new Map([
   // row falls. 8991 -> 8940 bytes (8971 -> 8920 priced), so the entry stays inside the 9 KB
   // router target (decision record 6943107981, S3 = A), 60 bytes under it.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 20) / 4) == ceil(8920 / 4)
+  // 2230 -> 2230 (#40967): the entry stops calling the `agent` type closed (ADR-0164) and
+  // routes a package's own agent to `references/agents.md` (row below) with one pointer bullet
+  // and `*.agent.ts` in the description's "use when" list. PAID IN FULL in this file: the
+  // "type is closed / filtered out / `os validate` warns" clause of the Skills bullet and the
+  // description's "not by authoring `*.agent.ts`" sentence. The file is 8940 bytes before and
+  // after (8920 priced), so the row does not move and the entry stays under the 9 KB router
+  // target.
   ['skills/objectstack-ai/SKILL.md', 2230],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
@@ -3286,6 +3293,16 @@ export const CEILINGS = new Map([
   // and the pricing act is the maintainer's approval of PR #41121, which asks for it by name.
   //   ceil($(wc -c < skills/objectstack-ai/references/knowledge-sources.md) / 4) == ceil(1959 / 4)
   ['skills/objectstack-ai/references/knowledge-sources.md', 490],
+  // NEW FILE, pinned AT the measurement (#40967): a customer package's own agent (ADR-0164) had
+  // no published teaching, and the entry above sits at the 9 KB router target, so the example,
+  // `description`, the optional `role`, `writeBack` with its three refusals and the bounds on a
+  // package's agent live here. Route: claim 7665001604 as widened by 7665030270, which adds this
+  // path. All 2214 bytes are new. No ratchet ruling covers a new file (there is no restatement
+  // to delete in one): the sum of ceilings rises by this row's 554 (the entry's row does not
+  // move), and the pricing act is the maintainer's approval of the PR for #40967, which asks
+  // for it by name, as PR #41121 did for the row above.
+  //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(2214 / 4)
+  ['skills/objectstack-ai/references/agents.md', 554],
 
   // ── 2026-10-26 the objectui bundle joins the catalog — decision C, #25832 ──
   // The maintainer ruled (decision C, 2026-10-25, recorded as item 17d of the
