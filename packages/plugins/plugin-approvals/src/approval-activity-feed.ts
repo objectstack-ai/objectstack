@@ -131,7 +131,7 @@ import { translateObject, type ObjectLike, type ResolveOptions, type Translation
 import { pinnedEquality } from './payload-predicate-guard.js';
 import { APPROVAL_REQUEST_OBJECT, type MiddlewareEngine } from './payload-redaction-middleware.js';
 import { REQUEST_READ_OPS, type RequestVisibilitySource } from './request-read-gate.js';
-import { resolveReadableSnapshotFields, type FieldVisibilitySource } from './payload-redaction.js';
+import { fieldListOf, resolveReadableSnapshotFields, type FieldVisibilitySource } from './payload-redaction.js';
 import { approvalMessageKey, interpolate } from './approval-notification-text.js';
 import {
   flowNameOfProcess,
@@ -824,7 +824,7 @@ export function bindApprovalActivityLocale(
     }
     const restoredOf = requests.length > 0 ? await restoredFieldsByRequest(engine, requests, logger) : new Map<string, string[]>();
     // [#40399] The reader's field answer, once per governed object of this read.
-    const readable = new Map<string, string[] | undefined>();
+    const readable = new Map<string, readonly string[] | undefined>();
     const fieldLabel = labels ? restoredFieldLabelsFor(i18n, context.locale, engine) : undefined;
     for (const entry of entries) {
       try {
@@ -834,9 +834,9 @@ export function bindApprovalActivityLocale(
           const restored = putBackEntry(metadata) ? restoredOf.get(text(entry.source_id) ?? '') ?? [] : [];
           const object = text(entry.object_name) ?? '';
           if (restored.length > 0 && !readable.has(object)) {
-            readable.set(object, await resolveReadableSnapshotFields(
-              fieldVisibility?.(), object, context, logger, { failClosedOnThrow: true },
-            ));
+            readable.set(object, fieldListOf(await resolveReadableSnapshotFields(
+              fieldVisibility?.(), object, context, logger,
+            )));
           }
           named = narrowRestoredFields(entry, restored, readable.get(object));
           if (fieldLabel) named = named.map((field) => fieldLabel(object, field));

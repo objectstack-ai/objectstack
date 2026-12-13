@@ -196,8 +196,22 @@ export interface ApprovalRequestRow {
    * every request of the run. At a later step or a later round it is NOT what
    * the record held as that request opened; {@link ApprovalRequestRow.opening_reading}
    * is (ADR-0019 R3). Served under the reader's field-level redaction.
+   * Absent as served, with {@link ApprovalRequestRow.payload_withheld}, where
+   * the reader's field answer cannot be had for now; a system read is served
+   * it whole.
    */
   payload?: unknown;
+  /**
+   * `true` when the values this request holds of its record are not served to
+   * this reader for now: a field-visibility service is installed but cannot
+   * say which fields of the record the reader may see. The snapshot
+   * ({@link ApprovalRequestRow.payload}), every member derived from it
+   * (`payload_display`, `payload_labels`, a title picked from it) and the
+   * prior values and readings are then absent, and a client says the values
+   * are unavailable rather than rendering an empty record. Absent whenever any
+   * of them is served, and on a system read.
+   */
+  payload_withheld?: true;
   /**
    * The prior values the request holds (ADR-0019 R3,
    * `sys_approval_request.prior_values_json`): for each field the save that

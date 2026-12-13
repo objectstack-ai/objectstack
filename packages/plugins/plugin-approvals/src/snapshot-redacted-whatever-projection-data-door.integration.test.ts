@@ -276,6 +276,7 @@ describe('both doors withhold the snapshot where an installed field-visibility s
     expect(res.records).toHaveLength(1);
     return res.records[0];
   };
+  const snapshotOf = (row: any) => JSON.parse(String(row.payload_json));
   const dataRowById = async (r: Rig, context: any): Promise<any> =>
     ((await r.protocol.getData({ object: REQUEST, id: r.requestId, context } as any)) as any).record;
 

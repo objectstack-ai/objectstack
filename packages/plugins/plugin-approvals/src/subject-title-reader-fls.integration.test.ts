@@ -44,7 +44,7 @@
  *      field-visibility answer per object per read.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ApprovalService } from './approval-service.js';
@@ -386,8 +386,14 @@ describe('where a field-visibility source is installed and has no answer for the
       mode = how;
       svc.attachFieldVisibility(source);
       const { recordId } = await openDeal();
-      const names = await (svc as any).display.subjectNamesFor({ object: 'crm_deal', recordId }, [RESTRICTED], undefined);
-      expect(names.has(RESTRICTED)).toBe(false);
+      const display = (svc as any).display;
+      // The recipient's envelope resolves; only the field answer is missing.
+      const envelope = vi.spyOn(display, 'recipientContext').mockResolvedValue(asUser(RESTRICTED));
+      try {
+        const names = await display.subjectNamesFor({ object: 'crm_deal', recordId }, [RESTRICTED], undefined);
+        expect(envelope).toHaveBeenCalled();
+        expect(names.has(RESTRICTED)).toBe(false);
+      } finally { envelope.mockRestore(); }
     });
 
     it(`${how}: a system read is served the snapshot and the title whole`, async () => {

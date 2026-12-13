@@ -36,8 +36,9 @@
  *    `$and` — and the reader must be served every field of it. "Served" is the
  *    redaction's own answer ({@link resolveReadableSnapshotFields}, asked as
  *    the reader); "every field" is the security service's read projection as
- *    the system. An `undefined` from the serve seam is its "narrow nothing",
- *    and passes for a query naming only `payload_json`.
+ *    the system. Where the installed service has no answer for the reader
+ *    (`withheld`), the redaction serves neither column, so a query naming
+ *    either is refused.
  *
  * A query that pins no subject object is judged against the DECLARED set —
  * every object registered in the engine, read from metadata and never from
@@ -77,13 +78,14 @@
  * judges a query naming EITHER column ({@link SNAPSHOT_COLUMNS}) by the one
  * rule above, and the refusal names the column(s) the query named.
  *
- * One difference follows the serving: the redaction withholds
- * `prior_values_json` from a non-system reader whenever no field answer can be
- * had for it (no security service, or a read answer that is `undefined` or
- * throws), where it serves the snapshot whole. A query naming the prior values
- * column follows the same withholding rule: in each of those cases it is
- * refused, as for a reader withheld a field ({@link NO_ANSWER_WITHHOLDS}). A
- * system reader is still not judged.
+ * One difference follows the serving: with no security service installed,
+ * the redaction withholds `prior_values_json` from a non-system reader and
+ * serves the snapshot whole. A query naming the prior values column follows
+ * the same rule: it is refused there, as for a reader withheld a field
+ * ({@link NO_ANSWER_WITHHOLDS}), while a query naming only the snapshot is
+ * admitted. Where a service is installed and has no answer for the reader,
+ * both columns are withheld and a query naming either is refused. A system
+ * reader is still not judged.
  */
 
 import { operationUserMessage, type UserMessageCaller } from '@objectstack/core';
@@ -216,9 +218,10 @@ export function pinnedSubjectObject(where: unknown): string | null {
 }
 
 /**
- * How the guard reads "no field answer for the reader" (an `undefined` from the
- * serve seam). `noAnswerWithholds` is set for a query naming
- * `prior_values_json`, which the redaction does not serve to such a reader.
+ * How the guard reads an `unnarrowed` answer from the serve seam (no
+ * field-visibility source installed). `noAnswerWithholds` is set for a query
+ * naming `prior_values_json`, which the redaction does not serve to such a
+ * reader. A `withheld` answer refuses whatever the options say.
  */
 export interface WithholdingOptions {
   noAnswerWithholds?: boolean;
@@ -229,9 +232,9 @@ export const NO_ANSWER_WITHHOLDS: Readonly<WithholdingOptions> = Object.freeze({
 
 /**
  * Does the redaction serve `context` fewer fields of `object` than the
- * security service reads as the system? `undefined` from the serve seam is
- * "narrow nothing" and answers `false`, or `true` under
- * `noAnswerWithholds`; no full answer answers `true`.
+ * security service reads as the system? An `unnarrowed` answer from the serve
+ * seam narrows nothing and answers `false`, or `true` under
+ * `noAnswerWithholds`; a `withheld` answer, and no full answer, answer `true`.
  */
 export async function readerWithholdsSubjectField(
   security: FieldVisibilitySource,
@@ -240,8 +243,10 @@ export async function readerWithholdsSubjectField(
   logger?: { warn?: (msg: string, meta?: Record<string, any>) => void },
   options?: WithholdingOptions,
 ): Promise<boolean> {
-  const served = await resolveReadableSnapshotFields(security, object, context, logger);
-  if (served === undefined) return options?.noAnswerWithholds === true;
+  const answer = await resolveReadableSnapshotFields(security, object, context, logger);
+  if (answer.kind === 'unnarrowed') return options?.noAnswerWithholds === true;
+  if (answer.kind === 'withheld') return true;
+  const served = answer.fields;
   let all: string[] | undefined;
   try {
     all = await security.getReadableFields(object, SYSTEM_CTX);

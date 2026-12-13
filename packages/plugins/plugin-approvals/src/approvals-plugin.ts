@@ -458,26 +458,15 @@ export class ApprovalsServicePlugin implements Plugin {
         return undefined;
       }
     };
-    this.service.attachFieldVisibility({
-      getReadableFields: (object: string, context?: unknown) => {
-        const sec = fieldVisibility();
-        return sec
-          ? sec.getReadableFields(object, context)
-          : Promise.resolve(undefined);
-      },
-      // [#20964] The masked-for-this-caller answer, from the same service: the
-      // read projection counts a masked field readable, so the service door
-      // narrows by both. A service without the member answers `undefined`
-      // here, which the redaction reads as "cannot tell" and fails closed on
-      // (`resolveReadableSnapshotFields`). The generic data door below is
-      // handed the service itself and reads the same member directly.
-      getQueryableFields: (object: string, context?: unknown) => {
-        const sec = fieldVisibility();
-        return sec && typeof sec.getQueryableFields === 'function'
-          ? sec.getQueryableFields(object, context)
-          : Promise.resolve(undefined);
-      },
-    });
+    // Attached as the resolver itself, so the seam can tell "no security
+    // service installed" (the snapshot is served whole, as the record is)
+    // from "installed, with no answer for this reader" (the snapshot is
+    // withheld) — an adapter that answers `undefined` for both would conflate
+    // them. [#20964] The masked-for-this-caller answer comes from the same
+    // service: a service without `getQueryableFields` is read as "cannot
+    // tell" and fails closed on (`resolveReadableSnapshotFields`). The generic
+    // data door below is handed the same resolver.
+    this.service.attachFieldVisibility(fieldVisibility);
     // [#23637] The same service's object-level read admission (`canReadObject`),
     // asked before a lookup target is read as the reader, so a target object
     // the reader may not read at all is skipped without a logged denial

@@ -5,6 +5,7 @@ import {
   redactSnapshot,
   resolveReadableSnapshotFields,
   type FieldVisibilitySource,
+  type SnapshotFieldAnswer,
 } from './payload-redaction.js';
 
 /**
@@ -54,6 +55,14 @@ import {
  * ({@link redactHeldReadings}). Where there is no such answer for the reader,
  * the column is not served at all. Storage is untouched for this column as
  * well.
+ *
+ * ## No answer for the reader
+ *
+ * Where a field-visibility source is installed but has no answer for the
+ * reader, neither column is served ({@link resolveReadableSnapshotFields}
+ * answers `withheld`): a direct read of the record is refused to the same
+ * reader then. Where none is installed, the snapshot is served whole, as the
+ * record is, and the prior values column is still not served.
  */
 
 /** The engine surface this seam needs. */
@@ -106,7 +115,7 @@ export async function redactRowsInPlace(
   const list = Array.isArray(rows) ? rows : rows ? [rows] : [];
   if (list.length === 0) return;
   // One readable-field resolution per subject object, not per row.
-  const cache = new Map<string, string[] | undefined>();
+  const cache = new Map<string, SnapshotFieldAnswer>();
   for (const row of list as any[]) {
     if (!row || typeof row !== 'object') continue;
     const parsed = parseSnapshot(row[SNAPSHOT_COLUMN]);
@@ -121,12 +130,18 @@ export async function redactRowsInPlace(
     if (!cache.has(object)) {
       cache.set(object, await resolveReadableSnapshotFields(security, object, context, logger));
     }
-    const readable = cache.get(object);
-    if (readable === undefined) {
-      // No answer for this reader: the prior values column is not served.
+    const answer = cache.get(object)!;
+    if (answer.kind === 'withheld') {
+      // An installed source has no answer for this reader: neither column is served.
+      withholdValueColumns(row);
+      continue;
+    }
+    if (answer.kind === 'unnarrowed') {
+      // No source installed: the snapshot is served whole, the prior values column is not.
       if (row[HELD_READINGS_COLUMN] !== undefined) delete row[HELD_READINGS_COLUMN];
       continue;
     }
+    const readable = answer.fields;
     if (parsed.ok) {
       const { payload, redactedKeys } = redactSnapshot(parsed.value, readable);
       if (redactedKeys.length > 0) row[SNAPSHOT_COLUMN] = JSON.stringify(payload);
@@ -167,12 +182,11 @@ function servedRows(result: unknown): Record<string, unknown>[] {
  * The snapshot and prior values columns are served under the reader's
  * field-level redaction on every read, whatever columns the read projects: a
  * projection that names either is read with the subject object column too
- * (removed again from the served rows). When the redaction fails, and on a row
- * with no subject object, neither column is served. Prior values are also
- * withheld when no answer can be had for the reader (no field-visibility
- * source, or one that has no answer); the snapshot then keeps the fail-open
- * `resolveReadableSnapshotFields` documents. A system read is served both
- * whole.
+ * (removed again from the served rows). When the redaction fails, on a row
+ * with no subject object, and where an installed field-visibility source has
+ * no answer for the reader, neither column is served. Where no source is
+ * installed, the snapshot is served whole and the prior values column is not
+ * (`resolveReadableSnapshotFields`). A system read is served both whole.
  */
 export function bindSnapshotRedactionMiddleware(
   engine: MiddlewareEngine,
