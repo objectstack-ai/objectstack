@@ -3384,6 +3384,26 @@ const es = {
       twoFactorUseBackupCodeText: "Usar un código de respaldo",
       twoFactorUseAuthenticatorText: "Usar la aplicación de autenticación",
       twoFactorBackText: "Volver a iniciar sesión",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "Debe cambiar su contraseña",
+      forcedPasswordChangeDescription: "Un administrador le asignó una contraseña temporal. Elija una contraseña nueva propia para continuar.",
+      forcedPasswordChangeNewPasswordLabel: "Nueva contraseña",
+      forcedPasswordChangeConfirmPasswordLabel: "Confirmar nueva contraseña",
+      forcedPasswordChangeRuleText: "Usa al menos {min} caracteres.",
+      forcedPasswordChangeSubmitButton: "Cambiar contraseña y continuar",
+      forcedPasswordChangeSubmittingButton: "Actualizando…",
+      forcedPasswordChangeMismatchError: "Las nuevas contraseñas no coinciden.",
+      forcedPasswordChangeSameAsTemporaryError: "Elija una nueva contraseña distinta de su contraseña temporal.",
+      forcedPasswordChangeTooShortError: "Esta contraseña es demasiado corta. Usa al menos {min} caracteres.",
+      forcedPasswordChangeTooLongError: "Esta contraseña es demasiado larga. Usa como máximo {max} caracteres.",
+      forcedPasswordChangeServerTooShortError: "Esta contraseña es más corta que la longitud mínima de este sistema. Elige una contraseña más larga o pregunta a tu administrador cuál es el mínimo.",
+      forcedPasswordChangeServerTooLongError: "Esta contraseña es más larga de lo que permite este sistema. Elige una contraseña más corta.",
+      forcedPasswordChangeWrongPasswordError: "La contraseña que ha introducido es incorrecta. Revísela e inténtelo de nuevo.",
+      forcedPasswordChangeFailedError: "No se pudo cambiar la contraseña.",
+      forcedPasswordChangeSignOutText: "Cerrar sesión en su lugar",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "Bienvenido de nuevo",

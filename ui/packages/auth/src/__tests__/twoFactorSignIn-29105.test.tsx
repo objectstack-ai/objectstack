@@ -163,6 +163,8 @@ describe('LoginForm — two-factor sign-in (objectstack#29105)', () => {
   it('signs a user without two-factor sign-in straight in, as before', async () => {
     const client = stubClient({
       signIn: vi.fn().mockResolvedValue({ user: USER, session: { token: 'plain-token' } }),
+      // A password sign-in reads its session once (objectstack#40898).
+      getSession: vi.fn().mockResolvedValueOnce(null).mockResolvedValue({ user: USER, session: { token: 'plain-token' } }),
     });
     const onSuccess = vi.fn();
     renderLogin(client, { onSuccess });
@@ -216,6 +218,8 @@ describe('LoginForm — two-factor sign-in by phone number and password (objects
     const client = stubClient({
       getConfig: vi.fn().mockResolvedValue(PHONE_ON),
       signInWithPhonePassword: vi.fn().mockResolvedValue({ user: USER, session: { token: 'phone-token' } }),
+      // A password sign-in reads its session once (objectstack#40898).
+      getSession: vi.fn().mockResolvedValueOnce(null).mockResolvedValue({ user: USER, session: { token: 'phone-token' } }),
     });
     const onSuccess = vi.fn();
     renderLogin(client, { onSuccess });

@@ -3304,6 +3304,26 @@ const de = {
       twoFactorUseBackupCodeText: "Stattdessen einen Backup-Code verwenden",
       twoFactorUseAuthenticatorText: "Stattdessen die Authenticator-App verwenden",
       twoFactorBackText: "Zurück zur Anmeldung",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "Sie müssen Ihr Passwort ändern",
+      forcedPasswordChangeDescription: "Ein Administrator hat ein temporäres Passwort für Sie festgelegt. Wählen Sie ein eigenes neues Passwort, um fortzufahren.",
+      forcedPasswordChangeNewPasswordLabel: "Neues Passwort",
+      forcedPasswordChangeConfirmPasswordLabel: "Neues Passwort bestätigen",
+      forcedPasswordChangeRuleText: "Verwenden Sie mindestens {min} Zeichen.",
+      forcedPasswordChangeSubmitButton: "Passwort ändern & fortfahren",
+      forcedPasswordChangeSubmittingButton: "Wird aktualisiert…",
+      forcedPasswordChangeMismatchError: "Die neuen Passwörter stimmen nicht überein.",
+      forcedPasswordChangeSameAsTemporaryError: "Wählen Sie ein neues Passwort, das sich von Ihrem temporären Passwort unterscheidet.",
+      forcedPasswordChangeTooShortError: "Dieses Passwort ist zu kurz. Verwenden Sie mindestens {min} Zeichen.",
+      forcedPasswordChangeTooLongError: "Dieses Passwort ist zu lang. Verwenden Sie höchstens {max} Zeichen.",
+      forcedPasswordChangeServerTooShortError: "Dieses Passwort ist kürzer als die Mindestlänge dieses Systems. Wählen Sie ein längeres Passwort oder fragen Sie Ihren Administrator nach der Mindestlänge.",
+      forcedPasswordChangeServerTooLongError: "Dieses Passwort ist länger, als dieses System erlaubt. Wählen Sie ein kürzeres Passwort.",
+      forcedPasswordChangeWrongPasswordError: "Das eingegebene Passwort ist falsch. Prüfen Sie es und versuchen Sie es erneut.",
+      forcedPasswordChangeFailedError: "Passwort konnte nicht geändert werden.",
+      forcedPasswordChangeSignOutText: "Stattdessen abmelden",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "Willkommen zurück",

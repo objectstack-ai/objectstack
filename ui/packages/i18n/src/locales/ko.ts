@@ -3304,6 +3304,26 @@ const ko = {
       twoFactorUseBackupCodeText: "백업 코드 사용하기",
       twoFactorUseAuthenticatorText: "인증 앱 사용하기",
       twoFactorBackText: "로그인으로 돌아가기",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "비밀번호를 변경해야 합니다",
+      forcedPasswordChangeDescription: "관리자가 임시 비밀번호를 설정했습니다. 계속하려면 본인의 새 비밀번호를 설정하세요.",
+      forcedPasswordChangeNewPasswordLabel: "새 비밀번호",
+      forcedPasswordChangeConfirmPasswordLabel: "새 비밀번호 확인",
+      forcedPasswordChangeRuleText: "{min}자 이상 입력하세요.",
+      forcedPasswordChangeSubmitButton: "비밀번호 변경 후 계속",
+      forcedPasswordChangeSubmittingButton: "업데이트 중…",
+      forcedPasswordChangeMismatchError: "새 비밀번호가 일치하지 않습니다.",
+      forcedPasswordChangeSameAsTemporaryError: "임시 비밀번호와 다른 새 비밀번호를 설정하세요.",
+      forcedPasswordChangeTooShortError: "비밀번호가 너무 짧습니다. {min}자 이상 입력하세요.",
+      forcedPasswordChangeTooLongError: "비밀번호가 너무 깁니다. {max}자 이하로 입력하세요.",
+      forcedPasswordChangeServerTooShortError: "이 비밀번호는 이 시스템의 최소 길이보다 짧습니다. 더 긴 비밀번호를 사용하거나 관리자에게 최소 길이를 문의하세요.",
+      forcedPasswordChangeServerTooLongError: "이 비밀번호는 이 시스템에서 허용하는 길이보다 깁니다. 더 짧은 비밀번호를 사용하세요.",
+      forcedPasswordChangeWrongPasswordError: "입력한 비밀번호가 올바르지 않습니다. 확인 후 다시 시도하세요.",
+      forcedPasswordChangeFailedError: "비밀번호를 변경할 수 없습니다.",
+      forcedPasswordChangeSignOutText: "대신 로그아웃",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "다시 오신 것을 환영합니다",

@@ -3619,6 +3619,26 @@ const ar = {
       twoFactorUseBackupCodeText: "استخدام رمز نسخ احتياطي بدلًا من ذلك",
       twoFactorUseAuthenticatorText: "استخدام تطبيق المصادقة بدلًا من ذلك",
       twoFactorBackText: "العودة إلى تسجيل الدخول",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "يجب عليك تغيير كلمة المرور",
+      forcedPasswordChangeDescription: "عيّن لك أحد المسؤولين كلمة مرور مؤقتة. اختر كلمة مرور جديدة خاصة بك للمتابعة.",
+      forcedPasswordChangeNewPasswordLabel: "كلمة المرور الجديدة",
+      forcedPasswordChangeConfirmPasswordLabel: "تأكيد كلمة المرور الجديدة",
+      forcedPasswordChangeRuleText: "استخدم {min} أحرف على الأقل.",
+      forcedPasswordChangeSubmitButton: "تغيير كلمة المرور والمتابعة",
+      forcedPasswordChangeSubmittingButton: "جارٍ التحديث…",
+      forcedPasswordChangeMismatchError: "كلمتا المرور الجديدتان غير متطابقتين.",
+      forcedPasswordChangeSameAsTemporaryError: "اختر كلمة مرور جديدة تختلف عن كلمة المرور المؤقتة.",
+      forcedPasswordChangeTooShortError: "كلمة المرور هذه قصيرة جدًا. استخدم {min} أحرف على الأقل.",
+      forcedPasswordChangeTooLongError: "كلمة المرور هذه طويلة جدًا. استخدم {max} حرفًا كحد أقصى.",
+      forcedPasswordChangeServerTooShortError: "كلمة المرور هذه أقصر من الحد الأدنى للطول في هذا النظام. اختر كلمة مرور أطول، أو اسأل المسؤول عن الحد الأدنى.",
+      forcedPasswordChangeServerTooLongError: "كلمة المرور هذه أطول مما يسمح به هذا النظام. اختر كلمة مرور أقصر.",
+      forcedPasswordChangeWrongPasswordError: "كلمة المرور التي أدخلتها غير صحيحة. تحقق منها وحاول مرة أخرى.",
+      forcedPasswordChangeFailedError: "تعذّر تغيير كلمة المرور.",
+      forcedPasswordChangeSignOutText: "تسجيل الخروج بدلاً من ذلك",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "مرحبًا بعودتك",

@@ -3380,6 +3380,26 @@ const fr = {
       twoFactorUseBackupCodeText: "Utiliser plutôt un code de secours",
       twoFactorUseAuthenticatorText: "Utiliser plutôt l'application d'authentification",
       twoFactorBackText: "Retour à la connexion",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "Vous devez changer votre mot de passe",
+      forcedPasswordChangeDescription: "Un administrateur vous a attribué un mot de passe temporaire. Choisissez votre propre nouveau mot de passe pour continuer.",
+      forcedPasswordChangeNewPasswordLabel: "Nouveau mot de passe",
+      forcedPasswordChangeConfirmPasswordLabel: "Confirmer le nouveau mot de passe",
+      forcedPasswordChangeRuleText: "Utilisez au moins {min} caractères.",
+      forcedPasswordChangeSubmitButton: "Changer le mot de passe et continuer",
+      forcedPasswordChangeSubmittingButton: "Mise à jour…",
+      forcedPasswordChangeMismatchError: "Les nouveaux mots de passe ne correspondent pas.",
+      forcedPasswordChangeSameAsTemporaryError: "Choisissez un nouveau mot de passe différent de votre mot de passe temporaire.",
+      forcedPasswordChangeTooShortError: "Ce mot de passe est trop court. Utilisez au moins {min} caractères.",
+      forcedPasswordChangeTooLongError: "Ce mot de passe est trop long. Utilisez au plus {max} caractères.",
+      forcedPasswordChangeServerTooShortError: "Ce mot de passe est plus court que la longueur minimale de ce système. Choisissez un mot de passe plus long ou demandez la longueur minimale à votre administrateur.",
+      forcedPasswordChangeServerTooLongError: "Ce mot de passe dépasse la longueur autorisée par ce système. Choisissez un mot de passe plus court.",
+      forcedPasswordChangeWrongPasswordError: "Le mot de passe saisi est incorrect. Vérifiez-le et réessayez.",
+      forcedPasswordChangeFailedError: "Impossible de changer le mot de passe.",
+      forcedPasswordChangeSignOutText: "Se déconnecter à la place",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "Bon retour",

@@ -3306,6 +3306,26 @@ const ja = {
       twoFactorUseBackupCodeText: "バックアップコードを使用する",
       twoFactorUseAuthenticatorText: "認証アプリを使用する",
       twoFactorBackText: "サインインに戻る",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "パスワードの変更が必要です",
+      forcedPasswordChangeDescription: "管理者が一時パスワードを設定しました。続行するには、ご自身の新しいパスワードを設定してください。",
+      forcedPasswordChangeNewPasswordLabel: "新しいパスワード",
+      forcedPasswordChangeConfirmPasswordLabel: "新しいパスワード（確認）",
+      forcedPasswordChangeRuleText: "{min}文字以上で入力してください。",
+      forcedPasswordChangeSubmitButton: "パスワードを変更して続行",
+      forcedPasswordChangeSubmittingButton: "更新しています…",
+      forcedPasswordChangeMismatchError: "新しいパスワードが一致しません。",
+      forcedPasswordChangeSameAsTemporaryError: "仮パスワードとは異なる新しいパスワードを設定してください。",
+      forcedPasswordChangeTooShortError: "パスワードが短すぎます。{min}文字以上にしてください。",
+      forcedPasswordChangeTooLongError: "パスワードが長すぎます。{max}文字以下にしてください。",
+      forcedPasswordChangeServerTooShortError: "このパスワードは、このシステムの最小文字数より短いです。より長いパスワードを設定するか、最小文字数を管理者に確認してください。",
+      forcedPasswordChangeServerTooLongError: "このパスワードは、このシステムで使用できる長さを超えています。より短いパスワードを設定してください。",
+      forcedPasswordChangeWrongPasswordError: "入力したパスワードが正しくありません。確認してもう一度お試しください。",
+      forcedPasswordChangeFailedError: "パスワードを変更できませんでした。",
+      forcedPasswordChangeSignOutText: "代わりにサインアウト",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "おかえりなさい",
