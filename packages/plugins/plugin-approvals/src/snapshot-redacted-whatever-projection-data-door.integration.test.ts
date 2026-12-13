@@ -61,6 +61,24 @@ const account = {
 };
 const ACCOUNT_FIELDS = Object.keys(account.fields);
 
+/** An object of text columns, keyed `id`. */
+const textObject = (name: string, columns: string[]) => ({
+  name,
+  label: name,
+  fields: Object.fromEntries([
+    ['id', { name: 'id', label: 'Id', type: 'text' as const, primaryKey: true }],
+    ...columns.map((c) => [c, { name: c, label: c, type: 'text' as const }]),
+  ]),
+});
+/** The stores a reader's envelope is resolved from, empty: every user holds no grant. */
+const authzStores = [
+  textObject('sys_member', ['user_id', 'organization_id', 'role', 'valid_from', 'valid_until']),
+  textObject('sys_user_position', ['user_id', 'position', 'organization_id']),
+  textObject('sys_user_permission_set', [
+    'user_id', 'permission_set', 'permission_set_package', 'organization_id', 'valid_from', 'valid_until',
+  ]),
+];
+
 /** One approval step whose slate names both approvers. */
 const FLOW = {
   name: 'account_approval', label: 'Account Approval', type: 'autolaunched',
@@ -217,7 +235,7 @@ describe('the data door serves the snapshot column under the reader\'s field-lev
  * it whole, as a direct read of the record is.
  */
 describe('both doors withhold the snapshot where an installed field-visibility source has no answer for the reader', () => {
-  type Mode = 'answer' | 'no-answer' | 'throws';
+  type Mode = 'answer' | 'no-answer' | 'throws' | 'throws-for-system-too';
 
   interface Rig {
     engine: ObjectQL;
@@ -233,7 +251,7 @@ describe('both doors withhold the snapshot where an installed field-visibility s
       client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true,
     }), true);
     await engine.init();
-    for (const def of [sysUser, account, ...(await packageObjects())]) {
+    for (const def of [sysUser, account, ...authzStores, ...(await packageObjects())]) {
       engine.registry.registerObject(def as any, tag, tag);
     }
     await engine.syncSchemas();
@@ -286,6 +304,7 @@ describe('both doors withhold the snapshot where an installed field-visibility s
     const switched = {
       async getReadableFields(object: string, context?: any) {
         if (object !== OBJECT) return undefined;
+        if (mode === 'throws-for-system-too') throw new Error('field visibility unavailable');
         if (context?.isSystem || mode === 'answer') return ACCOUNT_FIELDS;
         if (mode === 'throws') throw new Error('field visibility unavailable');
         return undefined;
@@ -340,6 +359,19 @@ describe('both doors withhold the snapshot where an installed field-visibility s
       });
     }
 
+    it('the source fails for the system reader too: a system read is served the snapshot and the title whole', async () => {
+      mode = 'throws-for-system-too';
+      try {
+        const one: any = await r.approvals.getRequest(r.requestId, SYSTEM);
+        const [listed]: any[] = await r.approvals.listRequests({ recordId: 'acc_1' }, SYSTEM);
+        for (const [door, row] of [['getRequest', one], ['listRequests', listed]] as const) {
+          expect(row.payload, door).toHaveProperty(WITHHELD);
+          expect(row.record_title, door).toBe('Acme');
+          expect(row, door).not.toHaveProperty('payload_withheld');
+        }
+      } finally { mode = 'answer'; }
+    });
+
     it('control: with an answer, both doors serve the snapshot, with no sign', async () => {
       expect(snapshotOf(await dataRow(r, reader(FULL)))).toHaveProperty(WITHHELD);
       const row: any = await r.approvals.getRequest(r.requestId, reader(FULL));
@@ -368,6 +400,26 @@ describe('both doors withhold the snapshot where an installed field-visibility s
       const row: any = await r.approvals.getRequest(r.requestId, reader(RESTRICTED));
       expect(row.payload).toHaveProperty(WITHHELD);
       expect(row).not.toHaveProperty('payload_withheld');
+    });
+
+    it('a notification titles the record for a recipient whose envelope resolves, and names it by its id for one whose does not, as before', async () => {
+      const unknown = 'no-account@example.com';
+      const names: Map<string, string> = await r.approvals.display.subjectNamesFor(
+        { object: OBJECT, recordId: 'acc_1' }, [FULL, unknown], undefined,
+      );
+      expect(names.get(FULL)).toBe('Acme');
+      expect(names.has(unknown)).toBe(false);
+    });
+
+    it('a free-text search spanning every object does not match inside the snapshot, as before', async () => {
+      // The term is carried only by the snapshot's values.
+      expect(await r.approvals.listRequests({ q: '9000' }, reader(RESTRICTED))).toEqual([]);
+      expect(await r.approvals.countRequests({ q: '9000' }, reader(RESTRICTED))).toBe(0);
+    });
+
+    it('control: a free-text search scoped to the subject object matches inside the snapshot, as before', async () => {
+      const rows: any[] = await r.approvals.listRequests({ object: OBJECT, q: '9000' }, reader(RESTRICTED));
+      expect(rows.map((row) => row.id)).toEqual([r.requestId]);
     });
   });
 });

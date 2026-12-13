@@ -478,8 +478,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   /** [ADR-0162 Execution item 8] Where the reconciler's walk over the marked requests stopped ({@link reconcileMarkedApprovals}). */
   private reconcileScanCursor: string | null = null;
   private tenancyPosture?: () => string | undefined;
-  /** The field-visibility slot ({@link attachFieldVisibility}), asked on every read. */
-  private fieldVisibility: () => FieldVisibilitySource | undefined = () => undefined;
+  /**
+   * The field-visibility slot ({@link attachFieldVisibility}), asked on every
+   * read; `undefined` while nothing is attached.
+   */
+  private fieldVisibility?: () => FieldVisibilitySource | undefined;
   /** [#23637] Lazily-resolved object-level read admission ({@link attachObjectReadAdmission}). */
   private objectReadAdmission?: ObjectReadAdmissionSource;
   /** [#11993] Lazily-resolved deployment i18n lookup for refusal copy. */
@@ -604,7 +607,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       engine: opts.engine,
       logger: opts.logger,
       systemContext: SYSTEM_CTX,
-      fieldVisibility: () => this.fieldVisibility(),
+      fieldVisibility: () => this.fieldVisibility?.(),
+      fieldVisibilityAttached: () => this.fieldVisibility !== undefined,
       tenancyPosture: () => this.tenancyPosture?.(),
       objectReadAdmission: () => this.objectReadAdmission,
       i18nServiceSource: opts.i18nServiceSource,
@@ -735,12 +739,22 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * `undefined` says no source is installed, which the seam tells apart from
    * an installed source with no answer for the reader
    * (`resolveReadableSnapshotFields`): the snapshot is served whole on the
-   * first and withheld on the second.
+   * first and withheld on the second. So a host that means "do not narrow"
+   * attaches a resolver answering `undefined`, never a source whose
+   * `getReadableFields` answers `undefined`.
+   *
+   * Attaching anything, a resolver answering `undefined` included, keeps the
+   * seam's two per-reader askings that need no source to be asked: a
+   * notification resolves each recipient's envelope before titling the record
+   * for them, and a free-text search spanning every object does not match
+   * inside the snapshot. `undefined` detaches the seam.
    */
   attachFieldVisibility(
     source: FieldVisibilitySource | (() => FieldVisibilitySource | undefined) | undefined,
   ): void {
-    this.fieldVisibility = typeof source === 'function' ? source : () => source;
+    this.fieldVisibility = source === undefined
+      ? undefined
+      : typeof source === 'function' ? source : () => source;
   }
 
   /**

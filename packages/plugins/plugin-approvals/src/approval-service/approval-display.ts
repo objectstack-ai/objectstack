@@ -75,6 +75,13 @@ export interface ApprovalDisplayDeps {
    * none, so the module never keeps the source it saw when it was built.
    */
   readonly fieldVisibility: () => FieldVisibilitySource | undefined;
+  /**
+   * Whether the host attached anything to that slot, a resolver that answers
+   * `undefined` included. A host that attached nothing composes no seam, and
+   * the two askings that do not depend on a source ({@link ApprovalDisplay.subjectNamesFor},
+   * {@link ApprovalDisplay.freeTextMayMatchSnapshot}) are not made for it.
+   */
+  readonly fieldVisibilityAttached?: () => boolean;
   /** The host's tenancy-posture slot, asked on every call (`attachTenancyPosture`). */
   readonly tenancyPosture: () => string | undefined;
   /**
@@ -94,6 +101,7 @@ export class ApprovalDisplay {
   private readonly logger?: ApprovalServiceOptions['logger'];
   private readonly systemContext: ExecutionContext;
   private readonly fieldVisibilitySlot: () => FieldVisibilitySource | undefined;
+  private readonly fieldVisibilityAttachedSlot: () => boolean;
   private readonly tenancyPosture: () => string | undefined;
   private readonly objectReadAdmissionSlot: () => ObjectReadAdmissionSource | undefined;
   private readonly i18nServiceSource?: () => ReaderLabelI18n | undefined;
@@ -104,6 +112,7 @@ export class ApprovalDisplay {
     this.logger = deps.logger;
     this.systemContext = deps.systemContext;
     this.fieldVisibilitySlot = deps.fieldVisibility;
+    this.fieldVisibilityAttachedSlot = deps.fieldVisibilityAttached ?? (() => deps.fieldVisibility() !== undefined);
     this.tenancyPosture = deps.tenancyPosture;
     this.objectReadAdmissionSlot = deps.objectReadAdmission;
     this.i18nServiceSource = deps.i18nServiceSource;
@@ -151,6 +160,10 @@ export class ApprovalDisplay {
    * request's subject or the target of a lookup in a snapshot
    * ({@link enrichRows}), and a target that is also a subject
    * object is narrowed by the same answer as the subject.
+   *
+   * A system reader is answered `unnarrowed` without asking the source: a
+   * system read is served whole, as the generic door serves it, whether or
+   * not the source could answer for it.
    */
   async servedFields(
     objects: Iterable<string>,
@@ -159,6 +172,10 @@ export class ApprovalDisplay {
   ): Promise<Map<string, SnapshotFieldAnswer>> {
     for (const object of objects) {
       if (served.has(object)) continue;
+      if (context?.isSystem) {
+        served.set(object, UNNARROWED);
+        continue;
+      }
       served.set(object, await resolveReadableSnapshotFields(
         this.fieldVisibility, object, context, this.logger,
       ));
@@ -757,8 +774,9 @@ export class ApprovalDisplay {
    *
    * Cost: one record read per notice, and one envelope resolution
    * (`ApprovalDisplay.recipientContext`) plus one field-visibility ask per recipient —
-   * only when a field-visibility source is composed and the record has a title
-   * at all. A notice reaches one recipient at most call sites, and a slate at
+   * only when a field-visibility seam is attached (the plugin always attaches
+   * one, a security service installed or not) and the record has a title at
+   * all. A notice reaches one recipient at most call sites, and a slate at
    * the others; the envelope is the one the administrators' slate already
    * resolves per member (`ApproverHolders.organizationAdministrators`).
    */
@@ -782,16 +800,21 @@ export class ApprovalDisplay {
       return names;
     }
     if (!record || !ApprovalDisplay.titleAsServed(record, displayField, UNNARROWED)) return names;
-    // No field-visibility source installed: `servedFields` answers
-    // `unnarrowed` for every caller, so every recipient reads the title the
-    // inbox serves them, and no envelope needs resolving to say so.
-    const authority = this.fieldVisibility;
-    const narrows = !!authority && typeof authority.getReadableFields === 'function';
+    // No seam attached at all (a host that composes none): every recipient
+    // reads the title the inbox serves them, and no envelope needs resolving
+    // to say so. With one attached, every recipient's envelope is resolved,
+    // whether or not a source is installed behind it, and the title follows
+    // their answer: whole when none is installed (`unnarrowed`), narrowed to
+    // their fields, or none when the source has no answer for them.
+    const seam = this.fieldVisibilityAttachedSlot();
     for (const recipient of recipients) {
       try {
-        const context = narrows ? await this.recipientContext(recipient, organizationId) : undefined;
-        if (narrows && !context) continue;
-        const answer = context ? (await this.servedFields([about.object], context)).get(about.object) ?? WITHHELD : UNNARROWED;
+        let answer: SnapshotFieldAnswer = UNNARROWED;
+        if (seam) {
+          const context = await this.recipientContext(recipient, organizationId);
+          if (!context) continue;
+          answer = (await this.servedFields([about.object], context)).get(about.object) ?? WITHHELD;
+        }
         const title = ApprovalDisplay.titleAsServed(record, displayField, answer);
         if (title) names.set(recipient, title);
       } catch (err: any) {
@@ -837,17 +860,17 @@ export class ApprovalDisplay {
    * Redaction is decided per ROW (each row names its own subject object, hence
    * its own readable set), but a filter is built before any row exists:
    *
-   *  - **authority absent** — `resolveReadableSnapshotFields` answers
-   *    `unnarrowed` for EVERY object, so serve hands over every snapshot whole.
-   *    Keeping the arm leaks nothing serve does not already hand over, and this
-   *    is the shape every deployment that has not wired the security plugin
-   *    gets: search is byte-for-byte unchanged. Checked first, and that order
-   *    is load-bearing — see the object-scope note below.
-   *  - **authority wired** — serve narrows or withholds every snapshot, so
-   *    the arm is dropped. The seam is still asked, as the caller, about the
-   *    one KNOWN object a `filter.object` names, so the verdict is read from
-   *    serve's own answer; a scope spanning every object has nothing sound to
-   *    ask about.
+   *  - **no seam attached** — a host that composes none: serve hands over
+   *    every snapshot whole, so keeping the arm leaks nothing serve does not
+   *    already hand over, and search is byte-for-byte unchanged. Checked
+   *    first, and that order is load-bearing — see the next case.
+   *  - **a seam attached** — the plugin always attaches one, a security
+   *    service installed or not. The arm is admissible only for a scope of
+   *    exactly one KNOWN object, and only where serve's own answer for it,
+   *    asked as the caller, is `unnarrowed` (no source installed); a
+   *    `narrowed` or `withheld` answer drops it. A scope spanning every object
+   *    has nothing sound to ask about, so the arm is dropped there whatever
+   *    is installed.
    *
    * Dropping an arm is strictly NARROWING: it never refuses a query and never
    * widens what comes back, so the fail-closed direction is cheap here and is
@@ -859,17 +882,16 @@ export class ApprovalDisplay {
     objectInScope: string | undefined,
     context: ExecutionContext,
   ): Promise<boolean> {
-    // Authority absent ⇒ serve narrows NOTHING, for every object.
-    const authority = this.fieldVisibility;
-    if (!authority || typeof authority.getReadableFields !== 'function') return true;
-    // Authority wired: the scope must be one known object, or nothing is sound.
+    // No seam attached ⇒ serve narrows NOTHING, for every object.
+    if (!this.fieldVisibilityAttachedSlot()) return true;
+    // A seam attached: the scope must be one known object, or nothing is sound.
     const object = String(objectInScope ?? '').trim();
     if (!object) return false;
     // ⛔ Asked as the CALLER — the same question, of the same seam, that
     // `redactPayloads` asks for this object on the way out. Only an
     // `unnarrowed` answer serves the snapshot whole.
     const answer = await resolveReadableSnapshotFields(
-      authority, object, context, this.logger,
+      this.fieldVisibility, object, context, this.logger,
     );
     return answer.kind === 'unnarrowed';
   }

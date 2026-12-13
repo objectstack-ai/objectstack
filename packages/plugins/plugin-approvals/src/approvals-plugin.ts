@@ -449,7 +449,9 @@ export class ApprovalsServicePlugin implements Plugin {
     // at start would pin `undefined` for the life of the process — which here
     // means "never redact", i.e. the leak this seam closes, silently reopened
     // by load order. `getService` THROWS on an empty slot, so an absent
-    // security plugin degrades to serving snapshots exactly as before.
+    // security plugin degrades to serving snapshots exactly as before. A
+    // `security` service without `getReadableFields` counts as not installed:
+    // the resolver answers `undefined` for it, as for an empty slot.
     const fieldVisibility = (): FieldVisibilitySource | undefined => {
       try {
         const sec = ctx.getService<FieldVisibilitySource>('security');
@@ -462,7 +464,10 @@ export class ApprovalsServicePlugin implements Plugin {
     // service installed" (the snapshot is served whole, as the record is)
     // from "installed, with no answer for this reader" (the snapshot is
     // withheld) — an adapter that answers `undefined` for both would conflate
-    // them. [#20964] The masked-for-this-caller answer comes from the same
+    // them. Attached whether or not a service is installed, so the seam's
+    // per-reader askings that need no source (a notification recipient's
+    // envelope, a search scope of one known object) are made as they were
+    // when an adapter was attached here. [#20964] The masked-for-this-caller answer comes from the same
     // service: a service without `getQueryableFields` is read as "cannot
     // tell" and fails closed on (`resolveReadableSnapshotFields`). The generic
     // data door below is handed the same resolver.

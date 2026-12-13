@@ -438,4 +438,39 @@ describe('[#23637] (f) composed: the plugin hands its service the registered sec
     expect(row.payload_display).toBeUndefined();
     expect(row.payload).toMatchObject(hidden);
   });
+
+  it('a system read titles every lookup target and the subject even where the field-visibility source fails for the system too', async () => {
+    const own = await bootEngine([]);
+    try {
+      const fails = async () => { throw new Error('field visibility unavailable'); };
+      const services: Record<string, unknown> = {
+        objectql: own,
+        security: {
+          getReadableFields: fails,
+          getQueryableFields: fails,
+          async canReadObject(object: string, context?: any) { return mayReadObject(object, context); },
+        },
+      };
+      const ctx: any = {
+        getService: (name: string) => {
+          if (!(name in services)) throw new Error(`[Kernel] Service '${name}' not found`);
+          return services[name];
+        },
+        registerService: (name: string, svc: unknown) => { services[name] = svc; },
+        hook: () => {},
+        logger: { info: () => {}, debug: () => {}, warn: () => {}, error: () => {} },
+      };
+      await new ApprovalsServicePlugin().start(ctx);
+      const svc = services.approvals as ApprovalService;
+      const { requestId } = await openDealOn(own, svc, 'D_SYSTEM', 1, hidden);
+
+      const row: any = await svc.getRequest(requestId, SYSTEM);
+      expect(row.payload).toMatchObject(hidden);
+      expect(row.payload_display).toEqual({ account: ACCOUNT_TITLE, vendor: VENDOR_TITLE, parent: PARENT_TITLE });
+      expect(row.record_title).toBe('Deal 1');
+      expect(row).not.toHaveProperty('payload_withheld');
+    } finally {
+      try { await own.destroy(); } catch { /* noop */ }
+    }
+  });
 });
