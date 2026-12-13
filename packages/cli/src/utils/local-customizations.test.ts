@@ -20,6 +20,9 @@ import {
 import Build from '../commands/build.js';
 import Compile from '../commands/compile.js';
 
+/** The artifact `os build` wrote for a project whose `src/` registers `com.example.app`. */
+const ARTIFACT = { manifest: { id: 'com.example.app', name: 'app', version: '1.0.0' } };
+
 const dirs: string[] = [];
 function tempProject(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'os-local-customizations-'));
@@ -56,32 +59,35 @@ describe('the database the notice reads is the one `os dev` opens', () => {
 
   it('reads nothing when the resolved database is remote or not created yet', async () => {
     const root = tempProject();
-    expect(await readLocalCustomizations({ projectRoot: root, env: { OS_DATABASE_URL: 'postgres://u:p@db:5432/app' } }))
+    expect(await readLocalCustomizations({ projectRoot: root, artifact: ARTIFACT, env: { OS_DATABASE_URL: 'postgres://u:p@db:5432/app' } }))
       .toEqual({ status: 'not_applicable' });
     // The unified default `<root>/.objectstack/data/objectstack.db`, never booted.
-    expect(await readLocalCustomizations({ projectRoot: root, env: {} })).toEqual({ status: 'not_applicable' });
-    expect(await readCustomizationsFromSqlite(path.join(root, 'absent.db'))).toEqual({ status: 'not_applicable' });
+    expect(await readLocalCustomizations({ projectRoot: root, artifact: ARTIFACT, env: {} })).toEqual({ status: 'not_applicable' });
+    expect(await readCustomizationsFromSqlite(path.join(root, 'absent.db'), [])).toEqual({ status: 'not_applicable' });
   });
 
   it('reads nothing, and never throws, for a selection the dev boot refuses', async () => {
     const root = tempProject();
-    expect(await readLocalCustomizations({ projectRoot: root, env: { OS_DATABASE_DRIVER: 'memory' } }))
+    expect(await readLocalCustomizations({ projectRoot: root, artifact: ARTIFACT, env: { OS_DATABASE_DRIVER: 'memory' } }))
       .toEqual({ status: 'not_applicable' });
   });
 });
 
 describe('what the notice says', () => {
-  it('names each pair, the count, the file and `os package export`', () => {
+  it('names each package left behind, its item count, the file and `os package export`', () => {
     const lines = localCustomizationNotice({
       status: 'found',
       filename: '/p/.objectstack/data/objectstack.db',
       packages: [
+        { id: 'com.default.shebei-bao-xiu', items: 2 },
         { id: 'com.example.app.custom', items: 2 },
         { id: 'com.vendor.crm.custom', items: 1 },
       ],
     });
     const text = lines.join('\n');
-    expect(text).toContain('3 Studio customizations');
+    expect(text).toContain('3 packages');
+    expect(text).toContain('5 items');
+    expect(text).toContain('com.default.shebei-bao-xiu (2)');
     expect(text).toContain('com.example.app.custom (2)');
     expect(text).toContain('com.vendor.crm.custom (1)');
     expect(text).toContain('/p/.objectstack/data/objectstack.db');
