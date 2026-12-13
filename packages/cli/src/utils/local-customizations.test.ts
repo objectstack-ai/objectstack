@@ -17,6 +17,11 @@ import {
   readCustomizationsFromSqlite,
   readLocalCustomizations,
 } from './local-customizations.js';
+// Loaded here, at module top, so no clocked case pays their first load: the
+// compile command these two extend reaches each through a dynamic import.
+import '@objectstack/objectql/core';
+import '@objectstack/plugin-security';
+import '@objectstack/spec/migrations';
 import Build from '../commands/build.js';
 import Compile from '../commands/compile.js';
 
