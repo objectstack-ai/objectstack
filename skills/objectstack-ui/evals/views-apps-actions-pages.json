@@ -354,6 +354,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["outcomeMessages", "outcomeSeverity", "not_delivered", "sending"],
+        "must_contain_any": [["'info'", "\"info\""]],
         "must_not_contain": ["outcomeTone"]
       }
     }
