@@ -12,7 +12,7 @@
  * mapper and the schemas it parses with. Side-effect free; its one import back
  * into the chat UI is `import type`, which is erased.
  */
-import type { ChatChart } from './ChatbotEnhanced';
+import type { ChatChart, ChatTable } from './ChatbotEnhanced';
 
 export interface AnyPart {
   type?: string;
@@ -245,6 +245,108 @@ function chartFromDescriptor(d: unknown): ChatChart | undefined {
 }
 
 /**
+ * objectstack#40182 — the stream part a live result table rides: the query an
+ * answer was given (`ChatTable`), never its rows. Declared here, beside the
+ * chart part's reader, because the chart part's shape is declared in this
+ * package too.
+ */
+export const TABLE_PART_TYPE = 'data-table';
+
+/** The most columns a `data-table` part names; a part naming more is refused whole. */
+export const CHAT_TABLE_MAX_COLUMNS = 6;
+
+/** The object-name grammar, the one the list link's path takes. */
+const TABLE_OBJECT_PATTERN = /^[a-z_][a-z0-9_]*$/;
+
+/** A field name a column or a sort entry may carry, the field-name grammar. */
+const TABLE_FIELD_PATTERN = /^[a-z_][a-z0-9_]*$/;
+
+/**
+ * objectstack#40182 — an answer's live result tables, one per `data-table`
+ * part, in arrival order. A part the contract refuses is dropped whole, never
+ * drawn in part: a table without its filter would read every record.
+ */
+export function extractTables(parts: readonly AnyPart[]): ChatTable[] | undefined {
+  const tables: ChatTable[] = [];
+  for (const p of parts) {
+    if (p.type !== TABLE_PART_TYPE) continue;
+    const table = tableFromDescriptor((p as { data?: unknown }).data);
+    if (table) tables.push(table);
+  }
+  return tables.length > 0 ? tables : undefined;
+}
+
+/**
+ * Narrow one `data-table` part's `data` to a {@link ChatTable}, or refuse it.
+ * Closed: a key the contract does not name (row data above all) refuses the
+ * part, so no producer can store rows through it.
+ */
+export function tableFromDescriptor(d: unknown): ChatTable | undefined {
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return undefined;
+  const t = d as Record<string, unknown>;
+  const known = new Set(['object', 'filter', 'sort', 'columns', 'total', 'askedAt']);
+  if (Object.keys(t).some((k) => !known.has(k))) return undefined;
+  if (typeof t.object !== 'string' || !TABLE_OBJECT_PATTERN.test(t.object)) return undefined;
+  const columns = t.columns;
+  if (
+    !Array.isArray(columns) ||
+    columns.length === 0 ||
+    columns.length > CHAT_TABLE_MAX_COLUMNS ||
+    !columns.every((c) => typeof c === 'string' && TABLE_FIELD_PATTERN.test(c))
+  ) {
+    return undefined;
+  }
+  if (typeof t.total !== 'number' || !Number.isInteger(t.total) || t.total < 0) return undefined;
+  if (typeof t.askedAt !== 'string' || Number.isNaN(Date.parse(t.askedAt))) return undefined;
+  let filter: ChatTable['filter'];
+  if (t.filter !== undefined) {
+    const f = t.filter as Record<string, unknown> | null;
+    if (
+      !f ||
+      typeof f !== 'object' ||
+      (f.logic !== 'and' && f.logic !== 'or') ||
+      !Array.isArray(f.conditions) ||
+      f.conditions.length === 0 ||
+      !f.conditions.every(
+        (c) =>
+          !!c &&
+          typeof c === 'object' &&
+          typeof (c as Record<string, unknown>).field === 'string' &&
+          typeof (c as Record<string, unknown>).operator === 'string',
+      )
+    ) {
+      return undefined;
+    }
+    filter = { logic: f.logic, conditions: [...f.conditions] };
+  }
+  let sort: ChatTable['sort'];
+  if (t.sort !== undefined) {
+    if (
+      !Array.isArray(t.sort) ||
+      !t.sort.every(
+        (s) =>
+          !!s &&
+          typeof s === 'object' &&
+          typeof (s as Record<string, unknown>).field === 'string' &&
+          TABLE_FIELD_PATTERN.test((s as Record<string, unknown>).field as string) &&
+          ((s as Record<string, unknown>).order === 'asc' || (s as Record<string, unknown>).order === 'desc'),
+      )
+    ) {
+      return undefined;
+    }
+    sort = (t.sort as Array<{ field: string; order: 'asc' | 'desc' }>).map((s) => ({ field: s.field, order: s.order }));
+  }
+  return {
+    object: t.object,
+    ...(filter ? { filter } : {}),
+    ...(sort && sort.length > 0 ? { sort } : {}),
+    columns: [...(columns as string[])],
+    total: t.total,
+    askedAt: t.askedAt,
+  };
+}
+
+/**
  * The tool whose result persists a chart. `@objectstack/spec` declares it only
  * as a member of `PLATFORM_TOOLS_BY_PACKAGE['service-ai']`, with no constant of
  * its own; `mapMessages.persistedChart-25908.test.ts` pins this spelling to
@@ -360,10 +462,20 @@ export const STORED_ANSWER_DATA_PARTS = {
    * under an answer the server says may be carried on. Not positional.
    */
   turnEnd: 'data-turn-end',
+  /**
+   * objectstack#40182 — the answer's live result tables: each the QUERY the
+   * answer was given (`ChatTable`), never a row, so a reload draws the table
+   * again and it reads its rows afresh, as the viewer. Not positional: the
+   * tables follow the text.
+   */
+  tables: TABLE_PART_TYPE,
 } as const;
 
 /** The part id the live stream gives the citations part, so a rebuilt store holds one part as the stream did. */
 const RECORD_CITATIONS_PART_ID = 'record-citations';
+
+/** The part id prefix a rebuilt store gives each table part, one id per table so none replaces another. */
+const TABLE_PART_ID_PREFIX = 'table-';
 
 /** The part id a rebuilt store gives the turn end part, so a later turn end of the same answer is read after it. */
 const TURN_END_PART_ID = 'turn-end';
@@ -375,19 +487,23 @@ export interface StoredAnswerData {
   recordCitations?: readonly unknown[];
   /** The already-parsed turn end the message carries; written as it is. */
   turnEnd?: object;
+  /** objectstack#40182 — the answer's live result tables, written as their queries. */
+  tables?: readonly ChatTable[];
 }
 
 /** One part {@link storedAnswerParts} writes. */
 export type StoredAnswerPart =
   | ChartAnswerPart
   | { type: typeof STORED_ANSWER_DATA_PARTS.recordCitations; id: string; data: unknown[] }
-  | { type: typeof STORED_ANSWER_DATA_PARTS.turnEnd; id: string; data: object };
+  | { type: typeof STORED_ANSWER_DATA_PARTS.turnEnd; id: string; data: object }
+  | { type: typeof STORED_ANSWER_DATA_PARTS.tables; id: string; data: ChatTable };
 
 /**
  * An answer's text with every data part {@link STORED_ANSWER_DATA_PARTS}
  * keeps: the charts at their offsets ({@link chartAnswerParts}), then the
- * citations list, then the turn end. An empty or absent list writes no part,
- * nor does an absent turn end.
+ * citations list, then the live result tables (each its query, re-narrowed so
+ * no key beyond the contract is written), then the turn end. An empty or
+ * absent list writes no part, nor does an absent turn end.
  */
 export function storedAnswerParts(content: string, data: StoredAnswerData): StoredAnswerPart[] {
   const parts: StoredAnswerPart[] = chartAnswerParts(content, data.charts);
@@ -398,6 +514,10 @@ export function storedAnswerParts(content: string, data: StoredAnswerData): Stor
       data: [...data.recordCitations],
     });
   }
+  (data.tables ?? []).forEach((table, i) => {
+    const kept = tableFromDescriptor(table);
+    if (kept) parts.push({ type: STORED_ANSWER_DATA_PARTS.tables, id: `${TABLE_PART_ID_PREFIX}${i}`, data: kept });
+  });
   if (data.turnEnd) {
     parts.push({ type: STORED_ANSWER_DATA_PARTS.turnEnd, id: TURN_END_PART_ID, data: data.turnEnd });
   }

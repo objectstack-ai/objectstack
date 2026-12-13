@@ -1,0 +1,208 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/**
+ * objectstack#40182 — a live result table in an assistant answer.
+ *
+ * The answer carries the QUERY (`ChatTable`: object, filter, sort, columns,
+ * the total and time it was asked), never its rows. This draws it with the
+ * platform's own grid (`ObjectGrid`), which reads the rows a page at a time
+ * through the host's data source — the person viewing the chat, through the
+ * normal data API — every time the table is drawn. So:
+ *
+ *   - access is checked when the table is READ, not when the answer was
+ *     written: a viewer who may not read the object gets the platform's
+ *     refusal in the table and no rows;
+ *   - a reloaded conversation reads afresh, since nothing but the query is
+ *     stored with it;
+ *   - the header says WHEN the rows were read, because the answer's prose is
+ *     from ask time and the table is not, and carries the filtered list link
+ *     the chat already opens (`ListLinkContext`, `/list/OBJECT?uf__filter=…`).
+ */
+import * as React from 'react';
+import { ClockIcon, ExternalLinkIcon } from 'lucide-react';
+import { ObjectGrid } from '@object-ui/plugin-grid';
+import { noDataSourceMessage, useResolvedDataSource } from '@object-ui/react';
+import { useObjectTranslation } from '@object-ui/i18n';
+import type { DataSource, ObjectGridSchema, QueryParams } from '@object-ui/types';
+import { ListLinkContext } from '../recordLink';
+import type { ChatTable } from './types';
+
+/** The rows a live table shows per page. */
+export const CHAT_TABLE_PAGE_SIZE = 10;
+
+/** What the last read of a table's own object answered. */
+export type ChatTableRead =
+  | { ok: true; at: Date; total?: number }
+  | { ok: false; at: Date; message: string };
+
+/**
+ * The viewer's data source, with every read of `object` reported. Every call
+ * goes to the viewer's own adapter unchanged: this observes the reads the grid
+ * makes, it never answers one itself.
+ */
+export function reportingDataSource(
+  source: DataSource,
+  object: string,
+  report: (read: ChatTableRead) => void,
+): DataSource {
+  return new Proxy(source, {
+    get(target, prop) {
+      if (prop === 'find') {
+        return async (resource: string, params?: QueryParams) => {
+          try {
+            const result = await target.find(resource, params);
+            if (resource === object) {
+              report({ ok: true, at: new Date(), ...(typeof result?.total === 'number' ? { total: result.total } : {}) });
+            }
+            return result;
+          } catch (err) {
+            if (resource === object) {
+              report({ ok: false, at: new Date(), message: err instanceof Error ? err.message : String(err) });
+            }
+            throw err;
+          }
+        };
+      }
+      const value = Reflect.get(target, prop, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
+/**
+ * The table's filter as the grid's view filter list: an AND envelope is its
+ * conditions, an OR envelope one any-of group of them.
+ */
+export function tableGridFilter(filter: ChatTable['filter']): ObjectGridSchema['filter'] {
+  if (!filter) return undefined;
+  const rules = filter.conditions as NonNullable<ObjectGridSchema['filter']>;
+  return (filter.logic === 'or' ? [{ or: rules }] : rules) as ObjectGridSchema['filter'];
+}
+
+/** The grid node a live table draws, read-only. */
+export function tableGridSchema(table: ChatTable): ObjectGridSchema {
+  const filter = tableGridFilter(table.filter);
+  return {
+    type: 'object-grid',
+    objectName: table.object,
+    columns: [...table.columns],
+    ...(filter ? { filter } : {}),
+    ...(table.sort ? { sort: table.sort.map((s) => ({ ...s })) } : {}),
+    pagination: { pageSize: CHAT_TABLE_PAGE_SIZE },
+    showSearch: false,
+    editable: false,
+  };
+}
+
+/**
+ * One cache of the reporting adapter per viewer adapter, held in a ref so the
+ * grid's data source changes only when the viewer's does (ui/AGENTS.md #10:
+ * never a `useMemo` identity).
+ */
+function useReportingDataSource(
+  source: DataSource | undefined,
+  object: string,
+  report: (read: ChatTableRead) => void,
+): DataSource | undefined {
+  const reportRef = React.useRef(report);
+  reportRef.current = report;
+  const cache = React.useRef<{ source: DataSource; object: string; wrapped: DataSource } | null>(null);
+  if (!source) return undefined;
+  if (!cache.current || cache.current.source !== source || cache.current.object !== object) {
+    cache.current = {
+      source,
+      object,
+      wrapped: reportingDataSource(source, object, (read) => reportRef.current(read)),
+    };
+  }
+  return cache.current.wrapped;
+}
+
+/**
+ * The grid node, rebuilt only when the table's CONTENT changes: a rebuilt
+ * message hands an equal table in a new object, and the grid must not read
+ * that as a new query.
+ */
+function useTableGridSchema(table: ChatTable): ObjectGridSchema {
+  const key = JSON.stringify(table);
+  const cache = React.useRef<{ key: string; schema: ObjectGridSchema } | null>(null);
+  if (!cache.current || cache.current.key !== key) {
+    cache.current = { key, schema: tableGridSchema(table) };
+  }
+  return cache.current.schema;
+}
+
+/** One live table: the read-time header and the grid. */
+export function AnswerTable({ table }: { table: ChatTable }) {
+  const { t, language } = useObjectTranslation();
+  const viewerSource = useResolvedDataSource<DataSource>();
+  const openList = React.useContext(ListLinkContext);
+  const [read, setRead] = React.useState<ChatTableRead | null>(null);
+  const dataSource = useReportingDataSource(viewerSource, table.object, setRead);
+  const schema = useTableGridSchema(table);
+
+  const count = read?.ok && typeof read.total === 'number' ? read.total : table.total;
+  const state = !dataSource ? 'no-source' : !read ? 'loading' : read.ok ? 'read' : 'refused';
+
+  return (
+    <div
+      className="w-full overflow-hidden rounded-lg border bg-background"
+      data-answer-table=""
+      data-testid="chat-table"
+      data-object={table.object}
+      data-state={state}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-xs text-muted-foreground">
+        {read ? (
+          <span className="inline-flex items-center gap-1" data-testid="chat-table-read-time">
+            <ClockIcon aria-hidden className="size-3.5" />
+            <time dateTime={read.at.toISOString()} title={read.at.toLocaleString(language)}>
+              {read.at.toLocaleTimeString(language)}
+            </time>
+          </span>
+        ) : (
+          <span data-testid="chat-table-loading">{t('list.loading')}</span>
+        )}
+        {openList ? (
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+            data-testid="chat-table-open-list"
+            onClick={() =>
+              openList({ objectName: table.object, ...(table.filter ? { filter: table.filter } : {}) })
+            }
+          >
+            {t('list.viewAllCount', { count })}
+            <ExternalLinkIcon aria-hidden className="size-3.5" />
+          </button>
+        ) : null}
+      </div>
+      {dataSource ? (
+        <div className="max-h-[480px] overflow-auto">
+          <ObjectGrid schema={schema} dataSource={dataSource} />
+        </div>
+      ) : (
+        <p role="alert" className="px-3 py-2 text-sm text-destructive" data-testid="chat-table-no-source">
+          {noDataSourceMessage('data-table', table.object)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The live tables an assistant answer carries, after its text. */
+export function AnswerTables({ tables }: { tables: readonly ChatTable[] }) {
+  return (
+    <div className="mt-2 flex flex-col gap-3" data-testid="chat-tables">
+      {tables.map((table, i) => (
+        <AnswerTable key={i} table={table} />
+      ))}
+    </div>
+  );
+}

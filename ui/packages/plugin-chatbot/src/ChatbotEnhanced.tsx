@@ -95,6 +95,7 @@ import {
 } from './chat/toolSummary';
 import {
   AnswerCharts,
+  AnswerTables,
   MESSAGE_CONTENT_WITH_CHART_CLASS,
   isToolCallPlaceholder,
   layoutAnswer,
@@ -124,6 +125,7 @@ export type {
   ChatbotEnhancedMessage,
   ChatbotEnhancedToolInvocation,
   ChatChart,
+  ChatTable,
   ChatSource,
   ChatbotLabels,
   ChatbotEnhancedProps,
@@ -1134,6 +1136,12 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                             </CitedAnswer>
                           ) : answer;
                         })()
+                      ) : null}
+                      {/* objectstack#40182 — the answer's live result tables, each read as the viewer when drawn. */}
+                      {!isUser && message.tables && message.tables.length > 0 ? (
+                        <ListLinkContext.Provider value={onOpenList ?? null}>
+                          <AnswerTables tables={message.tables} />
+                        </ListLinkContext.Provider>
                       ) : null}
                       {/* Ends the answer, so it waits for the end: the answer is written above it. */}
                       {!isUser && !message.streaming ? (

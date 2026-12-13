@@ -12,7 +12,7 @@
  * that path stays the one importers use.
  */
 import * as React from 'react';
-import type { OpenListLink } from '../recordLink';
+import type { ListLinkFilter as OpenListFilter, OpenListLink } from '../recordLink';
 import type { RecordWrite, SampleDataCleanup, PackageRemoval } from '../mapMessages';
 import type { DraftReviewPublishResult } from './DraftReviewCard';
 import type { ChatLocalAttachment, ChatMessageAttachment } from './userTurn';
@@ -63,6 +63,13 @@ export interface ChatbotEnhancedMessage {
    * only a wall of text.
    */
   charts?: ChatChart[];
+  /**
+   * objectstack#40182 — live result tables, lifted from the message's
+   * `data-table` parts by `extractTables`. Each carries the QUERY the answer
+   * was given and never its rows: the table reads its rows through the data
+   * API, as the viewer, every time it is drawn (`AnswerTables`).
+   */
+  tables?: ChatTable[];
   /**
    * The answer's verified record citations (ADR-0160 D9), lifted from the
    * message's `data-record-citations` part by `extractRecordCitations`. Drawn
@@ -157,6 +164,33 @@ export interface ChatChart {
    * reaches the `<chart>` schema.
    */
   textOffset?: number;
+}
+
+/**
+ * objectstack#40182 — a live result table lifted from a `data-table` stream
+ * part: the query an answer was given, never its rows. The rows are read
+ * through the data API, as the person viewing the chat, every time the table
+ * is drawn, so access is checked at read time and nothing the answer saw is
+ * stored with the conversation.
+ */
+export interface ChatTable {
+  /** The object the query reads (object-name grammar). */
+  object: string;
+  /**
+   * The query's conditions, in the list link's Filter panel envelope
+   * (`uf__filter`: `{ logic, conditions }`, one spec `ViewFilterRule` per
+   * condition), so the header's open-in-list link carries them unchanged.
+   * Absent: every record the viewer may read.
+   */
+  filter?: OpenListFilter;
+  /** The query's order, the spec's list-view sort entries. */
+  sort?: Array<{ field: string; order: 'asc' | 'desc' }>;
+  /** The fields drawn as columns, in order: 1 to `CHAT_TABLE_MAX_COLUMNS` (`toolResultParsers`). */
+  columns: string[];
+  /** How many records matched when the answer was produced. */
+  total: number;
+  /** When the answer was produced (ISO 8601). */
+  askedAt: string;
 }
 
 /**
