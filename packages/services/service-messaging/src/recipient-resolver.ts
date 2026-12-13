@@ -172,6 +172,12 @@ interface ResolvedRecipient {
  * that spec (logged) rather than throwing — emit() must never fail because a
  * directory lookup hiccupped. A membership expansion reads every page
  * ({@link MEMBERSHIP_PAGE_SIZE}), never a capped first one.
+ *
+ * [#41102] A read that answers with no result set at all (anything but an
+ * array) is a FAILED read, never a read of no rows ({@link rowsOf}): it takes
+ * the failed-read branch and its own log line. ⛔ An unreadable membership
+ * read is never reported as "not a member" — that sentence is reserved for a
+ * membership read that answered.
  */
 export class RecipientResolver {
     private readonly userObject: string;
@@ -283,6 +289,12 @@ export class RecipientResolver {
      * the empty set. A failed read answers every id it has not yet shown to be
      * a member — the posture every other lookup here has (0 recipients for
      * that spec, logged), so a directory hiccup never widens who is reached.
+     *
+     * [#41102] A read that returns no result set is a failed read
+     * ({@link rowsOf}), logged as one: "could not be read", never "not
+     * members". Read as "no rows", it turned a member into an outsider on the
+     * membership read, and on the user read it let every unconfirmed id
+     * through as "no user".
      */
     private async outsiders(
         candidates: readonly string[],
@@ -302,7 +314,7 @@ export class RecipientResolver {
                     { where: { organization_id: organizationId, user_id: { $in: chunk } }, fields: ['user_id'], limit: chunk.length },
                     { context: FAN_OUT_SYSTEM_CONTEXT },
                 );
-                for (const id of userIds(rows)) confirmed.add(id);
+                for (const id of userIds(rowsOf(rows, this.memberObject))) confirmed.add(id);
             }
             const rest = candidates.filter((id) => !confirmed.has(id));
             unconfirmed = rest;
@@ -314,7 +326,7 @@ export class RecipientResolver {
                     { where: { id: { $in: chunk } }, fields: ['id'], limit: chunk.length },
                     { context: FAN_OUT_SYSTEM_CONTEXT },
                 );
-                for (const row of Array.isArray(rows) ? rows : []) {
+                for (const row of rowsOf(rows, this.userObject)) {
                     const id = String((row as { id?: unknown })?.id ?? '');
                     if (id) outsiders.add(id);
                 }
@@ -385,7 +397,7 @@ export class RecipientResolver {
                     { where: { id: teamId, organization_id: organizationId }, fields: ['id'], limit: 1 },
                     { context: FAN_OUT_SYSTEM_CONTEXT },
                 );
-                if (!Array.isArray(team) || team.length === 0) return [];
+                if (rowsOf(team, TEAM_OBJECT).length === 0) return [];
             }
             return await this.memberUserIds(data, this.teamMemberObject, { team_id: teamId });
         } catch (err) {
@@ -441,8 +453,9 @@ export class RecipientResolver {
      * pages partition the rows, until a short page — no cap. The explicit
      * system opt-in (see FAN_OUT_SYSTEM_CONTEXT): a membership read whose only
      * use is the recipient ids, so the projection is `user_id` and nothing
-     * else. A failed page throws to the caller, which reports the expansion
-     * as 0 recipients.
+     * else. A failed page — one that throws, or answers no result set
+     * ({@link rowsOf}) — throws to the caller, which reports the expansion as
+     * 0 recipients.
      */
     private async memberUserIds(
         data: IDataEngine,
@@ -462,7 +475,7 @@ export class RecipientResolver {
                 },
                 { context: FAN_OUT_SYSTEM_CONTEXT },
             );
-            const page = Array.isArray(rows) ? rows : [];
+            const page = rowsOf(rows, object);
             for (const id of userIds(page)) ids.add(id);
             if (page.length < this.membershipPageSize) return [...ids];
         }
@@ -563,9 +576,23 @@ function members(list: readonly string[]): ResolvedRecipient[] {
     return list.map((id) => ({ id, member: true }));
 }
 
+/**
+ * [#41102] The rows a `find` answered, or a throw when it answered no result
+ * set. `IDataEngine.find` resolves to an array; anything else (`undefined`,
+ * `null`, an envelope) means the read did not answer, and ⛔ a read that did
+ * not answer is not a read of no rows: "no `sys_member` row" is what makes a
+ * member an outsider. The throw lands in each caller's failed-read branch.
+ */
+function rowsOf(rows: unknown, object: string): unknown[] {
+    if (Array.isArray(rows)) return rows;
+    throw new Error(
+        `the '${object}' read returned no result set (${rows === null ? 'null' : typeof rows}); `
+        + 'a read that did not answer is not a read of no rows',
+    );
+}
+
 /** Pull distinct non-empty `user_id`s from a row set. */
-function userIds(rows: unknown): string[] {
-    if (!Array.isArray(rows)) return [];
+function userIds(rows: readonly unknown[]): string[] {
     return [...new Set(rows.map((r: any) => String(r?.user_id ?? '')).filter(Boolean))];
 }
 

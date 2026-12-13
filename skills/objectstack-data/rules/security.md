@@ -380,8 +380,7 @@ idempotently. Only holders: no other reference to the old name is rewritten,
 Setup-authored ones included. Re-point your own source naming the old one: a
 `type: 'position'` sharing recipient, queue member or approver, a policy's
 `positions`, a `current_user.positions` predicate. The boot log lists stored
-references by table (sharing, queue and share recipients, pending approvers,
-invitations) for an admin. Not carried (warned): an old name still a position anywhere,
+references by table for an admin. Not carried (warned): an old name still a position anywhere,
 claimed twice, recorded under another owner (a package or the environment),
 switched off, or a disabled claimant.
 
@@ -409,7 +408,7 @@ organization adds users and teams through `sys_queue_member` rows:
 import { defineQueue } from '@objectstack/spec/security';
 
 export const supportIntake = defineQueue({
-  name: 'crm_support_intake', // the name the `queue` column, rules, approvers and sharing recipients use
+  name: 'crm_support_intake', // the name the `queue` column, rules and approvers use
   label: 'Support Intake',
   members: [{ type: 'position', value: 'crm_service_agent' }],
 });
@@ -417,8 +416,9 @@ export const supportIntake = defineQueue({
 ```
 
 **Claim** is an ordinary by-id update, `{ owner_id: <your id> }`, open to a
-member while unowned; the loser gets a `409
-CONCURRENT_UPDATE`. **Release**: the owner writes `owner_id: null` and it
-sits in its home queue again. **Move**: writing another `queue` is a transfer
-(`allowTransfer` or `modifyAllRecords`). ⛔ Never a per-record `assigned_to`
+member while unowned. One claimant wins; a loser gets `409
+CONCURRENT_UPDATE`, `404` or `403` by timing, each meaning reload.
+**Release**: the owner writes `owner_id: null` and it sits in its home queue
+again. **Move**: writing another `queue`, or an owner once set, is a transfer
+(`allowTransfer` or `modifyAllRecords`; last writer wins). ⛔ Never a per-record `assigned_to`
 picklist, a round-robin counter field, or a hook that picks an owner.

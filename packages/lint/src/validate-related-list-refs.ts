@@ -45,6 +45,22 @@
  *    platform object, and `defineStack` judges it there with the artifact's
  *    scope. Both stay unjudged here.
  *
+ * ## A record pointer is an inbound relationship of every object (#40888)
+ *
+ * A child's `text` field declaring `referenceVia` (`isRecordPointerRelationship`,
+ * `@objectstack/spec/data`) points at a record of whatever object its sibling
+ * column names, so it is counted as an inbound relationship of every object:
+ * `relatedLists: ['sys_task', 'sys_note']` passes wherever those children are
+ * in view, and the record page draws their rows whose pair names the record.
+ * A bare name of a child that also has an FK to this object keeps naming its
+ * FKs alone (the pointer is `child.field`), and a pointer whose `referenceVia`
+ * names no other field of the child is none. Never a body table, so a field
+ * group naming only pointers is `related-list-group-not-body`, with
+ * `fieldGroupPointerListRefusal`'s sentence.
+ * The built-in tab names and the activity-stream parts keep their branches,
+ * which run first, and a child carrying one of those names gives no pointer
+ * list (`isPointerRelatedListChild`). The sentence is `defineStack`'s.
+ *
  * The audit / ownership FKs (`created_by`, `updated_by`, `owner_id`) never
  * become a related list (objectui `deriveRelatedLists`), so they are not
  * inbound relationships an entry may name — the set `defineStack` excludes.
@@ -97,7 +113,10 @@
 
 import {
   fieldGroupBodyTableRefusal,
+  fieldGroupPointerListRefusal,
+  isPointerRelatedListChild,
   isRecordPageBuiltinTab,
+  isRecordPointerRelationship,
   relatedListEntryName,
   RELATED_LIST_BUILTIN_PART_OF,
   type NamedInboundRelationship,
@@ -163,12 +182,17 @@ const isRec = (v: unknown): v is AnyRec => typeof v === 'object' && v !== null &
 const AUDIT_FKS: ReadonlySet<string> = new Set(['created_by', 'updated_by', 'owner_id']);
 
 const HINT =
-  'Name a child object that has a lookup / master_detail field pointing at this object, ' +
+  'Name a child object that has a lookup / master_detail field pointing at this object (or a record pointer, ' +
+  'a text field declaring referenceVia), ' +
   'or object.field to pick one FK of a child with several; remove the entry otherwise.';
 
 const NOT_BODY_HINT =
   "Mark the relationship relatedList: 'primary' on the child's FK (or leave relatedList off an inline-edited " +
   "master_detail), name only a body table as object.field, or remove the group's relatedList.";
+
+const POINTER_NOT_BODY_HINT =
+  "Remove the group's relatedList: a record pointer list (a text field declaring referenceVia) is never a body " +
+  'table. Name it in relatedLists to show it as a tab.';
 
 /** The inbound relationships, spelled the way an entry may name them. */
 function spell(relationships: ReadonlyArray<{ child: string; field: string }>): string {
@@ -246,8 +270,16 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
 
   // Parent name → its inbound relationships, in child then field order.
   const inbound = new Map<string, NamedInboundRelationship[]>();
+  // [#40888] The record pointers: inbound relationships of every parent.
+  const pointers: NamedInboundRelationship[] = [];
   for (const [child, fields] of fieldsByObject) {
     for (const [field, def] of fields) {
+      if (isRecordPointerRelationship(def)) {
+        // Its object half must be another field of the child (ADR-0052 §5).
+        const via = def.referenceVia as string;
+        if (isPointerRelatedListChild(child) && via !== field && fields.has(via)) pointers.push({ child, field, def });
+        continue;
+      }
       if (def.type !== 'lookup' && def.type !== 'master_detail') continue;
       if (typeof def.reference !== 'string' || AUDIT_FKS.has(field)) continue;
       const list = inbound.get(def.reference) ?? [];
@@ -267,14 +299,21 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
   for (const [objPath, obj] of entries) {
     if (!isRec(obj) || typeof obj.name !== 'string' || obj.name.length === 0) continue;
     const parentName = obj.name;
-    const relationships = inbound.get(parentName) ?? [];
+    const fks = inbound.get(parentName) ?? [];
+    const relationships = [...fks, ...pointers];
 
-    // The inbound relationships an entry names: every FK of a bare child, or the one `object.field`.
+    // The inbound relationships an entry names: the one `object.field`, or
+    // every FK of a bare child. [#40888] A bare child with no FK to this
+    // object names its pointers; one with an FK keeps naming its FKs alone.
     const namedBy = (entry: string): NamedInboundRelationship[] => {
       const dot = entry.indexOf('.');
-      const child = dot === -1 ? entry : entry.slice(0, dot);
-      const field = dot === -1 ? undefined : entry.slice(dot + 1);
-      return relationships.filter((r) => r.child === child && (field === undefined || r.field === field));
+      if (dot !== -1) {
+        const child = entry.slice(0, dot);
+        const field = entry.slice(dot + 1);
+        return relationships.filter((r) => r.child === child && r.field === field);
+      }
+      const own = fks.filter((r) => r.child === entry);
+      return own.length > 0 ? own : pointers.filter((r) => r.child === entry);
     };
     const judge = (entry: unknown, subject: string, key: string, path: string): void => {
       if (typeof entry !== 'string' || entry.length === 0) return;
@@ -289,7 +328,8 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
         // The sentence `defineStack` writes for the same entry, word for word.
         message:
           `Object '${parentName}' ${subject} '${entry}' matches no inbound relationship of '${parentName}' ` +
-          `(a lookup / master_detail field of a child object whose reference is '${parentName}'); ` +
+          `(a lookup / master_detail field of a child object whose reference is '${parentName}', ` +
+          `or a child's record pointer, a text field declaring referenceVia); ` +
           `${spell(relationships)}. Name the child object, or object.field when that child has more than one.`,
         hint: HINT,
       });
@@ -345,7 +385,10 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
         const path = `${objPath}.fieldGroups[${i}].relatedList`;
         judge(group.relatedList, `fieldGroups[${i}].relatedList`, 'fieldGroups', path);
         if (typeof group.relatedList !== 'string' || group.relatedList.length === 0) return;
-        const message = fieldGroupBodyTableRefusal(parentName, i, group.relatedList, namedBy(group.relatedList));
+        const named = namedBy(group.relatedList);
+        // [#40888] A group naming only record pointers: never a body table.
+        const pointerMessage = fieldGroupPointerListRefusal(parentName, i, group.relatedList, named);
+        const message = pointerMessage ?? fieldGroupBodyTableRefusal(parentName, i, group.relatedList, named);
         if (message === undefined) return;
         findings.push({
           severity: 'error',
@@ -354,7 +397,7 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
           path,
           // The sentence `defineStack` writes for the same group, word for word.
           message,
-          hint: NOT_BODY_HINT,
+          hint: pointerMessage === undefined ? NOT_BODY_HINT : POINTER_NOT_BODY_HINT,
         });
       });
     }
