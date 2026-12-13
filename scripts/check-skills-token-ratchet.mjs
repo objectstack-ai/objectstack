@@ -655,7 +655,15 @@ export const CEILINGS = new Map([
   // 7216253348 on the ratchet card, the maintainer's words of 2026-11-27 05:20Z, verbatim and
   // untranslated: 「后续遇到这种问题，能适当放宽token 的限制」.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(8972 / 4)
-  ['skills/objectstack-ai/SKILL.md', 2243],
+  // 2243 -> 2230 (#38610): the knowledge section routes `affinity`, `expand` (`window`, `follow`)
+  // and an app's own passages (`documentBy`, MOVED from the split bullet word for word, now
+  // under a bold lead and re-wrapped) to
+  // `references/knowledge-sources.md` (row below) with one pointer bullet; the split bullet keeps
+  // "Passages never overlap: no key adds one." (eval case 9 grades it). No ruling needed: the
+  // row falls. 8991 -> 8940 bytes (8971 -> 8920 priced), so the entry stays inside the 9 KB
+  // router target (decision record 6943107981, S3 = A), 60 bytes under it.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 20) / 4) == ceil(8920 / 4)
+  ['skills/objectstack-ai/SKILL.md', 2230],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying
@@ -3219,6 +3227,16 @@ export const CEILINGS = new Map([
   // the seat's claim amendment 7179788843 on that card: one new row for this file.
   // 5813 bytes -> ceil(5813 / 4) = 1454; zero headroom.
   ['skills/objectstack-ai/references/context-packs.md', 1453], // -1 to the measurement (was 1454)
+  // NEW FILE, pinned AT the measurement (#38610): `source.affinity` and `source.expand`
+  // (`window`, `follow`) had no published teaching, and the entry above sits at the 9 KB router
+  // target, so their example, rules and refusals live here. Route: the card's Ask item 1 ("the
+  // reference file it routes knowledge sources to") and claim 7662677894, whose file surface lists
+  // `skills/objectstack-ai/references/`. About 206 bytes are the `documentBy` sentence moved in
+  // from the entry; about 1750 are new. No ratchet ruling covers a new file (there is no
+  // restatement to delete in one): the sum of ceilings rises by 477 (this row 490, the entry -13),
+  // and the pricing act is the maintainer's approval of PR #41121, which asks for it by name.
+  //   ceil($(wc -c < skills/objectstack-ai/references/knowledge-sources.md) / 4) == ceil(1959 / 4)
+  ['skills/objectstack-ai/references/knowledge-sources.md', 490],
 
   // ── 2026-10-26 the objectui bundle joins the catalog — decision C, #25832 ──
   // The maintainer ruled (decision C, 2026-10-25, recorded as item 17d of the
