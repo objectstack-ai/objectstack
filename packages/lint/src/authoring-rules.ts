@@ -2283,7 +2283,9 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // (the package build) and on the runtime `agent` door (publish); the
   // install-local door (`@objectstack/cloud-connection`) asks the same
   // judgement, `customerAgentBoundViolations` (`@objectstack/lint/runtime`),
-  // of every package it receives. A platform package's stack (manifest scope
+  // of every agent the install would register — each package body's, each
+  // body's nested `plugins[]` entries', and a multi-package artifact's
+  // residual top level. A platform package's stack (manifest scope
   // `system` / `cloud`) is not judged here. The `app.defaultAgent` limb of
   // the same module stays in the reference-integrity suite at `warning`.
   {

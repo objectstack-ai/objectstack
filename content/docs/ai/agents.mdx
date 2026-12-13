@@ -200,7 +200,10 @@ the platform registers at runtime, so skill existence is judged at publish and
 at install, against the environment's skills and the package's own. A package
 with `scope: 'system'` or `'cloud'` is the platform's own and is exempt at
 build; the install door judges every package, since the platform's own never
-arrive through it.
+arrive through it, and every agent the install would register: a package's own,
+those of its nested `plugins`, and an agent at the top level of a multi-package
+artifact, each under the name it registers under (`name`, or `id` when it has no
+`name`).
 
 To give the `ask` agent a new capability you author an agent **skill**
 (`*.skill.ts`). Every skill declares `surface: 'ask' | 'build' | 'both'`, and an
