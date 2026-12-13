@@ -57,6 +57,7 @@ import { judgeRedeclaredOwnerFields, redeclaredOwnerFieldRefusalError } from './
 import { judgeExtensionArrangement, extensionArrangementRefusalError } from './protocol-extension-arrangement.js';
 import type { MetadataIssueEntry } from './protocol.js';
 import { installedManifestsOf, pairsOf } from '@objectstack/metadata-core';
+import { kernelPackageScopeIn } from './protocol-customization-package.js';
 
 /** The metadata type of an object extension item. */
 export const OBJECT_EXTENSION_TYPE = 'object_extension' as const;
@@ -136,6 +137,25 @@ function refusal(message: string, path?: string): GateRefusal {
     return err;
 }
 
+/**
+ * Step 5a's reading: the kernel package that owns `target`, with its scope,
+ * or `undefined` when the owner is not a kernel package or cannot be read.
+ * The owner is the registry's `getObjectOwner`, else the resolved object's
+ * `_packageId`; the scope is the installed manifest's, read by the ensure
+ * door's own predicate ({@link kernelPackageScopeIn}).
+ */
+function kernelOwnerOf(
+    registry: ObjectExtensionRegistry,
+    target: string,
+    object: Record<string, unknown>,
+): { packageId: string; scope: string } | undefined {
+    const owner = registry.getObjectOwner?.(target)?.packageId
+        ?? (typeof object._packageId === 'string' ? object._packageId : undefined);
+    if (typeof owner !== 'string' || owner === '') return undefined;
+    const scope = kernelPackageScopeIn(installedManifestsOf(registry), owner);
+    return scope === undefined ? undefined : { packageId: owner, scope };
+}
+
 /** What a door hands the gate: the item, the row name, and the package the row is written into. */
 export interface ObjectExtensionItemSubject {
     /** The body as the door will store it. */
@@ -175,6 +195,19 @@ export interface ObjectExtensionItemSubject {
  *     package's own objects, its declared dependencies' and platform objects
  *     (`narrowObjectsToPackageClosure`, the one predicate), refused with the
  *     closure prescription every save door prints (`closureDependencyRemedy`).
+ *  5a. [ADR-0146 D3; ruling 7652307414, Q2] The target is not a kernel
+ *     object: one whose owner (`getObjectOwner`, else the object's
+ *     `_packageId`) is a kernel package, manifest scope `system` or `cloud`
+ *     ({@link kernelPackageScopeIn}, the ensure door's own reading). No
+ *     kernel object is customizable in this version, and the closure in 5
+ *     holds every platform object, so without this step any app's pair
+ *     added a column to `sys_user`. Only these doors ask it: a code
+ *     package's `objectExtensions` (plugin-auth on `sys_sso_provider`) are
+ *     registered by the engine at boot and never come here. The business
+ *     packages the platform delivers declare `project` (Tasks and Notes,
+ *     Workbench) and are not kernel packages, so a pair still adds a field
+ *     to a task. An owner the registry cannot name or whose manifest it does
+ *     not hold is not judged, the gate's fail-open direction.
  *  6. The `__c` reservation (`judgeExtensionFieldSuffix`, #28564), judged as
  *     the package's `objectExtensions` entry; an extension of the package's
  *     own object adds to its own fields, as the judge reads it.
@@ -258,6 +291,18 @@ export function objectExtensionItemRefusal(
             return refusal(
                 `Object extension '${name}' in package '${binding}': object '${target}' is outside the package's `
                 + `dependency closure. ${closureDependencyRemedy(target, binding, 'extend an object the package can reach')}.`,
+                'extend',
+            );
+        }
+
+        // 5a.
+        const kernel = kernelOwnerOf(registry, target, object);
+        if (kernel && kernel.packageId !== binding) {
+            return refusal(
+                `Object extension '${name}' in package '${binding}': object '${target}' is a kernel object (package `
+                + `'${kernel.packageId}', scope '${kernel.scope}'), and no kernel object takes fields or rules from a `
+                + 'customization in this version. Keep the data in an object of your own package with a lookup to '
+                + `'${target}', or extend an object an installed app or business package ships.`,
                 'extend',
             );
         }
