@@ -3520,6 +3520,9 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.designer.source.baseTitle': '随已安装的软件包而来，保持出厂原样',
   'engine.studio.designer.source.environment': '本环境',
   'engine.studio.designer.source.environmentTitle': '在本环境添加，存于其定制包',
+  'engine.studio.designer.recordTitle': '记录标题',
+  'engine.studio.designer.recordTitleHint': '每条记录以此字段作为标题',
+  'engine.studio.designer.recordTitleLink': '每条记录以此字段作为标题，可在「设置」中更改',
   'engine.studio.designer.addGroup': '添加分组',
   'engine.studio.formDnd.instructions':
     '按空格键或回车键拿起字段。拖动时用方向键移动，再按空格键或回车键放到新位置，按 Esc 键取消。',

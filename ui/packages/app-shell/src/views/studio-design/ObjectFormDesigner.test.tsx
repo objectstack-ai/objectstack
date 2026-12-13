@@ -684,7 +684,10 @@ describe('ObjectFormDesigner — the record-title field is badged and links to i
     );
     const badges = screen.getAllByTestId('field-record-title-badge');
     expect(badges).toHaveLength(1);
-    expect(badges[0]).toHaveTextContent(t('engine.studio.designer.recordTitle', 'en-US'));
+    // The label comes from the studio catalogue, never the raw key.
+    const label = t('engine.studio.designer.recordTitle', 'en-US');
+    expect(label).not.toBe('engine.studio.designer.recordTitle');
+    expect(badges[0]).toHaveTextContent(label);
     const card = screen.getByRole('button', { name: /Device/ });
     expect(within(card).getByTestId('field-record-title-badge')).toBe(badges[0]);
   });

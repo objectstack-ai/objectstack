@@ -3983,6 +3983,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.designer.source.baseTitle': 'Comes with the installed package, as it ships',
   'engine.studio.designer.source.environment': 'This environment',
   'engine.studio.designer.source.environmentTitle': 'Added in this environment, in its customization package',
+  // objectstack#41099 — the badge on the field that titles the object's records.
+  'engine.studio.designer.recordTitle': 'Record title',
+  'engine.studio.designer.recordTitleHint': "This field is shown as each record's title",
+  'engine.studio.designer.recordTitleLink': "This field is shown as each record's title. Change it in Settings",
   'engine.studio.designer.addGroup': 'Add group',
   // What the form designer's drag live region says (objectui#11802): labels,
   // never the canvas's internal ids, and the place as "N of M" in the group.
