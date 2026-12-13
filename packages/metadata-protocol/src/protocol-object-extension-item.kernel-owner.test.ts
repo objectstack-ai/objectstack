@@ -1,0 +1,198 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0146 D3; ruling 7652307414, Q2] The `object_extension` save, publish
+ * and restore gate refuses an extension of a kernel object: an object whose
+ * owning package declares manifest scope `system` or `cloud`. Without it the
+ * dependency closure (step 5), which holds every platform object, let any
+ * app's `.custom` pair add a column to `sys_user`.
+ *
+ * Each refusal is paired with a CONTROL through the same call that differs by
+ * one thing: the owner's scope (`project`, a business package the platform
+ * delivers), the registry's knowledge of the owner, or the writer.
+ */
+
+import './lint-root-preload.testkit.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { objectExtensionItemRefusal, storedKernelObjectExtensionLine } from './protocol-object-extension-item.js';
+import { ObjectStackProtocolImplementation } from './protocol.js';
+import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
+import { kernelPackageScope, kernelPackageScopeIn } from './protocol-customization-package.js';
+import { installedManifestsOf } from '@objectstack/metadata-core';
+
+const APP = 'com.example.todo';
+const PAIR = `${APP}.custom`;
+const AUTH = 'com.objectstack.plugin-auth';
+const CLOUD = 'com.objectstack.cloud-control';
+const WORK = 'com.objectstack.platform-objects.work';
+
+const manifests: Record<string, Record<string, unknown>> = {
+    [APP]: { id: APP, type: 'app', namespace: 'todo' },
+    [PAIR]: { id: PAIR, type: 'app', namespace: 'todo_custom', dependencies: { [APP]: '^1' } },
+    [AUTH]: { id: AUTH, type: 'plugin', scope: 'system' },
+    // The pair the 18.3.0 ensure door could create for a kernel package.
+    [`${AUTH}.custom`]: { id: `${AUTH}.custom`, type: 'module', namespace: 'sys_custom', dependencies: { [AUTH]: '^18' } },
+    [CLOUD]: { id: CLOUD, type: 'plugin', scope: 'cloud' },
+    [WORK]: { id: WORK, type: 'plugin', scope: 'project', namespace: 'work' },
+};
+/** object → its owner's package id. */
+const owners: Record<string, string> = {
+    sys_user: AUTH,
+    sys_session: AUTH,
+    cloud_tenant: CLOUD,
+    sys_task: WORK,
+    todo_task: APP,
+};
+const registry = {
+    getObject: (name: string) => (name in owners ? { name, _packageId: owners[name] } : undefined),
+    getObjectOwner: (name: string) => (name in owners ? { packageId: owners[name], definition: { name } } : undefined),
+    getPackage: (id: string) => (id in manifests ? { manifest: manifests[id] } : undefined),
+};
+
+type Refusal = (Error & { code?: string; status?: number; issues?: Array<{ path: string; message: string }> }) | undefined;
+const ask = (binding: string, target: string, reg: unknown = registry): Refusal =>
+    objectExtensionItemRefusal('object_extension', {
+        item: { extend: target, fields: { nickname__c: { type: 'text', label: 'Nickname' } } },
+        name: target,
+        binding,
+        registry: reg as never,
+        scope: undefined,
+    }) as Refusal;
+
+describe('objectExtensionItemRefusal — an extension of a kernel object is refused', () => {
+    it.each([
+        ['a `system` kernel object (plugin-auth\'s users)', 'sys_user', AUTH, 'system'],
+        ['another `system` kernel object (sessions)', 'sys_session', AUTH, 'system'],
+        ['a `cloud` kernel object', 'cloud_tenant', CLOUD, 'cloud'],
+    ])('%s: VALIDATION_ERROR / 400 at `extend`, naming the object, its package and scope', (_kind, target, owner, scope) => {
+        const err = ask(PAIR, target);
+        expect(err?.code).toBe('VALIDATION_ERROR');
+        expect(err?.status).toBe(400);
+        expect(err?.issues?.map((i) => i.path)).toEqual(['extend']);
+        expect(err?.message.split('. ')[0]).toBe(
+            `Object extension '${target}' in package '${PAIR}': object '${target}' is a kernel object (package `
+            + `'${owner}', scope '${scope}'), and no kernel object takes fields or rules from another package in this version`,
+        );
+        expect(err!.message.length).toBeLessThanOrEqual(500);
+    });
+
+    it('is refused into any writer, not only a `.custom` pair: an app package writing its own extension', () => {
+        const err = ask(APP, 'sys_user');
+        expect([err?.code, err?.status]).toEqual(['VALIDATION_ERROR', 400]);
+        expect(err?.message).toContain(`object 'sys_user' is a kernel object (package '${AUTH}', scope 'system')`);
+    });
+
+    it('CONTROL: an object of a business package the platform delivers (`project` scope) is admitted', () => {
+        expect(ask(PAIR, 'sys_task')).toBeUndefined();
+    });
+
+    it('CONTROL: an object of an installed app is admitted', () => {
+        expect(ask(PAIR, 'todo_task')).toBeUndefined();
+    });
+
+    it('reads the owner from the object\'s `_packageId` where the registry does not answer `getObjectOwner`', () => {
+        const { getObjectOwner: _owner, ...noOwner } = registry;
+        expect(ask(PAIR, 'sys_user', noOwner)?.message).toContain(`is a kernel object (package '${AUTH}'`);
+        expect(ask(PAIR, 'sys_task', noOwner)).toBeUndefined();
+    });
+
+    it('the owning package\'s own write is not judged (no door reaches it: a kernel package is not writable)', () => {
+        // Step 5a passes it; the later steps judge it as any owner's write (here the `__c` reservation).
+        const own = ask(AUTH, 'sys_user');
+        expect(own?.message).not.toContain('is a kernel object');
+        expect(own?.issues?.map((i) => i.path)).toEqual(['fields.nickname__c']);
+        // …and the kernel package's own pair is judged like any other writer.
+        expect(ask(`${AUTH}.custom`, 'sys_user')?.status).toBe(400);
+    });
+
+    it('CONTROL: an owner whose manifest the registry does not hold is not judged (fail-open)', () => {
+        const { getPackage: _pkg, ...noManifests } = registry;
+        expect(ask(PAIR, 'sys_user', noManifests)).toBeUndefined();
+    });
+});
+
+describe('kernelPackageScopeIn — the ensure door\'s reading, over a lookup', () => {
+    it('answers what kernelPackageScope answers over the same registry', () => {
+        const lookup = installedManifestsOf(registry);
+        for (const id of [APP, PAIR, AUTH, CLOUD, WORK, 'com.example.absent']) {
+            expect(kernelPackageScopeIn(lookup, id), id).toBe(kernelPackageScope({ registry }, id));
+        }
+        expect(kernelPackageScopeIn(lookup, AUTH)).toBe('system');
+        expect(kernelPackageScopeIn(lookup, CLOUD)).toBe('cloud');
+        expect(kernelPackageScopeIn(lookup, WORK)).toBeUndefined();
+    });
+});
+
+describe('storedKernelObjectExtensionLine — the boot names a stored row that extends a kernel object', () => {
+    it('in an app\'s pair: one error line naming the row, the object\'s package and scope, the upgrade entry and the move', () => {
+        const line = storedKernelObjectExtensionLine('sys_user', PAIR, registry as never);
+        expect(line).toBe(
+            `[Protocol] [metadata_kernel_object_extension] stored object_extension/sys_user of package '${PAIR}' extends `
+            + `kernel object 'sys_user' (package '${AUTH}', scope 'system'), which takes no fields or rules from another `
+            + 'package in this version. Registered anyway, so every field it adds is still served and behaves as before; '
+            + 'its next save, publish or restore is refused (400), as the upgrade entry object-extension-kernel-object-refused says. '
+            + `Keep the data in an object of your own package with a lookup to 'sys_user', then delete the row `
+            + `(DELETE /api/v1/meta/object_extension/sys_user naming package '${PAIR}').`,
+        );
+    });
+
+    it('in a kernel package\'s own pair (18.3.0): served as it is until the whitelist version, no move asked', () => {
+        const line = storedKernelObjectExtensionLine('sys_user', `${AUTH}.custom`, registry as never);
+        expect(line).toContain(`extends kernel object 'sys_user' (package '${AUTH}', scope 'system')`);
+        expect(line).toContain(`The row is in the pair of kernel package '${AUTH}', which is served as it is until the kernel `
+            + 'whitelist version re-identifies it (ADR-0146 D3): leave it in place.');
+        expect(line).not.toContain('DELETE');
+    });
+
+    it('CONTROL: no line for a business package\'s object, an app\'s object, an unknown object or no registry', () => {
+        expect(storedKernelObjectExtensionLine('sys_task', PAIR, registry as never)).toBeUndefined();
+        expect(storedKernelObjectExtensionLine('todo_task', PAIR, registry as never)).toBeUndefined();
+        expect(storedKernelObjectExtensionLine('nope', PAIR, registry as never)).toBeUndefined();
+        expect(storedKernelObjectExtensionLine('sys_user', PAIR, undefined)).toBeUndefined();
+    });
+});
+
+describe('loadMetaFromDb — a stored kernel-object extension is registered and named, never dropped', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    /** A row as a release before the refusal left it in `sys_metadata`. */
+    const row = (target: string, packageId: string) => ({
+        id: `r_${target}`, type: 'object_extension', name: target, organization_id: null, package_id: packageId,
+        state: 'active', metadata: JSON.stringify({ extend: target, fields: { nickname__c: { type: 'text', label: 'Nickname' } } }),
+    });
+
+    function boot(rows: Array<ReturnType<typeof row>>) {
+        const registered: Array<{ extend: string; packageId: string }> = [];
+        const engine: any = {
+            async find(table: string) { return table === 'sys_metadata' ? rows : []; },
+            async findOne(object: string, query?: EngineFindOneQueryInput) { assertEngineFindOnePredicate(object, query); return null; },
+            registry: {
+                ...registry,
+                registerObjectExtension: (ext: { extend: string }, packageId: string) => {
+                    registered.push({ extend: ext.extend, packageId });
+                    return ext.extend;
+                },
+                registerItem: () => undefined,
+                registerObject: () => undefined,
+                listItems: () => [],
+                getItem: () => undefined,
+                getArtifactItem: () => undefined,
+            },
+        };
+        const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), undefined) as any;
+        return { protocol, registered };
+    }
+
+    it('the row registers, and one error line names it; CONTROL: a task extension registers with no line', async () => {
+        const errors: string[] = [];
+        vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => { errors.push(a.map(String).join(' ')); });
+        const { protocol, registered } = boot([row('sys_user', PAIR), row('sys_task', PAIR)]);
+        const result = await protocol.loadMetaFromDb();
+        expect(registered).toEqual([{ extend: 'sys_user', packageId: PAIR }, { extend: 'sys_task', packageId: PAIR }]);
+        expect(result.errors).toBe(0);
+        const kernelLines = errors.filter((l) => l.includes('[metadata_kernel_object_extension]'));
+        expect(kernelLines).toHaveLength(1);
+        expect(kernelLines[0]).toContain(`stored object_extension/sys_user of package '${PAIR}' extends kernel object 'sys_user'`);
+        expect(kernelLines[0]).toContain('object-extension-kernel-object-refused');
+    });
+});

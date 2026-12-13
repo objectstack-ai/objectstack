@@ -156,9 +156,9 @@ export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
   tool's argument.
 - **`split: { strategy: 'markdown', maxChars: 600 }`**: `recursive` (the
   default), `markdown` (per heading) or `whole`. Passages never overlap: no
-  key adds one. An app cutting its own passages indexes those child records
-  with `strategy: 'whole'` and `documentBy` (the parent link):
-  `granularity: 'record'` without `groupBy` then answers one hit per parent.
+  key adds one.
+- **Ordering hits for the asker, what a hit brings, an app's own passages**:
+  [references/knowledge-sources.md](./references/knowledge-sources.md).
 
 ## Common Pitfalls
 
