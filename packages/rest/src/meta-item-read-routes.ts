@@ -163,6 +163,7 @@ export interface MetaItemReadRouteHost {
     extractLocale: RestServer['extractLocale'];
     resolveExecCtx: RestServer['resolveExecCtx'];
     resolveI18nService: RestServer['resolveI18nService'];
+    resolveRequestEnvironmentId: RestServer['resolveRequestEnvironmentId'];
     metaItemReadGate: RestServer['metaItemReadGate'];
     maskObjectDocument: RestServer['maskObjectDocument'];
     anonymousFormIntakeWarnings: RestServer['anonymousFormIntakeWarnings'];
@@ -431,6 +432,8 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                             resolveI18nService: () => this.resolveI18nService(environmentId, req),
                             // [#30062] …judged against its packaged base, with its pair's translations.
                             resolveProtocol: async () => prot,
+                            // The public-book reach diagnostic names the environment it is about.
+                            resolveEnvironmentId: () => this.resolveRequestEnvironmentId(environmentId, req),
                         },
                         { name: req.params.name, packageId },
                     );
