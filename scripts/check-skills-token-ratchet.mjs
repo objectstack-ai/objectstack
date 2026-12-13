@@ -1669,9 +1669,10 @@ export const CEILINGS = new Map([
   // ceil(40486 / 4) = 10122; the ceiling moves +111, the measured remainder
   // only. Pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/data-hooks.md) / 4) == ceil(40486 / 4)
-  // 10120 -> 10126 (#35605, the all-dropped no-op update): cuts paid 302 of 326 added bytes; the
-  // rest raised under ruling 「A:先削重复,余额按实测提高」 (record 6513306068, letter B). == ceil(40503 / 4)
-  ['skills/objectstack-data/references/data-hooks.md', 10126],
+  // 10122 -> 10120: -2, re-locked at the measurement (ceil(40479 / 4)).
+  // 10120 -> 10119 (#35605, the all-dropped no-op update): the new paragraph is paid in full by
+  // same-file restatement cuts, no raise; re-locked at ceil(40474 / 4).
+  ['skills/objectstack-data/references/data-hooks.md', 10119],
   ['skills/objectstack-data/rules/datasources.md', 911],
   // -552 (was 3584): re-locked at the landed count (#16374) after PR #16187
   // (the two `tree` rows) and PR #16369 (the ASCII decision tree deleted)

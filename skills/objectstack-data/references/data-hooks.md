@@ -146,8 +146,8 @@ in neither). So:
   one; a column read off it there (`previous.done`) has no value and faults.
   `previous` is UNBOUND only for a write to an existing row whose prior state
   is not in hand, which fails closed rather than reading an update as an
-  insert. The `before*` dispatch of a predicate (`multi: true`) write is
-  **not** such a case: `beforeUpdate` / `beforeDelete` dispatch once per
+  insert. The dispatch of a predicate (`multi: true`) write is
+  **not** such a case: both phases dispatch once per
   matched row, each with that row's pre-image as `previous` (ADR-0058 Addendum II,
   D1/D2), so a transition condition evaluates there exactly as on a
   single-record write, and `record` is that row's state, stored ⊕ payload. Only
@@ -339,7 +339,7 @@ PATCH touched (`ctx.result` adds `id`). A field you did **not** write — a look
 you want to branch on — is **absent**, not stale. To read the whole record,
 re-query it by `ctx.result.id`, as the example below does.
 
-An update whose every caller key a strip took (`readonly`, a TRUE `readonlyWhen`, computed,
+An update whose every caller key a strip took (`readonly`, a TRUE `readonlyWhen`, `formula`,
 primary key) writes nothing and runs **no** `afterUpdate`, stamp, roll-up or realtime event: by
 id it answers the current record, by predicate 0, and still reports the drops. A key a
 `beforeUpdate` hook wrote keeps it a real update.

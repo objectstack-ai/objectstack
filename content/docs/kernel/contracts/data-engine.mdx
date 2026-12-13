@@ -430,7 +430,8 @@ flow engine's `update_record` step) can surface a warning instead of a silent
 success. Branch on `reason` exhaustively — it is an OPEN vocabulary that grows
 with the write path's legal strips, never a binary test.
 
-An `update` whose every caller-supplied field a strip took is a no-op (#34746): no driver write,
+An `update` whose every caller-supplied field a removing strip took (`readonly`, `readonly_when`,
+`computed`, `primary_key`; never the `stored_expression` replacement) is a no-op (#34746): no driver write,
 no `updated_at` / `updated_by` stamp, no `afterUpdate`, roll-up or realtime event. By id it answers
 the current record, by predicate `0`, and the drops are still reported. A field a `beforeUpdate`
 hook wrote survives, so that update is not all-dropped; `strictReadonlyWrites` still refuses first.
