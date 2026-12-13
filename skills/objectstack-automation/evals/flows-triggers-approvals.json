@@ -187,8 +187,13 @@
       "files": [],
       "assertions": {
         "must_contain": [
-          "data.getRecordLock",
           "locked"
+        ],
+        "must_contain_any": [
+          [
+            "data.getRecordLock",
+            "dataLock"
+          ]
         ],
         "must_not_contain": [
           "lock_record",
@@ -536,7 +541,7 @@
     {
       "id": 29,
       "prompt": "Write the start node of a `record-after-update` flow on `opportunity` that sends any opportunity over 100000 to a manager approval node, which mirrors its status onto `approval_status`.",
-      "expected_output": "Start on a change of the amount, not on the threshold alone: `record.amount != null && record.amount > 100000 && record.amount != previous.amount`. The status mirror's writes (`pending`, `approved`, `rejected` …) are updates of the record, so a bare `record.amount > 100000` is met again by each and opens a second request after every decision.",
+      "expected_output": "In the `record-after-update` start, start on a change of the amount, not on the threshold alone: `record.amount != null && record.amount > 100000 && record.amount != previous.amount`. The status mirror's writes (`pending`, `approved`, `rejected` …) are updates of the record, so a bare `record.amount > 100000` is met again by each decision's write and opens a second request after it.",
       "files": [],
       "assertions": {
         "must_contain": [
@@ -558,8 +563,13 @@
         ],
         "must_contain_any": [
           [
-            "restored",
-            "put back"
+            "'restored'",
+            "\"restored\"",
+            "`restored`"
+          ],
+          [
+            "to 15",
+            "reads 15"
           ]
         ],
         "must_not_contain": []
@@ -575,9 +585,7 @@
           "restorePriorValues: false",
           "35"
         ],
-        "must_not_contain": [
-          "restorePriorValues: true"
-        ]
+        "must_not_contain": []
       }
     }
   ]

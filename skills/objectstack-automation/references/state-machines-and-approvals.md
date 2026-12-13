@@ -82,7 +82,8 @@ the same literal goes inside `defineFlow(...)`, and `` cel`…` `` builds each
   Guard every branch with a condition — `e4` / `e5`.
 - Entry criteria re-home onto the edge entering the approval node — `e1`.
 - Start on a change (`record.amount != previous.amount`): the status
-  mirror's writes are updates, and a bare threshold opens a request on each.
+  mirror's writes are updates, and a bare threshold opens a request on each
+  decision.
 
 ```json
 {
@@ -200,8 +201,9 @@ kind, bare keys included); without it, one value. Any other non-blank value is
 ### Reading the lock
 
 A page must not offer an edit the server then refuses with
-`409 RECORD_LOCKED`, nor read the request row, which a non-participant is
-not served. Ask the data layer's lock read, which answers both locks to anyone
+`409 RECORD_LOCKED`, nor read the request row, served only to a participant,
+or to any reader once the object declares `enable.approvalsVisibleToReaders`.
+Ask the data layer's lock read, which answers both locks to anyone
 who can read the record:
 `client.data.getRecordLock(object, id)` (`GET /api/v1/data/:object/:id/lock`)
 answers `{ locked, lockReason?, lockSource? }`. `lockReason` is `closed_state`
@@ -370,12 +372,13 @@ Mostly wired on the **graph**, not in node config:
   save changed, and those first changed in a revise window, unless the node
   sets `restorePriorValues: false`. A field changed since the request opened
   (`moved`) or a closed value (`closed_value`) is skipped, one that did not
-  take is `not_landed`; the `restore` trail row names each. The reject or
-  recall answer's `restore.status` reads `restored`, `unchanged`,
+  take is `not_landed`; the `restore` trail row and the answer's `restored`
+  and `skipped` name each field. The reject or recall answer's
+  `restore.status` reads `restored` (some field went back), `unchanged`,
   `not_recorded` or `refused` (a rule or hook refused it: nothing goes back,
   the transition stands, `refusal` says why); `restore` is absent where
-  nothing is restored, the key off included. It starts no run of the approval's own flow; other flows and hooks
-  see an update. Approve and send-back restore nothing; a create-started or
+  nothing is restored, the key off included. It starts no run of the
+  approval's own flow; other flows and hooks see an update. Approve and send-back restore nothing; a create-started or
   manual approval has nothing to restore: undo with an `update_record` on
   `reject`. ⛔ To let the submitter revise, send back (§ Send-back), never route
   `reject` into the approval.
