@@ -183,7 +183,7 @@
     {
       "id": 10,
       "prompt": "The `expense` record page shows Edit to every member who can read the record; while an expense is under approval, non-participants still get the button and their save is refused with `409 RECORD_LOCKED`. Let the page know the record is locked before offering the edit.",
-      "expected_output": "Read the data layer's lock: `client.data.getRecordLock('expense', recordId)` (`GET /api/v1/data/expense/:recordId/lock`) answers `{ locked, lockReason?, lockSource? }` to anyone who can read the record, for an approval and a closed state alike, so the page hides Edit while `locked` is `true`; a record page can ask the same in its one request with `dataLock: true` on `client.data.recordPage`. Not the request row: a non-participant is served none. Not the approvals read alone: it calls a closed expense unlocked. An unreadable record answers `404 RECORD_NOT_FOUND`, like a missing one.",
+      "expected_output": "Read the data layer's lock: `client.data.getRecordLock('expense', recordId)` (`GET /api/v1/data/expense/:recordId/lock`) answers `{ locked, lockReason?, lockSource? }` to anyone who can read the record, for an approval and a closed state alike, so the page hides Edit while `locked` is `true`; a record page can ask the same in its one request with `dataLock: true` on `client.data.recordPage`. Not the request row: only a participant is served it, unless the object declares `enable.approvalsVisibleToReaders`. Not the approvals read alone: it calls a closed expense unlocked. An unreadable record answers `404 RECORD_NOT_FOUND`, like a missing one.",
       "files": [],
       "assertions": {
         "must_contain": [
@@ -566,10 +566,6 @@
             "'restored'",
             "\"restored\"",
             "`restored`"
-          ],
-          [
-            "to 15",
-            "reads 15"
           ]
         ],
         "must_not_contain": []

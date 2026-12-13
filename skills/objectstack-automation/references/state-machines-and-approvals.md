@@ -374,13 +374,14 @@ Mostly wired on the **graph**, not in node config:
   (`moved`) or a closed value (`closed_value`) is skipped, one that did not
   take is `not_landed`; the `restore` trail row and the answer's `restored`
   and `skipped` name each field. The reject or recall answer's
-  `restore.status` reads `restored` (some field went back), `unchanged`,
-  `not_recorded` or `refused` (a rule or hook refused it: nothing goes back,
-  the transition stands, `refusal` says why); `restore` is absent where
-  nothing is restored, the key off included. It starts no run of the
-  approval's own flow; other flows and hooks see an update. Approve and send-back restore nothing; a create-started or
-  manual approval has nothing to restore: undo with an `update_record` on
-  `reject`. ⛔ To let the submitter revise, send back (§ Send-back), never route
+  `restore.status` reads `restored` (a field holds its value from before the
+  triggering save), `unchanged`, `not_recorded` or `refused` (a rule or hook
+  refused it: nothing goes back, the transition stands, `refusal` says why);
+  `restore` is absent where nothing is restored, the key off included. It
+  starts no run of the approval's own flow; other flows and hooks see an
+  update. Approve and send-back restore nothing; a create-started or manual
+  approval has nothing to restore: undo with an `update_record` on `reject`.
+  ⛔ To let the submitter revise, send back (§ Send-back), never route
   `reject` into the approval.
 - **A value reports must not count while pending** — the submitter edits
   `requested_discount`. Start on a change,

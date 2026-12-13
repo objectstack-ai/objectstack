@@ -2973,7 +2973,13 @@ export const CEILINGS = new Map([
   // ruling record 6513306068, letter B, 「A:先削重复,余额按实测提高」, the measured remainder only.
   // 25591 -> 25743 bytes, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(25743 / 4)
-  ['skills/objectstack-automation/references/state-machines-and-approvals.md', 6436],
+  // 6436 -> 6445 (the same fold, os-tesla's delta review 7664411306 and L1-a's nit): `restored` is
+  // glossed as the `ApprovalRestoreOutcome` docblock does ("a field holds its value from before the
+  // triggering save"), and the restore bullet is re-flowed to 76 columns. Nothing paid down: same
+  // raise path, ruling record 6513306068, letter B, 「A:先削重复,余额按实测提高」, the measured
+  // remainder only. 25743 -> 25780 bytes, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(25780 / 4)
+  ['skills/objectstack-automation/references/state-machines-and-approvals.md', 6445],
   // 1779 -> 1769 (#26297): RE-LOCK at the landed count after a net cut — two
   // stale `{ type: 'lookup', reference: 'user' }` fields (an object that does
   // not exist) became `type: 'user'`; -10 tokens, the row follows the
