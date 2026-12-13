@@ -35,6 +35,7 @@ import { ActionDefaultInspector, TYPE_SCOPED_KEYS } from './ActionDefaultInspect
 // Paid at collection, not inside a clocked case (check:test-source-alias).
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 afterEach(cleanup);
 
