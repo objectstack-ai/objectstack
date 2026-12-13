@@ -760,7 +760,7 @@ function DeletePackageDialogBody({
           onClick={(e) => {
             // Stay open while the DELETE runs; the surface closes it.
             e.preventDefault();
-            if (armed && mode !== '') onDelete(mode);
+            if (armed) onDelete(mode);
           }}
         >
           {deleting ? t('engine.packages.detail.deleting', locale) : t('engine.packages.detail.deletePackage', locale)}
