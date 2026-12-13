@@ -5,7 +5,7 @@
  *
  * #4509 set `allowRuntimeCreate: false` on `job` and its changeset promised
  * the refusal without qualification — *no "create job" in Studio or via
- * `PUT /meta`*. ADR-0063 §2 says the same for `agent`. The gate that keeps
+ * `PUT /meta`*. ADR-0063 §2 said the same for `agent` (until ADR-0164 D1). The gate that keeps
  * that promise sat behind `environmentId !== undefined`, so it ran on
  * project-scoped (cloud per-env) kernels only. Every kernel assembled
  * WITHOUT an environmentId — which is what the CLI's lightweight assembler
@@ -78,15 +78,9 @@ const PROBES: Record<string, { name: string; item: Record<string, unknown> }> = 
             handler: 'nope',
         },
     },
-    agent: {
-        name: 'rc3_agent_probe',
-        item: {
-            name: 'rc3_agent_probe',
-            label: 'A',
-            role: 'assistant',
-            instructions: 'be helpful',
-        },
-    },
+    // `agent` was flagged here (ADR-0063 §2) until ADR-0164 D1 made it
+    // runtime-creatable within the customer-agent bounds; its door is the
+    // authoring gate (`agent-authoring-withdrawn`), not this refusal.
     // [#5961] `capability` was the third flagged type, until #35157 made it
     // runtime-creatable (an unmanaged install copies an app's capabilities
     // into environment rows); its door is pinned in
@@ -304,7 +298,7 @@ describe('code-only metadata types are refused on every kernel (#5086)', () => {
     // ── the flags are data: keep the suite honest about new ones ──────────
 
     it('covers every code-only type the registry declares', () => {
-        // Today: job (#4509), agent (ADR-0063 §2), api (#5488, ADR-0049 remove side — the maintainer
+        // Today: job (#4509), api (#5488, ADR-0049 remove side — the maintainer
         // ruling of 2026-08-07 withdrew a runtime create door the endpoint
         // matcher could never read) and field (#7893, the same remove side —
         // ruled 2026-08-12; a `field` write minted a standalone row nothing
@@ -318,7 +312,7 @@ describe('code-only metadata types are refused on every kernel (#5086)', () => {
         // (Prime Directive #8).
         expect(CODE_ONLY_TYPES.length).toBeGreaterThan(0);
         expect([...CODE_ONLY_TYPES].sort()).toEqual([
-            'agent', 'api', 'assignment_rule', 'field', 'job', 'picklist', 'queue', 'sharing_rule',
+            'api', 'assignment_rule', 'field', 'job', 'picklist', 'queue', 'sharing_rule',
         ]);
         for (const type of CODE_ONLY_TYPES) {
             expect(PROBES[type], `no probe payload for code-only type '${type}'`).toBeDefined();

@@ -368,7 +368,7 @@ describe('publishMetaItem response conforms to PublishMetaItemResponseSchema (#7
         // stay required.
         const p = await makeProtocol();
         await expect(
-            (p as any).publishMetaItem({ type: 'agent', name: 'helper' }),
+            (p as any).publishMetaItem({ type: 'job', name: 'helper' }),
         ).rejects.toMatchObject({ status: 403 });
     });
 });

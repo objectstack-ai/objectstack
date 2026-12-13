@@ -300,6 +300,10 @@ describe('reference-integrity suite — every member actually runs', () => {
     apps: [
       {
         name: 'crm_app',
+        // validateAiAgentAuthoring: a `defaultAgent` pin outside the platform
+        // roster (#6041). Its declaration limb left the suite for its own
+        // gating entry (ADR-0164 point 1, `validateAgentDeclarations`).
+        defaultAgent: 'helper',
         navigation: [
           { id: 'nav_leads', type: 'object', objectName: 'crm_lead' },
           // validateNavObjectServability: the destination answers 404
@@ -318,8 +322,6 @@ describe('reference-integrity suite — every member actually runs', () => {
     ],
     // validateAiSurfaceAffinity: an 'ask' agent binding a 'build' skill — the
     // runtime throws on this at chat time (ADR-0064 §3).
-    // validateAiAgentAuthoring: declaring an agent at all is withdrawn
-    // (ADR-0063 §2) — one fixture, two rules.
     agents: [{ name: 'helper', surface: 'ask', skills: ['metadata_authoring'] }],
     // validateAiToolReferences: a tool name nothing declares, registers, or
     // materialises (the HotCRM fictional-tool class).
@@ -424,7 +426,7 @@ describe('reference-integrity suite — every member actually runs', () => {
     expect(rules).toContain('flow-template-unknown-field');
     expect(rules).toContain('ai-skill-surface-mismatch');
     expect(rules).toContain('ai-skill-tool-unresolved');
-    expect(rules).toContain('agent-authoring-withdrawn');
+    expect(rules).toContain('default-agent-outside-roster');
     expect(rules).toContain('hook-body-write-unknown-field');
     expect(rules).toContain('action-body-write-unknown-field');
     // Members that emit a rule id beyond their resolution one — see the suite's
