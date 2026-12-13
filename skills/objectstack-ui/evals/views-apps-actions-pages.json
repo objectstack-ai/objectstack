@@ -336,6 +336,16 @@
         "must_contain": ["resultDialog", "trial_ends_at", "format: 'datetime'"],
         "must_not_contain": ["format: 'text'", "toLocaleString(", "successMessage:"]
       }
+    },
+    {
+      "id": 34,
+      "prompt": "On the `crm_enterprise` app's home page, add a 'New Task' button that asks for a subject, creates the `task` record and opens the new task's record page. Write the page component.",
+      "expected_output": "An `element:button` whose inline `action` is `type: 'api'` with `target: '/api/v1/data/task'`, a `subject` param and `onSuccess: { navigate: '/apps/crm_enterprise/task/record/${result.id}' }`. `${result.*}` reads the call's response, and the create answers the new record's `id`, so the hop lands on the record just made. The id is not read through a `data` member (the read starts at the response's payload, not its envelope) nor through `output` (that is a flow's `isOutput` read), and no second `type: 'url'` action for the hop: `onSuccess` is refused beside `url`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["element:button", "onSuccess", "${result."],
+        "must_not_contain": ["${result.data.", "${result.output."]
+      }
     }
   ]
 }

@@ -84,7 +84,7 @@ export const ReassignLeadAction = defineAction({
 
 ## Examples
 
-`onSuccess` hops once the flow run completes, not when it pauses at a screen; its URL template reads an `isOutput` variable:
+`onSuccess.navigate` reads the result as `${result.*}`: an `api` call's response (`${result.id}` after a `POST /api/v1/data/task` create), a `script`'s return, a flow's `isOutput` variable. It hops once a flow run completes, not when it pauses at a screen:
 
 <!-- os:check -->
 ```typescript
