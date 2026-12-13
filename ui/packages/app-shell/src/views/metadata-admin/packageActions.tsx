@@ -13,13 +13,43 @@
  * answer is shown (the sheet's message line, Studio's toast) stays with the
  * surface. ⛔ A surface that offers one of these actions imports it from here;
  * it never writes a second copy.
+ *
+ * objectstack#41133 (ADR-0084, amended 2026-12-13) — Disable, Enable and
+ * Delete are here too: their requests, the rule that says which of them a
+ * served row offers ({@link packageLifecycleOffers}) and the two
+ * confirmations ({@link DisablePackageDialog}, {@link DeletePackageDialog}),
+ * moved from the detail sheet so Studio's menu opens the same ones.
  */
 
 import * as React from 'react';
 import { Copy } from 'lucide-react';
-import { Button } from '@object-ui/components';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Button,
+  Input,
+  Label,
+  RadioGroup,
+  RadioGroupItem,
+} from '@object-ui/components';
 import { createAuthenticatedFetch } from '@object-ui/auth';
-import { t, tFormat } from './i18n.js';
+import { useAdapter, useMetadata } from '@object-ui/react';
+import { t, tFormat, translateMetadataType, useMetadataLocale, type SupportedLocale } from './i18n.js';
+import {
+  holdsAccess,
+  readPackageAccessContents,
+  readPackageAccessHolderCount,
+  type PackageAccessContents,
+  type PackageHolderCount,
+} from './packageDisableAccess.js';
+import { readPackageRemovalContents, type PackageRemovalState } from './packageRemovalContents.js';
+import { PackageRemovalSummary } from './PackageRemovalSummary.js';
 import { PackageFormDialog } from './PackageFormDialog.js';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
 import { forgetPackageListReads, isSpecPackageId } from '../studio-design/packages-io.js';
@@ -120,6 +150,114 @@ export async function exportPackageFile(id: string): Promise<void> {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+/**
+ * Disable or enable: `PATCH /packages/:id/disable` and `/enable`. The disable
+ * door refuses a package that is not `disableable`, and refuses with
+ * {@link DISABLE_RESTRICTED_BY_VALIDATION_RULE} while a rule elsewhere reads a
+ * field the package adds; the enable door has no writability gate.
+ */
+export function setPackageEnabled(id: string, enabled: boolean): Promise<unknown> {
+  return packagesApiJson(packagePath(id, enabled ? '/enable' : '/disable'), { method: 'PATCH' });
+}
+
+/**
+ * The code `PATCH /packages/:id/disable` answers, with `409`, while a
+ * validation rule of an enabled package reads a field the package adds through
+ * `objectExtensions` (registered in the spec's error-code ledger). Its message
+ * names every such rule and the remedy; the refusal carries no `details`.
+ */
+export const DISABLE_RESTRICTED_BY_VALIDATION_RULE = 'PACKAGE_DISABLE_RESTRICTED_BY_VALIDATION_RULE';
+
+/**
+ * What *Delete package* removes (ADR-0070 D4, Q3). `structure` removes the
+ * package's metadata and keeps the object tables with their records
+ * (`?keepData=true`); `all` also drops those tables.
+ */
+export type PackageDeleteMode = 'structure' | 'all';
+
+/**
+ * Delete: `DELETE /packages/:id` — the WHOLE package (ADR-0033): every
+ * metadata row, active and draft, and, unless the author keeps the data, each
+ * object's physical table. The server refuses a read-only package
+ * (`WRITABLE_PACKAGE_REQUIRED`).
+ */
+export function deletePackage(id: string, mode: PackageDeleteMode): Promise<unknown> {
+  return packagesApiJson(`${packagePath(id)}${mode === 'structure' ? '?keepData=true' : ''}`, { method: 'DELETE' });
+}
+
+/**
+ * What a served package row says about its lifecycle: the two verdicts the
+ * read doors stamp on it (`writable`, objectstack#14375; `disableable`,
+ * objectstack#28318) and whether it is in service. Every key is optional: a
+ * key the row does not carry as a boolean is an answer the server did not
+ * give, and offers nothing.
+ */
+export interface PackageLifecycleFacts {
+  writable?: boolean;
+  disableable?: boolean;
+  enabled?: boolean;
+  status?: string;
+}
+
+/**
+ * One package's lifecycle facts, read from its detail door
+ * (`GET /packages/:id`, which stamps the same two verdicts the list door
+ * does). For a surface that holds no served row of its own: Studio's menu.
+ */
+export async function readPackageLifecycle(id: string): Promise<PackageLifecycleFacts> {
+  const row = await packagesApiJson<Record<string, unknown> | null>(packagePath(id));
+  return {
+    ...(typeof row?.writable === 'boolean' ? { writable: row.writable } : {}),
+    ...(typeof row?.disableable === 'boolean' ? { disableable: row.disableable } : {}),
+    ...(typeof row?.enabled === 'boolean' ? { enabled: row.enabled } : {}),
+    ...(typeof row?.status === 'string' ? { status: row.status } : {}),
+  };
+}
+
+/** Whether the row is in service, as the Packages list's Status column reads it. */
+export function isPackageEnabled(row: Pick<PackageLifecycleFacts, 'enabled' | 'status'>): boolean {
+  return row.enabled !== false && row.status !== 'disabled';
+}
+
+/** Which lifecycle actions a surface offers on a package: at most one of `disable` and `enable`. */
+export interface PackageLifecycleOffers {
+  disable: boolean;
+  enable: boolean;
+  delete: boolean;
+}
+
+/**
+ * The ONE rule for which of Disable, Enable and Delete a surface offers on a
+ * package (objectstack#41133), asked by Setup → Packages' detail sheet and by
+ * Studio's menu alike:
+ *
+ *  - Disable — an enabled package the disable door accepts: the served
+ *    `disableable`, never re-derived from `writable`, `manifest.type` or
+ *    `scope` (a module of an installed app is `disableable` and not
+ *    `writable`);
+ *  - Enable — any disabled package: the enable door has no writability gate;
+ *  - Delete — a package the server calls `writable`, one authored in this
+ *    environment.
+ *
+ * And none of them to a caller who does not hold `manage_metadata`
+ * (`canManage`, `useCanAuthorMetadata`): every package write door requires
+ * it, while the two verdicts are facts of the package, the same for every
+ * caller, so offering from the verdicts alone drew buttons that answer 403.
+ * A row not read yet (`null`) offers nothing.
+ */
+export function packageLifecycleOffers(
+  row: PackageLifecycleFacts | null | undefined,
+  canManage: boolean,
+): PackageLifecycleOffers {
+  if (!row || !canManage) return { disable: false, enable: false, delete: false };
+  const enabled = isPackageEnabled(row);
+  return {
+    disable: enabled && row.disableable === true,
+    enable: !enabled,
+    delete: row.writable === true,
+  };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -223,5 +361,456 @@ export function DuplicatePackageForm({
         </Button>
       </div>
     </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Disable and Delete: the two confirmations (objectstack#41133)               */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * How many pending DRAFT items are bound to `packageId` (ADR-0033), read while
+ * a confirmation that states them is open; `null` until the read answers, and
+ * when it cannot be read. A confirmation draws its drafts line only on a count
+ * above zero, so an unread count is never said as "none".
+ */
+function usePackageDraftCount(packageId: string | undefined): number | null {
+  const [read, setRead] = React.useState<{ packageId: string; count: number } | null>(null);
+  React.useEffect(() => {
+    if (!packageId) return;
+    let cancelled = false;
+    packagesApiJson<{ drafts?: unknown[] }>(`/api/v1/meta/_drafts?package=${encodeURIComponent(packageId)}`)
+      .then((r) => {
+        if (!cancelled) setRead({ packageId, count: Array.isArray(r?.drafts) ? r.drafts.length : 0 });
+      })
+      .catch(() => {
+        if (!cancelled) setRead(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [packageId]);
+  // Another package's count is never said as this one's.
+  return read !== null && read.packageId === packageId ? read.count : null;
+}
+
+/* What a disable takes away from people (objectstack#40301) ----------------- */
+
+/**
+ * The Disable dialog's state for the access list: still reading, the read
+ * failed, or the contents with the holder count (`undefined` while it is
+ * read, `{ error }` when it cannot be read; `packageDisableAccess.ts`).
+ */
+export type PackageDisableAccessState =
+  | { status: 'loading' }
+  | { status: 'failed' }
+  | { status: 'ready'; contents: PackageAccessContents; holders: PackageHolderCount | { error: true } | undefined };
+
+/**
+ * The Disable dialog's access block: drawn only when the package holds
+ * positions or permission sets. While the list is read, or when it cannot be
+ * read, one line says so rather than nothing, so "nothing listed" never reads
+ * as "nothing lost".
+ */
+export function PackageDisableAccessSummary({
+  state,
+  locale,
+}: {
+  state: PackageDisableAccessState | null;
+  locale: SupportedLocale;
+}) {
+  if (!state) return null;
+  if (state.status === 'loading') {
+    return (
+      <p className="text-xs text-muted-foreground" data-testid="pkg-detail-disable-access-loading">
+        {t('engine.packages.detail.disableAccessLoading', locale)}
+      </p>
+    );
+  }
+  if (state.status === 'failed') {
+    return (
+      <p className="text-xs text-muted-foreground" data-testid="pkg-detail-disable-access-failed">
+        {t('engine.packages.detail.disableAccessFailed', locale)}
+      </p>
+    );
+  }
+  const { positions, permissionSets } = state.contents;
+  if (positions.length === 0 && permissionSets.length === 0) return null;
+  const holders = state.holders;
+  return (
+    <div className="grid gap-2 text-sm" data-testid="pkg-detail-disable-access">
+      <p
+        role="alert"
+        className="rounded-md border border-destructive/50 bg-destructive/10 p-2 text-xs text-destructive"
+        data-testid="pkg-detail-disable-access-headline"
+      >
+        {tFormat('engine.packages.detail.disableAccessHeadline', locale, {
+          positions: positions.length,
+          permissionSets: permissionSets.length,
+        })}
+        {/* Chinese sentences join with no space after the full stop. */}
+        {locale === 'en-US' ? ' ' : ''}
+        <span data-testid="pkg-detail-disable-access-holders">
+          {holders === undefined
+            ? t('engine.packages.detail.disableAccessHoldersCounting', locale)
+            : 'error' in holders
+              ? t('engine.packages.detail.disableAccessHoldersUnknown', locale)
+              : holders.everyone
+                ? t('engine.packages.detail.disableAccessHoldersEveryone', locale)
+                : holders.truncated
+                  ? tFormat('engine.packages.detail.disableAccessHoldersAtLeast', locale, { count: holders.count })
+                  : holders.count === 1
+                    ? tFormat('engine.packages.detail.disableAccessHoldersOne', locale, { count: holders.count })
+                    : tFormat('engine.packages.detail.disableAccessHoldersOther', locale, { count: holders.count })}
+        </span>
+      </p>
+      <ul className="grid max-h-40 gap-1 overflow-y-auto rounded-md border p-2 text-xs">
+        {positions.map((p) => (
+          <li key={`position:${p.name}`} className="flex items-baseline justify-between gap-3" data-testid={`pkg-detail-disable-position-${p.name}`}>
+            <span className="min-w-0 break-words">
+              {p.label}
+              {p.label !== p.name && <span className="ml-1 font-mono text-muted-foreground">{p.name}</span>}
+            </span>
+            <span className="shrink-0 text-muted-foreground">{translateMetadataType('position', locale)}</span>
+          </li>
+        ))}
+        {permissionSets.map((s) => (
+          <li key={`permission:${s.name}`} className="flex items-baseline justify-between gap-3" data-testid={`pkg-detail-disable-permission-${s.name}`}>
+            <span className="min-w-0 break-words">
+              {s.label}
+              {s.label !== s.name && <span className="ml-1 font-mono text-muted-foreground">{s.name}</span>}
+            </span>
+            <span className="shrink-0 text-muted-foreground">{translateMetadataType('permission', locale)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * The Disable confirmation's body, mounted each time the dialog opens, so the
+ * positions and permission sets that go out of service, and how many people
+ * hold them, are read again each time (objectstack#40301).
+ */
+function DisablePackageDialogBody({
+  packageId,
+  displayName,
+  statesDrafts,
+  onConfirm,
+}: {
+  packageId: string;
+  displayName: string;
+  statesDrafts: boolean;
+  onConfirm: () => void;
+}) {
+  const locale = useMetadataLocale();
+  // The holder count reads the data list and the position and permission
+  // registries; both are read through a ref, kept current from an effect, so
+  // the read keys on the package id alone (ui/AGENTS.md #10).
+  const adapter = useAdapter();
+  const adapterRef = React.useRef(adapter);
+  const metadataStore = useMetadata();
+  const metadataStoreRef = React.useRef(metadataStore);
+  React.useEffect(() => {
+    adapterRef.current = adapter;
+    metadataStoreRef.current = metadataStore;
+  });
+  const [access, setAccess] = React.useState<PackageDisableAccessState>({ status: 'loading' });
+  React.useEffect(() => {
+    let cancelled = false;
+    setAccess({ status: 'loading' });
+    packagesApiJson<unknown>(packagePath(packageId, '/export'))
+      .then((manifest) => {
+        if (cancelled) return;
+        const contents = readPackageAccessContents(manifest);
+        setAccess({ status: 'ready', contents, holders: undefined });
+        if (!holdsAccess(contents)) return;
+        readPackageAccessHolderCount(adapterRef.current, metadataStoreRef.current, packageId, contents)
+          .catch(() => ({ error: true as const }))
+          .then((holders) => {
+            if (cancelled) return;
+            setAccess((prev) => (prev.status === 'ready' ? { ...prev, holders } : prev));
+          });
+      })
+      .catch(() => {
+        if (!cancelled) setAccess({ status: 'failed' });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [packageId]);
+  const draftCount = usePackageDraftCount(statesDrafts ? packageId : undefined);
+
+  return (
+    <>
+      <AlertDialogHeader>
+        <AlertDialogTitle>{tFormat('engine.packages.detail.disableTitle', locale, { name: displayName })}</AlertDialogTitle>
+        <AlertDialogDescription>{t('engine.packages.detail.disableDescription', locale)}</AlertDialogDescription>
+        {/* objectstack#31003 — the served `disableable` says what the
+            package allows, not whether a rule elsewhere still reads its
+            fields; the door answers that only when asked, so the dialog
+            says the disable can still be refused. */}
+        <p className="text-sm text-muted-foreground" data-testid="pkg-detail-disable-may-refuse">
+          {t('engine.packages.detail.disableMayBeRefused', locale)}
+        </p>
+        {draftCount !== null && draftCount > 0 && (
+          <p className="text-sm text-muted-foreground" data-testid="pkg-detail-disable-drafts">
+            {draftCount === 1
+              ? tFormat('engine.packages.detail.disableDraftsOne', locale, { count: draftCount })
+              : tFormat('engine.packages.detail.disableDraftsOther', locale, { count: draftCount })}
+          </p>
+        )}
+      </AlertDialogHeader>
+      <PackageDisableAccessSummary state={access} locale={locale} />
+      <AlertDialogFooter>
+        <AlertDialogCancel data-testid="pkg-detail-disable-cancel">{t('engine.cancel', locale)}</AlertDialogCancel>
+        <AlertDialogAction data-testid="pkg-detail-disable-confirm" onClick={onConfirm}>
+          {t('engine.packages.detail.disable', locale)}
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </>
+  );
+}
+
+/**
+ * The Disable confirmation (objectstack#27521, objectstack#40301). Disable
+ * takes a package's metadata out of service for every user, so it is
+ * confirmed first, in-app (objectui#11784): the dialog lists the positions
+ * and permission sets that lose their grants and how many people hold them,
+ * "unknown" where the count cannot be read, never `0`. It asks; `onConfirm`
+ * sends ({@link setPackageEnabled}) and the surface shows the answer.
+ *
+ * `statesDrafts` — Studio's menu sets it (ADR-0084, amended 2026-12-13): the
+ * confirmation then also says how many unpublished drafts the package has.
+ * Setup → Packages does not, and its confirmation is as it was.
+ */
+export function DisablePackageDialog({
+  packageId,
+  displayName,
+  open,
+  onOpenChange,
+  onConfirm,
+  statesDrafts = false,
+}: {
+  /** The package the confirmation asks about. */
+  packageId: string;
+  /** The name its title shows. */
+  displayName: string;
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  /** The author confirmed: the dialog has closed, and the surface sends the disable. */
+  onConfirm: () => void;
+  /** Say the package's unpublished drafts in the confirmation. */
+  statesDrafts?: boolean;
+}) {
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent data-testid="pkg-detail-disable-dialog">
+        <DisablePackageDialogBody
+          packageId={packageId}
+          displayName={displayName}
+          statesDrafts={statesDrafts}
+          onConfirm={() => {
+            onOpenChange(false);
+            onConfirm();
+          }}
+        />
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/**
+ * The Delete confirmation's body, mounted each time the dialog opens: it
+ * starts with no mode chosen and no name typed, and reads what the delete
+ * removes again (objectstack#31025) — the export door's items, each object
+ * with the rows the data list counts, and the package's pending drafts.
+ */
+function DeletePackageDialogBody({
+  packageId,
+  displayName,
+  deleting,
+  onDelete,
+}: {
+  packageId: string;
+  displayName: string;
+  deleting: boolean;
+  onDelete: (mode: PackageDeleteMode) => void;
+}) {
+  const locale = useMetadataLocale();
+  // `''` = not chosen yet: the dialog has no default, so the author always picks one.
+  const [mode, setMode] = React.useState<PackageDeleteMode | ''>('');
+  const [typed, setTyped] = React.useState('');
+  const [removal, setRemoval] = React.useState<PackageRemovalState>({ status: 'loading' });
+  // The count reads key on the package id alone (ui/AGENTS.md #10): the
+  // adapter is read through a ref, kept current from an effect.
+  const adapter = useAdapter();
+  const adapterRef = React.useRef(adapter);
+  React.useEffect(() => {
+    adapterRef.current = adapter;
+  });
+  const fieldId = React.useId();
+  const draftCount = usePackageDraftCount(packageId);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    setRemoval({ status: 'loading' });
+    packagesApiJson<unknown>(packagePath(packageId, '/export'))
+      .then((manifest) => {
+        if (cancelled) return;
+        const contents = readPackageRemovalContents(manifest);
+        setRemoval({ status: 'ready', contents, counts: {} });
+        const source = adapterRef.current;
+        for (const { name } of contents.objects) {
+          const counted: Promise<number | null> =
+            source && typeof source.find === 'function'
+              ? source
+                  .find(name, { $top: 0 })
+                  .then((r) => (typeof r?.total === 'number' ? r.total : null))
+                  .catch(() => null)
+              : Promise.resolve(null);
+          void counted.then((count) => {
+            if (cancelled) return;
+            setRemoval((prev) =>
+              prev.status === 'ready' ? { ...prev, counts: { ...prev.counts, [name]: count } } : prev,
+            );
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setRemoval({ status: 'failed' });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [packageId]);
+
+  // Armed only once a mode is chosen AND the typed name is the one the title shows.
+  const armed = mode !== '' && typed.trim() === displayName.trim();
+
+  return (
+    <>
+      <AlertDialogHeader>
+        <AlertDialogTitle>{tFormat('engine.packages.detail.deleteTitle', locale, { name: displayName })}</AlertDialogTitle>
+        <AlertDialogDescription>{t('engine.packages.detail.deleteDescription', locale)}</AlertDialogDescription>
+      </AlertDialogHeader>
+      <RadioGroup
+        value={mode}
+        onValueChange={(v) => setMode(v === 'structure' || v === 'all' ? v : '')}
+        aria-label={t('engine.packages.detail.deletePackage', locale)}
+        className="gap-3"
+      >
+        <div className="flex items-start gap-2">
+          <RadioGroupItem
+            value="structure"
+            id={`${fieldId}-delete-structure`}
+            data-testid="pkg-detail-delete-mode-structure"
+            className="mt-0.5"
+          />
+          <Label htmlFor={`${fieldId}-delete-structure`} className="grid gap-0.5 font-normal">
+            <span className="font-medium">{t('engine.packages.detail.deleteModeStructure', locale)}</span>
+            <span className="text-xs text-muted-foreground">
+              {t('engine.packages.detail.deleteModeStructureHint', locale)}
+            </span>
+          </Label>
+        </div>
+        <div className="flex items-start gap-2">
+          <RadioGroupItem
+            value="all"
+            id={`${fieldId}-delete-all`}
+            data-testid="pkg-detail-delete-mode-all"
+            className="mt-0.5"
+          />
+          <Label htmlFor={`${fieldId}-delete-all`} className="grid gap-0.5 font-normal">
+            <span className="font-medium">{t('engine.packages.detail.deleteModeAll', locale)}</span>
+            <span className="text-xs text-muted-foreground">
+              {t('engine.packages.detail.deleteModeAllHint', locale)}
+            </span>
+          </Label>
+        </div>
+      </RadioGroup>
+      <PackageRemovalSummary
+        state={removal}
+        draftCount={draftCount ?? 0}
+        dropsTables={mode === 'all'}
+        locale={locale}
+      />
+      <div className="grid gap-1.5">
+        <Label htmlFor={`${fieldId}-delete-name`} className="text-sm font-medium">
+          {tFormat('engine.packages.detail.deleteTypeName', locale, { name: displayName })}
+        </Label>
+        <Input
+          id={`${fieldId}-delete-name`}
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          placeholder={displayName}
+          autoComplete="off"
+          data-testid="pkg-detail-delete-name-input"
+        />
+      </div>
+      <AlertDialogFooter>
+        <AlertDialogCancel disabled={deleting} data-testid="pkg-detail-delete-cancel">
+          {t('engine.cancel', locale)}
+        </AlertDialogCancel>
+        <AlertDialogAction
+          className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+          disabled={!armed || deleting}
+          data-testid="pkg-detail-delete-confirm"
+          onClick={(e) => {
+            // Stay open while the DELETE runs; the surface closes it.
+            e.preventDefault();
+            if (armed && mode !== '') onDelete(mode);
+          }}
+        >
+          {deleting ? t('engine.packages.detail.deleting', locale) : t('engine.packages.detail.deletePackage', locale)}
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </>
+  );
+}
+
+/**
+ * The Delete confirmation (ADR-0033; objectui#11784; objectstack#31025): ONE
+ * in-app dialog. The author picks *structure only* or *structure and data*
+ * explicitly (no default), reads what the package holds — each object with
+ * its record count, every other item by type, the drafts that go too — types
+ * the package's name, and only then is the delete armed. Its Cancel deletes
+ * nothing. It asks; `onDelete` sends ({@link deletePackage}) with the chosen
+ * mode, and the surface closes the dialog and shows the answer. While
+ * `deleting`, the dialog stays open and cannot be dismissed.
+ */
+export function DeletePackageDialog({
+  packageId,
+  displayName,
+  open,
+  onOpenChange,
+  deleting,
+  onDelete,
+}: {
+  /** The package the confirmation asks about. */
+  packageId: string;
+  /** The name its title shows, and the one the author types to arm the delete. */
+  displayName: string;
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  /** The surface's DELETE is in flight. */
+  deleting: boolean;
+  /** The author chose a mode and typed the name: the surface sends the delete. */
+  onDelete: (mode: PackageDeleteMode) => void;
+}) {
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        // Not dismissable while the DELETE is in flight.
+        if (deleting) return;
+        onOpenChange(next);
+      }}
+    >
+      <AlertDialogContent data-testid="pkg-detail-delete-dialog">
+        <DeletePackageDialogBody packageId={packageId} displayName={displayName} deleting={deleting} onDelete={onDelete} />
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
