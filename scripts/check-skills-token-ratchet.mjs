@@ -2669,7 +2669,11 @@ export const CEILINGS = new Map([
   // owner of the relative-date vocabulary (objectstack-query `rules/filters.md`) in place
   // of the SKILL.md § Date Macros anchor the router no longer has; the ceiling follows the
   // file down to the measurement (22644 bytes).
-  ['skills/objectstack-ui/rules/pages.md', 5661],
+  // 5661 -> 5678 (card #40221): the `element:button` row names `onSuccess` on its action.
+  // Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068,
+  // letter B); PAID DOWN FIRST by the intro's and `record:highlights` row's Salesforce
+  // restatements, ceiling at the measurement (22712 bytes).
+  ['skills/objectstack-ui/rules/pages.md', 5678],
   // objectstack-ui `rules/record-page.md` — the sixth rules file, ordered by card #27059
   // (record-page epic #26676 child 8, dispatched by ui seat 1 2026-11-01, with the seat's
   // ruling that the record page gets its own rules file rather than rows in the files
