@@ -41,9 +41,12 @@
  *
  * What a hosted environment does not show or accept is decided here; what its
  * history holds follows from where values come from. The hosting platform
- * configures these settings through the environment-variable rung, which
- * stores no row, so the platform's configuration never enters the customer's
- * audit trail. And no new history row can name a hidden key on a hosted
+ * configures these settings through environment variables, which store no
+ * row. Not every hidden key travels the settings environment-variable rung:
+ * the platform withholds every `password`-type key from that rung, and the
+ * tenant store's credentials arrive on a separate explicit list. None of them
+ * is stored as a settings row, so the platform's configuration never enters
+ * the customer's audit trail. And no new history row can name a hidden key on a hosted
  * process, because every row that records a settings change is written behind
  * one write entry that refuses it.
  *
@@ -72,9 +75,9 @@
  *
  * Measured, a hosted kernel has no in-process writer of a hidden key: its
  * in-process writers are the locale seed (`localization`), the AI-builder
- * group step (`ai_builder`), the auth plugin (`auth`, `localization`), and the
- * AI service's `ai/reset` handler, whose action the hosted door refuses
- * before it runs. A writer added later that names a hidden key fails at the
+ * group step (`ai_builder`), the auth plugin (`auth`, `access_policy`,
+ * `localization`), and the AI service's `ai/reset` handler, whose action the
+ * hosted door refuses before it runs. A writer added later that names a hidden key fails at the
  * write entry, loudly (`cloud-managed-write-entry.pin.test.ts`), instead of
  * recording the platform's value where the environment's administrators read.
  *
