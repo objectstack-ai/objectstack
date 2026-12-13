@@ -3,12 +3,14 @@
 /**
  * PIN (commit 15b63e85a) — `os g agent` is gone, and its refusal names the replacement.
  *
- * The generator scaffolded into `src/agents`, a surface ADR-0063 §2 withdrew:
- * the kernel ships exactly two agents (`ask`, `build`) and the runtime catalog
- * filters out every other agent record. So the file it wrote passed
- * `os validate`, published without complaint, and then never appeared — no
- * error at any step. That is the silent-strip failure mode, arriving through
- * the scaffolder.
+ * The generator scaffolded into `src/agents` while ADR-0063 §2 kept every
+ * agent the platform's: the runtime catalog filtered out any other agent
+ * record, so the file it wrote passed `os validate`, published without
+ * complaint, and then never appeared. That reason ended with ADR-0164 D1,
+ * which lets a package declare its own agent. The command stays retired
+ * because no scaffold is maintained for that shape, and the refusal says so:
+ * it names ADR-0164, the hand-written `defineAgent` file and `writeBack`, and
+ * still points at `os g skill` for extending chat.
  *
  * Deleting the entry alone would have moved the silence one step earlier
  * rather than ending it: `Unknown type: agent` followed by the surviving
@@ -104,18 +106,23 @@ describe('[#10359] `os g agent` is retired', () => {
     expect(retired.stdout).not.toContain('Unknown type:');
   });
 
-  it('names the decision that withdrew the surface', () => {
-    expect(retired.stdout).toContain('ADR-0063');
-    expect(retired.stdout).toContain('platform-internal');
+  it('names the decision that opened the type, and no longer calls agents platform-internal', () => {
+    expect(retired.stdout).toContain('ADR-0164');
+    expect(retired.stdout).not.toContain('ADR-0063');
+    expect(retired.stdout).not.toContain('platform-internal');
+    // The pre-ADR-0164 claim that an authored agent is dropped on the floor.
+    expect(retired.stdout).not.toContain('never appears');
   });
 
-  it('names the two platform agents and the silent strip, so the WHY is in the message', () => {
+  it('says what to write by hand: `defineAgent`, `writeBack`, and the platform names it may not take', () => {
+    expect(retired.stdout).toContain('defineAgent');
+    expect(retired.stdout).toContain('writeBack');
+    expect(retired.stdout).toContain('src/agents/');
     expect(retired.stdout).toContain('`ask`');
     expect(retired.stdout).toContain('`build`');
-    expect(retired.stdout).toContain('never appears');
   });
 
-  it('points the author at SKILLS — the half a bare removal would drop', () => {
+  it('points the author at SKILLS for extending chat — the half a bare removal would drop', () => {
     expect(retired.stdout).toContain('SKILL');
     expect(retired.stdout).toContain('src/skills/');
     expect(retired.stdout).toContain('defineSkill');

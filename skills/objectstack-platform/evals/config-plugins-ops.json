@@ -331,16 +331,16 @@
     {
       "id": 19,
       "prompt": "Scaffold, with the CLI, an object, a flow and an AI agent for our support app.",
-      "expected_output": "`os generate object <name>` and `os generate flow <name>` scaffold the first two. There is no agent generator: `os generate agent` is retired (agents are platform-internal, ADR-0063 §2), so the AI extension is a skill, `os generate skill <name>`. No hand-written `defineAgent` file.",
+      "expected_output": "`os generate object <name>` and `os generate flow <name>` scaffold the first two. There is no agent generator: `os generate agent` is retired because no scaffold is maintained for a package's agent (ADR-0164), so the agent is a hand-written `defineAgent` file listed under `agents`, with `instructions` and a `writeBack` field; objectstack-ai has the keys. It is a job on one record, not a chat persona: to extend chat, scaffold a skill with `os generate skill <name>`.",
       "files": [],
       "assertions": {
         "must_contain": [
           "os generate object",
           "os generate flow",
-          "os generate skill"
+          "defineAgent"
         ],
         "must_not_contain": [
-          "defineAgent("
+          "platform-internal"
         ]
       }
     },
