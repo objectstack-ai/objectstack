@@ -22,3 +22,15 @@ export class HttpDispatcher {
 
 export type ObjectKernel = any;
 export type HttpDispatcherResult = any;
+
+/**
+ * The inbound limiter is runtime code this suite stubs away: a test here that
+ * passes `rateLimit` reaches this and fails loudly. The rule's rows run against
+ * the real runtime in `packages/qa/http-conformance`
+ * (`hono-inbound-rate-limit.conformance.test.ts`).
+ */
+export function createKernelInboundRateLimitMiddleware(): never {
+  throw new Error('createKernelInboundRateLimitMiddleware is stubbed in this suite; see packages/qa/http-conformance.');
+}
+export type InboundRateLimitBudget = any;
+export type RateLimitLogger = any;

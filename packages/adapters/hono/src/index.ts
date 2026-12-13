@@ -56,8 +56,10 @@ import {
   RequestBodyTooLarge,
 } from '@objectstack/plugin-hono-server';
 import { hostTransportPeerReader, type TransportPeerAddressReader } from './transport-peer.js';
+import { installInboundRateLimit, type ObjectStackHonoRateLimitOptions } from './inbound-rate-limit.js';
 
 export type { TransportPeerAddressReader } from './transport-peer.js';
+export type { ObjectStackHonoRateLimitOptions } from './inbound-rate-limit.js';
 
 export interface ObjectStackHonoCorsOptions {
   /** Enable or disable CORS. Defaults to true. */
@@ -123,6 +125,26 @@ export interface ObjectStackHonoOptions {
    * function makes `createHonoApp` throw.
    */
   transportPeerAddress?: TransportPeerAddressReader;
+  /**
+   * The inbound rate limit on this door: the same limiter, in the same shape,
+   * as the main server's `server.security.rateLimit`
+   * (`createDispatcherPlugin({ rateLimit })`). A budget given only to the
+   * dispatcher plugin does not reach this app; a host serving its kernel
+   * through `createHonoApp` hands the budget here.
+   *
+   * Unset, or `budget.enabled` not `true`, nothing is installed. Armed, a
+   * caller over budget is answered `429 RATE_LIMIT_EXCEEDED` with
+   * `Retry-After`, before every route this app registers (`/auth/*`
+   * included) and after CORS, so the answer carries the CORS headers;
+   * `OPTIONS` is never metered. A signed-in caller is keyed by principal,
+   * an anonymous one by the peer `transportPeerAddress` reports (forwarded
+   * headers only under `trustProxy`); with no peer, anonymous callers share
+   * one bucket and the app warns once. Counts live in the kernel `cache`
+   * service when one is registered, else per process (per isolate on a
+   * serverless runtime). A budget it cannot honour, or a malformed
+   * `trustProxy`, makes `createHonoApp` throw.
+   */
+  rateLimit?: ObjectStackHonoRateLimitOptions;
   /**
    * @deprecated RETIRED (ADR-0006 Phase 5) — ignored. Multi-tenant routing is
    * owned by the host's `KernelResolver` (registered as the
@@ -769,6 +791,10 @@ export function createHonoApp(options: ObjectStackHonoOptions): Hono {
       }));
     }
   }
+
+  // The inbound rate limit, after CORS (a 429 carries its headers) and before
+  // every route below, `/auth/*` included. Absent or not armed: nothing.
+  installInboundRateLimit(app, { kernel: options.kernel, option: options.rateLimit, readPeer });
 
   /**
    * This mount's shared refusal body, in the envelope `BaseResponseSchema`

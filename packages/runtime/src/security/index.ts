@@ -17,11 +17,14 @@ export {
 } from './rate-limit.js';
 export {
   createInboundRateLimitMiddleware,
+  createKernelInboundRateLimitMiddleware,
   deriveBucketConfig,
   resolveRateLimitKey,
   SharedTokenBucketLimiter,
   type InboundRateLimitBudget,
   type InboundRateLimitOptions,
+  type InboundRateLimitHost,
+  type KernelInboundRateLimitOptions,
   type RateLimitKeyInput,
   type RateLimitKeyKind,
   type RateLimitLogger,
