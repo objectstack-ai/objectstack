@@ -2537,7 +2537,14 @@ export const CEILINGS = new Map([
   // ticked row" (the selection bullet says it). 16800 -> 17050 bytes, ceiling +63, the measured
   // remainder only, pinned AT the measurement. Same ruling, record 6513306068, letter B.
   //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(17050 / 4)
-  ['skills/objectstack-ui/rules/actions.md', 4263],
+  // 4263 -> 4296 (#41142): the sentence over the Examples says what `onSuccess.navigate` reads as
+  // `${result.*}` after each executor: an `api` call's response (`${result.id}` after a data
+  // create), a `script`'s return, a flow's `isOutput` variable. It named the flow read only, so a
+  // "create and open" button had its binding guessed. PAID DOWN FIRST: the old sentence's "its URL
+  // template reads" folds into the new one's subject; nothing else in the file states the read. 17050 -> 17182 bytes (+132), ceiling +33, the measured remainder only, pinned AT the
+  // measurement. Same ruling, record 6513306068, letter B.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(17182 / 4)
+  ['skills/objectstack-ui/rules/actions.md', 4296],
   // 6090 -> 6252 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +162 tokens,
   // zero headroom to absorb any of it, ceiling +162. Maintainer ruling
@@ -3231,7 +3238,12 @@ export const CEILINGS = new Map([
   // 13556 -> 16075 bytes (+2519) -> 4019 tokens, zero headroom before, ceiling +630, pinned AT
   // the measurement. Authority and the sum as the `references/bootstrap.md` row.
   //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(16075 / 4)
-  ['skills/objectstack-platform/references/operations.md', 4019],
+  // 4019 -> 4021 (#40329): RAISED by the enumeration row's own measured delta, +7 B for `form`
+  // in the `os generate <kind>` row (the scaffold kind the CLI now ships); 16074 (measured; the
+  // 16075 above was off by one) -> 16081 bytes, pinned AT the measurement. Nothing else in the
+  // file is cut. Authority: ruling A on #32584 (record 6819475461), standing by 6840575378.
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(16081 / 4)
+  ['skills/objectstack-platform/references/operations.md', 4021],
   // 3127 -> 2840 (#34770): LOWERED, the deletion that pays part of the two rows above. Two
   // blocks restated a sibling file and are now one pointer each: the `Plugin` interface
   // (`rules/plugin-lifecycle.md` § Plugin Interface carries the same block) and the hook

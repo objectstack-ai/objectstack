@@ -85,6 +85,7 @@ import { isWritablePackage, READ_ONLY_PACKAGE_SCOPES, refuseNamespaceObjectNameC
 // at `POST /packages` too, ahead of both its install limbs; and, the same way,
 // its [ADR-0029 D7] refusal of a runtime-created package's navigation contributions.
 import { customizationPairManifestRefusal, runtimeNavigationContributionsRefusal } from '@objectstack/metadata-protocol';
+import { isPlatformReservedMarkerError, platformReservedMarkerRefusal } from '@objectstack/metadata-core';
 // [#28117] The one reader of a manifest's declared dependency ids (ADR-0141),
 // shared with the registry's co-owner gate.
 import { declaredDependencyIds, userTextLocalesOf } from '@objectstack/core';
@@ -2861,6 +2862,24 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             if (pairRefusal !== undefined) {
                 return { handled: true, response: deps.error(pairRefusal, 400) };
             }
+            // [#40601] ⭐ THE PLATFORM'S MARKERS ARE NOT AN AUTHOR'S. A platform
+            // package loads in-process and never reaches this door, so a body
+            // declaring a platform-reserved namespace (`ManifestSchema.namespace`:
+            // "base", "system", "sys") or an id under `com.objectstack.` is an
+            // author's package readers would take for the platform's: refused
+            // `400` / `INVALID_REQUEST` with the markers named, before anything
+            // is written. (`scope: 'system'` never gets here: the install
+            // manifest's own declaration narrows `scope` to `project`, §9 of
+            // the body contract.) Asked after the read-only gate, so an
+            // overwrite of an installed platform package keeps its `422` and
+            // the pair-route remedy.
+            const reservedRefusal = platformReservedMarkerRefusal(manifest, { packageId: pkgId, installed: (id) => registry.getPackage(id) });
+            if (reservedRefusal !== undefined) {
+                return {
+                    handled: true,
+                    response: deps.error(reservedRefusal.message, 400, { code: 'INVALID_REQUEST', ...reservedRefusal.details }),
+                };
+            }
             // ⚠️ The MANIFEST handed on is the one the caller sent, ⛔ not the
             // parsed copy. `ManifestSchema` applies defaults at parse time
             // (`scope`, `defaultDatasource`), and this door has always stored
@@ -2937,6 +2956,17 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                     return {
                         handled: true,
                         response: deps.error(refusal.message, refusal.status, { code: refusal.code, ...refusal.details }),
+                    };
+                }
+                // [#40601] The primitive's platform-marker refusal (judged on
+                // the namespace the package ends up holding), recognised the
+                // same way and for the same reason: the shared resolver drops
+                // `details.marker` / `details.markers`, which this door's own
+                // check above answers with.
+                if (isPlatformReservedMarkerError(err)) {
+                    return {
+                        handled: true,
+                        response: deps.error(err.message, 400, { code: 'INVALID_REQUEST', ...err.details }),
                     };
                 }
                 throw err;

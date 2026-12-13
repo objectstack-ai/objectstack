@@ -5044,6 +5044,13 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
+      by_due_date: {
+        label: "Por data de vencimento",
+        emptyState: {
+          title: "Nenhuma tarefa ainda",
+          message: "As tarefas que você pode ver aparecem aqui, as que vencem primeiro no topo."
+        }
+      },
       assigned_to_me: {
         label: "Atribuídas a mim",
         emptyState: {

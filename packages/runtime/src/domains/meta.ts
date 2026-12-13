@@ -1555,6 +1555,8 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
                         metaRequestLocale({ headers: _context.request?.headers, query }, i18n)),
                     listTreeInput: (type, scopedPackageId) =>
                         Promise.resolve(protocol.getMetaItems!({ type, ...(scopedPackageId ? { packageId: scopedPackageId } : {}) })),
+                    // The public-book reach diagnostic names the environment it is about.
+                    resolveEnvironmentId: async () => _context.environmentId,
                 },
                 { name: decodeMetaNameSegment(parts[1]), packageId },
             );

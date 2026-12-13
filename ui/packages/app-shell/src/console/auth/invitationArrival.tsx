@@ -79,6 +79,9 @@ export function InvitationSignUpPrompt({ registerUrl }: { registerUrl: string })
   );
 }
 
+/** The hint line's box, shared by its reserved and shown states. */
+const INVITATION_LINK_HINT_CLASS = 'mt-4 text-center text-sm text-muted-foreground';
+
 /**
  * The plain sign-in page's line for an invitee who came without the link.
  * Under `by-invitation` the page offers no sign-up, so a new invitee reading it
@@ -86,18 +89,32 @@ export function InvitationSignUpPrompt({ registerUrl }: { registerUrl: string })
  * on `?redirect=/accept-invitation/ID` and its sign-up prompt. Drawn for that
  * offer only: `decideSignUpOffer` never answers it for an invitation redirect,
  * and under `closed` the link would not offer a sign-up either.
+ *
+ * While the offer is `pending` (the bootstrap probe has not answered, and its
+ * usual answer turns the offer into `by-invitation`) the same paragraph is
+ * drawn invisible and hidden from assistive technology, so its box is held
+ * from the first paint and the answer moves nothing below it — the pages draw
+ * their dev-admin row and footer under this line. Both states render the one
+ * paragraph with the one text and classes, so the reserved box is the shown
+ * box in every locale and width.
  */
 export function InvitationLinkHint({ offer }: { offer: SignUpOffer }) {
   const { t } = useObjectTranslation();
-  if (offer !== 'by-invitation') return null;
+  if (offer !== 'by-invitation' && offer !== 'pending') return null;
+  const reserved = offer === 'pending';
   return (
-    <p data-testid="invitation-link-hint" className="mt-4 text-center text-sm text-muted-foreground">
+    <p
+      data-testid={reserved ? 'invitation-link-hint-reserved' : 'invitation-link-hint'}
+      aria-hidden={reserved ? true : undefined}
+      className={`${INVITATION_LINK_HINT_CLASS}${reserved ? ' invisible' : ''}`}
+    >
       {t('auth.login.invitationLinkHint', {
         defaultValue: 'Have an invitation? Open the link in the invitation email to accept it.',
       })}
     </p>
   );
 }
+
 
 /** The basename-stripped route an invitation link opens, as `./signUpOffer` reads it. */
 const INVITATION_ROUTE_PREFIX = '/accept-invitation/';
