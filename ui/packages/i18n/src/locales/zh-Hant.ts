@@ -3428,6 +3428,26 @@ const zhHant = {
       twoFactorUseBackupCodeText: '改用備用碼',
       twoFactorUseAuthenticatorText: '改用身份驗證器應用',
       twoFactorBackText: '返回登入',
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: '您必須修改密碼',
+      forcedPasswordChangeDescription: '管理員為您設定了臨時密碼。請設定您自己的新密碼後繼續。',
+      forcedPasswordChangeNewPasswordLabel: '新密碼',
+      forcedPasswordChangeConfirmPasswordLabel: '確認新密碼',
+      forcedPasswordChangeRuleText: '至少使用 {min} 個字元。',
+      forcedPasswordChangeSubmitButton: '修改密碼並繼續',
+      forcedPasswordChangeSubmittingButton: '正在更新…',
+      forcedPasswordChangeMismatchError: '兩次輸入的新密碼不一致。',
+      forcedPasswordChangeSameAsTemporaryError: '請設定一個與臨時密碼不同的新密碼。',
+      forcedPasswordChangeTooShortError: '密碼太短，請至少使用 {min} 個字元。',
+      forcedPasswordChangeTooLongError: '密碼太長，最多可使用 {max} 個字元。',
+      forcedPasswordChangeServerTooShortError: '該密碼短於本系統要求的最小長度。請設定更長的密碼，或向管理員詢問最小長度要求。',
+      forcedPasswordChangeServerTooLongError: '該密碼超過了本系統允許的長度。請設定更短的密碼。',
+      forcedPasswordChangeWrongPasswordError: '你輸入的密碼不正確，請檢查後重試。',
+      forcedPasswordChangeFailedError: '無法修改密碼。',
+      forcedPasswordChangeSignOutText: '改為退出登入',
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: '歡迎回來',

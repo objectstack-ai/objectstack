@@ -11,6 +11,12 @@ import { useAuth } from './useAuth.js';
 import { SocialSignInButtons } from './SocialSignInButtons.js';
 import { looksLikePhoneIdentifier, normalizePhoneIdentifier } from './phone-identifier.js';
 import { TwoFactorChallengeForm } from './TwoFactorChallengeForm.js';
+import {
+  ForcedPasswordChangeStep,
+  forcedPasswordChangeStrings,
+  useForcedPasswordChangeHandOff,
+  type LoginFormSignInStep,
+} from './ForcedPasswordChangeStep.js';
 import { refusalText } from './refusal-text.js';
 import type { AuthLinkComponentProps } from './types.js';
 import {
@@ -117,11 +123,44 @@ export interface LoginFormLabels {
   twoFactorUseAuthenticatorText?: string;
   /** objectstack#29105 — Link that abandons the two-factor step for the password step. */
   twoFactorBackText?: string;
+  /**
+   * objectstack#40898 — the step a password sign-in continues into when an
+   * administrator's forced password change is pending (`ForcedPasswordChangeStep`;
+   * each default is the full-screen remediation form's word for the same thing).
+   * The rule and the two before-submit length sentences carry `{min}` / `{max}`.
+   */
+  forcedPasswordChangeTitle?: string;
+  forcedPasswordChangeDescription?: string;
+  forcedPasswordChangeNewPasswordLabel?: string;
+  forcedPasswordChangeConfirmPasswordLabel?: string;
+  forcedPasswordChangeRuleText?: string;
+  forcedPasswordChangeSubmitButton?: string;
+  forcedPasswordChangeSubmittingButton?: string;
+  forcedPasswordChangeMismatchError?: string;
+  forcedPasswordChangeSameAsTemporaryError?: string;
+  forcedPasswordChangeTooShortError?: string;
+  forcedPasswordChangeTooLongError?: string;
+  forcedPasswordChangeServerTooShortError?: string;
+  forcedPasswordChangeServerTooLongError?: string;
+  forcedPasswordChangeWrongPasswordError?: string;
+  forcedPasswordChangeFailedError?: string;
+  forcedPasswordChangeSignOutText?: string;
 }
 
 export interface LoginFormProps {
-  /** Callback on successful login */
+  /**
+   * Callback on successful login. After a password sign-in it fires once the
+   * form has read the session, and, when an administrator's forced password
+   * change was pending, once the step has changed it (objectstack#40898).
+   */
   onSuccess?: () => void;
+  /**
+   * objectstack#40898 — where a password sign-in from this form stands
+   * (`LoginFormSignInStep`). A host that acts on the session rather than on
+   * `onSuccess` keeps the form mounted and holds its post-sign-in work while
+   * this last reported anything but `null`.
+   */
+  onSignInStepChange?: (step: LoginFormSignInStep) => void;
   /** Callback on login error */
   onError?: (error: Error) => void;
   /**
@@ -288,6 +327,7 @@ export function LoginForm({
   linkComponent: LinkComp = DefaultLink,
   labels = {},
   errorMessages,
+  onSignInStepChange,
 }: LoginFormProps) {
   const {
     signIn,
@@ -298,6 +338,7 @@ export function LoginForm({
     signInWithPhonePassword,
     twoFactorChallenge,
   } = useAuth();
+  const handOff = useForcedPasswordChangeHandOff({ onSuccess, onStepChange: onSignInStepChange });
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   // The password field's reveal toggle. Local and ephemeral on purpose: a
@@ -486,6 +527,7 @@ export function LoginForm({
           return;
         }
       } else {
+        handOff.begin();
         // Unified identifier: a phone-shaped entry routes to phone+password.
         // Normalize identically to the backend (strip formatting, no country
         // code) or the phoneNumber lookup fails.
@@ -500,12 +542,20 @@ export function LoginForm({
           // `onSuccess` only once the code is verified.
           setPassword('');
           setPasswordVisible(false);
+          handOff.abandon();
           return;
         }
+        // Signed in with the password just typed: the form lets go once it
+        // knows whether a forced change is pending (objectstack#40898).
+        setPassword('');
+        setPasswordVisible(false);
+        await handOff.signedIn(password);
+        return;
       }
       onSuccess?.();
     } catch (err) {
       const authError = err instanceof Error ? err : new Error(String(err));
+      if (formMode !== 'phone-otp') handOff.abandon();
       setError(refusalText(authError, errorMessages));
       onError?.(authError);
     }
@@ -608,6 +658,22 @@ export function LoginForm({
 
   // objectstack#29105 — a password sign-in waiting for its second factor,
   // whoever started it (this form, or another `signIn` caller on the page).
+  // A password sign-in is in flight, or reading the session it opened.
+  const busy = isLoading || handOff.checking;
+
+  if (handOff.stepShowing) {
+    return (
+      <ForcedPasswordChangeStep
+        temporaryPassword={handOff.stepPassword}
+        strings={forcedPasswordChangeStrings(labels)}
+        hideHeader={hideHeader}
+        hideIcon={hideIcon}
+        onChanged={() => void handOff.changed()}
+        onSignOut={() => void handOff.signOutOfStep()}
+      />
+    );
+  }
+
   if (twoFactorChallenge) {
     return (
       <TwoFactorChallengeForm
@@ -723,7 +789,7 @@ export function LoginForm({
               onChange={(e) => setPhone(e.target.value)}
               required
               autoComplete="tel"
-              disabled={isLoading}
+              disabled={busy}
               className={AUTH_INPUT_CLASS}
             />
           </div>
@@ -742,13 +808,13 @@ export function LoginForm({
                 onChange={(e) => setOtpCode(e.target.value)}
                 required
                 autoComplete="one-time-code"
-                disabled={isLoading}
+                disabled={busy}
                 className={AUTH_INPUT_CLASS}
               />
               <button
                 type="button"
                 onClick={handleSendOtp}
-                disabled={otpSending || otpCooldown > 0 || !phone.trim() || isLoading}
+                disabled={otpSending || otpCooldown > 0 || !phone.trim() || busy}
                 className={`shrink-0 rounded-md border border-input bg-background px-3 py-2 text-sm font-medium transition-colors hover:bg-accent disabled:opacity-50 ${AUTH_TOUCH_TARGET_CLASS}`}
               >
                 {otpSending && <AuthSpinner />}
@@ -761,11 +827,11 @@ export function LoginForm({
 
           <button
             type="submit"
-            disabled={isLoading || !otpSent}
+            disabled={busy || !otpSent}
             className={AUTH_PRIMARY_BUTTON_CLASS}
           >
-            {isLoading && <AuthSpinner />}
-            {isLoading ? l.submittingButton : l.submitButton}
+            {busy && <AuthSpinner />}
+            {busy ? l.submittingButton : l.submitButton}
           </button>
 
           {breakGlassOffered && (
@@ -811,7 +877,7 @@ export function LoginForm({
               onChange={(e) => setEmail(e.target.value)}
               required
               autoComplete="username"
-              disabled={isLoading}
+              disabled={busy}
               className={AUTH_INPUT_CLASS}
             />
           </div>
@@ -839,7 +905,7 @@ export function LoginForm({
                 onChange={(e) => setPassword(e.target.value)}
                 required
                 autoComplete="current-password"
-                disabled={isLoading}
+                disabled={busy}
                 className={`${AUTH_INPUT_CLASS} pr-12 sm:pr-10`}
               />
               <button
@@ -850,7 +916,7 @@ export function LoginForm({
                 // `aria-pressed` on top of it — that would announce it twice.
                 aria-label={passwordVisible ? l.hidePasswordText : l.showPasswordText}
                 aria-controls="login-password"
-                disabled={isLoading}
+                disabled={busy}
                 className="absolute right-0 top-1/2 inline-flex size-11 -translate-y-1/2 sm:right-1.5 sm:size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:pointer-events-none disabled:opacity-50"
               >
                 {passwordVisible ? <EyeOffIcon /> : <EyeIcon />}
@@ -860,18 +926,18 @@ export function LoginForm({
 
           <button
             type="submit"
-            disabled={isLoading}
+            disabled={busy}
             className={AUTH_PRIMARY_BUTTON_CLASS}
           >
-            {isLoading && <AuthSpinner />}
-            {isLoading ? l.submittingButton : l.submitButton}
+            {busy && <AuthSpinner />}
+            {busy ? l.submittingButton : l.submitButton}
           </button>
 
           {ssoEnabled && (
             <button
               type="button"
               onClick={handleSso}
-              disabled={isLoading || ssoSubmitting}
+              disabled={busy || ssoSubmitting}
               aria-busy={ssoSubmitting}
               className={`flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-input bg-background px-4 py-2 text-sm font-medium transition-colors hover:bg-accent disabled:opacity-50 ${AUTH_TOUCH_TARGET_CLASS}`}
             >

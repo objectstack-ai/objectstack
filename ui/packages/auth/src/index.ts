@@ -36,6 +36,12 @@ export { useWorkspaceAdminStatus, type WorkspaceAdminStatus } from './useWorkspa
 export { AuthGuard, type AuthGuardProps } from './AuthGuard.js';
 export { AuthShell, type AuthShellProps, type AuthShellBrandPanel } from './AuthShell.js';
 export { LoginForm, type LoginFormProps, type LoginFormLabels } from './LoginForm.js';
+export {
+  ForcedPasswordChangeStep,
+  type ForcedPasswordChangeStepProps,
+  type ForcedPasswordChangeStrings,
+  type LoginFormSignInStep,
+} from './ForcedPasswordChangeStep.js';
 export { RegisterForm, type RegisterFormProps, type RegisterFormLabels } from './RegisterForm.js';
 // The password length rule the server serves on its public auth config
 // (objectstack#40443): every console password form states and checks it.

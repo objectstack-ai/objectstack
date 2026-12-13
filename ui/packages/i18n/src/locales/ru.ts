@@ -3469,6 +3469,26 @@ const ru = {
       twoFactorUseBackupCodeText: "Использовать резервный код",
       twoFactorUseAuthenticatorText: "Использовать приложение-аутентификатор",
       twoFactorBackText: "Вернуться ко входу",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "Необходимо сменить пароль",
+      forcedPasswordChangeDescription: "Администратор задал для вас временный пароль. Чтобы продолжить, задайте собственный новый пароль.",
+      forcedPasswordChangeNewPasswordLabel: "Новый пароль",
+      forcedPasswordChangeConfirmPasswordLabel: "Подтвердите новый пароль",
+      forcedPasswordChangeRuleText: "Используйте не менее {min} символов.",
+      forcedPasswordChangeSubmitButton: "Изменить пароль и продолжить",
+      forcedPasswordChangeSubmittingButton: "Обновление…",
+      forcedPasswordChangeMismatchError: "Новые пароли не совпадают.",
+      forcedPasswordChangeSameAsTemporaryError: "Выберите новый пароль, отличный от временного.",
+      forcedPasswordChangeTooShortError: "Пароль слишком короткий. Используйте не менее {min} символов.",
+      forcedPasswordChangeTooLongError: "Пароль слишком длинный. Используйте не более {max} символов.",
+      forcedPasswordChangeServerTooShortError: "Этот пароль короче минимальной длины, установленной в этой системе. Выберите пароль длиннее или узнайте минимальную длину у администратора.",
+      forcedPasswordChangeServerTooLongError: "Этот пароль длиннее, чем допускает эта система. Выберите пароль короче.",
+      forcedPasswordChangeWrongPasswordError: "Введён неверный пароль. Проверьте его и попробуйте снова.",
+      forcedPasswordChangeFailedError: "Не удалось изменить пароль.",
+      forcedPasswordChangeSignOutText: "Выйти из аккаунта",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "С возвращением",

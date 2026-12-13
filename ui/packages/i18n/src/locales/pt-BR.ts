@@ -3379,6 +3379,26 @@ const pt = {
       twoFactorUseBackupCodeText: "Usar um código de backup",
       twoFactorUseAuthenticatorText: "Usar o aplicativo autenticador",
       twoFactorBackText: "Voltar para o login",
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: "Você precisa alterar sua senha",
+      forcedPasswordChangeDescription: "Um administrador definiu uma senha temporária para você. Escolha uma nova senha sua para continuar.",
+      forcedPasswordChangeNewPasswordLabel: "Nova senha",
+      forcedPasswordChangeConfirmPasswordLabel: "Confirmar nova senha",
+      forcedPasswordChangeRuleText: "Use pelo menos {min} caracteres.",
+      forcedPasswordChangeSubmitButton: "Alterar senha e continuar",
+      forcedPasswordChangeSubmittingButton: "Atualizando…",
+      forcedPasswordChangeMismatchError: "As novas senhas não coincidem.",
+      forcedPasswordChangeSameAsTemporaryError: "Escolha uma nova senha diferente da sua senha temporária.",
+      forcedPasswordChangeTooShortError: "Esta senha é muito curta. Use pelo menos {min} caracteres.",
+      forcedPasswordChangeTooLongError: "Esta senha é muito longa. Use no máximo {max} caracteres.",
+      forcedPasswordChangeServerTooShortError: "Esta senha é mais curta que o tamanho mínimo deste sistema. Escolha uma senha mais longa ou pergunte ao administrador qual é o mínimo.",
+      forcedPasswordChangeServerTooLongError: "Esta senha é mais longa do que este sistema permite. Escolha uma senha mais curta.",
+      forcedPasswordChangeWrongPasswordError: "A senha que você digitou está incorreta. Verifique-a e tente novamente.",
+      forcedPasswordChangeFailedError: "Não foi possível alterar a senha.",
+      forcedPasswordChangeSignOutText: "Sair da conta",
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: "Bem-vindo de volta",

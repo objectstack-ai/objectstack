@@ -3913,6 +3913,26 @@ const en = {
       twoFactorUseBackupCodeText: 'Use a backup code instead',
       twoFactorUseAuthenticatorText: 'Use your authenticator app instead',
       twoFactorBackText: 'Back to sign in',
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: 'You must change your password',
+      forcedPasswordChangeDescription: 'An administrator set a temporary password for you. Choose a new password of your own to continue.',
+      forcedPasswordChangeNewPasswordLabel: 'New password',
+      forcedPasswordChangeConfirmPasswordLabel: 'Confirm new password',
+      forcedPasswordChangeRuleText: 'Use at least {min} characters.',
+      forcedPasswordChangeSubmitButton: 'Change password & continue',
+      forcedPasswordChangeSubmittingButton: 'Updating…',
+      forcedPasswordChangeMismatchError: 'New passwords do not match.',
+      forcedPasswordChangeSameAsTemporaryError: 'Choose a new password that is different from your temporary password.',
+      forcedPasswordChangeTooShortError: 'This password is too short. Use at least {min} characters.',
+      forcedPasswordChangeTooLongError: 'This password is too long. Use at most {max} characters.',
+      forcedPasswordChangeServerTooShortError: "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
+      forcedPasswordChangeServerTooLongError: 'This password is longer than this system allows. Choose a shorter password.',
+      forcedPasswordChangeWrongPasswordError: 'The password you entered is incorrect. Check it and try again.',
+      forcedPasswordChangeFailedError: 'Could not change password.',
+      forcedPasswordChangeSignOutText: 'Sign out instead',
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: 'Welcome back',

@@ -3428,6 +3428,26 @@ const zh = {
       twoFactorUseBackupCodeText: '改用备用码',
       twoFactorUseAuthenticatorText: '改用身份验证器应用',
       twoFactorBackText: '返回登录',
+      // objectstack#40898 — the step a password sign-in continues into when an
+      // administrator's forced password change is pending: the full-screen
+      // remediation form's words, with `{min}` / `{max}` as the step's own
+      // single-brace holes (kept out of i18next's interpolation).
+      forcedPasswordChangeTitle: '您必须修改密码',
+      forcedPasswordChangeDescription: '管理员为您设置了临时密码。请设置您自己的新密码后继续。',
+      forcedPasswordChangeNewPasswordLabel: '新密码',
+      forcedPasswordChangeConfirmPasswordLabel: '确认新密码',
+      forcedPasswordChangeRuleText: '至少使用 {min} 个字符。',
+      forcedPasswordChangeSubmitButton: '修改密码并继续',
+      forcedPasswordChangeSubmittingButton: '正在更新…',
+      forcedPasswordChangeMismatchError: '两次输入的新密码不一致。',
+      forcedPasswordChangeSameAsTemporaryError: '请设置一个与临时密码不同的新密码。',
+      forcedPasswordChangeTooShortError: '密码太短，请至少使用 {min} 个字符。',
+      forcedPasswordChangeTooLongError: '密码太长，最多可使用 {max} 个字符。',
+      forcedPasswordChangeServerTooShortError: '该密码短于本系统要求的最小长度。请设置更长的密码，或向管理员询问最小长度要求。',
+      forcedPasswordChangeServerTooLongError: '该密码超过了本系统允许的长度。请设置更短的密码。',
+      forcedPasswordChangeWrongPasswordError: '你输入的密码不正确，请检查后重试。',
+      forcedPasswordChangeFailedError: '无法修改密码。',
+      forcedPasswordChangeSignOutText: '改为退出登录',
       // objectui#12600 — the console login card's own header, the password
       // field's reveal toggle, and the footer's legal links.
       welcomeTitle: '欢迎回来',
