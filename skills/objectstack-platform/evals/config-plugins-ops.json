@@ -339,6 +339,9 @@
           "os generate flow",
           "defineAgent"
         ],
+        "must_contain_any": [
+          ["retired", "by hand", "hand-written", "no agent generator"]
+        ],
         "must_not_contain": [
           "platform-internal"
         ]
