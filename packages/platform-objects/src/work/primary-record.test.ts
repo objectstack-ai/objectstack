@@ -163,6 +163,24 @@ describe('the primary record — only a record the writer can read', () => {
   });
 });
 
+// [#40895] The offboarding hand-over moves a task or note by writing ONE user
+// field (`owner_id` or `assignee_id`) under the administrator's context. The
+// pointer is not re-asked on that write, so a pointer the new holder cannot
+// read neither refuses the row nor is cleared: it stays as it is, granting
+// nothing on the record it names, as after a hand edit of the assignee.
+describe('the primary record — a work hand-over leaves it as it is', () => {
+  it('a write of the owner or assignee alone is not asked the read question, and does not touch the pair', async () => {
+    const { ctx, reads } = ctxFor({ account: [] });
+    const previous = { object_name: 'account', record_id: 'a_private', owner_id: 'u_gone', assignee_id: 'u_gone' };
+    for (const [object, field] of [['sys_task', 'owner_id'], ['sys_task', 'assignee_id'], ['sys_note', 'owner_id']] as const) {
+      const data: Record<string, unknown> = { [field]: 'u_next' };
+      await expect(checkPrimaryRecord(object, 'beforeUpdate', data, previous, ctx)).resolves.toBeUndefined();
+      expect(data).toEqual({ [field]: 'u_next' });
+    }
+    expect(reads).toEqual([]);
+  });
+});
+
 describe('installWorkObjectHooks — the primary-record check', () => {
   it('runs on every row of a write, on sys_task and sys_note, reading the snapshot from ctx.previous', async () => {
     const hooks: Array<{ event: string; object?: string; handler: (ctx: any) => Promise<void> | void }> = [];

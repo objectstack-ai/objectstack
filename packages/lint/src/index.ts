@@ -397,6 +397,7 @@ export type { CapabilityRefFinding, CapabilityRefSeverity } from './validate-cap
 export {
   validateBookAudienceClaims,
   BOOK_GATED_CATCH_ALL_INCLUDE,
+  BOOK_PUBLIC_CATCH_ALL_INCLUDE,
 } from './validate-book-audience-claims.js';
 export type { BookAudienceClaimFinding } from './validate-book-audience-claims.js';
 
@@ -1373,6 +1374,11 @@ export {
   FLOW_HTTP_TIMEOUT_MISSING,
   FLOW_CREATE_UPDATE_PAIR,
 } from './lint-flow-patterns.js';
+// [ADR-0019 amendment R6 ▲7] The two `restorePriorValues` findings `lintFlowPatterns` reports.
+export {
+  FLOW_APPROVAL_RESTORE_CANNOT_ACT,
+  FLOW_APPROVAL_RESTORE_REJECT_REAPPROVES,
+} from './lint-flow-approval-restore.js';
 
 // A credential typed as a literal into a served flow position — the advisory,
 // its rule id, and the ONE predicate it asks (the name lists live in that

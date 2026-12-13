@@ -6,7 +6,7 @@ import { addLineItem } from './helpers';
  * UPLOAD control inside the inline line-item grid — not a degraded text input —
  * and the uploaded file persists on the line in the atomic /api/v1/batch
  * (objectui#2360). `showcase_invoice_line.receipt` is a `Field.file()`, so every
- * standard Invoice form's "Line Items" grid gets a per-row Receipt upload cell,
+ * standard Invoice form's "Lines" grid gets a per-row Receipt upload cell,
  * auto-derived from the data model (no columns config).
  *
  * This codifies the manual dogfood pass that shipped #2360:
@@ -48,7 +48,7 @@ test('inline line-item grid uploads a per-row file and persists it in the batch'
   await expect(dialog.getByTestId('md-form-submit')).toBeVisible();
   // The section's heading, by role: a bare text match also hits the dialog's
   // sr-only description ("…its line items, then save.") and fails strict mode.
-  await expect(dialog.getByRole('heading', { name: 'Line Items' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Lines', exact: true })).toBeVisible();
 
   const li = dialog.getByTestId('line-items');
   // The child schema loads async — wait for real headers, then assert Receipt.

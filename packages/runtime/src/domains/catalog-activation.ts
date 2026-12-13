@@ -12,7 +12,11 @@
  * the ruling that retired the declared-webhook seeder); and, since ADR-0142,
  * `queue`, a queue a stack declares (`queues`), read from the `ownership-queue`
  * service, and `assignment_rule`, a rule a stack declares (`assignmentRules`),
- * read from the engine's metadata registry, where the evaluator reads it.
+ * read from the engine's metadata registry, where the evaluator reads it; and,
+ * since ADR-0164 point 4, `agent`, a customer agent, packaged or authored, read
+ * from the same registry (`catalog-activation-agent.ts`), the platform's own
+ * `ask` / `build` refused 400 `PLATFORM_AGENT_NOT_SWITCHABLE` in either
+ * direction.
  *
  * ## Why it exists
  *
@@ -149,8 +153,10 @@ import {
     WEBHOOK_ACTIVATION_SUBJECT,
     QUEUE_ACTIVATION_SUBJECT,
     ASSIGNMENT_RULE_ACTIVATION_SUBJECT,
+    AGENT_ACTIVATION_SUBJECT,
     type ActivationSubject,
 } from './activation-gate.js';
+import { declaredAgentNamed, refusePlatformAgentActivation } from './catalog-activation-agent.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps } from '../domain-handler-registry.js';
 import { catalogNotImplemented, requestLocaleOf } from './own-door-bridge.js';
@@ -165,7 +171,7 @@ export const CATALOG_ACTIVATION_SEGMENT = '_activation';
  * regime (a declaration is a name, granted or not by the sets that switch).
  */
 const CATALOG_ACTIVATION_SUBJECTS: Readonly<Record<
-    'position' | 'permission' | 'sharing_rule' | 'webhook' | 'queue' | 'assignment_rule',
+    'position' | 'permission' | 'sharing_rule' | 'webhook' | 'queue' | 'assignment_rule' | 'agent',
     ActivationSubject
 >> = {
     position: POSITION_ACTIVATION_SUBJECT,
@@ -182,6 +188,9 @@ const CATALOG_ACTIVATION_SUBJECTS: Readonly<Record<
     // [ADR-0142 D5] A declared assignment rule — read from the registry the
     // engine's evaluator reads, which skips a rule this ledger switches off.
     assignment_rule: ASSIGNMENT_RULE_ACTIVATION_SUBJECT,
+    // [ADR-0164 point 4] A customer agent, packaged or authored — read from the
+    // registry the agent catalog is read from (`catalog-activation-agent.ts`).
+    agent: AGENT_ACTIVATION_SUBJECT,
 };
 
 type CatalogActivationType = keyof typeof CATALOG_ACTIVATION_SUBJECTS;
@@ -198,6 +207,7 @@ const NOUN: Readonly<Record<CatalogActivationType, string>> = {
     webhook: 'Declared webhook',
     queue: 'Declared queue',
     assignment_rule: 'Declared assignment rule',
+    agent: 'Agent',
 };
 
 /**
@@ -768,7 +778,7 @@ async function planPermissionSetLedgerWrite(
  * catalog entries — each with how its declaration is looked up and how it is
  * named in a refusal. `service` absent means the lookup reads the engine.
  */
-const DECLARATION_LOOKUPS: Readonly<Record<'sharing_rule' | 'webhook' | 'queue' | 'assignment_rule', {
+const DECLARATION_LOOKUPS: Readonly<Record<'sharing_rule' | 'webhook' | 'queue' | 'assignment_rule' | 'agent', {
     service?: string;
     noun: string;
     serviceNoun: string;
@@ -808,6 +818,12 @@ const DECLARATION_LOOKUPS: Readonly<Record<'sharing_rule' | 'webhook' | 'queue' 
         serviceNoun: 'metadata registry',
         authoredRemedy: 'Assignment rules are declared by the application only; an organization authors none.',
         lookup: (_service, name, ql) => declaredAssignmentRuleNamed(ql, name),
+    },
+    agent: {
+        noun: 'agent',
+        serviceNoun: 'metadata registry',
+        authoredRemedy: 'An agent is switched here once it is published in a package, yours or an installed one.',
+        lookup: (_service, name, ql) => declaredAgentNamed(ql, name),
     },
 };
 
@@ -921,6 +937,13 @@ export async function handleCatalogActivationWrite(
                 400,
             ),
         };
+    }
+
+    // [ADR-0164 point 4] The platform's own agents have no switch: refused in
+    // either direction, before the body and any lookup, like the anchors above.
+    if (type === 'agent') {
+        const refusal = refusePlatformAgentActivation(deps, name);
+        if (refusal) return refusal;
     }
 
     // ── 2c. query ───────────────────────────────────────────────────────────

@@ -38,7 +38,9 @@ import '@testing-library/jest-dom';
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { ActionProvider } from '@object-ui/react';
+import { Dialog, DialogContent, DialogTitle } from '@object-ui/components';
 import { LookupField } from './LookupField';
+import { withRecordBeingEdited } from './lookupRecordReference';
 
 // A selected record joins the picker's recently-used list in localStorage, and
 // the rail re-reads those ids on the next open: cleared, so each row starts
@@ -243,5 +245,159 @@ describe('after a quick-created record is turned away, the picker still lists an
     await waitFor(() => expect(onModal).toHaveBeenCalled());
     expect(await screen.findByText(UNCHECKED)).toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * "+ New" in the empty dropdown of a lookup whose `lookupFilters` read the
+ * record being edited (objectstack#41086), inside a create dialog.
+ *
+ * The nested create opens for the target object with every `eq` entry's
+ * `{ $record }` value as an opening value, so the record the user makes is
+ * one this picker lists; the record saved there is then selected. Before, the
+ * nested form opened with only the `dependsOn` values, so a line made from a
+ * Certification's empty Production Lines dropdown started with no Plant.
+ *
+ * - a multi-select lookup in a create dialog, no rows for the chosen plant:
+ *   the nested create opens with `plant` filled, and the saved line is
+ *   selected;
+ * - the plant held as an expanded row seeds its id;
+ * - with `dependsOn` beside it, both seed;
+ * - the one-field inline create (no modal host) sends the same values;
+ * - CONTROL, an operator other than `eq` seeds nothing;
+ * - CONTROL, a picker no record form stamped (a bulk dialog) seeds nothing;
+ * - CONTROL, the plant not yet chosen seeds nothing.
+ */
+describe('a lookup\'s "+ New" opens the nested create with its { $record } filter values (objectstack#41086)', () => {
+  const LINE = 'crm_production_line';
+  const linesField = (extra: Record<string, unknown> = {}, operator = 'eq') =>
+    withRecordBeingEdited(
+      {
+        name: 'production_lines',
+        label: 'Production Lines',
+        reference: LINE,
+        reference_field: 'name',
+        multiple: true,
+        lookupFilters: [{ field: 'plant', operator, value: { $record: 'plant' } }],
+        ...extra,
+      } as any,
+      { plant: { type: 'lookup', reference: 'crm_plant' } },
+    );
+
+  /** A New dialog holding the lookup; the dropdown is opened and "+ New" clicked with nothing typed. */
+  async function clickNewInCreateDialog(opts: {
+    field: any;
+    record: Record<string, unknown>;
+    modal?: boolean;
+    search?: string;
+    saved?: Record<string, unknown>;
+  }) {
+    const table: Array<Record<string, unknown>> = [];
+    const saved = opts.saved ?? { id: 'line_new', name: 'Line 3', plant: 'p1' };
+    const ds = {
+      find: vi.fn(async (_object: string, params: any) => {
+        const data = table.filter((r) => admits(r, params?.$filter));
+        return { data, total: data.length };
+      }),
+      findOne: vi.fn(),
+      create: vi.fn(async (_object: string, body: Record<string, unknown>) => {
+        const row = { ...saved, ...body };
+        table.push(row);
+        return row;
+      }),
+      update: vi.fn(),
+      delete: vi.fn(),
+    };
+    // The console's create-modal host: the user saves the nested form.
+    const onModal = vi.fn(async () => {
+      table.push(saved);
+      return { success: true, data: saved };
+    });
+    const onChange = vi.fn();
+    const lookup = (
+      <LookupField field={opts.field} value={[]} onChange={onChange} readonly={false} dataSource={ds as any} dependentValues={opts.record} />
+    );
+    const dialog = (
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>New Certification</DialogTitle>
+          {lookup}
+        </DialogContent>
+      </Dialog>
+    );
+    render(opts.modal === false ? dialog : <ActionProvider onModal={onModal as any}>{dialog}</ActionProvider>);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Select/i }));
+    });
+    if (opts.search) {
+      const input = await screen.findByRole('combobox');
+      await act(async () => {
+        fireEvent.change(input, { target: { value: opts.search } });
+      });
+    }
+    const button = await screen.findByRole('button', { name: opts.search ? `Create new "${opts.search}"` : 'Create new' });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    return { ds, onModal, onChange };
+  }
+
+  /** The descriptor the lookup handed the modal host. */
+  const opened = (onModal: { mock: { calls: any[][] } }) => onModal.mock.calls[0]?.[0];
+
+  it('in a create dialog with no matching rows: the nested create opens with plant filled, and the saved line is selected', async () => {
+    const { onModal, onChange } = await clickNewInCreateDialog({ field: linesField(), record: { plant: 'p1' } });
+    await waitFor(() => expect(onModal).toHaveBeenCalledTimes(1));
+    expect(opened(onModal)).toEqual({ objectName: LINE, mode: 'create', initialValues: { plant: 'p1' } });
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(['line_new']));
+  });
+
+  it('the plant held as an expanded row seeds its id', async () => {
+    const { onModal } = await clickNewInCreateDialog({ field: linesField(), record: { plant: { id: 'p1', name: 'Suzhou' } } });
+    await waitFor(() => expect(onModal).toHaveBeenCalledTimes(1));
+    expect(opened(onModal).initialValues).toEqual({ plant: 'p1' });
+  });
+
+  it('with dependsOn beside it, both seed', async () => {
+    const { onModal } = await clickNewInCreateDialog({
+      field: linesField({ dependsOn: ['site'] }),
+      record: { plant: 'p1', site: 's9' },
+      saved: { id: 'line_new', name: 'Line 3', plant: 'p1', site: 's9' },
+    });
+    await waitFor(() => expect(onModal).toHaveBeenCalledTimes(1));
+    expect(opened(onModal).initialValues).toEqual({ plant: 'p1', site: 's9' });
+  });
+
+  it('the one-field inline create (no modal host) sends the same values', async () => {
+    const { ds, onChange } = await clickNewInCreateDialog({ field: linesField(), record: { plant: 'p1' }, modal: false, search: 'Line 3' });
+    await waitFor(() => expect(ds.create).toHaveBeenCalledTimes(1));
+    expect(ds.create.mock.calls[0][1]).toEqual({ plant: 'p1', name: 'Line 3' });
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(['line_new']));
+  });
+
+  it('CONTROL — an operator other than eq seeds nothing', async () => {
+    const { onModal } = await clickNewInCreateDialog({ field: linesField({}, 'ne'), record: { plant: 'p1' } });
+    await waitFor(() => expect(onModal).toHaveBeenCalledTimes(1));
+    expect(opened(onModal)).toEqual({ objectName: LINE, mode: 'create' });
+  });
+
+  it('CONTROL — a picker no record form stamped (a bulk dialog) seeds nothing', async () => {
+    const plain = {
+      name: 'production_lines',
+      label: 'Production Lines',
+      reference: LINE,
+      reference_field: 'name',
+      multiple: true,
+      lookupFilters: [{ field: 'plant', operator: 'eq', value: { $record: 'plant' } }],
+    };
+    const { onModal } = await clickNewInCreateDialog({ field: plain, record: { plant: 'p1' } });
+    await waitFor(() => expect(onModal).toHaveBeenCalledTimes(1));
+    expect(opened(onModal)).toEqual({ objectName: LINE, mode: 'create' });
+  });
+
+  it('CONTROL — the plant not yet chosen seeds nothing', async () => {
+    const { onModal } = await clickNewInCreateDialog({ field: linesField(), record: { plant: null } });
+    await waitFor(() => expect(onModal).toHaveBeenCalledTimes(1));
+    expect(opened(onModal)).toEqual({ objectName: LINE, mode: 'create' });
   });
 });

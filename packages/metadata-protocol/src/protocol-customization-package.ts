@@ -176,6 +176,15 @@ interface PairPackageRow {
  * ensure door creates no pair for a kernel package. Which kernel objects a
  * later version opens to customization (a whitelist) is that version's
  * question, not this predicate's.
+ *
+ * [ADR-0146 D3, the note dated 2026-12-12; #40894] The declared scope is the
+ * whole test. The business packages the platform delivers — Workbench, and
+ * Tasks and Notes, the package of `sys_task` and `sys_note` — declare
+ * `project`, so this answers `undefined` for them and the door gives each its
+ * pair, as it does any other read-only base. ⛔ Nothing else is read here: not
+ * the `com.objectstack.` id prefix those packages share with the kernel's, and
+ * not the `sys_` prefix of an object name. A reading of either would take the
+ * pair from Tasks and Notes, and with it every organization's fields on a task.
  */
 function kernelPackageScopeOf(row: PairPackageRow | undefined): string | undefined {
     const scope = row?.manifest?.scope;

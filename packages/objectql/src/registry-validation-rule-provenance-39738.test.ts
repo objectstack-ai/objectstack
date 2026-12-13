@@ -123,3 +123,43 @@ describe('#39738 — each served rule names the package the fold took it from', 
     expect(servedValidationRuleProvenanceOf(registryWith({}).getObject('no_such_object'))).toBeUndefined();
   });
 });
+
+/**
+ * Two `.custom` packages extending one object can each hold a copy under one
+ * packaged rule name: the save door lets a dependent's pair extend any object
+ * in its dependency closure, and a package upgrade that starts shipping a name
+ * both stored extensions already carry is reported at load, never refused.
+ * Each held copy is reported under its own package; keyed by the rule name
+ * alone, the second copy replaced the first, and a console reading the
+ * dropped pair showed its non-running rule as live.
+ */
+describe('a held copy is recorded per holding package, not per rule name', () => {
+  const OTHER_PAIR = 'com.acme.billing.custom';
+
+  function registryWithTwoPairs(first: unknown[], second: unknown[]) {
+    const registry = registryWith({ pair: first });
+    registry.registerObjectExtension({ extend: OBJ, validations: second, _provenance: 'org' } as never, OTHER_PAIR);
+    return registry;
+  }
+
+  it('two `.custom` packages holding one packaged name are both reported held, each under its own package', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const registry = registryWithTwoPairs([rule('credit_cap', 'record.amount > 1')], [rule('credit_cap', 'record.amount > 2')]);
+    expect(servedNames(registry)).toEqual(['credit_cap']);
+    expect(provenanceOf(registry)).toEqual([
+      { name: 'credit_cap', packageId: BASE, state: 'active' },
+      { name: 'credit_cap', packageId: PAIR, state: 'held', heldBy: BASE },
+      { name: 'credit_cap', packageId: OTHER_PAIR, state: 'held', heldBy: BASE },
+    ]);
+  });
+
+  it('CONTROL: one `.custom` package holding the name still reports exactly one held copy', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const registry = registryWithTwoPairs([rule('credit_cap', 'record.amount > 1')], [rule('billing_only__c', 'record.amount == 3')]);
+    expect(provenanceOf(registry)).toEqual([
+      { name: 'credit_cap', packageId: BASE, state: 'active' },
+      { name: 'billing_only__c', packageId: OTHER_PAIR, state: 'active' },
+      { name: 'credit_cap', packageId: PAIR, state: 'held', heldBy: BASE },
+    ]);
+  });
+});

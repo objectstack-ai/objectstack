@@ -8,8 +8,7 @@
 
 ## Pages — Lightning-Style Page Layouts
 
-A **Page** is a Salesforce-Lightning-style layout composed of **regions**
-populated with **components**.
+A **Page** is a layout of **regions** populated with **components**.
 
 Register under `defineStack({ pages: [...] })`.
 
@@ -47,8 +46,8 @@ A `slotted` record page has no `tabs` slot — see [Record Page](./record-page.m
 | `page:card`          | Bordered/un-bordered card with `children: Component[]` (plus an optional `footer: Component[]` slot) |
 | `flex`               | Generic styleable box (`properties.children`) — the workhorse for custom layout; style via `responsiveStyles` (see Styling below) |
 | `element:text`       | Text node — `properties.content`; style via `responsiveStyles` |
-| `element:button`     | Button — `properties.label` + `variant`/`size` + optional `action` |
-| `record:highlights`  | Salesforce highlights panel — strip of key fields (`properties.fields`) |
+| `element:button`     | Button — `properties.label` + `variant`/`size` + optional `action`; an `api` / `script` / `flow` one may add `onSuccess: { navigate }` reading `${result.*}` ([Actions](./actions.md#examples)) |
+| `record:highlights`  | Highlights strip of key fields (`properties.fields`) |
 | `record:path`        | Stage progress bar — `statusField` + `stages: [{ value, label }]` |
 | `record:related_list` | Related-list (child records via lookup) |
 | `nav:menu`           | Quick-create / nav menu bound to current context |

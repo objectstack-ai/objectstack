@@ -34,6 +34,13 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * plugin stamps with the creating user. Anyone else reads a note only through
  * the existing sharing and permission-set machinery. A `sys_*` object is never
  * given the injected ownership column, so it is declared here.
+ *
+ * ## When the owner leaves
+ *
+ * A note is work, not platform infrastructure, so it declares no `managedBy`,
+ * and the offboarding hand-over counts a banned user's notes by `owner_id` and
+ * moves them to the person an administrator names, pointer as it is — the
+ * rule `sys_task`'s docblock states for both.
  */
 export const SysNote = ObjectSchema.create({
   name: 'sys_note',
@@ -115,5 +122,13 @@ export const SysNote = ObjectSchema.create({
 
   enable: {
     files: true,
+    // A member's agent reads notes with the MCP record tools (list, describe,
+    // query, get one, aggregate), the rows the member's own list shows: this
+    // object's private sharing, so its creator's. The primary record is
+    // served as the raw `object_name` + `record_id` pair; no read tool names
+    // that record past the member's own read of it. Read only: no MCP write
+    // tool opens a `sys_*` object, so a change an agent makes goes through an
+    // action that declares its own `ai.exposed`.
+    aiReadable: true,
   },
 });

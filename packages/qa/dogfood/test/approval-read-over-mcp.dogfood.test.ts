@@ -407,8 +407,10 @@ describe('an approver\'s agent lists the approvals waiting on them over MCP (#32
     const names = (listed.payload.objects as any[]).map((o) => o.name);
     expect(names).toContain(REQUEST);
     // `sys_user` declares the same read opt-in (a member's agent finds a
-    // colleague for a person field); no other system object is listed.
-    expect(names.filter((n) => /^sys_/i.test(n)).sort()).toEqual([REQUEST, 'sys_user'].sort());
+    // colleague for a person field), and so do `sys_task` and `sys_note` (a
+    // member's agent reads the member's own tasks and notes, #40892); no other
+    // system object is listed.
+    expect(names.filter((n) => /^sys_/i.test(n)).sort()).toEqual([REQUEST, 'sys_note', 'sys_task', 'sys_user'].sort());
 
     const described = await tool({ bearer: approver }, 'describe_object', { objectName: REQUEST });
     expect(described.isError, described.text).toBe(false);

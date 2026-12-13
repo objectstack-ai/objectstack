@@ -91,6 +91,11 @@ import {
   resolveFixedReadLeavesAtRecord,
   type FixedReadLeafRecordResolver,
 } from './explain-fixed-read-leaf.js';
+import {
+  memoizedReadableParentRecordResolver,
+  resolvePrimaryRecordArmsAtRecord,
+  type ReadableParentRecordResolver,
+} from './explain-primary-record-arm.js';
 
 const SYSTEM_CTX = { isSystem: true } as const;
 
@@ -537,6 +542,15 @@ export interface ExplainEngineDeps {
    * envelope; a rejection is the read filter failing.
    */
   resolveFixedReadLeaf?: FixedReadLeafRecordResolver;
+  /**
+   * [ADR-0139 D7] Of the records of a parent object a task or note points at,
+   * the ones the explained principal can read: one read of the parent object
+   * under that principal's context, keyed by the ids. The pass resolves a
+   * primary-record arm in {@link sharingReadFilter} at the record with it
+   * (`explain-primary-record-arm.ts`). Absent, a filter that carries such an
+   * arm is refused; a rejection is the read filter failing.
+   */
+  resolveReadableParentRecord?: ReadableParentRecordResolver;
   /** [ADR-0155 D4] Where the record pass logs its refusal of a fixed-read leaf, once per log. */
   fixedReadLeafRefusalLog?: ReadableIdsRefusalLog;
   /**
@@ -2320,10 +2334,20 @@ async function applyRecordAttribution(
   // this record before anything matches or publishes it: the record's id when
   // a grant admits it, no share arm otherwise. A leaf the pass does not
   // resolve throws D4's refusal here; the read's rejection is the filter's.
-  const sharingFilterOrFault = sharingFilterRead === undefined || sharingFilterRead === DEPENDENCY_FAULT
+  // [ADR-0139 D7] A primary-record arm is resolved at this record first: the
+  // pointed-at record's id when the principal reads it, no arm otherwise. The
+  // same two failures: a leaf the pass does not resolve throws, a failed read
+  // of the parent is the filter failing.
+  const armsResolvedOrFault = sharingFilterRead === undefined || sharingFilterRead === DEPENDENCY_FAULT
     ? sharingFilterRead
+    : await settle(resolvePrimaryRecordArmsAtRecord(
+        sharingFilterRead, object, record as Record<string, unknown>, context,
+        deps.resolveReadableParentRecord, deps.fixedReadLeafRefusalLog,
+      ));
+  const sharingFilterOrFault = armsResolvedOrFault === undefined || armsResolvedOrFault === DEPENDENCY_FAULT
+    ? armsResolvedOrFault
     : await settle(resolveFixedReadLeavesAtRecord(
-        sharingFilterRead, object, recordId, deps.resolveFixedReadLeaf, deps.fixedReadLeafRefusalLog,
+        armsResolvedOrFault, object, recordId, deps.resolveFixedReadLeaf, deps.fixedReadLeafRefusalLog,
       ));
   const readFilterFault = sharingFilterOrFault === DEPENDENCY_FAULT;
   const sharingFilter = sharingFilterOrFault === DEPENDENCY_FAULT ? undefined : sharingFilterOrFault;
@@ -2961,6 +2985,7 @@ export async function explainRecordsForAsker(
   // [ADR-0155 D4] …and so a share-grant leaf in it is the same leaf for every
   // record of the batch: it is read once, keyed by every id the batch judges.
   const batchedLeafRead = batchedFixedReadLeafResolver(recordIds);
+  const parentRecordRead = memoizedReadableParentRecordResolver();
   for (const recordId of new Set(recordIds)) {
     const recordDeps = depsForRecord(recordId);
     const askerOnce = askedOncePerRecord(asker);
@@ -2970,6 +2995,9 @@ export async function explainRecordsForAsker(
         recordAbsentToCaller: askedOnce(recordDeps.recordAbsentToCaller),
         ...(recordDeps.sharingReadFilter ? { sharingReadFilter: sharedReadFilter(recordDeps.sharingReadFilter) } : {}),
         ...(recordDeps.resolveFixedReadLeaf ? { resolveFixedReadLeaf: batchedLeafRead(recordDeps.resolveFixedReadLeaf) } : {}),
+        ...(recordDeps.resolveReadableParentRecord
+          ? { resolveReadableParentRecord: parentRecordRead(recordDeps.resolveReadableParentRecord) }
+          : {}),
       },
       { ...pass, layers: structuredClone(pass.layers) },
       recordId,

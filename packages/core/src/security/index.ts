@@ -206,6 +206,21 @@ export {
 // plugin-auth's session-shaped refusals all ask it.
 export { isUserBanInForce, USER_BAN_FIELDS, type UserBanFields } from './user-ban.js';
 
+// [ADR-0165 D4, D5] The in-process entrance of a background agent run: an AI
+// service account's id in, that account's execution context out, or a branded
+// refusal (not an account, suspended, retired, or held in more than one
+// organization). The platform's own seam, for the host that runs background
+// agent runs: no HTTP route, MCP tool or hook api reaches it.
+export {
+  resolveAgentAccountRunContext,
+  AgentAccountRunRefusedError,
+  isAgentAccountRunRefusedError,
+  AGENT_ACCOUNT_RUN_REFUSAL_CODE,
+  AGENT_ACCOUNT_RUN_REFUSAL_STATUS,
+  type AgentAccountRunInput,
+  type AgentAccountRunRefusalReason,
+} from './agent-account-run-context.js';
+
 // [#16013] The ONE try/catch CLASSIFICATION every admission seam performs on
 // the `tenancy` read that feeds `effectiveTenancyPosture` above -- branded
 // "never registered" stays quiet, every other rejection is the ADR-0112 outage
@@ -801,3 +816,33 @@ export {
   requiredPermissionsStartRefusal,
   type FlowStartPermissionRefusal,
 } from './flow-start-rules.js';
+
+// [ADR-0139 D4, D5] The registry-only half of the parent-record read gates:
+// the door rule, the parents a read names, the enumeration and D5's two
+// classes — asked by plugin-audit's gates and by the sharing layer's
+// primary-record arm.
+export {
+  PARENT_OBJECT_NAME_RE,
+  doorServedParentObjects,
+  namedParentObjects,
+  enumerateParentObjects,
+  parentProbeClassOf,
+  planParentReads,
+  type ParentReadPlanEngine,
+  type ParentReadPlanSubject,
+  type ParentProbeClass,
+  type ParentReadPlan,
+} from './parent-record-read-plan.js';
+
+// [ADR-0139 D7] Which objects a task or a note derives read access through:
+// the cycle, depth and D5-class judgement made where the arm is built.
+export {
+  PRIMARY_RECORD_READ_OBJECTS,
+  PRIMARY_RECORD_READ_MAX_CHAIN_DEPTH,
+  derivesReadFromPrimaryRecord,
+  judgePrimaryRecordParents,
+  withheldPrimaryRecordParents,
+  type PrimaryRecordParentWithheld,
+  type PrimaryRecordParentRefusal,
+  type PrimaryRecordParentJudgement,
+} from './primary-record-read-parents.js';

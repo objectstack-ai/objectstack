@@ -72,7 +72,7 @@ import {
   AlertDialogTitle,
   WithheldFieldsNotice,
 } from '@object-ui/components';
-import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT } from '@object-ui/core';
+import { captureUpdateUndoData, resolveConditionalFormatting, declaredNameField, collectPredicateFieldRefs, buildExportFileName, resolveAffordance, resolveAffordanceGrant, resolveFieldAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, isObjectExportOffered, type SchemaLike, isExpandableFieldType, isUnmaterializedFieldType, readObjectSortability, isPlatformSortableField, filterPlatformSortableSort, filterRefusalSubject, FilterOperatorError, resolveRecordSourceConfig, resolveRecordSourceObjectName, partitionRowsByPredicate, csvBlob, readActionPayload, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, type AffordanceVerdict } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import {
   RECORD_OVERLAY_DEFAULT_WIDTH,
@@ -978,12 +978,19 @@ const NO_HELD_RECORDS: ReadonlySet<string> = new Set();
  */
 const UNDECLARED_EXPORT_OPTIONS: Readonly<ListViewExportOptions> = Object.freeze({});
 
+/**
+ * objectstack#40996 — the object-level Delete verdict where the caller deletes
+ * through an owner's delete door: open, with no `userActions` predicates (the
+ * door reads none); each row is narrowed to the caller's own.
+ */
+const OWN_DOOR_DELETE_VERDICT: AffordanceVerdict = Object.freeze({ allowed: true });
+
 export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   schema,
   dataSource,
   onEdit,
   onDelete,
-  rowOperations,
+  rowOperations: hostRowOperations,
   rowAdornment,
   recordLinkAdornment,
   hostCells,
@@ -1296,7 +1303,26 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // `__tests__/gridNonAuthorKeys.test.tsx`.
   const affordanceSource = { objectSchema: objectSchema as SchemaLike | null | undefined, objectName, perms };
   const rowEditVerdict = resolveAffordance('rowEdit', affordanceSource);
-  const rowDeleteVerdict = resolveAffordance('rowDelete', affordanceSource);
+  // objectstack#40996 — a caller with no `delete` grant on an object with an
+  // owner's delete door (the platform's tasks and notes) is offered Delete on
+  // the rows they own, through that door: the `rowDeleteOwn` row of the map.
+  // The door is not the data door, so the generic `rowDelete` verdict stands
+  // in for it as open, `deleteRowsOwned` below narrows it to the caller's own
+  // rows, and the record-level explain verdict (which answers the DATA door's
+  // delete, refused to this caller) is not asked for delete at all.
+  const deletesThroughOwnDoor = resolveOwnRowDelete('rowDeleteOwn', { objectName, perms, userId: perms.userId });
+  const rowDeleteVerdict = deletesThroughOwnDoor ? OWN_DOOR_DELETE_VERDICT : resolveAffordance('rowDelete', affordanceSource);
+  // …and the narrowing to the caller's own rows rides the host's per-row
+  // channel (`rowOperations`, objectui#8674), an intersection with it: a row
+  // someone else owns offers no Delete. The bulk Delete runs every selected
+  // row through the door, which refuses any row the caller does not own and
+  // the summary names it.
+  const rowOperations = deletesThroughOwnDoor
+    ? (row: any): ObjectGridRowOperations | null | undefined => {
+        const host = hostRowOperations?.(row);
+        return ownsOwnRowDoorRow(objectName, row, perms.userId) ? host : { ...host, delete: false };
+      }
+    : hostRowOperations;
   // [#5148] …and the same verdict for `create`, the third face of the shape.
   // Its two siblings above have carried the principal's own grant since #4096
   // while the inline add-record row below rode on the author-declared
@@ -1520,7 +1546,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     objectName,
     recordIds: pageRecordIds,
     update: canEdit || inlineEditable,
-    delete: canDelete,
+    delete: canDelete && !deletesThroughOwnDoor,
     // objectstack#35684 — select-first cells read `update` only when the
     // reader acts on one, so they ask when a cell is first selected
     // (`onCellSelect` below); an editable grid is always select-first

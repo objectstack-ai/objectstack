@@ -536,3 +536,47 @@ describe('the one-record delete toast says the record went to the recycle bin (o
     expect(nameless.toast.success.mock.calls).toEqual([['Lead moved to the recycle bin']]);
   });
 });
+
+/**
+ * objectstack#40996 — `deleteOwn`, the owner's delete door the host binds for
+ * a caller with no `delete` grant (a member on `sys_task` / `sys_note`): every
+ * row of the request goes through it, never the data door; it asks for no
+ * recycle-bin entry; a refused row is reported with the door's own sentence.
+ */
+describe('recordDelete.run through the owner door (objectstack#40996)', () => {
+  it('one record: the door removes it, the data door is never called, and the plain toast shows', async () => {
+    const { deps, dataSource, toast, onRefresh } = harness({ objectName: 'sys_task' });
+    const deleteOwn = vi.fn(async () => ({ deleted: true }));
+    const result = await recordDelete.run({ ...deps, label: 'Task', deleteOwn }, { params: { recordId: 't1' } });
+    expect(deleteOwn).toHaveBeenCalledWith('t1');
+    expect(dataSource.delete).not.toHaveBeenCalled();
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(toast.success).toHaveBeenCalledWith('objectActions.deleteSuccess {"label":"Task"}');
+    expect(result).toEqual({ success: true, reload: true, silent: true });
+  });
+
+  it("several records: each through the door; another member's row is refused with the door's sentence", async () => {
+    const { deps, dataSource, toast } = harness({ objectName: 'sys_note' });
+    const deleteOwn = vi.fn(async (id: string) => {
+      if (id === 'n2') throw new Error("You cannot delete this note: it is another member's note.");
+      return { deleted: true };
+    });
+    const result = await recordDelete.run(
+      { ...deps, label: 'Note', deleteOwn },
+      { params: { records: [{ id: 'n1' }, { id: 'n2' }] } },
+    );
+    expect(deleteOwn.mock.calls.map((c) => c[0])).toEqual(['n1', 'n2']);
+    expect(dataSource.delete).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(
+      'objectActions.bulkDeletePartial {"succeeded":1,"failed":1}',
+      { description: "You cannot delete this note: it is another member's note." },
+    );
+    expect(result).toEqual({ success: false });
+  });
+
+  it('CONTROL: with no door bound, the data door deletes as before', async () => {
+    const { deps, dataSource } = harness({ objectName: 'sys_task' });
+    await recordDelete.run(deps, { params: { recordId: 't1' } });
+    expect(dataSource.delete).toHaveBeenCalledWith('sys_task', 't1', { onRecycleBinEntry: expect.any(Function) });
+  });
+});

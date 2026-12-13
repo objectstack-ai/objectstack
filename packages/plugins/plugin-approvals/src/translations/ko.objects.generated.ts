@@ -95,7 +95,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "스냅숏",
-        help: "제출 시점의 레코드 스냅숏"
+        help: "실행이 시작될 때 찍은 레코드 스냅숏: 실행 자체의 사본으로, 해당 실행의 모든 요청에서 동일함"
+      },
+      prior_values_json: {
+        label: "이전 값",
+        help: "승인을 시작한 업데이트 이전에 승인 대상 필드가 가졌던 값, 이 요청이 열릴 때의 레코드, 그리고 반송될 때의 레코드"
       },
       flow_run_id: {
         label: "플로 실행",
@@ -310,7 +314,8 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           revise: "수정 요청",
           resubmit: "다시 제출",
           ooo_substitute: "부재 대리 지정",
-          cancel: "취소"
+          cancel: "취소",
+          restore: "복원"
         }
       },
       actor_id: {
@@ -339,6 +344,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       reassign_to: {
         label: "재배정 후",
         help: "슬롯을 넘겨받은 대기 중 승인자 주소로, 저장된 표기 그대로 기록합니다: 사용자 ID, 이메일 또는 직위 주소(재배정 작업만)."
+      },
+      restore_outcome: {
+        label: "복원 결과",
+        help: "복원 행에서: 요청이 제출 전 값을 보관한 각 필드와, 그 필드가 복원되었는지 또는 건너뛴 이유(변경됨, 종료 값, 반영되지 않음)."
       },
       attachments: {
         label: "첨부 파일",

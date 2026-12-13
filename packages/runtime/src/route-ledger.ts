@@ -432,7 +432,10 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + 'reader; the webhook dispatcher refreshes its subscriptions on the ledger write) or declared ownership queue (`:type` = `queue`, '
       + 'resolved by the `ownership-queue` service; the queue-recipient sharing rules naming it recompute on the ledger write) or '
       + 'declared assignment rule (`:type` = `assignment_rule`, resolved in the engine\'s metadata registry, which the insert-time '
-      + 'evaluator reads) on/off for this deployment. Writes one `sys_metadata_activation` row through the engine and '
+      + 'evaluator reads) or customer agent (`:type` = `agent`, ADR-0164 point 4: resolved in the engine\'s metadata registry, '
+      + 'packaged or authored; the platform\'s own `ask` / `build` and their retired spellings are refused 400 '
+      + '`PLATFORM_AGENT_NOT_SWITCHABLE` in either direction; a name two packages hold is refused 409 with no package address yet, '
+      + 'and the run route consults the switch through `agentSwitchedOff` once it is wired) on/off for this deployment. Writes one `sys_metadata_activation` row through the engine and '
       + 'nothing else (⛔ no definition write, ⛔ no catalog row `active`: ADR-0131 D3 moved the switch into the ledger, and '
       + '`resolveUserAuthzGrants` reads only the ledger for these two types). Body `ActivationRequestSchema` (`{ enabled: boolean }`, closed, `enabled` required: a body without it is refused 400 `VALIDATION_FAILED` on `enabled`), the same reader as '
       + 'the action door. The same two authority tiers as `POST /automation/:name/toggle` and `POST /actions/_activation/:object/:action`: '
@@ -442,7 +445,7 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + 'ledger hook. One of the two `/security` routes the dispatcher mounts on the wire (`registerSecurityActivationRoutes`, '
       + 'beside the permission-set clone door below); the rest of `/security` is the REST server\'s. NOT JS-SDK surface, for the action door\'s reason: its caller is the Setup console '
       + '(Deactivate on the position and permission-set pages), which calls the platform API directly; adding a client method '
-      + 'reclassifies this row to `sdk`. Pinned in `domains/catalog-activation-door.test.ts` and '
+      + 'reclassifies this row to `sdk`. Pinned in `domains/catalog-activation-door.test.ts`, `domains/catalog-activation-agent.test.ts` and '
       + '`qa/dogfood/test/catalog-activation-door.dogfood.test.ts`' },
   // #31699 PR 2: the namespace address of a declared webhook's activation door.
   { route: 'POST /security/_activation/webhook/:ns/:name', domain: '/security', disposition: 'server-only',
