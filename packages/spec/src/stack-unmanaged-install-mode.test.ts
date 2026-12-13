@@ -65,7 +65,9 @@ const rows: Array<{ site: string; extra: Record<string, unknown>; manifestExtra?
 describe('defineStack refuses `installModes` with `unmanaged` on a package the copy cannot write (ADR-0131 D6)', () => {
   it('the premise: the registry declares runtime-uncreatable types, `picklist` among them', () => {
     const uncreatable = DEFAULT_METADATA_TYPE_REGISTRY.filter((e) => !e.allowRuntimeCreate).map((e) => e.type);
-    expect(uncreatable).toEqual(expect.arrayContaining(['agent', 'api', 'field', 'job', 'picklist']));
+    expect(uncreatable).toEqual(expect.arrayContaining(['api', 'field', 'job', 'picklist']));
+    // [ADR-0164 D1] `agent` became runtime-creatable, so an unmanaged copy writes it.
+    expect(uncreatable).not.toContain('agent');
   });
 
   it('[#35157] an app that gates an action on its own capability permits `unmanaged` — the AI-built app shape', () => {

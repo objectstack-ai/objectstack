@@ -114,6 +114,8 @@ const srv = {
   packages: [] as Array<Record<string, unknown>>,
   apps: [] as Array<Record<string, unknown>>,
   appDrafts: [] as Array<Record<string, unknown>>,
+  /** What the app publish answers under `advisories` (objectstack#41094). */
+  publishAdvisories: [] as Array<Record<string, unknown>>,
   writes: [] as Write[],
 };
 
@@ -122,6 +124,7 @@ beforeEach(() => {
   srv.packages = [];
   srv.apps = [];
   srv.appDrafts = [];
+  srv.publishAdvisories = [];
   srv.writes = [];
   vi.stubGlobal(
     'fetch',
@@ -147,7 +150,11 @@ beforeEach(() => {
           const row = srv.appDrafts.find((d) => d.name === publish[1]);
           srv.appDrafts = srv.appDrafts.filter((d) => d !== row);
           if (row) srv.apps.push(row);
-          return json({ success: true, version: 'v2' });
+          return json({
+            success: true,
+            version: 'v2',
+            ...(srv.publishAdvisories.length > 0 ? { advisories: srv.publishAdvisories } : {}),
+          });
         }
         return json({ success: true });
       }
@@ -168,6 +175,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.mocked(toast.success).mockClear();
   vi.mocked(toast.error).mockClear();
+  vi.mocked(toast.warning).mockClear();
 });
 
 function RunningApp() {
@@ -301,6 +309,43 @@ describe('PackageFormDialog with a new-app step: one confirm creates the package
     fireEvent.click(within(dialog).getByTestId('package-form-submit'));
     expect(await within(dialog).findByText(/already uses the identifier/)).toHaveTextContent('Other visits');
     expect(srv.writes).toEqual([]);
+  });
+});
+
+/** A runtime authoring finding as the publish door answers it under `advisories`. */
+function finding(rule: string, message: string): Record<string, unknown> {
+  return { rule, severity: 'warning', path: 'navigation', where: `app "${rule}"`, message, hint: 'Add an entry.' };
+}
+
+/** Create a package named Visits with 「同时创建应用」 ticked; resolves once the app is published. */
+async function createWithApp(): Promise<void> {
+  renderDoor();
+  const dialog = await openNewAppDialog();
+  fireEvent.change(nameInput(dialog), { target: { value: 'Visits' } });
+  await waitFor(() => expect(within(dialog).getByTestId('package-form-submit')).toBeEnabled());
+  fireEvent.click(within(dialog).getByTestId('package-form-submit'));
+  await waitFor(() => expect(toast.success).toHaveBeenCalled(), { timeout: 8000 });
+}
+
+describe('PackageFormDialog with a new-app step: the app it just created is not reported empty (objectstack#41094)', () => {
+  it('the publish answers app-navigation-empty: only the success toast shows', async () => {
+    srv.publishAdvisories = [finding('app-navigation-empty', 'app has no navigation entry')];
+    await createWithApp();
+    expect(toast.success).toHaveBeenCalledWith('Created package “Visits” and its app.');
+    expect(toast.warning).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: any other finding on that publish is still toasted, without the expected one', async () => {
+    srv.publishAdvisories = [
+      finding('app-navigation-empty', 'app has no navigation entry'),
+      finding('some-other-rule', 'something else to say'),
+    ];
+    await createWithApp();
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledTimes(1));
+    const [, options] = vi.mocked(toast.warning).mock.calls[0];
+    expect(options?.description).toContain('[some-other-rule]');
+    expect(options?.description).not.toContain('app-navigation-empty');
   });
 });
 
@@ -634,5 +679,42 @@ describe('newAppStep: the publish is a create, If-None-Match: * (objectstack#369
     const other = Object.assign(new Error('a rule refused it (36963 control)'), { status: 422, code: 'VALIDATION_FAILED' });
     client.publish = async () => Promise.reject(other);
     await expect(newAppStep(client as never, 'en-US').create(PKG, 'visits', 'Visits')).rejects.toBe(other);
+  });
+});
+
+/**
+ * objectstack#41095 — the description the author types in the same confirm
+ * carries to the app 「同时创建应用」 makes: Studio · 应用 used to list that app
+ * with an empty description although the author had typed one.
+ */
+describe('PackageFormDialog with a new-app step: the package description carries to its app (objectstack#41095)', () => {
+  const descriptionInput = (dialog: HTMLElement) =>
+    within(dialog).getByLabelText(t('engine.packages.detail.description', localeFixture), { exact: false }) as
+      | HTMLInputElement
+      | HTMLTextAreaElement;
+
+  it('PIN: the app draft carries the description typed for the package', async () => {
+    renderDoor();
+    const dialog = await openNewAppDialog();
+    fireEvent.change(nameInput(dialog), { target: { value: 'Repairs' } });
+    fireEvent.change(descriptionInput(dialog), { target: { value: 'Office equipment repair tracking' } });
+    await waitFor(() => expect(within(dialog).getByTestId('package-form-submit')).toBeEnabled());
+    fireEvent.click(within(dialog).getByTestId('package-form-submit'));
+
+    await waitFor(() => expect(srv.writes).toHaveLength(3), { timeout: 8000 });
+    const [pkg, draft] = srv.writes;
+    expect((pkg.body?.manifest as Record<string, unknown>).description).toBe('Office equipment repair tracking');
+    expect(draft.body?.description).toBe('Office equipment repair tracking');
+  });
+
+  it('CONTROL: with no description typed, the app draft carries no description key', async () => {
+    renderDoor();
+    const dialog = await openNewAppDialog();
+    fireEvent.change(nameInput(dialog), { target: { value: 'Repairs' } });
+    await waitFor(() => expect(within(dialog).getByTestId('package-form-submit')).toBeEnabled());
+    fireEvent.click(within(dialog).getByTestId('package-form-submit'));
+
+    await waitFor(() => expect(srv.writes).toHaveLength(3), { timeout: 8000 });
+    expect(srv.writes[1].body).not.toHaveProperty('description');
   });
 });

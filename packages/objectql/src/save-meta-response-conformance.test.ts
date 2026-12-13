@@ -247,7 +247,7 @@ describe('saveMetaItem response conforms to SaveMetaItemResponseSchema (#5745)',
         // PR #5782 after being proved unreachable; the gate that made it
         // unreachable is the one exercised here, and it is still what keeps a
         // second, receipt-less write path from appearing. A type declaring
-        // neither `allowEnvironmentOverlay` nor `allowRuntimeCreate` (`agent`, `job`)
+        // neither `allowEnvironmentOverlay` nor `allowRuntimeCreate` (`job`, `api`)
         // is refused outright rather than persisted without a receipt.
         //
         // This is the tripwire for the `required` decision: if that gate is
@@ -256,7 +256,7 @@ describe('saveMetaItem response conforms to SaveMetaItemResponseSchema (#5745)',
         // fields can stay required.
         const p = await makeProtocol();
         await expect(
-            p.saveMetaItem({ type: 'agent', name: 'helper', item: { name: 'helper' } }),
+            p.saveMetaItem({ type: 'job', name: 'helper', item: { name: 'helper' } }),
         ).rejects.toMatchObject({ code: 'NOT_CREATABLE', status: 403 });
     });
 });

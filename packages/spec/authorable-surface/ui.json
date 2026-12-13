@@ -37,6 +37,7 @@
     "ui/Action:operation",
     "ui/Action:order",
     "ui/Action:outcomeMessages",
+    "ui/Action:outcomeSeverity",
     "ui/Action:overrides",
     "ui/Action:params",
     "ui/Action:patch",

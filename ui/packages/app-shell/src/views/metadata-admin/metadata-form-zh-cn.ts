@@ -594,6 +594,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       successMessage: { label: '成功消息' },
       errorMessage: { label: '错误消息' },
       outcomeMessages: { label: '按结果的成功消息' },
+      outcomeSeverity: { label: '按结果的提示语气' },
       onSuccess: { label: '成功后跳转' },
       'onSuccess.navigate': { label: '跳转目标' },
       'onSuccess.openIn': { label: '跳转打开位置' },

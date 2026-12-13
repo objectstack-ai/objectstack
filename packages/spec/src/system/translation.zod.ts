@@ -468,7 +468,7 @@ const actionTranslationSchema = (surface: string) => strictObject({
   // than shipped as a translation nothing selects. Overlaid by
   // `translateAction` key by key, only for outcomes the action declares.
   outcomeMessages: z.record(SnakeCaseIdentifierSchema, z.string()).optional()
-    .describe('Translated success copy per handler outcome, keyed by the snake_case outcome name the action\'s `outcomeMessages` declares'),
+    .describe('Translated result copy per handler outcome, keyed by the snake_case outcome name the action\'s `outcomeMessages` declares'),
   // [#39182] `ActionSchema.notices` — each notice's title and body, keyed by
   // the same snake_case notice name the action declares, so a bundle key that
   // names no declared notice is refused by the translation-reference lint

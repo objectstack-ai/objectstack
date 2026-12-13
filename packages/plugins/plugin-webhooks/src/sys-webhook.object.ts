@@ -90,6 +90,14 @@ export const SysWebhook = ObjectSchema.create({
         not_delivered: 'Test not delivered. See HTTP Deliveries for every attempt. Reason: {{ result.error }}',
         sending: 'Test sent, but the receiving system has not answered yet. See HTTP Deliveries for the result.',
       },
+      // #40960 (ruling B, record 7636978050) — the toast tone per outcome:
+      // `not_delivered` red, `sending` neutral; `delivered` stays success.
+      // `error` for not delivered is the analysis' proposal the maintainer may
+      // still strike for `warning` (the outbox keeps retrying a retryable miss).
+      outcomeSeverity: {
+        not_delivered: 'error',
+        sending: 'info',
+      },
       refreshAfter: false,
     },
   ],

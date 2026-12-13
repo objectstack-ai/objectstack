@@ -323,7 +323,7 @@ describe('#8034 stdio transport: capability ↔ served surface agreement', () =>
       get: vi.fn(async () => null),
       // [#28940] One agent, so the bridged assembly really serves `prompts`:
       // `agent_prompt` is advertised only on a boot that holds an agent.
-      list: vi.fn(async (type: string) => (type === 'agent' ? [{ name: 'support_triage' }] : [])),
+      list: vi.fn(async (type: string) => (type === 'agent' ? [{ name: 'support_triage', _provenance: 'platform' }] : [])),
       exists: vi.fn(async () => false),
       getRegisteredTypes: vi.fn(async () => ['object']),
       register: vi.fn(),

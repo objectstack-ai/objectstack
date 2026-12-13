@@ -1005,9 +1005,10 @@ describe('sys_assignment_rule: the name is refused in the caller\'s language (re
 // ─── "Which objects use queues?" ─────────────────────────────────────────────
 
 // [#34602] The per-object answer `/auth/me/permissions` carries as
-// `objectsUsingQueues`: the union of "a record sits in a queue now" and "an
-// active assignment rule routes the object into a queue", over the objects that
-// carry the queue column with storage behind it.
+// `objectsUsingQueues`: the objects an active assignment rule routes into a
+// queue, over the objects that carry the queue column with storage behind it.
+// [#40241, ruling 7667253987] Rules only: no object's records are read to ask
+// whether one sits in a queue now (that half of #34602's union is gone).
 describe('[#34602] OwnershipQueueService.objectsUsingQueues — the per-object queue answer', () => {
   /** `ownership` absent = the default `user` tier, which carries `owner_id` and `queue`. */
   const OBJECTS = [
@@ -1053,46 +1054,46 @@ describe('[#34602] OwnershipQueueService.objectsUsingQueues — the per-object q
     });
   }
 
-  it('no queued record and no rule: no object uses queues — and a non-owned object is never read', async () => {
+  const QUEUE_RULE = (name: string, object: string) => ({ name, object, entries: [{ name: 'e', assignTo: { type: 'queue', value: 'q' } }] });
+  const ORG_QUEUE_ROW = (name: string, object: string, organization_id = 'org_a') =>
+    ({ id: `r_${name}`, name, object_name: object, recipient_type: 'queue', recipient_id: 'q', active: true, organization_id });
+
+  it('no rule: no object uses queues, and no business object is read', async () => {
     const engine = engineWith();
     expect(await service(engine).objectsUsingQueues('org_a')).toEqual([]);
-    expect(engine.reads).not.toContain('crm_product');
-    expect(engine.reads.filter((o) => o.startsWith('crm_')).sort()).toEqual(['crm_case', 'crm_lead', 'crm_opportunity']);
+    expect(engine.reads).toEqual(['sys_assignment_rule']);
   });
 
-  it('a record sitting in a queue (no owner, a queue set) names its object, in its organization only', async () => {
-    const rows = {
-      crm_case: [{ id: 'c1', owner_id: null, queue: 'case_intake', organization_id: 'org_a' }],
-      crm_opportunity: [{ id: 'o1', owner_id: 'u1', queue: null, organization_id: 'org_a' }],
-    };
-    expect(await service(engineWith({ rows })).objectsUsingQueues('org_a')).toEqual(['crm_case']);
-    expect(await service(engineWith({ rows })).objectsUsingQueues('org_b')).toEqual([]);
+  it('[ruling 7667253987] a record sitting in a queue with no rule behind it does not name its object, and the object is never read', async () => {
+    // The accepted cost of rules only: a record moved into a queue by hand,
+    // on an object no assignment rule routes into a queue, leaves the
+    // object's "In a queue" filter hidden.
+    const rows = { crm_case: [{ id: 'c1', owner_id: null, queue: 'case_intake', organization_id: 'org_a' }] };
+    const engine = engineWith({ rows });
+    expect(await service(engine).objectsUsingQueues('org_a')).toEqual([]);
+    expect(engine.reads).not.toContain('crm_case');
   });
 
-  it('an owned record with a queue left on it is not sitting — the list filter would not return it either', async () => {
-    const rows = { crm_case: [{ id: 'c1', owner_id: 'u1', queue: 'case_intake', organization_id: 'org_a' }] };
-    expect(await service(engineWith({ rows })).objectsUsingQueues('org_a')).toEqual([]);
-  });
-
-  it('a declared rule routing into a queue names its object with nothing sitting yet; the ledger switching it off drops it', async () => {
+  it('a declared rule routing into a queue names its object; the ledger switching it off drops it', async () => {
     const declaredRules = [{
       name: 'lead_intake', object: 'crm_lead',
       entries: [{ name: 'all', assignTo: { type: 'queue', value: 'lead_desk' }, strategy: 'round_robin' }],
     }];
     const engine = engineWith({ declaredRules });
     expect(await service(engine).objectsUsingQueues('org_a')).toEqual(['crm_lead']);
-    // The routed object needs no "is anything sitting?" read of its own.
-    expect(engine.reads).not.toContain('crm_lead');
+    expect(engine.reads.sort()).toEqual([METADATA_ACTIVATION_TABLE, 'sys_assignment_rule'].sort());
     const off = engineWith({ declaredRules, ledger: [{ metadata_type: 'assignment_rule', name: 'lead_intake', active: false }] });
     expect(await service(off).objectsUsingQueues('org_a')).toEqual([]);
   });
 
-  it('a declared rule that assigns to a user, or is `active: false`, routes nothing into a queue', async () => {
+  it('a declared rule that assigns to a user, or is `active: false`, routes nothing into a queue — and costs no ledger read', async () => {
     const declaredRules = [
       { name: 'to_user', object: 'crm_lead', entries: [{ name: 'e', assignTo: { type: 'user', value: 'u1' } }] },
       { name: 'paused', object: 'crm_case', active: false, entries: [{ name: 'e', assignTo: { type: 'queue', value: 'q' } }] },
     ];
-    expect(await service(engineWith({ declaredRules })).objectsUsingQueues('org_a')).toEqual([]);
+    const engine = engineWith({ declaredRules });
+    expect(await service(engine).objectsUsingQueues('org_a')).toEqual([]);
+    expect(engine.reads).not.toContain(METADATA_ACTIVATION_TABLE);
   });
 
   it('an organization\'s own queue rule names its object for that organization only; an inactive or shadowed row does not', async () => {
@@ -1108,82 +1109,43 @@ describe('[#34602] OwnershipQueueService.objectsUsingQueues — the per-object q
     expect(await service(engineWith({ ruleRows, declaredRules })).objectsUsingQueues('org_b')).toEqual([]);
   });
 
-  it('the union: a routed object and an object with a record sitting are both named, ordered by name', async () => {
-    const declaredRules = [{ name: 'lead_intake', object: 'crm_lead', entries: [{ name: 'e', assignTo: { type: 'queue', value: 'q' } }] }];
+  it('both halves together: a declared and an organization rule each name their object, ordered by name; a hand-parked object beside them does not', async () => {
+    const declaredRules = [QUEUE_RULE('lead_intake', 'crm_lead')];
+    const ruleRows = [ORG_QUEUE_ROW('opp_desk', 'crm_opportunity')];
     const rows = { crm_case: [{ id: 'c1', owner_id: '', queue: 'case_intake', organization_id: 'org_a' }] };
-    expect(await service(engineWith({ rows, declaredRules })).objectsUsingQueues('org_a')).toEqual(['crm_case', 'crm_lead']);
+    expect(await service(engineWith({ rows, declaredRules, ruleRows })).objectsUsingQueues('org_a')).toEqual(['crm_lead', 'crm_opportunity']);
   });
 
   it('a rule naming an object without the queue column names nothing', async () => {
-    const declaredRules = [{ name: 'products', object: 'crm_product', entries: [{ name: 'e', assignTo: { type: 'queue', value: 'q' } }] }];
+    const declaredRules = [QUEUE_RULE('products', 'crm_product')];
     expect(await service(engineWith({ declaredRules })).objectsUsingQueues('org_a')).toEqual([]);
   });
 
   it('a stack without sys_assignment_rule reads no organization rules', async () => {
     const engine = engineWith({ withRuleObject: false });
     expect(await service(engine).objectsUsingQueues('org_a')).toEqual([]);
-    expect(engine.reads).not.toContain('sys_assignment_rule');
-  });
-
-  it('an object with the queue column but no tenant column is read without an organization filter', async () => {
-    // `systemFields.tenant: false` keeps owner_id and queue but no organization_id: a filter on that
-    // column would be refused by a SQL driver, and the object's toggle would stay hidden for good.
-    const objects = [...OBJECTS, { name: 'glb_notice', systemFields: { tenant: false }, fields: {} }];
-    const rows = { glb_notice: [{ id: 'n1', owner_id: null, queue: 'notice_desk' }] };
-    const engine = engineWith({ rows, objects });
-    const wheres: Record<string, unknown>[] = [];
-    const find = engine.find;
-    engine.find = async (object: string, options?: any) => {
-      if (object === 'glb_notice' || object === 'crm_case') wheres.push({ object, ...(options?.where ?? {}) });
-      return find(object, options);
-    };
-    expect(await service(engine).objectsUsingQueues('org_a')).toEqual(['glb_notice']);
-    expect(wheres.find((w) => w.object === 'glb_notice')).not.toHaveProperty('organization_id');
-    // A tenant-scoped object in the same call still reads in its organization.
-    expect(wheres.find((w) => w.object === 'crm_case')).toHaveProperty('organization_id', 'org_a');
-  });
-
-  it('an object walled on a declared tenancy.tenantField (no organization_id) is read with the caller\'s tenantId — another organization\'s sitting row does not name it', async () => {
-    // `systemFields.tenant: false` + `tenancy.tenantField`: no organization_id column, but the driver walls
-    // rows on `tenant_org` whenever the read carries a tenantId. Emulated here exactly so: with a tenantId,
-    // only that tenant's rows are visible; without one, every row is.
-    const objects = [...OBJECTS, {
-      name: 'glb_ticket', systemFields: { tenant: false },
-      tenancy: { enabled: true, strategy: 'shared', tenantField: 'tenant_org' }, fields: { tenant_org: { type: 'text' } },
-    }];
-    const rows = { glb_ticket: [{ id: 't1', owner_id: null, queue: 'ticket_desk', tenant_org: 'org_b' }] };
-    const engine = engineWith({ rows, objects });
-    const find = engine.find;
-    const contexts: Record<string, unknown>[] = [];
-    engine.find = async (object: string, options?: any) => {
-      if (object !== 'glb_ticket') return find(object, options);
-      contexts.push(options?.context ?? {});
-      const tenantId = options?.context?.tenantId;
-      // The wall is a predicate the driver adds before its limit, as the SQL driver does.
-      return find(object, tenantId ? { ...options, where: { ...(options?.where ?? {}), tenant_org: tenantId } } : options);
-    };
-    expect(await service(engine).objectsUsingQueues('org_a')).toEqual([]);
-    expect(contexts[0]).toHaveProperty('tenantId', 'org_a');
-    expect(await service(engine).objectsUsingQueues('org_b')).toEqual(['glb_ticket']);
-  });
-
-  it('a failed read leaves that object out, logged once — the other objects still answer', async () => {
-    const warn = vi.fn();
-    const rows = { crm_lead: [{ id: 'l1', owner_id: null, queue: 'lead_desk', organization_id: 'org_a' }] };
-    const svc = service(engineWith({ rows, failOn: ['crm_case'] }), { warn });
-    expect(await svc.objectsUsingQueues('org_a')).toEqual(['crm_lead']);
-    expect(await svc.objectsUsingQueues('org_a')).toEqual(['crm_lead']);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toMatch(/'crm_case' record sits in a queue/);
+    expect(engine.reads).toEqual([]);
   });
 
   it('a failed read of the organization\'s rules contributes no routed object, logged once', async () => {
     const warn = vi.fn();
-    const ruleRows = [{ id: 'r1', name: 'opp_desk', object_name: 'crm_opportunity', recipient_type: 'queue', recipient_id: 'q', active: true, organization_id: 'org_a' }];
+    const ruleRows = [ORG_QUEUE_ROW('opp_desk', 'crm_opportunity')];
     const svc = service(engineWith({ ruleRows, failOn: ['sys_assignment_rule'] }), { warn });
+    expect(await svc.objectsUsingQueues('org_a')).toEqual([]);
     expect(await svc.objectsUsingQueues('org_a')).toEqual([]);
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0][0]).toMatch(/sys_assignment_rule read failed/);
+  });
+
+  it('a failed ledger read reads the declared rule as switched on, logged once — the organization\'s rules still answer', async () => {
+    const warn = vi.fn();
+    const declaredRules = [QUEUE_RULE('lead_intake', 'crm_lead')];
+    const ruleRows = [ORG_QUEUE_ROW('opp_desk', 'crm_opportunity')];
+    const svc = service(engineWith({ declaredRules, ruleRows, failOn: [METADATA_ACTIVATION_TABLE] }), { warn });
+    expect(await svc.objectsUsingQueues('org_a')).toEqual(['crm_lead', 'crm_opportunity']);
+    expect(await svc.objectsUsingQueues('org_a')).toEqual(['crm_lead', 'crm_opportunity']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toMatch(/read failed — 'assignment_rule' items treated as switched ON/);
   });
 
   it('no engine: no object', async () => {
@@ -1191,10 +1153,13 @@ describe('[#34602] OwnershipQueueService.objectsUsingQueues — the per-object q
   });
 
   // [#40241] `/auth/me/permissions` waits on this answer, and the console's
-  // first screen waits on that body. A round opens when a read starts with no
-  // other read in flight. The organization's rule read used to be a round of
-  // its own ahead of the first sitting batch; it now runs beside the batches.
-  // Exact on purpose: a change that serializes a read turns this red.
+  // first screen waits on that body. The #39930 method: every read is held a
+  // fixed delay, and a round opens when a read starts with no other read in
+  // flight. Before ruling 7667253987 the answer read every object carrying the
+  // queue column, eight at a time, so rounds grew as ceil(N / 8); now the
+  // ledger read and the organization's rule read share one round whatever N
+  // is. Exact on purpose: a read that serializes, or one per object, turns
+  // this red.
   describe('[#40241] store rounds', () => {
     function roundCounter(engine: { find: (object: string, options?: any) => Promise<any> }) {
       const rounds: string[][] = [];
@@ -1214,37 +1179,33 @@ describe('[#34602] OwnershipQueueService.objectsUsingQueues — the per-object q
       return rounds;
     }
 
-    const ruleRows = [{ id: 'r1', name: 'opp_desk', object_name: 'crm_opportunity', recipient_type: 'queue', recipient_id: 'q', active: true, organization_id: 'org_a' }];
-    const rows = { crm_case: [{ id: 'c1', owner_id: null, queue: 'case_intake', organization_id: 'org_a' }] };
-
-    it('the organization\'s rule read joins the first sitting batch: one round, the same answer', async () => {
-      const engine = engineWith({ rows, ruleRows });
-      const rounds = roundCounter(engine);
-      expect(await service(engine).objectsUsingQueues('org_a')).toEqual(['crm_case', 'crm_opportunity']);
-      expect(rounds.length).toBe(1);
-      expect([...rounds[0]].sort()).toEqual(['crm_case', 'crm_lead', 'crm_opportunity', 'sys_assignment_rule']);
-    });
-
-    it('20 queue objects: at most ceil(20 / 8) = 3 rounds, the rule read inside the first', async () => {
-      const objects = Array.from({ length: 20 }, (_, i) => ({ name: `obj_${String(i).padStart(2, '0')}`, fields: {} }));
-      const engine = engineWith({ objects, ruleRows: [{ ...ruleRows[0], object_name: 'obj_19' }] });
-      const rounds = roundCounter(engine);
-      expect(await service(engine).objectsUsingQueues('org_a')).toEqual(['obj_19']);
-      // The first round holds the rule read beside the first sitting batch.
-      // How the later batches fall into rounds depends on when the rule read
-      // ends; at most one per batch, never a round of the rule read alone
-      // (before #40241: 1 + 3 = 4 rounds).
-      expect(rounds[0]).toContain('sys_assignment_rule');
-      expect(rounds.length).toBeLessThanOrEqual(3);
-      expect(rounds.flat()).toHaveLength(21);
-    });
-
-    it('a declared rule still exempts its object from a sitting read', async () => {
-      const declaredRules = [{ name: 'lead_intake', object: 'crm_lead', entries: [{ name: 'e', assignTo: { type: 'queue', value: 'q' } }] }];
-      const engine = engineWith({ declaredRules, ruleRows });
-      const rounds = roundCounter(engine);
-      expect(await service(engine).objectsUsingQueues('org_a')).toEqual(['crm_lead', 'crm_opportunity']);
-      expect(rounds.flat()).not.toContain('crm_lead');
+    it('1, 20 and 80 queue objects: the same one round of the same two reads, the same answer shape', async () => {
+      const seen: Array<{ objects: number; rounds: string[][]; answer: string[] }> = [];
+      for (const n of [1, 20, 80]) {
+        const objects = Array.from({ length: n }, (_, i) => ({ name: `obj_${String(i).padStart(2, '0')}`, fields: {} }));
+        const last = objects[n - 1].name;
+        // A record sits in a queue on every object: none of them is read for it.
+        const rows = Object.fromEntries(objects.map((o) => [o.name, [{ id: `${o.name}_1`, owner_id: null, queue: 'q', organization_id: 'org_a' }]]));
+        const engine = engineWith({
+          objects, rows,
+          declaredRules: [QUEUE_RULE('declared_desk', 'obj_00')],
+          ruleRows: [ORG_QUEUE_ROW('org_desk', last)],
+        });
+        const rounds = roundCounter(engine);
+        seen.push({ objects: n, rounds, answer: await service(engine).objectsUsingQueues('org_a') });
+      }
+      // Rounds and reads per N, side by side: flat, not ceil(N / 8).
+      expect(seen.map(({ objects, rounds }) => ({ objects, rounds: rounds.length, reads: rounds.flat().length }))).toEqual([
+        { objects: 1, rounds: 1, reads: 2 },
+        { objects: 20, rounds: 1, reads: 2 },
+        { objects: 80, rounds: 1, reads: 2 },
+      ]);
+      for (const { objects, rounds, answer } of seen) {
+        expect({ objects, rounds: rounds.map((r) => [...r].sort()) }).toEqual({
+          objects, rounds: [[METADATA_ACTIVATION_TABLE, 'sys_assignment_rule'].sort()],
+        });
+        expect(answer).toEqual([...new Set(['obj_00', `obj_${String(objects - 1).padStart(2, '0')}`])]);
+      }
     });
   });
 });

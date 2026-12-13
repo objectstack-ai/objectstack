@@ -5037,7 +5037,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Related To",
-        help: "Id of the record this task is about, in the object named by Related Object."
+        help: "The record this task is about. It can be a record of any object."
       },
       owner_id: {
         label: "Owner"
@@ -5091,7 +5091,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Related To",
-        help: "Id of the record this note is about, in the object named by Related Object."
+        help: "The record this note is about. It can be a record of any object."
       },
       owner_id: {
         label: "Owner"

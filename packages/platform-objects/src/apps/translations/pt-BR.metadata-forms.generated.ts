@@ -2434,6 +2434,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Mensagens por resultado",
         helpText: "Mensagem de sucesso por resultado do handler, em JSON: cada chave é um valor `outcome` em snake_case que o handler retorna em sua carga de sucesso, e cada valor é o rótulo exibido para esse resultado, por exemplo {\"archived\": \"Arquivado\", \"already_archived\": \"Já arquivado\"}. Um rótulo pode conter lacunas {{ result.* }}. Um resultado sem entrada mostra a mensagem de sucesso; uma chave que o handler nunca retorna nunca é exibida. Não permitido ao lado de uma caixa de diálogo de resultado ou de `operation: 'update'`."
       },
+      outcomeSeverity: {
+        label: "Tom do aviso por resultado",
+        helpText: "Tom do aviso por resultado do manipulador, em JSON: cada chave é um resultado declarado no mapa acima e cada valor um de info, success, warning, error. Um resultado omitido aparece como success. Só muda o estilo: a ação foi concluída mesmo assim."
+      },
       onSuccess: {
         label: "Em caso de sucesso",
         helpText: "Navegação após o sucesso da ação: a rota a abrir e onde abri-la."

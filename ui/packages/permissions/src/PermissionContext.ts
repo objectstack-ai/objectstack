@@ -116,11 +116,13 @@ export interface PermissionContextValue {
    */
   hasAnyQueue?: boolean;
   /**
-   * [objectstack#34602] The objects, by name, on which a queue filter can find
-   * something in the caller's organization: a record sits in a queue now, or an
-   * active assignment rule routes the object into a queue. The server resolves
-   * it and `/auth/me/permissions` serves it as `objectsUsingQueues`, handed on
-   * here verbatim. It names no queue.
+   * [objectstack#34602, objectstack#40241] The objects, by name, on which an
+   * active assignment rule of the caller's organization or of an installed
+   * package routes new records into a queue. The answer comes from assignment
+   * rules only: an object whose records are only moved into a queue by hand,
+   * with no such rule, is not listed. The server resolves it and
+   * `/auth/me/permissions` serves it as `objectsUsingQueues`, handed on here
+   * verbatim. It names no queue.
    *
    * `undefined` means no answer, exactly as for {@link hasAnyQueue}. A consumer
    * reads only membership in a present list as "this object uses queues": an

@@ -2434,6 +2434,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Messages par résultat",
         helpText: "Message de réussite par résultat du gestionnaire, au format JSON : chaque clé est une valeur `outcome` en snake_case que le gestionnaire renvoie dans sa charge utile de réussite, et chaque valeur est le libellé affiché pour ce résultat, par ex. {\"archived\": \"Archived\", \"already_archived\": \"Already archived\"}. Un libellé peut contenir des emplacements {{ result.* }}. Un résultat sans entrée affiche le message de réussite ; une clé que le gestionnaire ne renvoie jamais n’est jamais affichée. Non autorisé avec une boîte de dialogue de résultat ou `operation: 'update'`."
       },
+      outcomeSeverity: {
+        label: "Ton de la notification par résultat",
+        helpText: "Ton de la notification pour chaque résultat du gestionnaire, en JSON : chaque clé est un résultat déclaré par la table ci-dessus, chaque valeur l'une de info, success, warning, error. Un résultat absent s'affiche en success. Style uniquement : l'action a bien réussi."
+      },
       onSuccess: {
         label: "En cas de réussite",
         helpText: "Navigation après la réussite de l’action : la route à ouvrir, et où l’ouvrir."

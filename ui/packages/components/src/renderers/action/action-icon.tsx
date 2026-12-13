@@ -220,6 +220,8 @@ const ActionIconRenderer = forwardRef<
           // See action-button.tsx — success copy per handler outcome, the
           // toast's first rung (objectui#11344).
           outcomeMessages: schema.outcomeMessages,
+          // objectstack#40960 — the toast tone per outcome, beside its copy.
+          outcomeSeverity: schema.outcomeSeverity,
           errorMessage: schema.errorMessage,
           refreshAfter: schema.refreshAfter,
           // Placement declaration — see action-button.tsx (#2210).

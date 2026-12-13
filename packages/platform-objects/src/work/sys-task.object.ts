@@ -189,7 +189,7 @@ export const SysTask = ObjectSchema.create({
       label: 'Related To',
       maxLength: 255,
       referenceVia: 'object_name',
-      description: 'Id of the record this task is about, in the object named by Related Object.',
+      description: 'The record this task is about. It can be a record of any object.',
     }),
 
     // The owner anchor `sharingModel: 'private'` reads. Declared because a

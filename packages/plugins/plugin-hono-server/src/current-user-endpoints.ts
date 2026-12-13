@@ -404,13 +404,13 @@ async function organizationHasAnyQueue(
 
 /**
  * [#34602] The objects of the caller's organization on which the list's "in a
- * queue" filter can find something: a record sits in a queue now, or an active
- * assignment rule routes the object into a queue (the ownership-queue
- * service's `objectsUsingQueues`). The console reads it once per session with
- * `hasAnyQueue`, so the filter shows only where it can return a row.
+ * queue" filter is offered: an active assignment rule routes the object into a
+ * queue (the ownership-queue service's `objectsUsingQueues`; rules only, since
+ * ruling 7667253987). The console reads it once per session with
+ * `hasAnyQueue`, so the filter shows only where a rule parks records.
  *
- * Asked only when `hasAnyQueue` is true: with no queue nothing can sit in one,
- * and an organization without queues pays no read for this. Like
+ * Asked only when `hasAnyQueue` is true: with no queue no rule can route into
+ * one, and an organization without queues pays no read for this. Like
  * {@link organizationHasAnyQueue} it never throws: no service, a service
  * without the method, a throw, or an answer that is not a list of names ⇒
  * `[]`, logged on a throw. A queue fault hides a toolbar filter; it must not

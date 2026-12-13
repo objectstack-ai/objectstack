@@ -575,7 +575,16 @@ dispatch then hands it that row as `ctx.record`.
   `{{ record.* }}`; a `${…}` token is refused); the toast shows the entry the
   answer names, else `successMessage`, else a generic "Action completed
   successfully". A `message` in the server's answer is shown only when the copy
-  asks for it (`{{ result.message }}`). Post-success navigation is
+  asks for it (`{{ result.message }}`). The copy is result copy, not only good
+  news: `outcomeSeverity` gives an outcome's toast a tone, one of `info`,
+  `success`, `warning`, `error`
+  (`outcomeSeverity: { not_delivered: 'error', sending: 'info' }`); an outcome
+  left out stays a success toast, and a key that names no `outcomeMessages`
+  entry, or a value outside the four, is refused. An outcome means the work was
+  done and says how it went; when the work was not done, the handler answers a
+  refusal instead, which shows the failure toast and stops a chain. The tone
+  changes the toast's style only: refresh, `onSuccess`, chains and Undo run as
+  for any success. Post-success navigation is
   `onSuccess: { navigate, openIn }`. A failure toast shows `errorMessage` when
   the action declares one, else the refusal's `userMessage` when the handler
   threw one (the text it wrote for the user, in the request's locale), else

@@ -207,11 +207,12 @@ describe('overlay whitelist enforcement (shared-DB invariant)', () => {
     //     (artifact-free) names succeed. Tested separately below.
     //
     //  2. Types with `allowRuntimeCreate: false` — after ADR-0088 retired the
-    //     router/function/service placeholder kinds, the members are `agent`
-    //     (platform-owned, ADR-0063) and `job` (a code artifact: its `handler`
-    //     names a function in the compiled bundle's function table, so a
-    //     runtime-created job could never be scheduled — #4509) — blocked for
-    //     ANY write in project-kernel mode.
+    //     router/function/service placeholder kinds, the members include `job`
+    //     (a code artifact: its `handler` names a function in the compiled
+    //     bundle's function table, so a runtime-created job could never be
+    //     scheduled — #4509) — blocked for ANY write in project-kernel mode.
+    //     `agent` sat here (ADR-0063) until ADR-0164 D1 made it
+    //     runtime-creatable within the customer-agent bounds.
     //
     //     NOTE: `datasource` moved to cohort #1 with the ADR-0015 Addendum
     //     (runtime-UI-creatable datasources). Brand-new runtime datasources
@@ -223,11 +224,6 @@ describe('overlay whitelist enforcement (shared-DB invariant)', () => {
     //     and the same underlying security guarantee.
     describe('denied — must throw 403 (not_overridable or not_creatable)', () => {
         const deniedTypeWide: Array<{ type: string; reason: string; item: any }> = [
-            {
-                type: 'agent',
-                reason: 'agents are platform-owned (ADR-0063); per-org agent forks are withdrawn',
-                item: { name: 'my_agent', label: 'My Agent' },
-            },
             {
                 type: 'job',
                 reason: 'jobs are code artifacts (#4509): `handler` resolves only through the compiled bundle function table, so a runtime-created job could never be scheduled',
@@ -376,9 +372,9 @@ describe('overlay whitelist enforcement (shared-DB invariant)', () => {
             const { protocol: localProto } = makeProtocol({ environmentId: undefined });
             await expect(
                 localProto.saveMetaItem({
-                    type: 'agent',
-                    name: 'my_agent',
-                    item: { name: 'my_agent', label: 'My Agent', role: 'assistant', instructions: 'Answer questions about test data.' },
+                    type: 'job',
+                    name: 'my_job',
+                    item: { name: 'my_job', label: 'My Job', schedule: { type: 'cron', expression: '0 0 * * *' }, handler: 'nope' },
                 }),
             ).rejects.toMatchObject({ code: 'NOT_CREATABLE', status: 403 });
         });
@@ -417,9 +413,9 @@ describe('overlay whitelist enforcement (shared-DB invariant)', () => {
             expect(allowedFromRegistry.has('flow')).toBe(false);
             // ADR-0020: `workflow` retired as a metadata type.
             expect(allowedFromRegistry.has('workflow')).toBe(false);
-            // ADR-0063 §2: tenant custom agents withdrawn — `agent` is now
-            // allowEnvironmentOverlay:false (no environment fork of a packaged agent). The kernel ships
-            // exactly two platform agents; tenants extend via skills + tools.
+            // ADR-0063 §2 / ADR-0164 D2: `agent` is allowEnvironmentOverlay:false
+            // (no environment fork of a packaged agent). ADR-0164 D1 lets a customer
+            // create their own agent under a new name; that is a create, not an overlay.
             expect(allowedFromRegistry.has('agent')).toBe(false);
             // Commit ee58392e1 — `permission`/`position` rolled BACK to
             // allowEnvironmentOverlay:false (with page/app/action/dataset/book/

@@ -5037,7 +5037,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Relacionado a",
-        help: "ID do registro a que esta tarefa se refere, no objeto indicado em \"Objeto relacionado\"."
+        help: "O registro a que esta tarefa se refere. Pode ser um registro de qualquer objeto."
       },
       owner_id: {
         label: "Proprietário"
@@ -5091,7 +5091,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Relacionado a",
-        help: "ID do registro a que esta nota se refere, no objeto indicado em \"Objeto relacionado\"."
+        help: "O registro a que esta nota se refere. Pode ser um registro de qualquer objeto."
       },
       owner_id: {
         label: "Proprietário"
