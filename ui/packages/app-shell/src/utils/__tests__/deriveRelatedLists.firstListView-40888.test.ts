@@ -15,12 +15,15 @@
  * object declaring only inline views (`sys_task`) ordered no related list.
  *
  * This applies to every child, not only record pointers: a child with inline
- * views and no default view item now orders its related lists by the first
- * view's sort.
+ * views and no default view item now orders its related lists by its own
+ * first inline view's sort. A served view item that is not the default (a
+ * view a tenant saved and shared) is merged ahead of the inline views but is
+ * passed over; it is read only when the object declares no inline view.
  */
 
 import { describe, it, expect } from 'vitest';
 import { deriveRelatedLists } from '../deriveRelatedLists';
+import { mergeViewsIntoObjects } from '../../providers/MetadataProvider';
 
 const project = { name: 'project', label: 'Project', fields: {} };
 
@@ -78,6 +81,41 @@ describe('deriveRelatedLists — the first declared list view is the default (ob
   it('a merged default view item (list) still wins over the first declared view', () => {
     const child = line({ by_seq: { sort: [{ field: 'seq', order: 'asc' as const }] } }, { sort: [{ field: 'seq', order: 'desc' as const }] });
     expect(deriveRelatedLists(project, [project, child])[0].sort).toEqual([{ field: 'seq', order: 'desc' as const }]);
+  });
+
+  it("a tenant's shared, non-default view item does not take over: the object's own first view still orders the tab", () => {
+    // Served view items merge BEFORE the object's inline views
+    // (`mergeViewsIntoObjects`), each stamped `isDefault`; this one is not the default.
+    const shared = {
+      name: 'sys_task.overdue_shared',
+      object: 'sys_task',
+      viewKind: 'list',
+      label: 'Overdue (shared)',
+      config: { type: 'grid', data: { provider: 'object', object: 'sys_task' }, sort: [{ field: 'created_at', order: 'desc' as const }] },
+    };
+    const [merged] = mergeViewsIntoObjects([sysTask()], [shared]);
+    expect(Object.keys(merged.listViews)[0]).toBe('sys_task.overdue_shared');
+    expect(merged.list).toBeUndefined();
+    const parent = { ...project, relatedLists: ['sys_task'] };
+    expect(deriveRelatedLists(parent, [parent, merged])[0].sort).toEqual([{ field: 'due_at', order: 'asc' }]);
+  });
+
+  it('a served view item flagged isDefault still wins over the inline views', () => {
+    const chosen = {
+      name: 'sys_task.mine_default',
+      object: 'sys_task',
+      viewKind: 'list',
+      isDefault: true,
+      config: { type: 'grid', data: { provider: 'object', object: 'sys_task' }, sort: [{ field: 'title', order: 'asc' as const }] },
+    };
+    const [merged] = mergeViewsIntoObjects([sysTask()], [chosen]);
+    const parent = { ...project, relatedLists: ['sys_task'] };
+    expect(deriveRelatedLists(parent, [parent, merged])[0].sort).toEqual([{ field: 'title', order: 'asc' }]);
+  });
+
+  it('with no inline views, the first served item is read', () => {
+    const served = { sys_x: { name: 'line.x', isDefault: false, sort: [{ field: 'seq', order: 'desc' as const }] } };
+    expect(deriveRelatedLists(project, [project, line(served)])[0].sort).toEqual([{ field: 'seq', order: 'desc' }]);
   });
 
   it('COUNTER-PROBE — a first view with no sort gives no sort; a later view is never read', () => {

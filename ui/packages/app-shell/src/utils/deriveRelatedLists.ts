@@ -36,8 +36,9 @@
  *     (objectstack#7118) — the parent condition is never negotiable, so the
  *     declared filter may only NARROW this parent's children.
  *   - ROW ORDER is inherited from the child object's DEFAULT LIST VIEW `sort`
- *     (objectui#5795): the view item flagged `isDefault`, else the first
- *     declared `listViews` entry (objectstack#40888). There is deliberately no field-level `relatedListSort`
+ *     (objectui#5795): the view item flagged `isDefault`, else the object's
+ *     own first declared inline `listViews` entry, ahead of any non-default
+ *     served view item (objectstack#40888). There is deliberately no field-level `relatedListSort`
  *     to pair with the keys above: the contract question was ruled on
  *     objectstack#11345 (maintainer, 2026-08-23) as direction 1 — inherit the
  *     child's list-view sort, and add NO new spec key. A related list is just
@@ -326,14 +327,14 @@ interface MergedObjectLike {
    */
   list?: { sort?: Array<{ field?: string; order?: 'asc' | 'desc' }> };
   /**
-   * The object's named list views (its own inline `listViews`, with any merged
-   * view items). Read only when no default `list` is merged: the first
-   * declared one is then the default list a derived related list inherits its
-   * `sort` from (objectstack#40888), as `@objectstack/spec`'s
-   * `relatedList` describe states ("the isDefault view, or the first
-   * declared list item when none is marked default"). An object's inline
-   * `listViews` can carry no `isDefault`, so this is the only way one of them
-   * orders a related list.
+   * The object's named list views: its own inline `listViews`, merged after
+   * any served view items (`MetadataProvider.mergeViewsIntoObjects`, which
+   * stamps `isDefault: true | false` on every served item and on no inline
+   * entry: an inline list view cannot carry the key). Read only when no
+   * default `list` is merged: the object's OWN first declared inline entry is
+   * then the default list a derived related list inherits its `sort` from
+   * (objectstack#40888), ahead of any non-default served item, so a view a
+   * tenant saves and shares does not reorder the object's related lists.
    */
   listViews?: Record<string, unknown>;
   /**
@@ -395,14 +396,20 @@ function inheritedListViewSort(
 
 /**
  * objectstack#40888 — the child's default list view: the merged `list` (the
- * view item flagged `isDefault`), else the first declared `listViews` entry.
+ * view item flagged `isDefault`), else the object's own first declared inline
+ * `listViews` entry, else the first served item.
  */
 function defaultListViewOf(child: MergedObjectLike): { sort?: unknown } | null | undefined {
   if (child.list) return child.list;
   const views = child.listViews;
   if (!views || typeof views !== 'object') return undefined;
-  const first = Object.values(views)[0];
-  return first && typeof first === 'object' ? (first as { sort?: unknown }) : undefined;
+  const entries = Object.values(views).filter(
+    (view): view is { sort?: unknown } => !!view && typeof view === 'object',
+  );
+  // A served view item carries `isDefault` (here `false`: a `true` one is
+  // `list`); the object's own inline entries carry none.
+  const own = entries.find((view) => !Object.prototype.hasOwnProperty.call(view, 'isDefault'));
+  return own ?? entries[0];
 }
 
 /**
