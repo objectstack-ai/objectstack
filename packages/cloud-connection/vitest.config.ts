@@ -55,6 +55,15 @@ export default defineConfig({
         find: /^@objectstack\/lint\/runtime$/,
         replacement: path.resolve(__dirname, '../lint/src/runtime.ts'),
       },
+      // [ADR-0164 D1, point 1] Step 1c-agent-bounds reads a multi-package
+      // artifact's residual through `unclaimedTopLevel`, so the install-local
+      // suites judge THIS checkout's residual rule, not a `metadata/dist` that
+      // may be behind it. Anchored, same reason as the entries above
+      // (`@objectstack/metadata` exports `./node` and other subpaths).
+      {
+        find: /^@objectstack\/metadata$/,
+        replacement: path.resolve(__dirname, '../metadata/src/index.ts'),
+      },
       // The fake engine in `marketplace-install-local-purge.test.ts` opens its
       // `delete` with `assertEngineDeleteDispatch` (`check:engine-double-contract`):
       // the double must be held to the dispatch contract in THIS checkout, not

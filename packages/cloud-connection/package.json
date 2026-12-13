@@ -27,6 +27,7 @@
   "dependencies": {
     "@objectstack/core": "workspace:*",
     "@objectstack/lint": "workspace:*",
+    "@objectstack/metadata": "workspace:*",
     "@objectstack/metadata-core": "workspace:*",
     "@objectstack/metadata-protocol": "workspace:*",
     "@objectstack/objectql": "workspace:*",
