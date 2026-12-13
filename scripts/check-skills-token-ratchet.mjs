@@ -655,7 +655,15 @@ export const CEILINGS = new Map([
   // 7216253348 on the ratchet card, the maintainer's words of 2026-11-27 05:20Z, verbatim and
   // untranslated: 「后续遇到这种问题，能适当放宽token 的限制」.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(8972 / 4)
-  ['skills/objectstack-ai/SKILL.md', 2243],
+  // 2243 -> 2377 (#38610): the knowledge source teaches `source.affinity` (re-orders, never
+  // narrows; the save refuses a field not pointing at its caller) and `source.expand`
+  // (`window`, `follow`), in the example and one bullet. PAID DOWN FIRST: "Passages never
+  // overlap: no key adds one." (the strict split shape refuses an overlap key with its fix).
+  // Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068,
+  // letter B): 8991 -> 9525 bytes (8971 -> 9505 priced, stamp line excluded), the row moves
+  // +134, the measured remainder only. Pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 20) / 4) == ceil(9505 / 4)
+  ['skills/objectstack-ai/SKILL.md', 2377],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying

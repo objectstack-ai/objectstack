@@ -135,8 +135,10 @@ export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
     object: 'kb_article',
     // Egress: sent to the embedding provider. Named fields, never '*'.
     content: ['title', 'body'],
-    metadataFields: ['category'],
+    metadataFields: ['category', 'business_unit', 'product'],
     where: { published: true },
+    affinity: [{ field: 'business_unit', caller: 'business_unit', mode: 'nearest' }],
+    expand: { window: 1, follow: ['product'] },
   },
 });
 ```
@@ -155,10 +157,16 @@ export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
   `search_knowledge({ query, sourceIds: ['support_kb'] })`. `topK` is that
   tool's argument.
 - **`split: { strategy: 'markdown', maxChars: 600 }`**: `recursive` (the
-  default), `markdown` (per heading) or `whole`. Passages never overlap: no
-  key adds one. An app cutting its own passages indexes those child records
-  with `strategy: 'whole'` and `documentBy` (the parent link):
-  `granularity: 'record'` without `groupBy` then answers one hit per parent.
+  default), `markdown` (per heading) or `whole`. An app cutting its own
+  passages indexes those child records with `strategy: 'whole'` and
+  `documentBy` (the parent link): `granularity: 'record'` without `groupBy`
+  then answers one hit per parent.
+- **Order and bring, never narrow**: `affinity` only re-orders the asker's
+  hits (`nearest`: own unit, then parents; `boost` lifts a match by `places`);
+  no match keeps the store's order. A save refuses a `field` not pointing at
+  its `caller` (`sys_user` / `sys_business_unit`). Hits bring neighbour
+  passages (`expand.window`) and each lookup's record (`follow`, one hop, read
+  as the asker), outside `topK`.
 
 ## Common Pitfalls
 
