@@ -26,7 +26,7 @@ message names.
 | `record_row` | Each list row only |
 | `record_related` | Related-list section in a record |
 | `record_section` | Body section/tab of a record |
-| `selection` | Many records, once per ticked row: every grid view's selection bar |
+| `selection` | Many records: every grid view's selection bar |
 
 ## Button Order (`actionLayout`)
 
@@ -37,11 +37,12 @@ goes to the ⋯ menu, those `more` names first. `record` takes `record` /
 `record_page` actions wherever that header draws (record page, side preview,
 phone bar, a row's ⋮ menu order); `list` takes `list` actions and may
 pin `$import` / `$export` (pinned only); `selection` takes `selection`
-actions. `os validate` refuses a name the arm's
-scope does not place, on the object or an extension of one the same stack
-defines. On an installed object only its paired `.custom` package's extension
-writes it (as `fieldGroups`, objectstack-data), each arm whole, not judged
-there: a wrong name draws nothing.
+actions; set, it sends a view's `bulkActionDefs` and the built-in Delete to
+the menu too. `os validate` refuses a name the arm's scope does not place, on
+the object or an extension of one the same stack defines. On an installed
+object only its paired `.custom` package's extension writes it (as
+`fieldGroups`, objectstack-data), each arm whole, not judged there: a wrong
+name draws nothing.
 
 ## Visibility, Disable & Feedback
 
@@ -58,7 +59,7 @@ there: a wrong name draws nothing.
 - Copy holes are `{{ }}`: `confirmText`, `description` and a param's `helpText` read `record`; `successMessage` and each `outcomeMessages` entry (`resent: 'Invitation resent to {{ result.email }}'`) read `result` and `record`; `errorMessage` takes none. A `bulkActionDefs` entry's `confirmText` reads `{{ count }}` and its params by bare name (`{{ tier }}`). In all of them `${record.name}`, `{name}`, logic in a hole and a blank sentence fail `os validate`.
 - A param's `helpText`, like `description`, is a sentence or an inline locale map (`{ en: 'Why {{ record.name }} is paused', 'zh-CN': '暂停原因' }`); the map is how a page button's inline `action` (no bundle reaches it) writes its hint per locale.
 - `undoable: true` — an **Undo** in the success toast (and `Ctrl+Z`). Snapshot: runtime on `operation: 'update'`, console on `type: 'api'`; else refused.
-- An action that writes each selected row is placed at `selection`: declare `execution: 'perRecord'` and write the row it is handed (`ctx.record`, `ctx.recordId`); a row whose run throws is listed with its message. A `bulkActionDefs` entry `{ name, operation: 'custom', execution: 'aggregate' }` runs it once for the selection. A script body or a flow receives the ids as the built-in `params._selectedIds` (`input._selectedIds`), at most 5000; one the caller cannot read refuses the whole call (`404 RECORD_NOT_FOUND`) before it starts. A throw is one outcome for the selection; a return value's top-level `succeeded` or `failed` is read as a `BulkActionResult` (`@objectstack/spec/ui`): `{ succeeded: [ids], failed: [{ id, message }] }`, both lists, the reason as `message`, not `error`; any other form (counts) is reported unreadable.
+- An action that writes each selected row is placed at `selection`: declare `execution: 'perRecord'` and write the row it is handed (`ctx.record`, `ctx.recordId`); a row whose run throws is listed with its message; `execution: 'aggregate'` there is refused (`action-dispatch-contract-mismatch`). On a list page the bar draws them from two ticked rows (one offers that record's own actions). A `bulkActionDefs` entry `{ name, operation: 'custom', execution: 'aggregate' }` runs the named action once for the selection. A script body or a flow receives the ids as the built-in `params._selectedIds` (`input._selectedIds`), at most 5000; one the caller cannot read refuses the whole call (`404 RECORD_NOT_FOUND`) before it starts. A throw is one outcome for the selection; a return value's top-level `succeeded` or `failed` is read as a `BulkActionResult` (`@objectstack/spec/ui`): `{ succeeded: [ids], failed: [{ id, message }] }`, both lists, the reason as `message`, not `error`; any other form (counts) is reported unreadable.
 
 <!-- os:check -->
 ```typescript
