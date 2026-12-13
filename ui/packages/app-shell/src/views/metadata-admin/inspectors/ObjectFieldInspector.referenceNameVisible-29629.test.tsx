@@ -27,7 +27,7 @@ import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 // The inspector loads the CEL lint and formula engines through dynamic
 // imports; pull them in at module top so their first load is paid at
 // collection, not inside a case's bounded wait.
-import '@objectstack/lint';
+import { runAuthoringRules } from '@objectstack/lint';
 import '@objectstack/formula';
 
 const h = vi.hoisted(() => {
@@ -102,6 +102,19 @@ const rejections = (def: Def): string[] => {
   const r = FieldSchema.safeParse({ name: 'party', ...def });
   return r.success ? [] : r.error.issues.map((i) => `${i.code}@[${i.path.join('.')}]`);
 };
+
+/**
+ * The gating author-time findings on a saved definition, as `rule@path`. The
+ * parse lets `reference` ride on a type that reads none, so `rejections` can
+ * never see the stray key; the publish gate's rule does
+ * (`field/reference-on-non-reference-type`), and this asks it.
+ */
+const publishRefusals = (def: Def): string[] =>
+  runAuthoringRules('validate', {
+    normalized: { objects: [{ name: 'po', label: 'Purchase order', fields: { party: def } }] },
+  })
+    .filter((f) => f.severity === 'error' && f.path?.startsWith('objects[0].fields.party'))
+    .map((f) => `${f.rule}@${f.path}`);
 
 const LOOKUP: Def = { type: 'lookup', label: 'Vendor', reference: 'vendor' };
 const USER: Def = { type: 'user', label: 'Buyer' };
@@ -214,6 +227,15 @@ describe('a retype removes reference on a type that reads none', () => {
     expect(saved().type).toBe('text');
     expect(has(saved(), 'reference')).toBe(false);
     expect(rejections(saved())).toEqual([]);
+    expect(publishRefusals(saved())).toEqual([]);
+  });
+
+  it('CONTROL — the publish gate refuses a text field that keeps reference, which the parse lets through', () => {
+    const stray: Def = { type: 'text', label: 'Vendor', reference: 'vendor' };
+    expect(rejections(stray)).toEqual([]);
+    expect(publishRefusals(stray)).toEqual([
+      'field/reference-on-non-reference-type@objects[0].fields.party.reference',
+    ]);
   });
 
   it('a retype from lookup to master_detail keeps reference (it reads it too)', async () => {
