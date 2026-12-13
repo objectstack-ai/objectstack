@@ -162,22 +162,6 @@ export interface DispatcherPluginConfig {
 }
 
 /**
- * `ctx.getService(name)` without the throw.
- *
- * The kernel's accessor raises for an unregistered name, and every consumer
- * here treats absence as a legitimate composition ("no auth in this stack", "no
- * cache service yet"). Spelled once so no branch quietly turns a missing
- * OPTIONAL service into a boot failure.
- */
-function safeGetService<T>(ctx: PluginContext, name: string): T | undefined {
-    try {
-        return ctx.getService<T>(name) ?? undefined;
-    } catch {
-        return undefined;
-    }
-}
-
-/**
  * ADR-0069: the session USER the declared-endpoint fallback asks the
  * authentication-policy gate about (`EndpointPolicyContext.resolveGatedSessionUser`).
  *

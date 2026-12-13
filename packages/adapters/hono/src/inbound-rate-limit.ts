@@ -47,7 +47,7 @@ const UNIDENTIFIED_CALLER_REMEDY =
  * at most two things, once each (no shared cache yet; no peer to key by).
  */
 function limiterLogger(kernel: ObjectKernel): RateLimitLogger {
-  const candidate = (kernel as { logger?: RateLimitLogger } | undefined)?.logger;
+  const candidate = (kernel as unknown as { logger?: RateLimitLogger } | undefined)?.logger;
   if (candidate && typeof candidate.warn === 'function') return candidate;
   return {
     info: (message: string) => console.info(message),
@@ -80,7 +80,7 @@ function buildLimiter(kernel: ObjectKernel, option: unknown) {
   return createKernelInboundRateLimitMiddleware(
     {
       getKernel: () => kernel,
-      getService: <T>(name: string) => (kernel as { getService: (n: string) => T }).getService(name),
+      getService: <T>(name: string) => (kernel as unknown as { getService: (n: string) => T }).getService(name),
     } as Parameters<typeof createKernelInboundRateLimitMiddleware>[0],
     {
       budget,
@@ -145,6 +145,6 @@ export function installInboundRateLimit(
       outHeaders.set('Content-Type', 'application/json');
       return new Response(JSON.stringify(body), { status, headers: outHeaders });
     }
-    await next();
+    return next();
   });
 }
