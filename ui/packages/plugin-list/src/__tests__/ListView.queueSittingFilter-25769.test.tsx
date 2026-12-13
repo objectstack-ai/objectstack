@@ -18,8 +18,8 @@
  *    the column, or with an author's own non-system `queue` field, gets no
  *    toggle, and neither does any object while `hasAnyQueue` is false or
  *    unknown (no permission provider, or an anonymous answer), nor an object
- *    the session's `objectsUsingQueues` does not name (objectstack#34602: no
- *    record of it sits in a queue and no assignment rule routes it into one);
+ *    the session's `objectsUsingQueues` does not name (objectstack#34602,
+ *    objectstack#40241: no active assignment rule routes it into a queue);
  *  - storage: an ADR-0015 `external` (federated) object serves the injected
  *    column too, but the remote database owns its schema, so no row can sit
  *    in a queue and the toggle is not offered (`platformProvisionsStorage`);

@@ -128,16 +128,6 @@ export const QUEUE_ACTIVATION_TYPE = 'queue';
 const ASSIGNMENT_RULE_OBJECT = 'sys_assignment_rule';
 /** The registry type and the activation-ledger `metadata_type` of a declared assignment rule. */
 const ASSIGNMENT_RULE_TYPE = 'assignment_rule';
-/**
- * How many objects' "is a record sitting in a queue?" reads run at once in
- * {@link OwnershipQueueService.objectsUsingQueues}: each is one `limit 1`
- * read (the `queue` column carries no index, so a read that finds nothing can
- * scan the organization's rows of that object), bounded so a stack with many
- * owned objects does not take every connection of the pool for one session
- * payload.
- */
-const SITTING_READ_CONCURRENCY = 8;
-
 /** The member kinds a specification may carry, as a set for the row guard. */
 const MEMBER_KINDS: ReadonlySet<string> = new Set(QueueMemberType.options);
 
@@ -409,110 +399,89 @@ export class OwnershipQueueService implements IOwnershipQueueService {
   }
 
   /**
-   * [#34602] The objects of `organizationId` on which a queue filter can find
-   * something: a record sits in a queue now (no owner, a queue set — the
-   * list's "in a queue" filter, verbatim), OR an active assignment rule routes
-   * the object's new records into a queue (the organization's
-   * `sys_assignment_rule` rows, and the declared rules the activation ledger
-   * leaves on). The union, so neither reading misses what the other sees: a
-   * rule that assigns an owner parks nothing until nobody holds the queue, and
-   * a record moved into a queue by hand has no rule behind it.
+   * [#34602] The objects of `organizationId` on which the list's "in a queue"
+   * filter is offered: an active assignment rule routes the object's new
+   * records into a queue — the organization's own `sys_assignment_rule` rows,
+   * and the declared rules (registry plus the activation ledger) the ledger
+   * leaves on. Only objects carrying the platform's `queue` column with storage
+   * behind it are named (a federated object's column is the injection's
+   * alone). Ordered by name.
    *
-   * Only objects carrying the platform's `queue` column with storage behind
-   * it are considered (a federated object's column is the injection's alone).
-   * The routed half is registry reads plus one read of the organization's
-   * rules; the sitting half is one `limit 1` read per remaining object, at most
-   * {@link SITTING_READ_CONCURRENCY} at a time. A failed read leaves that
-   * object (or the organization's rules) out, logged once: the cost is a
-   * hidden filter, never a refused payload. Ordered by name.
+   * [#40241, ruling 7667253987] Rules only: the answer no longer asks any
+   * object whether a record sits in a queue now. That read was one `limit 1`
+   * query per object carrying the column, and `/auth/me/permissions` — the
+   * console's first screen waits on it — paid a store round per eight
+   * objects. What is read now is the activation ledger (only when a declared
+   * rule routes into a queue) and the organization's rules, side by side: at
+   * most one round, however many objects there are. The accepted cost: an
+   * object no assignment rule routes into a queue, whose records are only
+   * moved into one by hand, is not named, so its filter stays hidden.
    *
-   * [#40241] The organization's rule read runs BESIDE the sitting reads, not
-   * before them: the console's first screen waits on `/auth/me/permissions`,
-   * and that read used to cost one store round of its own ahead of the first
-   * sitting batch. Only a declared rule (registry plus the activation ledger)
-   * still exempts its object from a sitting read; an object routed only by an
-   * organization's own row is read once more, harmlessly, because the union
-   * names it either way. The answer is the same set.
+   * A failed read leaves its half out (the declared rules are then read as
+   * switched on, as everywhere the ledger is read), logged once: the cost is a
+   * hidden filter, never a refused payload.
    */
   async objectsUsingQueues(organizationId: string | null): Promise<string[]> {
     const engine = this.engine();
     if (!engine) return [];
     const candidates = this.queueColumnObjects(engine);
     if (candidates.size === 0) return [];
-    const out = new Set<string>();
-    const { objects: declaredRouted, names: declaredNames } = await this.declaredRoutedObjects(engine);
-    for (const object of declaredRouted) {
-      if (candidates.has(object)) out.add(object);
-    }
-    const remaining = [...candidates.keys()].filter((object) => !out.has(object));
-    const sitting = (async () => {
-      const found: string[] = [];
-      for (let i = 0; i < remaining.length; i += SITTING_READ_CONCURRENCY) {
-        const batch = remaining.slice(i, i + SITTING_READ_CONCURRENCY);
-        const verdicts = await Promise.all(batch.map((object) => this.hasSittingRecord(engine, object, organizationId, candidates.get(object) === true)));
-        batch.forEach((object, k) => { if (verdicts[k]) found.push(object); });
-      }
-      return found;
-    })();
-    const [authoredRouted, sittingObjects] = await Promise.all([
+    const declared = this.declaredAssignmentRules(engine);
+    const declaredNames = new Set(declared.map((r) => str(r.name)).filter((n): n is string => n !== null));
+    const [declaredRouted, authoredRouted] = await Promise.all([
+      this.declaredRoutedObjects(declared),
       this.authoredRoutedObjects(engine, organizationId, declaredNames),
-      sitting,
     ]);
-    for (const object of authoredRouted) {
+    const out = new Set<string>();
+    for (const object of [...declaredRouted, ...authoredRouted]) {
       if (candidates.has(object)) out.add(object);
     }
-    for (const object of sittingObjects) out.add(object);
     return [...out].sort();
   }
 
   /**
-   * The registered objects that carry the `queue` column with storage behind
-   * it, each mapped to whether it also carries the `organization_id` column
-   * (the platform's or the author's). The sitting read names that column only
-   * when it exists: filtering on a column the table lacks is refused by the
-   * driver, which would hide the object's queue filter for good.
+   * The names of the registered objects that carry the `queue` column with
+   * storage behind it — the only objects a queue filter can be offered on.
    */
-  private queueColumnObjects(engine: OwnershipQueueEngine): Map<string, boolean> {
+  private queueColumnObjects(engine: OwnershipQueueEngine): Set<string> {
     let all: unknown[] | undefined;
     try {
       all = engine.registry?.getAllObjects?.();
     } catch (err: any) {
       this.warnOnce('registry::objects', '[queue] the object registry could not be listed — no object is reported as using queues', { error: err?.message });
-      return new Map();
+      return new Set();
     }
-    const out = new Map<string, boolean>();
+    const out = new Set<string>();
     for (const def of Array.isArray(all) ? all : []) {
       if (!isRecord(def) || typeof def.name !== 'string' || def.name === '') continue;
       if (resolveInjectedColumnProvenance(def, 'queue') !== 'injected-provisioned') continue;
-      out.set(def.name, resolveInjectedColumnProvenance(def, 'organization_id') !== 'absent');
+      out.add(def.name);
     }
     return out;
   }
 
+  /** The declared assignment rules the registry serves (a registry read, no store read). */
+  private declaredAssignmentRules(engine: OwnershipQueueEngine): Record<string, unknown>[] {
+    try {
+      const items = engine.registry?.listItems?.(ASSIGNMENT_RULE_TYPE);
+      return (Array.isArray(items) ? items : []).filter(isRecord);
+    } catch {
+      return [];
+    }
+  }
+
   /**
    * The objects a DECLARED assignment rule routes into a queue, the ledger
-   * leaving the rule on, plus every declared rule's name (a row under a
-   * declared rule's name is not a rule of its own, as the engine reads it).
-   * Registry reads, and one ledger read only when some declared rule routes
+   * leaving the rule on. One ledger read, only when some declared rule routes
    * into a queue.
    */
-  private async declaredRoutedObjects(engine: OwnershipQueueEngine): Promise<{ objects: Set<string>; names: Set<string> }> {
+  private async declaredRoutedObjects(declared: readonly Record<string, unknown>[]): Promise<Set<string>> {
     const objects = new Set<string>();
-    const declared = (() => {
-      try {
-        const items = engine.registry?.listItems?.(ASSIGNMENT_RULE_TYPE);
-        return (Array.isArray(items) ? items : []).filter(isRecord);
-      } catch {
-        return [];
-      }
-    })();
-    const names = new Set(declared.map((r) => str(r.name)).filter((n): n is string => n !== null));
     const routing = declared.filter((r) => r.active !== false && typeof r.object === 'string' && routesToQueue(r.entries));
-    if (routing.length > 0) {
-      const off = await this.switchedOff(ASSIGNMENT_RULE_TYPE, [...new Set(routing.map((r) => String(r.name)))]);
-      for (const r of routing) if (!off.has(String(r.name))) objects.add(String(r.object));
-    }
-    return { objects, names };
+    if (routing.length === 0) return objects;
+    const off = await this.switchedOff(ASSIGNMENT_RULE_TYPE, [...new Set(routing.map((r) => String(r.name)))]);
+    for (const r of routing) if (!off.has(String(r.name))) objects.add(String(r.object));
+    return objects;
   }
 
   /**
@@ -546,39 +515,6 @@ export class OwnershipQueueService implements IOwnershipQueueService {
       this.warnOnce('read::sys_assignment_rule', '[queue] sys_assignment_rule read failed — no object is reported as routed into a queue by an organization rule until it succeeds', { error: readFailureReason(err) });
     }
     return out;
-  }
-
-  /**
-   * Is a record of `object` sitting in a queue now: no owner, a queue set? The
-   * read always carries `organizationId` as the context's `tenantId`, so a
-   * driver that walls the object on a declared `tenancy.tenantField` keeps
-   * other organizations' rows out. The explicit `organization_id` predicate is
-   * added only when the object has that column (`scopeByColumn`); an object
-   * with neither column nor a declared tenant field holds environment-wide
-   * rows and is read as such.
-   */
-  private async hasSittingRecord(
-    engine: OwnershipQueueEngine,
-    object: string,
-    organizationId: string | null,
-    scopeByColumn: boolean,
-  ): Promise<boolean> {
-    try {
-      const rows = await engine.find(object, {
-        where: {
-          owner_id: { $empty: true },
-          queue: { $empty: false },
-          ...(organizationId && scopeByColumn ? { organization_id: organizationId } : {}),
-        },
-        fields: ['id'],
-        limit: 1,
-        context: organizationId ? { ...SYSTEM_CTX, tenantId: organizationId } : SYSTEM_CTX,
-      });
-      return Array.isArray(rows) && rows.length > 0;
-    } catch (err: any) {
-      this.warnOnce(`read::sitting::${object}`, `[queue] could not read whether a '${object}' record sits in a queue — its queue filter stays hidden until the read succeeds`, { object, error: err?.message });
-      return false;
-    }
   }
 
   // ── Helpers the plugin's other modules read ────────────────────────────────
