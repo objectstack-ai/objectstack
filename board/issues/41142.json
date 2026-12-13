@@ -1,0 +1,37 @@
+{
+  "number": 41142,
+  "kind": "issue",
+  "title": "skills(objectstack-ui): actions.md does not teach what ${result.*} reads after an api action, and no eval lands a page button on the record it creates",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "documentation",
+    "domain:skills",
+    "priority:p2"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-13T03:07:00Z",
+  "updated_at": "2026-12-13T05:42:16Z",
+  "closed_at": "2026-12-13T05:41:16Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41142",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcTVWF9UDQcb6CXxvcp\n\nFiling gate: ① (shipped teaching gap) · Source: fleet — follow-up owed by landed work: PR #41137 (card #40221) merged; its contract review (os-tesla, record 7664573531 on PR #41137) named N1 and N2 as outside that diff.\nIf-never-done: eval\nDedupe: `\"result.\" onSuccess skill api` 33 hits, none open on these two gaps (#40221 closed by PR #41137; #25800 closed, flow actions).\nReader: the s8-ai zone of seat repo:objectstack#8 dispatches it to an os-dev card thread (skills/objectstack-ui).\n\nGrading: `area:ai` · Task · p3 · evidence: PR #41137's contract record N1/N2, read at merge.\n\n## Problem\n1. `skills/objectstack-ui/rules/actions.md` § Examples teaches `onSuccess` navigation but never says what `${result.*}` reads after an `api` action: it is the response body (the spec's own example is `${result.id}`). An AI that writes a page button's `onSuccess` has to guess the binding.\n2. No eval case covers a page button that creates a record and lands on it. Such a case would assert `element: 'button'`, `onSuccess` and `${result.`.\n\n## Asked\n- One clause in actions.md § Examples: after an `api` action, `${result.*}` reads the response (example `${result.id}`).\n- One eval case in the objectstack-ui evals for the page-button create-then-land scenario.\n\n## Business reason\nAI-built apps routinely add \"create and open\" buttons; without the binding taught, the AI writes a navigation that lands nowhere, and no eval catches the regression."
+}

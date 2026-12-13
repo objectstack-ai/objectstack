@@ -1,0 +1,29 @@
+{
+  "number": 41170,
+  "kind": "issue",
+  "title": "Task and note record_id help text: re-translate the ten catalogs that still name \"Related Object\"",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T08:13:47Z",
+  "updated_at": "2026-12-13T08:13:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41170",
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcW8mPa7aTSoYenvLNp\n\nFiling gate: ② follow-up from PR #41162 (#41158), named in its Acceptance notes. ⛔ Not a claim.\nDedupe: `record_id help translated Related Object` → none open.\nIf-never-done: shipped-text in 10 languages. The task and note form's help line still names the hidden \"Related Object\" field. For example, zh-CN reads 这条任务所关联记录的 ID，属于“关联对象”指定的对象。\n\n## Asked\n- Re-translate the `record_id` help text for `sys_task` and `sys_note` in the ten translated catalogs under `packages/platform-objects/src/apps/translations/` (ar, de, es-ES, fr, ja-JP, ko, pt-BR, ru, zh-CN, zh-Hant), to match the new en text: \"The record this task/note is about. It can be a record of any object.\"\n- Merge-mode extract keeps translated values and no gate reports the stale ones, so these are hand edits to translated values only.\n\nLands after PR #41162.\nRe-check: `git grep -n \"关联对象\" -- packages/platform-objects/src/apps/translations/zh-CN.objects.generated.ts`\n"
+}

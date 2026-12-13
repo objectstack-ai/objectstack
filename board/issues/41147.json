@@ -1,0 +1,37 @@
+{
+  "number": 41147,
+  "kind": "pull_request",
+  "title": "fix(skills): objectstack-ui says what ${result.*} reads after an api or script action",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T04:18:52Z",
+  "updated_at": "2026-12-13T05:41:17Z",
+  "closed_at": "2026-12-13T05:41:15Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-13T05:41:15Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41147",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsEbt9ZgnxyzLniix3A7xyR1)_\n\nFixes #41142\n\nClause-②: no\nMetadata-protocol: none\nRuling-ref: 「A:先削重复,余额按实测提高」 — standing maintainer ruling 2026-10-27, record 6513306068 letter B (2026-10-30), quoted for the token-ratchet raise below\n\n## 维护者速读\n\n- 用户能看到什么变化:让 AI 搭应用的客户,AI 现在知道「新建并打开」按钮在创建成功后该从哪里取到新记录的编号再跳转;此前技能包只讲了流程类按钮的取法,接口类按钮只能靠猜。\n- 为什么做:这是「技能包跟进已上线功能」这条线上的一处漏教,上一个页面按钮跳转的教学合并时,审核记录点名留下了这两项。\n- 出错会怎样:只是一句教学文字加一道考题,写错最多让 AI 给出跳不到位的按钮,可直接撤回。\n- 要你做什么:批准合并。这个 PR 只改技能文字,但把技能字数上限脚本里的一个数字从 4263 调到 4296(先把旧句并进新句,再按实测抬高),因此需要人工批准。\n\n## What changes\n\n`skills/objectstack-ui/rules/actions.md`, the sentence over the Examples. It said only that the hop follows a completed flow run and reads an `isOutput` variable. It now names what `onSuccess.navigate` reads as `${result.*}` after each executor the hop is declared beside: an `api` call's response (`${result.id}` after a `POST /api/v1/data/task` create), a `script`'s return, a flow's `isOutput` variable. The flow rule (the hop follows a completed run, not a pause at a screen) stays. `rules/pages.md`'s `element:button` row (PR #41137) already links to this section, so a page button's inline `action` is covered by the same sentence.\n\nTaught from `main`:\n\n- `packages/spec/src/ui/action-on-success-executor.ts`: `ON_SUCCESS_EXECUTORS` is `api`, `script`, `flow`; \"`api` and `script` succeed with a result, the call's response or the handler's return, and `${result.*}` reads it\".\n- `packages/spec/src/ui/inline-action.test.ts`, \"an api action may declare `onSuccess.navigate` reading the response\" (`${result.id}`).\n- The data create answers `{ object, id, record }` (`packages/runtime/src/domains/data.ts`, `POST /data/:object`), and the console's `api` handler hands the hop the response's payload (`ui/packages/app-shell/src/hooks/useConsoleActionRuntime.tsx`), so `${result.id}` is the new record's id.\n\n`skills/objectstack-ui/evals/views-apps-actions-pages.json`: eval 34, a home-page button that creates a `task` and opens it. It asserts `element:button`, `onSuccess` and `${result.`, and refuses a read through `data` or `output`.\n\nA `patch` changeset for `@objectstack/skills`.\n\n### Size readings (published skills)\n\n| | before | after |\n|:--|:--|:--|\n| `rules/actions.md` | 274 lines, 17050 bytes, 4263 tokens | 274 lines, 17182 bytes, 4296 tokens |\n| every `SKILL.md`, summed | 2122 lines | 2122 lines |\n| authored bundle `.md` (evals excluded) | 16998 lines | 16998 lines |\n\nNet added lines under `skills/**`, evals excluded: 0 (+1 / -1). The eval fixture gains 10 lines; eval fixtures do not ship and are not ratcheted.\n\n### Token ratchet: paid down first, then the measured remainder\n\nThe row had zero headroom. Under the standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B):\n\n- Paid down first: the old sentence's \"its URL template reads\" folds into the new sentence's subject, and a first draft's \"under `output`\" was cut because the example below it shows `result.output`. I found no other passage in the file that states the read.\n- The row moves 4263 to 4296 (+33), the measured remainder only, pinned at the measurement (17182 bytes), with its note in `scripts/check-skills-token-ratchet.mjs`.\n\n## Tests\n\nNo package source changed, so no package test or typecheck is owed.\n\n<details><summary>Local gates on 33b58415</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands` derived 69 families; 62 run, each exit captured before any pipe, all exit 0 (among them `check-skills-token-ratchet` and its `--self-test`, `ui/scripts/check-skill-eval-tokens.mjs`, `check:skill-identifier-liveness`, `check:skill-links`, `check:role-word`, `check:nul-bytes`, `check-empty-changeset`). The seven skills, eval and changeset families were re-run on the final head.\n- 7 NOT MEASURED, left to CI: `check:dts-closure` and `check:sourcemap-no-sources-content` (exit 3, need every package built), `check:dual-build-cjs-loads`, `check:lean-entry-closure` (need every package built), `check:doc-formula-expressions` (needs formula and lint built), `check:pm-dispatch-gates` (self-test past 300 s), `check-comment-mask-corpus` (about 3 minutes).\n- `--ran` reconciliation: `69 derived famil(ies) accounted for — 62 run, 7 NOT-MEASURED`.\n- `check-skill-eval-tokens` was red once on a first draft of eval 34 (its `must_not_contain` tokens appeared in its own `expected_output`); the expected output was reworded and the gate is green on this head.\n- Skills live check (an agent asked for a page button that creates a record and lands on it): NOT MEASURED, the claude CLI is not signed in in this container; the eval seat runs it.\n\n</details>\n\n## Acceptance notes\n\n- Read first: line 87 of `skills/objectstack-ui/rules/actions.md`; then eval 34; then the ratchet row note.\n- Two-minute check: `node scripts/check-skills-token-ratchet.mjs` prints `62 authored bundle file(s) within their ceilings`.\n- Deviation from the card's wording: the card suggests asserting `element: 'button'`; the page component type is spelled `element:button`, so the eval asserts that.\n- The clause also names the `script` read (four words), from the same source sentence, so the three executors `rules/pages.md` lists are all answered in one place.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTnNVgz7BSgzqgEzwf\n"
+}

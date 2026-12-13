@@ -2,8 +2,8 @@
   "number": 38610,
   "kind": "issue",
   "title": "skills: objectstack-ai teaches a knowledge source's affinity key (order hits by the asker's relation to a declared field), which #38503 adds",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ai",
     "documentation",
     "domain:skills",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -23,9 +22,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-29T14:43:04Z",
-  "updated_at": "2026-12-13T00:39:53Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-13T03:12:35Z",
+  "closed_at": "2026-12-13T03:11:11Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 8,
   "locked": false,

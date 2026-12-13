@@ -1,0 +1,34 @@
+{
+  "number": 41148,
+  "kind": "pull_request",
+  "title": "fix(plugin-auth): a session opened as another user keeps its minted expiry",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T04:36:31Z",
+  "updated_at": "2026-12-13T07:30:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41148",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs515uzxGLcS15aBsCS4EzKJ)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:管理员「以某用户身份登录」后,这个会话从打开起一小时到期,无论用浏览器 Cookie 还是令牌访问,中途读取不续期;普通登录会话照旧续期。\n- 为什么做:让代他人打开的会话严格遵守打开时定下的时长,由服务端统一保证,与已有的短期主体会话规则一致。\n- 出错会怎样:最坏情况是代他人登录的会话比以前更早结束,管理员需重新进入;改动可直接撤回,不涉及数据或配置。\n- 要你做什么:无。\n\n## What changes\n\nRule: **a session opened as another user (one that records the administrator who opened it) keeps the expiry it was minted with, on every lane — bearer, session cookie alone, or the full cookie set — and ends at that expiry; reading it never extends it, and no renewal can carry it past one session lifetime (`IMPERSONATION_SESSION_SECONDS`) from when it was opened.** The rule is held on the server.\n\n- `packages/plugins/plugin-auth/src/principal-session-mint.ts` — the existing fixed-expiry hold for minted principal sessions now also recognises a session opened as another user, by its row (`isOpenedAsAnotherUser`) and by its token (`isFixedExpirySessionToken`). No second mechanism: the existing hold serves both kinds.\n- `principal-session-mint.ts` — for a row opened as another user, the held expiry is the earlier of its stored expiry and its opening time plus one lifetime, so no renewal carries a row past that point. `IMPERSONATION_SESSION_SECONDS` now lives here (re-exported from `admin-impersonate-endpoint.ts`, importers unchanged).\n- `packages/plugins/plugin-auth/src/admin-impersonate-endpoint.ts` — a session opened as another user is minted so that the existing hold recognises it (`IMPERSONATION_SESSION_TOKEN_PREFIX`).\n- `packages/plugins/plugin-auth/src/auth-manager-database-hooks.ts` — comment only.\n- Ordinary sessions renew exactly as before (pinned by a control).\n- Changeset: `@objectstack/plugin-auth` patch.\n\n## Tests\n\nRead these first, by risk:\n1. `packages/plugins/plugin-auth/src/principal-session-mint.ts` — the hold's recognition predicate (`holdPrincipalSessionExpiry`).\n2. `packages/plugins/plugin-auth/src/admin-impersonate-endpoint.ts` — the `createSession` override.\n3. `packages/plugins/plugin-auth/src/impersonation-bearer-rotation.test.ts` — the new top-level describe.\n\nNew pins, real better-auth pipeline through `AuthManager.handleRequest` and the in-memory engine of `impersonation-bearer-rotation.test.ts`:\n\n- `a session opened as another user is not extended past its minted expiry` (new top-level describe in `impersonation-bearer-rotation.test.ts`): for each lane (bearer · session cookie only · every cookie the opening set), reads at +0, +20 and +50 minutes resolve the opened-as user, leave the row's `expiresAt` equal to the minted value and re-issue no session; a read past the minted expiry resolves nobody. Control: an ordinary session read past `updateAge` is still renewed.\n- `principal-session-mint.test.ts`: a session opened as another user ends one lifetime after it was opened, even when its stored expiry is later; a row already below keeps its own value.\n- `principal-session-mint.test.ts`: the hold keeps the minted expiry of a session opened as another user judged by its row whatever its token; a blank `impersonatedBy` is not held.\n\n<details><summary>Local runs (head 6d34ed126)</summary>\n\n- `vitest run --maxWorkers=2` in `packages/plugins/plugin-auth` over the 7 impersonation / principal-session test files (`admin-impersonate-endpoint*.test.ts`, `impersonation-bearer-rotation.test.ts`, `principal-session-mint*.test.ts`): 7 files, 78 tests passed.\n- `pnpm --filter @objectstack/plugin-auth build && pnpm --filter @objectstack/plugin-auth typecheck` (tsc, examples, test-typecheck ledger): exit 0.\n- At head 79b7d4877: 10 further plugin-auth files that exercise impersonation (`auth-manager.test.ts`, `auth-actor-attribution`, `auth-session-audit`, `vendor-admin-refusal-envelope`, ...): 10 files, 588 tests passed. Not re-run at this head.\n- Derived gate families (`dispatch-gates.mjs --ran`): 76 derived, 73 run green, 3 NOT MEASURED locally (two ran past the shared-box window, one needs a full workspace build), 0 unrun; CI owns those.\n- Whole plugin-auth suite: NOT MEASURED locally, CI `Test Core`.\n\nAblation (one-shot, restored, `git diff HEAD` empty after each): each recognition removed reds its pins; the row hold alone keeps the expiry; the one-hour ceiling removed reds its pin.\n\n</details>\n\n## Acceptance notes\n\n- The rule is the one minted principal sessions already follow; this extends its recognition rather than adding a second guard.\n- No configuration, metadata or public contract changes.\n\n## Verification\n\nTwo minutes: `pnpm --filter @objectstack/plugin-auth exec vitest run --maxWorkers=2 src/impersonation-bearer-rotation.test.ts` — expect 15 passed, including the four cases under `a session opened as another user is not extended past its minted expiry`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTWKMCHrDC8M1FKZte\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcTWKMCHrDC8M1FKZte -->\n\n\n\n"
+}

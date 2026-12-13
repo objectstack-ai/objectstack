@@ -2,8 +2,8 @@
   "number": 41116,
   "kind": "issue",
   "title": "Automation skill: the main approval example's start condition re-fires on the approval's own status write",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ai",
     "bug",
     "domain:skills",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,9 +22,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-12T18:32:16Z",
-  "updated_at": "2026-12-13T01:31:17Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-13T03:31:11Z",
+  "closed_at": "2026-12-13T03:30:07Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 3,
   "locked": false,
