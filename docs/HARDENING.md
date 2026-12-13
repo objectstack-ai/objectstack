@@ -14,7 +14,7 @@ adapter layer for a production deployment.
 | Security response headers (CSP/XCTO/…) | **On**                | `@objectstack/runtime`         |
 | HSTS                                   | Off (opt-in)          | `securityHeaders.hsts: true`   |
 | Authenticated answers private to caller | **On**               | `@objectstack/plugin-hono-server`, `@objectstack/hono` |
-| Inbound rate limit (token bucket)      | Off (opt-in)          | `server.security.rateLimit`    |
+| Inbound rate limit (token bucket)      | Off (opt-in)          | `server.security.rateLimit`; `createHonoApp({ rateLimit })` |
 | CSRF                                   | Adapter-layer concern | `hono/secure-headers` / `hono/csrf` |
 | Auth (better-auth)                     | On                    | `@objectstack/plugin-auth`     |
 | Auth hardening (ADR-0069)              | Off (opt-in)          | Setup → Authentication         |
@@ -148,6 +148,24 @@ two values to the dispatcher plugin:
 It needs an `http.server` service; without one it warns at start that
 nothing can be metered.
 
+Serving the kernel through `@objectstack/hono`'s `createHonoApp`, hand the
+same two values to that app: `createHonoApp({ kernel, rateLimit: { budget, trustProxy } })`.
+It installs the same limiter on the app it builds — after CORS, so a `429`
+carries the CORS headers, and before every route the app registers,
+`/auth/*` included — with the same keys, the same `429` and the same
+`OPTIONS` exemption. A budget given only to the dispatcher plugin meters the
+kernel's `http.server`, never an app `createHonoApp` builds. An armed budget
+it cannot honour, or a malformed `trustProxy`, refuses the app when it is
+created. On a runtime without a Node socket, also pass
+`transportPeerAddress` (the adapter README maps each runtime to its reader):
+without a peer every anonymous caller shares the one `ip:unknown` bucket,
+and the app warns once naming that option. Prefer it to `trustProxy: true`
+on an edge runtime, whose platform header your code cannot vouch for.
+Mounting a `createHonoApp` app as a sub-app on a kernel's own metered
+`http.server` passes each request through both limiters; when both count in
+one shared `cache`, each request is charged twice, so give the budget to one
+of the two.
+
 ### Who a caller is: the key, and `server.trustProxy`
 
 The bucket is keyed by **who**, falling back to **where** only when there is
@@ -227,6 +245,12 @@ cache is shared`, or, with no `cache` service at all, a warning that it fell
 back to a per-process store. Counting is read-modify-write, so two nodes can
 both admit the last request at a window boundary — a slight over-admit, never
 a per-node limit.
+
+On a serverless or edge runtime (`createHonoApp` on Workers, Vercel and the
+like) a kernel with no shared `cache` service counts per isolate: every
+isolate keeps its own buckets, so the effective limit is the budget times
+the isolates serving at once. Register a `cache` service every isolate
+reaches to count once.
 
 ### Per-class budgets
 

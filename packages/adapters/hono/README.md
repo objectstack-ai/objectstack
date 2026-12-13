@@ -62,6 +62,7 @@ app.use('/api/*', objectStackMiddleware(kernel));
 | `ObjectStackHonoOptions` | interface | Root options with `kernel`, `prefix`, `cors`. |
 | `ObjectStackHonoCorsOptions` | interface | CORS configuration. |
 | `TransportPeerAddressReader` | type | The host-supplied reader of the connecting peer's address. |
+| `ObjectStackHonoRateLimitOptions` | interface | The `rateLimit` option: `{ budget, trustProxy? }`. |
 
 ## Configuration
 
@@ -74,6 +75,7 @@ app.use('/api/*', objectStackMiddleware(kernel));
 | `cors.credentials` | `boolean` | env `OS_CORS_CREDENTIALS !== 'false'` (on) | Required for cookie sessions. |
 | `cors.exposeHeaders` | `string[]` | `['set-auth-token']` merged | Always includes `set-auth-token` for better-auth. |
 | `transportPeerAddress` | `(c) => string \| undefined` | the Node socket | How the runtime reports the connecting peer's address. See [Transport peer](#transport-peer). |
+| `rateLimit` | `{ budget, trustProxy? }` | none installed | The inbound rate limit on this app, as `server.security.rateLimit` declares it. See [Inbound rate limit](#inbound-rate-limit). |
 
 ## Edge runtime notes
 
@@ -124,6 +126,44 @@ The rules that keep it right:
 
 A host behind its own reverse proxy still declares that proxy with `server.trustProxy`;
 `transportPeerAddress` reports the hop that connected to the app, which is the proxy.
+
+## Inbound rate limit
+
+`createHonoApp` takes the same inbound rate limit the main server installs from
+`server.security.rateLimit` (`docs/HARDENING.md` § Rate limiting), in the same shape as
+`createDispatcherPlugin({ rateLimit })`:
+
+```typescript
+const app = createHonoApp({
+  kernel,
+  rateLimit: {
+    budget: { enabled: true, windowMs: 60_000, maxRequests: 300 },
+    trustProxy: false, // or { networks: [...] } naming your proxies
+  },
+  transportPeerAddress: (c) => getConnInfo(c).remote.address, // off Node
+});
+```
+
+- **Opt-in.** No `rateLimit`, or `budget.enabled` not `true`: nothing is installed. A
+  budget given only to the dispatcher plugin meters the kernel's own `http.server`, never
+  this app.
+- **Where it runs.** After the body limit, the API noindex and credentialed-answer
+  headers and CORS, so a `429` carries the CORS headers; before every route the app
+  registers, `/auth/*` included. `OPTIONS` is never metered.
+- **What a caller over budget gets.** `429` with `Retry-After` (seconds) and
+  `error.code: "RATE_LIMIT_EXCEEDED"`.
+- **Who a caller is.** A signed-in caller by principal; an anonymous one by the peer
+  [`transportPeerAddress`](#transport-peer) reports (forwarded headers only under
+  `trustProxy`). With no peer, every anonymous caller shares one bucket and the app warns
+  once naming `transportPeerAddress`. On an edge runtime pass `transportPeerAddress`
+  rather than `trustProxy: true`.
+- **Where the count lives.** The kernel `cache` service when one is registered, else per
+  process — per isolate on a serverless runtime.
+- **Refused at creation.** `maxRequests` or `windowMs` not greater than 0, a missing
+  `budget`, or a malformed `trustProxy` makes `createHonoApp` throw.
+- **One limiter per request.** Mounted as a sub-app on a kernel whose own `http.server`
+  is metered too, each request passes both limiters, and with a shared `cache` it is
+  charged twice. Give the budget to one of them.
 
 ## Response compression
 
