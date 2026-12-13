@@ -5037,7 +5037,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "关联记录",
-        help: "这条任务所关联记录的 ID，属于“关联对象”指定的对象。"
+        help: "这条任务所关联的记录，可以是任意对象的记录。"
       },
       owner_id: {
         label: "所有者"
@@ -5091,7 +5091,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "关联记录",
-        help: "这条备忘所关联记录的 ID，属于“关联对象”指定的对象。"
+        help: "这条备忘所关联的记录，可以是任意对象的记录。"
       },
       owner_id: {
         label: "所有者"

@@ -5037,7 +5037,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "関連レコード",
-        help: "このタスクが関連するレコードの ID。「関連オブジェクト」で指定したオブジェクトのレコードです。"
+        help: "このタスクが関連するレコード。どのオブジェクトのレコードでも指定できます。"
       },
       owner_id: {
         label: "所有者"
@@ -5091,7 +5091,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "関連レコード",
-        help: "このメモが関連するレコードの ID。「関連オブジェクト」で指定したオブジェクトのレコードです。"
+        help: "このメモが関連するレコード。どのオブジェクトのレコードでも指定できます。"
       },
       owner_id: {
         label: "所有者"

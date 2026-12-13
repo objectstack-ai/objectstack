@@ -5037,7 +5037,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Relacionado con",
-        help: "ID del registro al que se refiere esta tarea, en el objeto indicado en «Objeto relacionado»."
+        help: "El registro al que se refiere esta tarea. Puede ser un registro de cualquier objeto."
       },
       owner_id: {
         label: "Propietario"
@@ -5091,7 +5091,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Relacionado con",
-        help: "ID del registro al que se refiere esta nota, en el objeto indicado en «Objeto relacionado»."
+        help: "El registro al que se refiere esta nota. Puede ser un registro de cualquier objeto."
       },
       owner_id: {
         label: "Propietario"
