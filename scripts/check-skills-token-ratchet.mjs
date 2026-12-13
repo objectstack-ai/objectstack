@@ -2511,7 +2511,17 @@ export const CEILINGS = new Map([
   // measurement. Ruling (2026-10-27, tap A): 「A:先削重复,余额按实测提高」
   // (ruling record 6513306068, letter B).
   //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(16688 / 4)
-  ['skills/objectstack-ui/rules/actions.md', 4172],
+  // 4172 -> 4200 (#39632): the `resultDialog` bullet teaches the `datetime` format. PAID DOWN FIRST
+  // in this file: restating words in that bullet ("that shows", "one row/cell", "every format but",
+  // "draws the value with", "keeps its own"). 16688 -> 16800 bytes, ceiling +28, the measured
+  // remainder only, pinned AT the measurement. Ruling 「A:先削重复,余额按实测提高」 (record 6513306068, letter B).
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(16800 / 4)
+  // 4200 -> 4263 (#38892): the selection arm's menu, the list page's two-row threshold and the
+  // `aggregate` refusal at `selection`. PAID DOWN FIRST: the `selection` table row's "once per
+  // ticked row" (the selection bullet says it). 16800 -> 17050 bytes, ceiling +63, the measured
+  // remainder only, pinned AT the measurement. Same ruling, record 6513306068, letter B.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(17050 / 4)
+  ['skills/objectstack-ui/rules/actions.md', 4263],
   // 6090 -> 6252 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +162 tokens,
   // zero headroom to absorb any of it, ceiling +162. Maintainer ruling
