@@ -597,13 +597,14 @@ if (isEntry) {
     it('control: an ordinary session is still renewed by a read past updateAge', async () => {
       const { engine, manager, adminId, adminBearer } = await arrangeAdminAndTarget();
       const ctx: any = await manager.getAuthContext();
-      const before = expiresAtMs(rowFor(engine, adminId, false));
+      const ownRow = () => sessionRows(engine).find((r) => r.token === adminBearer.split('.')[0]);
+      const before = expiresAtMs(ownRow());
 
       vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + Number(ctx.sessionConfig.updateAge) * 1000 + MINUTE });
       const read = await readSession(manager, { authorization: `Bearer ${adminBearer}` });
 
       expect(read.userId).toBe(adminId);
-      expect(expiresAtMs(rowFor(engine, adminId, false)), 'the fixture does not renew — the pins below would pass vacuously')
+      expect(expiresAtMs(ownRow()), 'the fixture does not renew — the pins below would pass vacuously')
         .toBeGreaterThan(before);
     });
 

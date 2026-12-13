@@ -192,4 +192,11 @@ describe('[#23772] holdPrincipalSessionExpiry — the renewal guard itself', () 
     expect(holdPrincipalSessionExpiry({ expiresAt: new Date(Date.now() - 1000) }, minted)).toBeUndefined();
     expect(holdPrincipalSessionExpiry(renewal, undefined)).toBeUndefined();
   });
+
+  it('a session opened as another user keeps its minted expiry, judged by its row whatever its token', () => {
+    const openedAs = { context: { session: { session: { token: 'plain', expiresAt: ceiling, impersonatedBy: 'u-admin' } } } };
+    expect(holdPrincipalSessionExpiry(renewal, openedAs)?.expiresAt).toEqual(ceiling);
+    const blank = { context: { session: { session: { token: 'plain', expiresAt: ceiling, impersonatedBy: '  ' } } } };
+    expect(holdPrincipalSessionExpiry(renewal, blank)).toBeUndefined();
+  });
 });
