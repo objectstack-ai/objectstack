@@ -53,8 +53,10 @@
  * token (the reader resolves it against the session first), a list whose
  * filter cannot be lowered, a list the route does not key by this record's id
  * (`relationshipValueField` other than `id`, or a `dataSource` /
- * `parentDataSource` binding; objectstack#33609), and the lists past the
- * fiftieth.
+ * `parentDataSource` binding; objectstack#33609), a record pointer's list
+ * the console derives (objectstack#40888: the route judges relationships that
+ * reference this object, and a pointer is a text field), and the lists past
+ * the fiftieth.
  */
 
 import { RelatedCountStore } from '@object-ui/components';
@@ -126,6 +128,8 @@ interface DerivedRelation {
   referenceField: string;
   filter?: unknown;
   sort?: unknown;
+  /** objectstack#40888 — set on a record pointer's list: the sibling naming the pointed-at object. */
+  pointerVia?: string;
 }
 
 const CONTEXT_TOKEN = /\{[A-Za-z_][\w.]*\}/;
@@ -168,7 +172,16 @@ export function recordPageRelatedLists(
   expandOf?: (object: string, field: string) => readonly string[] | undefined,
 ): RecordPageRelatedList[] {
   const byKey = new Map<string, RecordPageRelatedList & { rail?: boolean }>();
+  // objectstack#40888 — a record pointer's list (a text field declaring
+  // `referenceVia`) is not a relationship that references this object, the
+  // one question the route answers: it refuses the WHOLE request for one
+  // (400 `invalid_relationship`). The list reads itself through its block,
+  // the ordinary data path, with the pointer pair as its filter.
+  const pointerKeys = new Set(
+    (derived ?? []).filter((relation) => !!relation.pointerVia).map((relation) => JSON.stringify([relation.childObject, relation.referenceField])),
+  );
   const add = (bare: RecordPageRelatedList, rail: boolean) => {
+    if (pointerKeys.has(JSON.stringify([bare.object, bare.field]))) return;
     const expand = expandOf?.(bare.object, bare.field);
     const list = expand && expand.length > 0 ? { ...bare, expand: [...expand] } : bare;
     if (list.filter !== undefined) {

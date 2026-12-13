@@ -5044,6 +5044,13 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
+      by_due_date: {
+        label: "依到期日",
+        emptyState: {
+          title: "尚無任務",
+          message: "你能看到的任務會顯示在這裡，最先到期的排在前面。"
+        }
+      },
       assigned_to_me: {
         label: "指派給我的",
         emptyState: {
