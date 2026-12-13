@@ -1186,10 +1186,15 @@ export const ActionAiSchema = strictObject({
     // unreviewed action must never be silently armed. A near-miss here is
     // therefore the worst kind on this surface: the author believes they set a
     // gate, and the gate does not exist. Name the two people reach for.
+    //
+    // `permissions` used to send the author on to the agent's `access` /
+    // `permissions`. Those two are retired (#40906, ADR-0049): an agent
+    // carries no gate of its own, so this now says what does decide whether
+    // a call runs instead of pointing at a tombstone.
     permissions:
       'AI invocation is not gated by a key here — an agent reaches this action only if a '
-      + "surface-compatible SKILL declares it (ADR-0064), and who may talk to that agent is "
-      + "gated by the agent's `access` / `permissions`. "
+      + 'surface-compatible SKILL declares it (ADR-0064), and the agent acts as the person who '
+      + "runs it, so the call runs only if that person's permission sets allow the action. "
       + 'For a human-approval step on the call itself, use `requiresConfirmation: true`.',
     approval:
       'there is no approval workflow key here — `requiresConfirmation: true` forces a '

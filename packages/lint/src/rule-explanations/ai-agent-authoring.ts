@@ -57,8 +57,8 @@ export const AGENT_AUTHORING_WITHDRAWN_EXPLANATION: RuleExplanation = {
     'Since ADR-0164 D1 an administrator may build an agent in a package the customer writes: a fixed ' +
       'instruction run on one record, answering into one field. It is not a chat agent, and it is ' +
       'bounded: no platform agent name (an alias included), no `surface: \'build\'` (the authoring ' +
-      'product is the platform\'s), no `access` or `permissions` (a run acts as the person who started ' +
-      'it, ADR-0164 D5, so those keys would decide nothing), and only `ask`-surface skills that exist.',
+      'product is the platform\'s), and only `ask`-surface skills that exist. `access` and ' +
+      '`permissions` are not this rule\'s: the agent schema retired both keys and refuses them itself.',
     'ADR-0164 point 1 holds the bounds wherever an agent enters: at publish, at package build and at ' +
       'install, and all three refuse them. That overturns the earlier ruling that kept this rule a ' +
       'warning, for the declaration of an agent only; the `app.defaultAgent` rules are untouched. At ' +

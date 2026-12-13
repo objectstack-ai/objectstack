@@ -326,7 +326,6 @@ const AGENT_FULL = {
   planning: { maxIterations: 5 },
   memory: { shortTerm: {} },
   guardrails: { maxCost: 3 },
-  permissions: ['ai.use'],
 };
 
 function mountAgent(lang: Lang, draft: Record<string, unknown>) {
@@ -357,9 +356,8 @@ describe('AgentPreview — the designer words read engine.agentPreview.* (object
         { key: 'engine.agentPreview.memory' },
         { key: 'engine.agentPreview.noValues' },
         { key: 'engine.agentPreview.guardrails' },
-        { key: 'engine.agentPreview.permissions' },
       ]);
-      expectAsWritten(['Sales Copilot', 'Account assistant', 'Be kind.', 'gpt-x', 'maxIterations', 'maxCost', 'ai.use']);
+      expectAsWritten(['Sales Copilot', 'Account assistant', 'Be kind.', 'gpt-x', 'maxIterations', 'maxCost']);
     });
 
     it(`${lang}: a disabled agent with no prompt and nothing on the rail`, () => {
@@ -370,6 +368,14 @@ describe('AgentPreview — the designer words read engine.agentPreview.* (object
         { key: 'engine.agentPreview.defaults' },
       ]);
       expectAsWritten(['summarize']);
+    });
+
+    it(`${lang}: a draft still carrying the retired \`permissions\` draws nothing for it (#40906)`, () => {
+      // The key is retired from the agent: the save door refuses it and a
+      // stored row is converted without it, so the preview reads it no more.
+      mountAgent(lang, { name: 'helper', skills: ['summarize'], permissions: ['ai.use'] });
+      expectSites(lang, [{ key: 'engine.agentPreview.defaults' }]);
+      expect(document.body.textContent).not.toContain('ai.use');
     });
 
     it(`${lang}: an empty draft shows the empty prompt`, () => {

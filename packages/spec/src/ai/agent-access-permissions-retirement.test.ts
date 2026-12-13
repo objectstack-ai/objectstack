@@ -264,8 +264,13 @@ describe('agent access / permissions retirement — the D2 conversion', () => {
 // (`skill.zod.ts`), and the one file that authors it to pin that refusal is
 // excluded below. In MD/MDX only fenced code is read: prose apostrophes are no
 // string delimiters. The bound, stated: an agent assembled by spread or under
-// computed keys, YAML, and `docs/**`, `.claude/**`, `.github/**` and the
-// repo-root files are outside what this walk sees.
+// computed keys, YAML, and `docs/**`, `.claude/**`, `.github/**`, `ui/**` and
+// the repo-root files are outside what this walk sees. `ui/` is left out on
+// purpose: it is no input `@objectstack/spec#test` declares, and its one reader
+// of either key (the Studio agent preview's `permissions` rail) left with this
+// retirement, pinned there by the preview's own suite
+// (`automationPreviews.i18n-10862.test.tsx`), while `Type Check UI` compiles
+// every typed `ui/` site against the tombstones.
 describe('tree-scoped absence: nothing inside the declared radius still authors an agent access list or permission list', () => {
   const SPEC_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
   const REPO_ROOT = path.resolve(SPEC_ROOT, '../..');

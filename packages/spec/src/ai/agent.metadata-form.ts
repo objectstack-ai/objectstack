@@ -60,9 +60,13 @@ export const agentForm = defineMetadataForm({
       ],
     },
     {
+      // The section kept its `access` name, which keys its translations; its
+      // title no longer advertises who may use the agent, a control that left
+      // with the retired `access` / `permissions` keys (#40906). An agent acts
+      // as the person who runs it; this section holds its safeguards only.
       name: 'access',
-      label: 'Access & Security',
-      description: 'Who can use this agent and what safeguards apply.',
+      label: 'Safety',
+      description: 'Safeguards and content policies the agent applies on every run.',
       collapsible: true,
       collapsed: true,
       fields: [

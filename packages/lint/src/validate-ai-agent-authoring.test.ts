@@ -56,16 +56,12 @@ describe('[ADR-0164 point 1] the declaration limb — a customer agent within it
       agents: [{
         name: 'build',
         surface: 'build',
-        access: ['everyone'],
-        permissions: ['crm_admin'],
         skills: ['designer'],
       }],
     });
     expect(findings.map((f) => [f.severity, f.rule, f.path])).toEqual([
       ['error', AGENT_AUTHORING_WITHDRAWN, 'agents[0].name'],
       ['error', AGENT_AUTHORING_WITHDRAWN, 'agents[0].surface'],
-      ['error', AGENT_AUTHORING_WITHDRAWN, 'agents[0].access'],
-      ['error', AGENT_AUTHORING_WITHDRAWN, 'agents[0].permissions'],
       ['error', AGENT_AUTHORING_WITHDRAWN, 'agents[0].skills[0]'],
     ]);
     for (const f of findings) expect(f.where).toBe('agent "build"');
@@ -80,10 +76,12 @@ describe('[ADR-0164 point 1] the declaration limb — a customer agent within it
     }
   });
 
-  it('refuses an empty `access` list too: the key is declared, and it decides nothing', () => {
-    expect(validateAgentDeclarations({ agents: [{ name: 'a', access: [] }] }).map((f) => f.path)).toEqual([
-      'agents[0].access',
-    ]);
+  it('does not judge `access` or `permissions`: the retired keys are the strict parse\'s, one prescription each (#40906)', () => {
+    // The tombstones on `AgentSchema` refuse both keys before this rule reads
+    // the agent, and an older package's agent is converted (the keys deleted)
+    // before it registers; this rule adds no second refusal of its own.
+    expect(validateAgentDeclarations({ agents: [{ name: 'a', access: ['hr_team'], permissions: ['hr_reader'] }] })).toEqual([]);
+    expect(customerAgentBoundViolations({ name: 'a', access: [], permissions: [] }, { skills: [], complete: true })).toEqual([]);
   });
 
   it("a build judges only the skills the stack declares: an unknown name may be the platform's", () => {
@@ -113,20 +111,20 @@ describe('[ADR-0164 point 1] the declaration limb — a customer agent within it
   });
 
   it("does not judge a platform package's stack (manifest scope `system` / `cloud`)", () => {
-    const bad = { name: 'build', surface: 'build', access: ['x'] };
+    const bad = { name: 'build', surface: 'build', skills: ['designer'] };
     for (const scope of ['system', 'cloud']) {
       expect(validateAgentDeclarations({ manifest: { id: 'com.objectstack.ai', scope }, agents: [bad] }), scope)
         .toEqual([]);
     }
     // A customer package's manifest — `project`, or no scope at all — is judged.
     for (const manifest of [{ id: 'com.acme.crm', scope: 'project' }, { id: 'com.acme.crm' }]) {
-      expect(validateAgentDeclarations({ manifest, agents: [bad] })).toHaveLength(3);
+      expect(validateAgentDeclarations({ manifest, skills: [{ name: 'designer', surface: 'build' }], agents: [bad] })).toHaveLength(3);
     }
   });
 
   it('reports every agent with stable paths and tolerates junk shapes', () => {
-    const stack = { agents: [{ name: 'a', surface: 'build' }, { name: 'b' }, { name: 'c', access: ['x'] }] };
-    expect(validateAgentDeclarations(stack).map((f) => f.path)).toEqual(['agents[0].surface', 'agents[2].access']);
+    const stack = { agents: [{ name: 'a', surface: 'build' }, { name: 'b' }, { name: 'ask' }] };
+    expect(validateAgentDeclarations(stack).map((f) => f.path)).toEqual(['agents[0].surface', 'agents[2].name']);
     expect(validateAgentDeclarations({ agents: 'nope' } as never)).toEqual([]);
     expect(validateAgentDeclarations({ agents: [null, 7] } as never)).toEqual([]);
     expect(validateAgentDeclarations({ agents: [{ skills: 'nope' }] } as never)).toEqual([]);
@@ -276,7 +274,7 @@ describe('[#22161] one-line verdicts — the three agent-authoring ids', () => {
     // declaration id, so the shape assertion cannot pass over a partial record.
     expect([...new Set(fired.map((f) => f.rule))].sort()).toEqual([...IDS].sort());
     const declared = fired.filter((f) => f.rule === AGENT_AUTHORING_WITHDRAWN);
-    for (const key of ['.name', '.surface', '.access', '.permissions', '.skills[']) {
+    for (const key of ['.name', '.surface', '.skills[']) {
       expect(declared.some((f) => f.path.includes(key)), key).toBe(true);
     }
     expect(declared.some((f) => f.message.includes('does not exist'))).toBe(true);

@@ -2278,8 +2278,10 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     },
   },
   // [ADR-0164 D1, point 1 「三处都拦」] What a customer agent may declare:
-  // no platform-reserved name, no `surface: 'build'`, no `access` /
-  // `permissions`, `ask`-surface skills only. GATING on all three commands
+  // no platform-reserved name, no `surface: 'build'`, `ask`-surface skills
+  // only (`access` / `permissions` are the retired keys the strict agent
+  // parse refuses before this `parsed` rule runs, #40906; an older package's
+  // agent is converted forward first). GATING on all three commands
   // (the package build) and on the runtime `agent` door (publish); the
   // install-local door (`@objectstack/cloud-connection`) asks the same
   // judgement, `customerAgentBoundViolations` (`@objectstack/lint/runtime`),
