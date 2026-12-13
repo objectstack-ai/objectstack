@@ -1138,7 +1138,9 @@ describe('ActionSchema - ai block (ADR-0011)', () => {
       ai: { exposed: true, description: longDescription, permissions: ['case.triage'] },
     });
     expect(result.success).toBe(false);
-    const issue = result.success ? undefined : result.error.issues.find((i) => i.path.join('.') === 'ai.permissions');
+    const issue = result.success
+      ? undefined
+      : result.error.issues.find((i) => i.code === 'unrecognized_keys' && i.path.join('.') === 'ai' && i.keys.includes('permissions'));
     expect(issue?.message).toContain('AI invocation is not gated by a key here');
     expect(issue?.message).toContain("that person's permission sets allow the action");
     expect(issue?.message).not.toMatch(/agent's `access`|`access` \/ `permissions`|agent\.(access|permissions)/);
