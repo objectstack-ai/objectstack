@@ -3,7 +3,7 @@
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import type { HookContext } from '@objectstack/spec/data';
 import { recordChangeTriggerHookEvents } from '@objectstack/spec/automation';
-import { omitInternalFieldsFromWriteResponse, runCallerOf } from '@objectstack/core';
+import { isRunCallerGuest, omitInternalFieldsFromWriteResponse, runCallerOf } from '@objectstack/core';
 
 import { decoupleFromEngineState } from './decouple-flow-record.js';
 
@@ -610,7 +610,8 @@ export class RecordChangeTrigger implements FlowTrigger {
             // run is not judged by — nor scoped to — the writer's organizations.
             ...(runCallerOf(ctx.session) === null ? { beganForNoCaller: true } : {}),
             // [ADR-0138] A write the guest principal made (a public form
-            // submission, a write through an anonymous door) starts a run that
+            // submission, a write through an anonymous door), or a write of a
+            // decided segment of a run a guest's write began, starts a run that
             // began for the guest, beside the guest's own organization facts:
             // the run's elevated steps are judged at the organization wall the
             // guest's elevated hook under the same write meets. See
@@ -858,11 +859,36 @@ interface GuestOriginCaller {
  * Server-set: no request body, query or stored row spells a principal kind on
  * an execution context, which the doors assemble. Kept with the run's context
  * through a pause, and through a decision that moves the run to a decider.
+ *
+ * A write of a decided segment of a run that began for the guest names its
+ * decider as its user and carries the run-caller mark naming the guest
+ * (`runCallerOf`, `@objectstack/core`): the run it starts began for the guest
+ * as well, with the guest's organization facts the mark carries.
  */
 function guestOriginOf(
   ctx: HookContext,
   sessionOrganizationId: string | undefined,
-): { beganForGuest?: true; tenantId?: string; accessible_org_ids?: string[] } {
+): {
+  beganForGuest?: true;
+  tenantId?: string;
+  accessible_org_ids?: string[];
+  guestOrganization?: { tenantId?: string; accessible_org_ids?: string[] };
+} {
+  // A write of a decided segment of a run a guest's write began: its user is
+  // the segment's attribution user (the decider), and the run-caller mark on
+  // its hook session names the guest, with the guest's organization facts.
+  // The run it starts began for that guest, and keeps those facts under their
+  // own key, so the writer's organizations never stand in for them.
+  const runCaller = runCallerOf(ctx.session);
+  if (isRunCallerGuest(runCaller)) {
+    return {
+      beganForGuest: true,
+      guestOrganization: {
+        ...(runCaller.tenantId !== undefined ? { tenantId: runCaller.tenantId } : {}),
+        ...(runCaller.accessible_org_ids !== undefined ? { accessible_org_ids: [...runCaller.accessible_org_ids] } : {}),
+      },
+    };
+  }
   const session = ctx.session as GuestOriginCaller | undefined;
   const envelope = (ctx.api as { executionContext?: unknown } | undefined)?.executionContext as GuestOriginCaller | undefined;
   const namesUser = (c: GuestOriginCaller | undefined) => typeof c?.userId === 'string' && c.userId !== '';

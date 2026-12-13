@@ -3,7 +3,7 @@
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import { AuthzPostureSchema, type AuthzPosture } from '@objectstack/spec/security';
 import type { ExecutionContext, PermissionSetAddressParsed } from '@objectstack/spec/kernel';
-import { markFlowWriteReferenceCheck, markRunCaller } from '@objectstack/core';
+import { markFlowWriteReferenceCheck, markRunCaller, runCallerGuest, type RunCaller } from '@objectstack/core';
 import { markGuardRefusal } from './guard-refusal.js';
 import { readRootRun } from './root-run.js';
 
@@ -391,6 +391,38 @@ export interface SeededRunContext extends AutomationContext {
    * door spells it.
    */
   beganForGuest?: true;
+  /**
+   * [ADR-0138] The organization facts of the guest a run began for, kept under
+   * their own key once the run names a user who is not its caller: a decision
+   * that moves the run to a decider records them here as the run carried them
+   * (`tenantId`, `accessible_org_ids`), and the record-change trigger sets them
+   * on a run that a write of such a segment starts. The organization wall
+   * judges every such segment at the guest's boundary with these facts
+   * ({@link runDecidedSegmentCaller}); the decider is the segment's
+   * attribution user only, and the decider's organizations never stand in
+   * for them. Persisted with the run's context; no launch door spells it.
+   */
+  guestOrganization?: { tenantId?: string; accessible_org_ids?: string[] };
+}
+
+/**
+ * The guest's organization facts a decision keeps for a run that began for the
+ * guest ({@link SeededRunContext.guestOrganization}): the ones already kept,
+ * else the facts the run carries while it runs for the guest. `undefined` for
+ * a run no guest's write began.
+ */
+export function runGuestOrganization(
+  context: AutomationContext | undefined,
+): { tenantId?: string; accessible_org_ids?: string[] } | undefined {
+  if (!runBeganForGuest(context)) return undefined;
+  const seeded = context as SeededRunContext;
+  const kept = seeded.guestOrganization;
+  const source = kept && typeof kept === 'object' ? kept : runIsForGuest(context) ? seeded : {};
+  const guest = runCallerGuest(source);
+  return {
+    ...(guest.tenantId !== undefined ? { tenantId: guest.tenantId } : {}),
+    ...(guest.accessible_org_ids !== undefined ? { accessible_org_ids: [...guest.accessible_org_ids] } : {}),
+  };
 }
 
 /** Did the run begin for no caller although it names a user ({@link SeededRunContext.beganForNoCaller})? */
@@ -404,19 +436,22 @@ export function runBeganForGuest(context: AutomationContext | undefined): boolea
 }
 
 /**
- * Does the run run for the guest: it began for the guest principal
- * ({@link runBeganForGuest}) and names no user and no caller a decision
- * recorded ({@link runDecidedSegmentCaller}), so it is the run up to a human
- * decision. The one reading of that fact: the data context a
- * `runAs: 'system'` run's operations are judged in names the guest
- * ({@link resolveRunDataContext}). A `subflow` or `map` step reads the wider
+ * Does the run run for the guest as its own user: it began for the guest
+ * principal ({@link runBeganForGuest}) and names no user and no caller a
+ * decision recorded ({@link runDecidedSegmentCaller}), so it is the run up to
+ * a human decision. The data context a `runAs: 'system'` run's operations are
+ * judged in then names the guest itself ({@link resolveRunDataContext}); once
+ * the run names a user (a decider, or the writer of a decided segment whose
+ * write started it), it carries the guest as its run-caller mark instead, and
+ * is judged at the same boundary. A `subflow` or `map` step reads the wider
  * fact, {@link runBeganForGuest}, in every segment
  * (`child-flow-start-admission.ts`).
  */
 export function runIsForGuest(context: AutomationContext | undefined): boolean {
   if (!runBeganForGuest(context)) return false;
   if (typeof context?.userId === 'string' && context.userId !== '') return false;
-  return runDecidedSegmentCaller(context) === undefined;
+  if (runBeganForNoCaller(context)) return false;
+  return !Object.prototype.hasOwnProperty.call(context, 'triggerUserId');
 }
 
 /**
@@ -437,15 +472,22 @@ export function runOriginOf(context: AutomationContext | undefined): 'guest' | u
  * current segment are `userId`'s.
  */
 /**
- * The user a decided segment's run began for: the trigger's user a decision
- * recorded when it switched the segment to its decider (`triggerUserId`), or
+ * The caller a decided segment's run began for: the guest, with the guest's
+ * organization facts, for a run a guest's write began
+ * ({@link SeededRunContext.guestOrganization}); the trigger's user a decision
+ * recorded when it switched the segment to its decider (`triggerUserId`); or
  * `null` when the trigger resolved none. `undefined` on a segment no decision
- * switched, whose own `userId` is the caller.
+ * switched, whose own `userId` is the caller (or, for a run that began for the
+ * guest and names no user, whose own context names the guest).
  */
-export function runDecidedSegmentCaller(context: AutomationContext | undefined): string | null | undefined {
+export function runDecidedSegmentCaller(context: AutomationContext | undefined): RunCaller | undefined {
   const seeded = context as SeededRunContext | undefined;
   // A run that began for no caller names none, in every segment.
   if (runBeganForNoCaller(seeded)) return null;
+  // A run that began for the guest is the guest's in every segment: once it
+  // names a user, that user is its attribution user, and the guest, with the
+  // guest's own organization facts, its caller.
+  if (runBeganForGuest(seeded) && !runIsForGuest(seeded)) return runCallerGuest(seeded?.guestOrganization ?? {});
   if (!seeded || !Object.prototype.hasOwnProperty.call(seeded, 'triggerUserId')) return undefined;
   return typeof seeded.triggerUserId === 'string' && seeded.triggerUserId !== '' ? seeded.triggerUserId : null;
 }
