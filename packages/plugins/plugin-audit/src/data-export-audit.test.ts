@@ -291,7 +291,7 @@ describe('[#30955] a lost row is loud, once per cause, and never throws', () => 
 });
 
 describe('[#33694] an in-product AI export is marked on the export row by the CRUD mirror\'s rule', () => {
-  const PERFORMER_KEYS = ['performed_by', 'on_behalf_of', 'conversation_id', 'confirmation_id'];
+  const PERFORMER_KEYS = ['performed_by', 'on_behalf_of', 'conversation_id', 'confirmation_id', 'agent_run_id'];
   const aiExport = (performedBy: Record<string, string>) =>
     exportEvent({ context: { userId: 'u_human', tenantId: 'org_a', performedBy } as any });
 

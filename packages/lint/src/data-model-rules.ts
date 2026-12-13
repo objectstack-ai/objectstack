@@ -1134,9 +1134,21 @@ const REFERENCE_READ_OFF_TYPE: ReadonlySet<string> = new Set(['summary']);
 /** Name tokens that say a field holds a quantity of records, not a link to one. */
 const QUANTITY_NAME_TOKENS: ReadonlySet<string> = new Set(['count', 'counts', 'total', 'totals']);
 
-/** Is `name` (snake_case) a count or a total — one of its `_`-separated words says so? */
-function isQuantityName(name: string): boolean {
-  return name.toLowerCase().split('_').some((token) => QUANTITY_NAME_TOKENS.has(token));
+/** The count / total words of `name` (snake_case), one per `_`-separated word that is one. */
+function quantityTokensOf(name: string): string[] {
+  return name.toLowerCase().split('_').filter((token) => QUANTITY_NAME_TOKENS.has(token));
+}
+
+/**
+ * Is `name` (snake_case) named like a count or a total of something other than
+ * its own `target`? One of its `_`-separated words says so, and that word is
+ * not also in the target object's name: a lookup named after the object it
+ * links (`own_total` → object `own_total`) says which record it holds, not
+ * that it holds a number.
+ */
+function isQuantityName(name: string, target = ''): boolean {
+  const targetTokens = new Set(target.toLowerCase().split('_'));
+  return quantityTokensOf(name).some((token) => !targetTokens.has(token));
 }
 
 /** One object extension's fields, located, as {@link lintFieldReferenceShapes} reads them. */
@@ -1169,7 +1181,8 @@ export interface FieldShapeExtension {
  *   whose name says it holds a count or a total (`contact_count`,
  *   `total_amount`). A relationship stores the id of ONE record; the author
  *   (often an AI generator) meant a number or a roll-up. Advisory: a field can
- *   be named so on purpose, and nothing at run time refuses it.
+ *   be named so on purpose, and nothing at run time refuses it. Silent when the
+ *   word is also in the target object's name (`own_total` → `own_total`).
  *
  * Reads the objects' own fields and the fields object extensions add, each
  * located where it is written. Pure and total: a field with no string type is
@@ -1202,7 +1215,7 @@ export function lintFieldReferenceShapes(
           `otherwise remove reference.`,
       });
     }
-    if ((type === 'lookup' || type === 'master_detail') && isQuantityName(fieldName)) {
+    if ((type === 'lookup' || type === 'master_detail') && isQuantityName(fieldName, reference)) {
       const target = reference !== '' ? reference : 'another object';
       issues.push({
         severity: 'warning',

@@ -452,6 +452,25 @@ describe('a public book reaches only the docs it owns, or names, on every docs d
         }
     });
 
+    it('the tree read tells each environment the process serves, and names it', async () => {
+        vi.stubEnv('OS_REST_LOG', 'warn');
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const book = { ...reachingBook, name: 'alpha_env_manual' };
+            for (const env of ['env_east', 'env_west', 'env_east']) {
+                const rest = setup({ books: [book], docs, anonymous: true });
+                rest.resolveRequestEnvironmentId = async () => env;
+                await bookTree(rest, 'alpha_env_manual');
+            }
+            const lines = warn.mock.calls.map((c) => String(c[0]))
+                .filter((l) => l.includes("'alpha_env_manual'") && l.includes("'env_note'"));
+            expect(lines.map((l) => l.match(/environment '([a-z_]+)'/)?.[1])).toEqual(['env_east', 'env_west']);
+        } finally {
+            warn.mockRestore();
+            vi.unstubAllEnvs();
+        }
+    });
+
     it('CONTROL: pinning a doc\'s exact name publishes it in the book', async () => {
         const pinning = { ...reachingBook, groups: [{ key: 'start', label: 'Start', pages: [ALPHA_DOC.name, 'env_note', 'beta_note'] }] };
         const rest = setup({ books: [pinning], docs, anonymous: true });

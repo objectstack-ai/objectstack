@@ -1009,8 +1009,8 @@ describe('a public book reaches only the docs it owns, or names (§6.7)', () => 
   });
 
   // The ruling scopes public books. An `'org'` or gated book keeps reading a
-  // doc's own `group` placement across packages: a placement there narrows
-  // who reads that doc, never widens it, so it stays the doc author's choice.
+  // doc's own `group` placement across packages: such a placement never makes
+  // a doc readable without sign-in, so it stays the doc author's choice.
   it('an org or gated book keeps its rules and a doc\'s own placement as they read before', () => {
     for (const audience of ['org', { permissionSet: 'ops' }, { systemPermission: 'ops.access' }] as const) {
       const book = { ...publicBook(PKG), audience, groups: groups.filter((g) => g.include !== '*') };

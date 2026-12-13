@@ -197,13 +197,12 @@ describe('[#36090] `_env` of a name no package holds in the registry', () => {
         }
     });
 
-    it.each(['dashboard', 'email_template'])('CONTROL — %s: a package-less row is admitted, and so is every answer that names no installed, enabled package', (type) => {
+    it.each(['dashboard', 'email_template'])('CONTROL — %s: a package-less row is admitted, and so is every answer that names no package that is not disabled', (type) => {
         const judge = signalOf(type, 'any')[JUDGE];
         expect(judge({ answer: { item: { name: 'any' } } })).toBeUndefined();
         expect(judge({ answer: { item: { name: 'any' }, packageId: null } })).toBeUndefined();
         expect(judge({ answer: { item: { name: 'any' }, packageId: '' } })).toBeUndefined();
-        // A package that is not installed is outside the ruling: left as it was.
-        expect(judge({ answer: { item: { name: 'any' }, packageId: 'com.qa.absent' } })).toBeUndefined();
+        // A package that is not installed is refused since #40874 (its describe below).
         // A disabled package holds no name (ADR-0150 D3).
         expect(judge({ answer: { item: { name: 'any' }, packageId: DISABLED } })).toBeUndefined();
         // A read that fails answers its own failure at `_env`, as before.
@@ -212,6 +211,71 @@ describe('[#36090] `_env` of a name no package holds in the registry', () => {
 
     it('CONTROL — the environment\'s own item in the registry is admitted, unmarked', () => {
         expect(() => admitEnvironmentQualifier(zeroHolders({ name: 'local' }), { type: 'dashboard', name: 'local' })).not.toThrow();
+    });
+});
+
+/**
+ * [#40874, ADR-0150 D5, ruling 7622379767] `_env` of a name no package holds
+ * in the registry, served by a row stamped to a package that is NOT
+ * installed (an uninstall left it behind, or it was imported from another
+ * environment). After a restart the hydrated row is that package's, and
+ * `_env` refused it 409 naming the package; before one the judgment admitted
+ * it (200). FROM (`main` 1c9fff1a, measured on a booted engine, PR body): 200
+ * before a restart, 409 after. TO: 409 naming the package both times. The
+ * restart itself is pinned on a booted engine in
+ * `packages/objectql/src/disabled-holder-packageless-row-doors.test.ts`.
+ */
+describe('[#40874] `_env` of a row stamped to a package that is not installed', () => {
+    const ABSENT = 'com.qa.uninstalled';
+    const DISABLED = 'com.qa.off';
+    const MARK = Symbol.for('objectstack.metadata-protocol.disabledHoldersOnlyRefusal');
+    const JUDGE = Symbol.for('objectstack.metadata-protocol.environmentReadRefusal');
+    /** A registry with no holder of any name, and no package installed but `DISABLED`. */
+    const zeroHolders = {
+        engine: {
+            registry: {
+                readsByPackage: () => true,
+                resolveItem: () => undefined,
+                packageScopedHoldersOf: () => [],
+                getEnvironmentScopedItem: () => undefined,
+                getPackageScopedItem: () => undefined,
+                isPackageDisabled: (id: string) => id === DISABLED,
+                getPackage: (id: string) => (id === DISABLED ? { manifest: { id, name: id, version: '1.0.0', type: 'app' } } : undefined),
+            },
+        },
+    } as never;
+    const judgeOf = (type: string): any => {
+        try {
+            admitEnvironmentQualifier(zeroHolders, { type, name: 'left_behind' });
+        } catch (error: any) {
+            expect(error[MARK]).toBe(true);
+            return error[JUDGE];
+        }
+        throw new Error('admitted with no mark');
+    };
+
+    it.each(['dashboard', 'email_template'])('%s: the row is refused 409 naming the package that is not installed, from the envelope or a draft read\'s stamp', (type) => {
+        const judge = judgeOf(type);
+        for (const answer of [{ item: { name: 'left_behind' }, packageId: ABSENT }, { item: { name: 'left_behind', _packageId: ABSENT } }]) {
+            const refused = judge({ answer });
+            expect([refused?.code, refused?.status, refused?.refusal?.reason]).toEqual(['RESOURCE_CONFLICT', 409, 'not-held-by-qualifier']);
+            expect(refused.refusal.candidates).toEqual([{ kind: 'package', packageId: ABSENT }]);
+            expect(refused.refusal.callerPackageId).toBeNull();
+        }
+    });
+
+    it.each(['dashboard', 'email_template'])('CONTROL — %s: a row that is not package-stamped is admitted, and a disabled package\'s row is left as it was', (type) => {
+        const judge = judgeOf(type);
+        expect(judge({ answer: { item: { name: 'left_behind' } } })).toBeUndefined();
+        expect(judge({ answer: { item: { name: 'left_behind' }, packageId: null } })).toBeUndefined();
+        expect(judge({ answer: { item: { name: 'left_behind' }, packageId: '' } })).toBeUndefined();
+        // The sentinel a package-less row carries names no package.
+        expect(judge({ answer: { item: { name: 'left_behind' }, packageId: 'sys_metadata' } })).toBeUndefined();
+        expect(judge({ answer: { item: { name: 'left_behind', _packageId: 'sys_metadata' } } })).toBeUndefined();
+        expect(judge({ answer: { item: { name: 'left_behind', _packageId: '' } } })).toBeUndefined();
+        expect(judge({ answer: { item: { name: 'left_behind' }, packageId: DISABLED } })).toBeUndefined();
+        // No item served: the door answers the read's own 404.
+        expect(judge({ answer: { item: null, packageId: ABSENT } })).toBeUndefined();
     });
 });
 

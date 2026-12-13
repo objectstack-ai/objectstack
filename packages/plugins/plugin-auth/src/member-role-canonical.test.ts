@@ -42,7 +42,7 @@
  * plus the branch's own call, both extracted from the installed files.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -451,8 +451,31 @@ function makeMemoryEngine(
     calls,
     async find(object: string, q: any = {}, _opts?: any) {
       if (object !== 'sys_member') return [];
-      const out = rows.map((r) => ({ ...r }));
-      return q?.limit ? out.slice(0, q.limit) : out;
+      // [#40957] The pass reads in keyset pages: honour the `where` (equality,
+      // the seek `$gt`, `$and`) and the `id` order, as every driver does.
+      // Anything else (`$or`, `$not`, another operator) is refused, never read as a field.
+      const matches = (r: Record<string, unknown>, where: any): boolean => {
+        for (const [k, v] of Object.entries(where ?? {}) as Array<[string, any]>) {
+          if (k === '$and') {
+            if (!(v as any[]).every((part) => matches(r, part))) return false;
+          } else if (k.startsWith('$')) {
+            throw new Error(`memory engine: unsupported combinator ${k}`);
+          } else if (v && typeof v === 'object') {
+            const ops = Object.keys(v);
+            if (ops.length !== 1 || ops[0] !== '$gt') throw new Error(`memory engine: unsupported operator ${ops.join(',')}`);
+            if (!(String(r[k]) > String(v.$gt))) return false;
+          } else if (r[k] !== v) {
+            return false;
+          }
+        }
+        return true;
+      };
+      const byId = q?.orderBy?.[0]?.field === 'id';
+      const out = rows
+        .filter((r) => matches(r, q?.where))
+        .sort((a, b) => (!byId ? 0 : String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0));
+      const page = typeof q?.limit === 'number' ? out.slice(0, q.limit) : out;
+      return page.map((r) => ({ ...r }));
     },
     async update(object: string, patch: any, options?: any) {
       assertEngineUpdateDispatch(patch, options);
@@ -546,6 +569,41 @@ describe('#8317 — the one-off convergent pass', () => {
     expect(result.normalized).toBe(1);
     expect(result.failed).toBe(1);
     expect(engine.rows[1].role).toBe('Admin'); // still divergent, and said so
+  });
+
+  it('[#40957] reads every row in keyset pages — a divergent row past the first page is converged', async () => {
+    // Past the 5,000-row window the pass used to read, and past several pages.
+    const rows = Array.from({ length: 5250 }, (_, i) => ({
+      id: `mem_${String(i).padStart(5, '0')}`,
+      user_id: `u${i}`,
+      role: i === 0 || i === 2600 || i === 5249 ? 'Owner' : 'member',
+    }));
+    const engine = makeMemoryEngine(rows);
+
+    const result = await canonicalizeStoredMemberRoles(engine);
+
+    expect(result.scanned).toBe(5250);
+    expect(result.normalized).toBe(3);
+    expect(engine.rows.filter((r) => r.role === 'Owner')).toEqual([]);
+    expect(engine.calls.map((c) => c.patch.id)).toEqual(['mem_00000', 'mem_02600', 'mem_05249']);
+  });
+
+  it('[#40957] a driver that ignores the seek stops the walk with a warning, and each row is counted once', async () => {
+    const engine = makeMemoryEngine([
+      { id: 'mem_1', user_id: 'u1', role: 'Owner' },
+      { id: 'mem_2', user_id: 'u2', role: 'member' },
+      { id: 'mem_3', user_id: 'u3', role: 'member' },
+    ]);
+    const realFind = engine.find.bind(engine);
+    (engine as any).find = (object: string, q: any, opts: any) => realFind(object, { ...q, where: undefined }, opts);
+    const warn = vi.fn();
+
+    const result = await canonicalizeStoredMemberRoles(engine, { limit: 2, logger: { warn } as any });
+
+    expect(result.scanned).toBe(2);
+    expect(result.normalized).toBe(1);
+    expect(engine.calls).toHaveLength(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/stopped early/), { read: 2 });
   });
 
   it('degrades to a no-op when there is no engine or no membership table', async () => {

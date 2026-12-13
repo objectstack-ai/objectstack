@@ -95,7 +95,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "Instantané",
-        help: "Instantané de l’enregistrement au moment de la soumission"
+        help: "Instantané de l’enregistrement pris au démarrage de l’exécution : la copie propre de l’exécution, identique sur chaque demande de l’exécution"
+      },
+      prior_values_json: {
+        label: "Valeurs antérieures",
+        help: "Les valeurs que les champs concernés par l’approbation avaient avant la mise à jour qui l’a lancée, l’enregistrement à l’ouverture de cette demande et l’enregistrement à son renvoi"
       },
       flow_run_id: {
         label: "Exécution du flux",
@@ -310,7 +314,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           revise: "Renvoi pour révision",
           resubmit: "Soumettre à nouveau",
           ooo_substitute: "Remplacement pour absence",
-          cancel: "Annuler"
+          cancel: "Annuler",
+          restore: "Rétablissement"
         }
       },
       actor_id: {
@@ -339,6 +344,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       reassign_to: {
         label: "Réattribué à",
         help: "L’adresse d’approbateur en attente à laquelle l’emplacement a été cédé, dans sa graphie stockée : un ID d’utilisateur, une adresse e-mail ou une adresse de poste (réattributions uniquement)."
+      },
+      restore_outcome: {
+        label: "Résultat du rétablissement",
+        help: "Sur une ligne de rétablissement : chaque champ dont la demande gardait une valeur d’avant la soumission, et s’il a été rétabli ou pourquoi il a été ignoré (modifié, valeur fermée, non appliqué)."
       },
       attachments: {
         label: "Pièces jointes",

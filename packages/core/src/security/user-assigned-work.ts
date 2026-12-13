@@ -22,8 +22,15 @@
  *   alone does not exclude a field: it marks a column the platform provides,
  *   and the injected `owner_id` is one (`OWNER_FIELD_DEF` is `system: true`,
  *   `readonly: false`, because ownership is transferable).
- * - platform tables (`sys_*`) and `managedBy` objects: `sys_user_permission_set.user_id`
- *   is a grant, not work, and moving it would move the person's permissions.
+ * - `managedBy` objects: an object that declares who manages its rows is
+ *   infrastructure, not work. `sys_user_permission_set.user_id` is a grant
+ *   (`managedBy: 'system-data'`), and moving it would move the person's
+ *   permissions; a session, a membership, a notification or an audit row is
+ *   the same. The object's own declaration decides, not its name: a platform
+ *   object that declares no `managedBy` is an ordinary customizable object,
+ *   and its people hold work in it like in any other. `sys_task` (its owner
+ *   and its assignee) and `sys_note` (its owner) are those, so a departing
+ *   person's tasks and notes are counted and handed over (#40895).
  * - a column the platform registers but provisions no storage for (an injected
  *   anchor on a federated object, `unprovisionedInjectedColumns`).
  *
@@ -151,7 +158,9 @@ export function userAssignedWorkFields(
   for (const candidate of objects) {
     const obj = candidate as ObjectLike;
     const name = typeof obj?.name === 'string' ? obj.name : undefined;
-    if (!name || name.startsWith('sys_')) continue;
+    if (!name) continue;
+    // Infrastructure declares itself (see "Which records count"); a `sys_`
+    // name alone does not exempt an object.
     if (obj.managedBy !== undefined && obj.managedBy !== null) continue;
     if (!obj.fields || typeof obj.fields !== 'object') continue;
     const phantom = new Set(unprovisionedInjectedColumns(obj as any));

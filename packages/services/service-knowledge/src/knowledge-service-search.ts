@@ -100,6 +100,7 @@ import type { KnowledgeService } from './knowledge-service.js';
  */
 export interface KnowledgeSearchHost {
   readonly adapterIdFor: KnowledgeService['adapterIdFor'];
+  readonly admissionDeps: KnowledgeService['admissionDeps'];
   readonly admitSources: KnowledgeService['admitSources'];
   readonly affinityFactsOf: KnowledgeService['affinityFactsOf'];
   readonly affinityOrderFor: KnowledgeService['affinityOrderFor'];
@@ -193,7 +194,7 @@ export async function searchWithRefusals(
 export async function searchByKey(
   this: Pick<
     KnowledgeSearchHost,
-    'admitSources' | 'affinityOrderFor' | 'answerByRecord' | 'applyPermissionFilter' | 'defaultTopK' |
+    'admissionDeps' | 'admitSources' | 'affinityOrderFor' | 'answerByRecord' | 'applyPermissionFilter' | 'defaultTopK' |
     'dropUnverifiedHits' | 'faceOfKey' | 'facedRefusals' | 'freshnessRepairs' | 'groupKeyOf' | 'handed' | 'options' |
     'planSearches' | 'readTenancyPosture' | 'repairStale' | 'resolveSearchTargets' | 'schemaFor' | 'searchRound' |
     'sourcesGroupableBy' | 'sourcesInScope' | 'sourcesNarrowedToVisible'
@@ -318,8 +319,9 @@ export async function searchByKey(
   }
   // [ADR-0161, the dated note of 2026-11-29 under K1] A source that declares
   // `expand.window`: each answered hit brings its neighbouring passages, cut
-  // again from its record; they ride beside the hits, never as hits.
-  const expansions = await expandAnswer.call(this, answer, sources);
+  // again from its record; `expand.follow`: the record each listed lookup
+  // points at, read as the caller. They ride beside the hits, never as hits.
+  const expansions = await expandAnswer.call(this, answer, sources, ctx);
   return { hits: answer, refused, ...(expansions === undefined ? {} : { expansions }) };
 }
 

@@ -40,6 +40,7 @@ import type { ActionBarSchema } from '@object-ui/types';
 import { NAV_RUN_ACTION_PARAM } from '@object-ui/layout';
 import type { ActionContext, ActionDef, ActionResult } from '@object-ui/core';
 import { useOfferedNavRunAction } from '../useNavRunAction';
+import { useObjectViewHeaderToolbar } from '../../views/objectViewHeaderToolbar';
 
 const ROUTE = '/apps/crm/account';
 
@@ -202,5 +203,138 @@ describe('parity: the preparation verdict IS the renderer verdict (objectui#4191
     expect(armed).toBe(rendered);
     expect(run.mock.calls.length).toBe(rendered ? 1 : 0);
     expect(notice.mock.calls.length).toBe(rendered ? 0 : 1);
+  });
+});
+
+/**
+ * An address opens an action's own dialog, never runs it; an action with no
+ * dialog of its own is neither opened nor run — for every action kind.
+ *
+ * Driven through the list header's REAL toolbar hook
+ * (`useObjectViewHeaderToolbar`) and the real `action:bar`, so the pin covers
+ * what the page composes, not a copy of it.
+ */
+describe('an address opens an action, never runs it', () => {
+  function HeaderProbe({ actions }: { actions: any[] }) {
+    const { toolbarBar } = useObjectViewHeaderToolbar({
+      activeView: {} as any,
+      localizedToolbarActions: actions as any,
+      isEnvironmentList: false,
+    });
+    return <SchemaRenderer schema={toolbarBar} />;
+  }
+
+  /** A question the test answers by hand, so "before the answer" is observable. */
+  function deferredAnswer() {
+    let answer!: (yes: boolean) => void;
+    const asked = vi.fn(
+      (_message: string, _options?: unknown) => new Promise<boolean>((resolve) => { answer = resolve; }),
+    );
+    return { asked, answer: (yes: boolean) => answer(yes) };
+  }
+
+  /**
+   * Every route the runner could take is a spy: the write handlers, the modal
+   * host (`onModal`) and navigation to a form page (`onNavigate`), plus the
+   * confirmation and the param dialog.
+   */
+  function mountHeader(actions: any[]) {
+    const ran = vi.fn<(action: ActionDef, ctx: ActionContext) => Promise<ActionResult>>(async () => ({ success: true }));
+    const opened = vi.fn(async (..._args: unknown[]) => ({ success: true }));
+    const { asked, answer } = deferredAnswer();
+    const collect = vi.fn(async () => ({ note: 'typed by the user' }));
+    render(
+      <ActionProvider
+        onConfirm={asked as any}
+        onParamCollection={collect as any}
+        onModal={opened as any}
+        onNavigate={opened as any}
+        handlers={{ script: ran, api: ran, flow: ran, url: ran }}
+      >
+        <HeaderProbe actions={actions} />
+      </ActionProvider>,
+    );
+    return { ran, opened, asked, answer, collect };
+  }
+
+  const NO_DIALOG_KINDS = ['script', 'api', 'flow', 'url', 'modal', 'form', undefined] as const;
+
+  it.each(NO_DIALOG_KINDS)('an action of type %s with no dialog of its own is neither opened nor run', async (kind) => {
+    const action = {
+      name: 'sync_now',
+      label: 'Sync Now',
+      ...(kind === undefined ? {} : { type: kind }),
+      target: 'sync',
+      locations: ['list'],
+    };
+    land(action.name);
+    const { ran, opened, asked, collect } = mountHeader([action]);
+
+    await flush();
+    await flush();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(asked).not.toHaveBeenCalled();
+    expect(collect).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it('an action with a param dialog opens its dialog, and runs only with what the dialog sent back', async () => {
+    const action = {
+      name: 'log_call',
+      label: 'Log Call',
+      type: 'api',
+      target: 'log',
+      locations: ['list'],
+      params: [{ name: 'note', label: 'Note', type: 'text' }],
+    };
+    land(action.name);
+    const { ran, asked, collect } = mountHeader([action]);
+
+    await waitFor(() => expect(collect).toHaveBeenCalledTimes(1));
+    expect(asked).not.toHaveBeenCalled();
+    await waitFor(() => expect(ran).toHaveBeenCalledTimes(1));
+    expect((ran.mock.calls[0][0] as any).params).toMatchObject({ note: 'typed by the user' });
+  });
+
+  it('an action that declares its own confirmation opens it, and runs only once accepted', async () => {
+    const action = {
+      name: 'archive_all',
+      label: 'Archive All',
+      type: 'api',
+      target: 'archive',
+      locations: ['list'],
+      confirmText: 'Archive every record?',
+    };
+    land(action.name);
+    const { ran, asked, answer } = mountHeader([action]);
+
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    expect(asked.mock.calls[0][0]).toBe('Archive every record?');
+    await flush();
+    expect(ran).not.toHaveBeenCalled();
+
+    answer(true);
+    await waitFor(() => expect(ran).toHaveBeenCalledTimes(1));
+    expect((ran.mock.calls[0][0] as any).name).toBe('archive_all');
+  });
+
+  it('declining the confirmation runs nothing', async () => {
+    const action = {
+      name: 'archive_all',
+      label: 'Archive All',
+      type: 'api',
+      target: 'archive',
+      locations: ['list'],
+      confirmText: 'Archive every record?',
+    };
+    land(action.name);
+    const { ran, asked, answer } = mountHeader([action]);
+
+    await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+    answer(false);
+    await flush();
+    await flush();
+    expect(ran).not.toHaveBeenCalled();
   });
 });

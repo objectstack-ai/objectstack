@@ -32,7 +32,7 @@
  * not move.
  */
 
-import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
+import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { ItemAddress, StoredOverlayRow } from './item-lock.js';
 import { resolveOverlayLockLayer } from './item-lock.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
@@ -73,7 +73,8 @@ export function overlayLockLayerAt(
     options: { readonly otherSpelling: boolean },
     activeRows?: readonly StoredOverlayRow[],
 ): Promise<unknown> {
-    const other = PLURAL_TO_SINGULAR[address.type] ?? SINGULAR_TO_PLURAL[address.type];
+    // [#40481] By own key: an inherited name (`constructor`) has no other spelling.
+    const other = otherCollectionSpelling(address.type);
     return resolveOverlayLockLayer(address, async (spelling) => {
         const type = spelling === 'canonical' ? address.type : other;
         if (type === undefined) return [];

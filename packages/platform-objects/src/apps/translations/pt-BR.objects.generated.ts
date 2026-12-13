@@ -5031,11 +5031,26 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Concluída em",
         help: "Preenchido pela plataforma quando o status passa a Concluída e limpo quando deixa de ser."
       },
+      object_name: {
+        label: "Objeto relacionado",
+        help: "Nome técnico do objeto do registro a que esta tarefa se refere. Preencha junto com \"Relacionado a\", ou nenhum dos dois."
+      },
+      record_id: {
+        label: "Relacionado a",
+        help: "ID do registro a que esta tarefa se refere, no objeto indicado em \"Objeto relacionado\"."
+      },
       owner_id: {
         label: "Proprietário"
       }
     },
     _views: {
+      by_due_date: {
+        label: "Por data de vencimento",
+        emptyState: {
+          title: "Nenhuma tarefa ainda",
+          message: "As tarefas que você pode ver aparecem aqui, as que vencem primeiro no topo."
+        }
+      },
       assigned_to_me: {
         label: "Atribuídas a mim",
         emptyState: {
@@ -5069,6 +5084,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "Cabeçalho",
         help: "O título ou, quando ele está vazio, a primeira linha do corpo. Mantido pela plataforma."
+      },
+      object_name: {
+        label: "Objeto relacionado",
+        help: "Nome técnico do objeto do registro a que esta nota se refere. Preencha junto com \"Relacionado a\", ou nenhum dos dois."
+      },
+      record_id: {
+        label: "Relacionado a",
+        help: "ID do registro a que esta nota se refere, no objeto indicado em \"Objeto relacionado\"."
       },
       owner_id: {
         label: "Proprietário"

@@ -44,7 +44,7 @@ import type { MessagingService } from './messaging-service.js';
 import { DELIVERY_OBJECT } from './sql-outbox.js';
 import { SYS_HTTP_DELIVERY } from './objects/http-delivery.object.js';
 import { hashPartition } from './backoff.js';
-import { installDefaultOrganization } from './default-organization.testkit.js';
+import { installDefaultOrganization, installMemberships } from './default-organization.testkit.js';
 
 /** No timer-driven tick inside the test's lifetime. */
 const DISPATCH_INTERVAL_MS = 60_000;
@@ -108,6 +108,9 @@ async function bootMessagingKernel() {
     // A real `single` install's Default Organization: the system writes below
     // derive it (ADR-0131 D9), as a fresh NOT NULL tenant column requires (D1).
     await installDefaultOrganization(objectql);
+    // The recipients the emits below name are members of it: an in-app
+    // message reaches members of its own organization only.
+    await installMemberships(objectql, ['user_loud', 'user_in_unit']);
 
     return {
         engine: kernel.getService<IDataEngine>('data'),

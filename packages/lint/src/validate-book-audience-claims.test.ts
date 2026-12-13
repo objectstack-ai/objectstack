@@ -88,14 +88,14 @@ describe('validateBookAudienceClaims — a gated book claims its pages by name',
 });
 
 describe('book-gated-catch-all-include refuses every pattern that matches every doc name', () => {
-  // The rule's catch-all is the resolver's: a pattern is refused exactly when
-  // the resolver reads it as claiming every name. Asked of the resolver, never
-  // of a list of spellings, so a pattern the resolver widens is caught here.
+  // The rule and the resolver read one set: a pattern is refused exactly when
+  // the resolver reads it as claiming every name.
   const META = ['.', '+', '?', '^', '$', '{', '}', '(', ')', '|', '[', ']', '\\'];
   const patterns = [
     '*', '**', '***', 'crm_*', 'crm_admin_*', '*_guide',
     ...META.flatMap((m) => [m, `*${m}`, `${m}*`, `*${m}*`, `**${m}`]),
     '.*', '*.*', '^*$', '(*)', '[*]', '*|*', '*?*', '*{0}', '*+', 'a{0}*', '[^]*',
+    ' *', '* ', ' * ', '* *', '** **', '\t*',
   ];
   const names = ['crm_intro', 'crm_admin_setup', 'ops_manual', 'a', 'zz_guide', ...META.flatMap((m) => [`x${m}`, `${m}x`])];
   const corpus = names.map((name) => ({ name }));
@@ -137,7 +137,7 @@ describe('book-gated-catch-all-include at the authoring doors', () => {
 
 describe('book-public-catch-all-include — a public book claims its pages by name', () => {
   it('refuses the catch-all on a public book, in every all-star spelling, at the group that carries it', () => {
-    for (const include of ['*', '**', ' * ']) {
+    for (const include of ['*', '**', '***']) {
       const findings = validateBookAudienceClaims({ books: [book('public', include)] });
       expect(findings.map((f) => f.rule), include).toEqual([BOOK_PUBLIC_CATCH_ALL_INCLUDE]);
       expect(findings[0]).toMatchObject({
@@ -157,7 +157,7 @@ describe('book-public-catch-all-include — a public book claims its pages by na
   });
 
   it('refuses a pattern on a public book exactly when it refuses it on a gated one', () => {
-    for (const include of ['*', '**', '***', 'crm_*', '*_guide', '.*', '*.*', '(*)', '[*]']) {
+    for (const include of ['*', '**', '***', 'crm_*', '*_guide', '.*', '*.*', '(*)', '[*]', ' * ', '* *']) {
       const onGated = rulesOf({ books: [book({ permissionSet: 'crm_admin' }, include)] }).length > 0;
       const onPublic = rulesOf({ books: [book('public', include)] }).length > 0;
       expect([include, onPublic], include).toEqual([include, onGated]);

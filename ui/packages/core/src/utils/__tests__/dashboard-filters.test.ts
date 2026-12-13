@@ -925,6 +925,70 @@ describe('a date-macro default seeds the filter with the day the query uses (obj
   });
 });
 
+describe('a context-token default seeds the filter with the session value the query uses (objectstack#40873)', () => {
+  const SESSION = { currentUserId: 'u_42', currentOrgId: 'org_7' };
+  const declared = [
+    { name: 'owner', field: 'owner', type: 'text', defaultValue: '{current_user_id}' },
+    { name: 'org', field: 'org', type: 'select', defaultValue: '${current_org_id}' },
+  ];
+  const defsOf = (globalFilters: unknown[], scope?: Parameters<typeof resolveDashboardFilterDefs>[1]) =>
+    resolveDashboardFilterDefs({ globalFilters } as any, scope);
+  /** The condition a widget sends, resolved the way every widget renderer resolves it. */
+  const querySent = (def: DashboardFilterDef, value: unknown, scope: object) =>
+    resolveFilterPlaceholders(buildWidgetScopedFilter({ id: 'w' }, [def], { [def.name]: value }), {
+      ...scope,
+      onUnresolved: null,
+    });
+
+  it('with a scope: the def carries the id the widget query filters on', () => {
+    const defs = defsOf(declared, SESSION);
+    expect(defs.map((d) => d.defaultValue)).toEqual(['u_42', 'org_7']);
+    expect(defs.some((d) => 'awaitingSession' in d)).toBe(false);
+    for (const def of defs) {
+      // The query resolved from the declared token and the one built from the
+      // seeded value are one query.
+      const fromToken = querySent({ ...def, defaultValue: undefined }, declared.find((d) => d.name === def.name)!.defaultValue, SESSION);
+      expect(querySent(def, def.defaultValue, SESSION)).toEqual(fromToken);
+    }
+  });
+
+  it('without a scope: the token is left as declared, as before', () => {
+    expect(defsOf(declared).map((d) => d.defaultValue)).toEqual(['{current_user_id}', '${current_org_id}']);
+  });
+
+  it('a value the settled session does not have stays as declared and is not held', () => {
+    const [owner] = defsOf([declared[0]], { currentUserId: null, currentOrgId: 'org_7' });
+    expect(owner.defaultValue).toBe('{current_user_id}');
+    expect('awaitingSession' in owner).toBe(false);
+  });
+
+  it('while the session resolves, an unknown session value is flagged awaitingSession and a known one resolves', () => {
+    const defs = defsOf(declared, { currentUserId: 'u_42', currentOrgId: null, sessionResolving: true });
+    expect(defs.map((d) => [d.defaultValue, d.awaitingSession])).toEqual([
+      ['u_42', undefined],
+      ['${current_org_id}', true],
+    ]);
+  });
+
+  it('a date filter, a literal, a date macro and an embedded token are not touched by the scope', () => {
+    const defs = defsOf(
+      [
+        { name: 'a', field: 'created_at', type: 'date', defaultValue: '{current_user_id}' },
+        { name: 'b', field: 'region', type: 'text', defaultValue: 'EMEA' },
+        { name: 'c', field: 'note', type: 'text', defaultValue: 'by {current_user_id}' },
+      ],
+      { ...SESSION, sessionResolving: true },
+    );
+    expect(defs.map((d) => [d.defaultValue, d.awaitingSession])).toEqual([
+      ['{current_user_id}', undefined],
+      ['EMEA', undefined],
+      ['by {current_user_id}', undefined],
+    ]);
+    const [macro] = defsOf([{ name: 'd', field: 'note', type: 'text', defaultValue: '{today}' }], SESSION);
+    expect(macro.defaultValue).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+});
+
 // objectstack#36372 — the card mark that names a filter not applied to a card
 // reads `dashboardFiltersNotApplied`. A listed filter adds no condition to the
 // card's query for any value; an unlisted one adds one. The mark and the data

@@ -1050,6 +1050,82 @@ export default ${toCamelCase(name)}Dataset;
 `;
     },
   },
+
+  form: {
+    description: 'Data-entry form that creates a record of one object (private until shared)',
+    defaultDir: 'src/forms',
+    /**
+     * A `form` item (ADR-0159): a named form bound to one object by `object`,
+     * whose body sits at the top level. Its name is `OBJECT.KEY` — the schema
+     * refuses a prefix other than its `object` (D3) — so the scaffold's own
+     * name is the KEY and the object is a BINDING (#21325): `--object`, or the
+     * stack's only object, one the stack declares. Before this generator an
+     * author wrote the file and its `forms` wiring by hand.
+     *
+     * One section lists every field the bound object declares, the same read
+     * the `view` scaffold's columns take: a field the object lacks is refused,
+     * and a field the author does not want collected is a line to delete.
+     *
+     * Sharing is OFF, and written out rather than omitted: `enabled` and
+     * `allowAnonymous` are the two switches the anonymous form door gates on,
+     * so a public form is two booleans away and never an accident. The
+     * `publicLink` slug is derived from the name and is served only while both
+     * are true. Who receives a submission is not this file's to say: a public
+     * submission arrives with no owner, and the emitted comment names Setup >
+     * Assignment Rules (where an owner is chosen, ruling D on #40329) and the
+     * record-after-create flow that tells them.
+     */
+    namesObject: true,
+    binds: { object: 'flag' },
+    itemName: (name: string, _namespace?: string, bindings?: ScaffoldBindings) =>
+      `${requireBinding('form', bindings, 'object').name}.${toSnakeCase(name)}`,
+    generate: (name: string, _namespace?: string, bindings?: ScaffoldBindings) => {
+      const object = requireBinding('form', bindings, 'object');
+      const fields = object.fields.map((field) => `        { field: ${tsString(field)} },`).join('\n');
+      return `import { defineForm } from '@objectstack/spec/ui';
+
+/**
+ * ${toTitleCase(name)} Form
+ *
+ * Creates a ${tsString(object.name)} record from what is entered. It is private:
+ * nobody outside the app reaches it until \`sharing\` below opens it.
+ *
+ * A submission from the public link arrives with no owner. Choose who
+ * receives it in Setup > Assignment Rules, with a rule on ${tsString(object.name)};
+ * to tell that person, add a flow that starts on 'record-after-create'. The
+ * rule tells nobody by itself:
+ * https://objectstack.ai/docs/automation/queues-and-assignment-rules#tell-the-person-who-received-it
+ */
+const ${toCamelCase(name)}Form = defineForm({
+  // OBJECT.KEY: the part before the dot is the object the form creates.
+  name: ${tsString(`${object.name}.${toSnakeCase(name)}`)},
+  object: ${tsString(object.name)},
+  label: ${tsString(toTitleCase(name))},
+  title: ${tsString(toTitleCase(name))},
+  type: 'simple',
+  sections: [
+    {
+      // Every field the object declares, in order. Delete the ones the form
+      // should not collect; the object's defaults fill what it leaves out.
+      fields: [
+${fields}
+      ],
+    },
+  ],
+  // Off. To publish the form at its public link, set both switches to true:
+  // anyone with the link can then submit it without signing in, and the
+  // submission creates a record of this object only.
+  sharing: {
+    enabled: false,
+    allowAnonymous: false,
+    publicLink: ${tsString(`/forms/${toSnakeCase(name).replace(/_/g, '-')}`)},
+  },
+});
+
+export default ${toCamelCase(name)}Form;
+`;
+    },
+  },
 };
 
 /**

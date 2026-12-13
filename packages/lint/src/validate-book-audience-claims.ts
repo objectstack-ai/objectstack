@@ -65,12 +65,12 @@ function gateOf(audience: unknown): string | undefined {
 }
 
 /**
- * A string pattern that matches every doc name: once its `*` wildcards are
- * taken out, nothing it spells is left (surrounding blanks are read as
- * nothing too, a refusal wider than the resolver's reading, never narrower).
+ * A string pattern that matches every doc name, read as the resolver reads it:
+ * the pattern as written, untrimmed, made of `*` alone. A blank is a character
+ * the name must contain, so a pattern with one claims by name and passes.
  */
 function isCatchAll(include: unknown): include is string {
-  return typeof include === 'string' && include.includes('*') && include.replace(/\*/g, '').trim() === '';
+  return typeof include === 'string' && /^\*+$/.test(include);
 }
 
 export function validateBookAudienceClaims(stack: AnyRec): BookAudienceClaimFinding[] {

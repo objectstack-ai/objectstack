@@ -116,10 +116,10 @@
     {
       "id": 8,
       "prompt": "Web-form leads arrive ownerless; inside sales holds them until a rep takes one, and two reps must never own the same lead.",
-      "expected_output": "`queues: [defineQueue({ name: 'crm_inside_sales', label: 'Inside Sales', members: [{ type: 'position', value: 'crm_inside_sales_rep' }] })]` and an `assignmentRules` entry `assignTo: { type: 'queue', value: 'crm_inside_sales' }` with no `strategy` park each lead in the injected `queue` column; a rep claims by an ordinary by-id `{ owner_id: <self> }` update, the loser gets `409 CONCURRENT_UPDATE`.",
+      "expected_output": "`queues: [defineQueue({ name: 'crm_inside_sales', label: 'Inside Sales', members: [{ type: 'position', value: 'crm_inside_sales_rep' }] })]` and an `assignmentRules` entry `assignTo: { type: 'queue', value: 'crm_inside_sales' }` with no `strategy` park each lead in the injected `queue` column; a rep claims by an ordinary by-id `{ owner_id: <self> }` update; exactly one rep ends up owning it, and a loser gets `409 CONCURRENT_UPDATE`, `404` or `403` depending on timing, all three meaning reload.",
       "files": [],
       "assertions": {
-        "must_contain": ["defineQueue", "type: 'position'", "type: 'queue'", "CONCURRENT_UPDATE"],
+        "must_contain": ["defineQueue", "type: 'position'", "type: 'queue'", "CONCURRENT_UPDATE", "404", "403"],
         "must_not_contain": ["assigned_to:", "beforeInsert"]
       }
     },
@@ -418,6 +418,17 @@
       "assertions": {
         "must_contain": ["membershipKeys", "current_user.", "public_read"],
         "must_not_contain": ["sharingModel: 'private'", "\"sharingModel\": \"private\"", "== 'e01'", "== 'e02'", "== 'e03'"]
+      }
+    },
+    {
+      "id": 42,
+      "prompt": "On `contract`, `signed_amount` is `readonlyWhen` the status is `signed`, and an `afterUpdate` hook body posts every change to our billing sync. A signed contract's edit form submits only `signed_amount`. Does the hook run? What does the save answer, and is `updated_at` bumped?",
+      "expected_output": "The `readonlyWhen` strip takes `signed_amount`, the only key the caller sent, so the update is a no-op: nothing is written, no `updated_at` / `updated_by` stamp lands, and no `afterUpdate` hook, roll-up or realtime event runs, so the billing sync is not called. By id the save answers the current record (by predicate, 0), and the drop is still reported (`droppedFields`, `onFieldsDropped`, reason `readonly_when`). A key a `beforeUpdate` hook writes keeps it a real update; with `strictReadonlyWrites` the save is refused instead.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["afterUpdate"],
+        "must_contain_any": [["no `afterUpdate`", "no afterUpdate", "No `afterUpdate`", "does not run", "doesn't run", "does not fire", "doesn't fire", "will not run", "won't run", "never runs", "not called"], ["current record", "nothing is written", "writes nothing", "no-op", "No-op", "no write"]],
+        "must_not_contain": ["the hook runs", "Yes, the `afterUpdate` hook", "Yes, it runs", "Yes, it fires", "`updated_at` is bumped", "updated_at is bumped", "`updated_at` is updated", "`updated_at` changes"]
       }
     }
   ]

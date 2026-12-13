@@ -322,6 +322,20 @@ function checkAgentMemoryContract(
 }
 
 /**
+ * The role an agent reads as when its author writes none: the wording the
+ * Studio create seed has always pre-filled, so a seeded agent and an
+ * unwritten one read the same.
+ */
+export const AGENT_DEFAULT_ROLE = 'A helpful assistant.';
+
+/**
+ * The field types an agent's `writeBack.field` may name: the plain long-text
+ * types (cloud#5023 slice 1). Any other type, `html` and `richtext` included,
+ * is refused at publish.
+ */
+export const AGENT_WRITE_BACK_FIELD_TYPES = ['text', 'textarea', 'markdown'] as const;
+
+/**
  * AI Agent Schema
  * Definition of an autonomous agent specialized for a domain.
  *
@@ -398,7 +412,22 @@ export const AgentSchema = lazySchema(() => strictObject({
   name: z.string().regex(ROUTER_ADDRESSABLE_NAME_PATTERN, { message: ROUTER_ADDRESSABLE_NAME_MESSAGE }).describe('Agent unique identifier'),
   label: z.string().describe('Agent display name'),
   avatar: z.string().optional(),
-  role: z.string().describe('The persona/role (e.g. "Senior Support Engineer")'),
+  /**
+   * The persona shown beside the agent's name in the agent picker. Optional:
+   * an agent built in a package without one reads as {@link AGENT_DEFAULT_ROLE},
+   * the create seed's own wording, so the output type stays `string` for every
+   * reader. Nothing sends it to the model; `instructions` is the prompt.
+   */
+  role: z.string().default(AGENT_DEFAULT_ROLE).describe(
+    `The persona/role (e.g. "Senior Support Engineer"). Optional; defaults to "${AGENT_DEFAULT_ROLE}"`,
+  ),
+  /**
+   * What this agent does, in a sentence or two, for the administrators who
+   * choose, review or switch it off. Display text; never part of the prompt.
+   */
+  description: z.string().optional().describe(
+    'What this agent does, for the administrators who choose, review or switch it off (display text, not the prompt)',
+  ),
 
   /** Cognition */
   instructions: z.string().describe('System Prompt / Prime Directives'),
@@ -445,6 +474,26 @@ export const AgentSchema = lazySchema(() => strictObject({
    */
   surface: z.enum(['ask', 'build']).default('ask').describe(
     "Product surface this agent binds ('ask' | 'build') — ADR-0063 §1",
+  ),
+
+  /**
+   * Where a run's answer is written: one long-text field of one object
+   * (`text`, `textarea` or `markdown`, {@link AGENT_WRITE_BACK_FIELD_TYPES}).
+   * A run against a record of `object` writes its final answer into `field`
+   * of that record. The target is judged at publish (`os validate` / `build`
+   * and the metadata publish door): an object the stack does not have, a
+   * field it does not declare, or a field of another type is refused with the
+   * reason.
+   */
+  writeBack: strictObject({
+    surface: 'this write-back target',
+    history: AGENT_HISTORY,
+    aliases: { objectName: 'object', fieldName: 'field' },
+  }, {
+    object: z.string().min(1).describe('The object whose records a run writes to'),
+    field: z.string().min(1).describe('The text, textarea or markdown field of that object the answer is written into'),
+  }).optional().describe(
+    "Write-back target of a run's answer: one text, textarea or markdown field of one object, checked at publish",
   ),
 
   /** Capabilities — Skill-based (primary) */

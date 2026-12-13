@@ -230,7 +230,8 @@ export function buildDatasetQueryAuditRow(event: DatasetQueryAuditEvent, queried
   // export row write it — present only when an agent performed the call.
   // [#33694] Read by the CRUD mirror's own rule (`auditPerformerMetadata`): an
   // OAuth client or the in-product AI agent, and beside the agent only, the
-  // conversation it ran in and the confirmation the person gave.
+  // conversation it ran in, the confirmation the person gave and the agent run
+  // it wrote in (`agent_run_id`, #40904).
   Object.assign(metadata, auditPerformerMetadata(ctx.performedBy, userId));
   const impersonatedBy = impersonatorOf(ctx);
   if (impersonatedBy) metadata[IMPERSONATED_BY_KEY] = impersonatedBy;

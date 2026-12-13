@@ -3044,7 +3044,7 @@ export async function selfTest() {
 
   const TOKEN = 'ghs_FixtureTokenNotRealAtAll0000000000000';
   const REPO = 'objectstack-ai/objectstack';
-  const base = (actions) => ({ request_id: 'fw-test-1', repo: REPO, session: 'session_01ABCDEFGHJKMNPQRSTVWXYZ', actions });
+  const base = (actions) => ({ request_id: 'fw-test-1', repo: REPO, session: 'session_01ABCDEFGHJKMNPQRSTVWXYZ', actions, dispatched_at: '2026-09-22T09:00:00.000Z' });
   const PERM = `GET /repos/${REPO}/collaborators/os-support-ai/permission`;
   const allowed = { [PERM]: { status: 200, json: { permission: 'write', role_name: 'write', user: { login: 'os-support-ai' } } } };
 
@@ -4261,7 +4261,7 @@ export async function selfTest() {
       const PRIVATE = 'objectstack-ai/cloud';
       const privatePerm = `GET /repos/${PRIVATE}/collaborators/os-support-ai/permission`;
       const privateAllowed = { [privatePerm]: allowed[PERM] };
-      const filed = (extra = {}) => ({ request_id: 'fw-test-1', repo: PRIVATE, session: 'session_01ABCDEFGHJKMNPQRSTVWXYZ', actions: [{ op: 'issue_create', title: `${MARKER} — the title`, body: `${MARKER} — the body`, labels: ['security'], ...extra }] });
+      const filed = (extra = {}) => ({ request_id: 'fw-test-1', repo: PRIVATE, session: 'session_01ABCDEFGHJKMNPQRSTVWXYZ', actions: [{ op: 'issue_create', title: `${MARKER} — the title`, body: `${MARKER} — the body`, labels: ['security'], ...extra }], dispatched_at: '2026-09-22T09:00:00.000Z' });
       const CREATE = `POST /repos/${PRIVATE}/issues`;
       const issueUrl = (repo, n) => `https://github.test/${repo}/issues/${n}`;
       const surfaced = (r) => [r.summary ?? '', ...(r.logs ?? []), ...(r.rows ?? []).map((row) => JSON.stringify(row)), ...(r.annotations ?? []).map((a) => JSON.stringify(a))].join('\n');
@@ -4732,7 +4732,7 @@ export async function selfTest() {
       // The CLI: the real processes, the payload from an event file, every byte of their output read.
       const markerEvent = (name, payload) => {
         const f = join(dir, name);
-        writeFileSync(f, JSON.stringify({ action: 'fleet-write', client_payload: payload }), 'utf8');
+        writeFileSync(f, JSON.stringify({ action: 'fleet-write', client_payload: { ...payload, dispatched_at: new Date().toISOString() } }), 'utf8'); // fresh on the real clock the spawned validator reads
         return f;
       };
       const VALID = markerEvent('event-marker.json', base([report({ severity: 'low' })]));
@@ -4970,7 +4970,7 @@ export async function selfTest() {
       // The real processes, the payload from an event file as the runner reads it, every byte of their output read.
       const readEvent = (name, payload) => {
         const f = join(dir, name);
-        writeFileSync(f, JSON.stringify({ action: 'fleet-write', client_payload: payload }), 'utf8');
+        writeFileSync(f, JSON.stringify({ action: 'fleet-write', client_payload: { ...payload, dispatched_at: new Date().toISOString() } }), 'utf8'); // fresh on the real clock the spawned validator reads
         return f;
       };
       const VALID = readEvent('event-read.json', base([read()]));
@@ -5477,7 +5477,7 @@ export async function selfTest() {
       // The real processes, the payload from an event file as the runner reads it, every byte of their output read.
       const noteEvent = (name, payload) => {
         const f = join(dir, name);
-        writeFileSync(f, JSON.stringify({ action: 'fleet-write', client_payload: payload }), 'utf8');
+        writeFileSync(f, JSON.stringify({ action: 'fleet-write', client_payload: { ...payload, dispatched_at: new Date().toISOString() } }), 'utf8'); // fresh on the real clock the spawned validator reads
         return f;
       };
       const VALID = noteEvent('event-note.json', base([note()]));

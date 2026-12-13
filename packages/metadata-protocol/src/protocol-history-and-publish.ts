@@ -1271,7 +1271,7 @@ export class ProtocolHistoryAndPublishFacet {
         // first, the fact about its own state, rather than another owner's.
         if (draftForGate) {
             const nameCollision = await host.permissionSetNameCollisionRefusal(
-                singularType, request.name, promoteInto, 'publish',
+                singularType, request.name, promoteInto, 'publish', draftForGate.body,
             );
             if (nameCollision) throw nameCollision;
         }

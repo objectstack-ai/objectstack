@@ -366,7 +366,8 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           "data.record.deleted": "Datensatz gelöscht",
           "data.record.restored": "Datensatz wiederhergestellt",
           "data.records.updated": "Datensätze per Massenänderung aktualisiert",
-          "data.records.deleted": "Datensätze per Massenänderung gelöscht"
+          "data.records.deleted": "Datensätze per Massenänderung gelöscht",
+          "webhook.test": "Testversand"
         }
       },
       url: {

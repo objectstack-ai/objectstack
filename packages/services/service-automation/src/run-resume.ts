@@ -2110,8 +2110,12 @@ export async function resumeInternal(
         // claim has taken the pause row, and no later row exists yet, so the
         // stored rows alone would read the run as paused with its pause gone,
         // or as no row. The approvals reconciler reads `running` as "cannot
-        // tell" at any age. In this process only (`advancingRuns`).
-        this.advancingRuns.set(runId, run);
+        // tell" at any age. [#40798] When the marks are shared, the mark is
+        // also written to the cluster KV here, after the claim won (a write
+        // before it could be overwritten by the claim's loser and withdrawn
+        // with the loser's version), so `getRun` in another process answers
+        // `running` too (./advancing-run-registry.ts).
+        await this.advancingRuns.hold(runId, run);
         await this.forgetSuspendedRun(run, 'resumed', claim.kind === 'claimed');
         // [#32284] The pause ENDS here: this resume won the claim and consumed
         // it. Everything since the run's start that was not execution was
@@ -2588,6 +2592,6 @@ export async function resumeInternal(
         }
     } finally {
         this.resuming.delete(runId);
-        this.advancingRuns.delete(runId);
+        this.advancingRuns.release(runId);
     }
 }

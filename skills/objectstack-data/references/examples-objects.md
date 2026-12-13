@@ -175,7 +175,6 @@ A type excerpt, so `check:skill-examples` skips it:
 
 ```ts
 protection?: {
-  /** What Studio can do to this item. */
   lock: 'none' | 'no-overlay' | 'no-delete' | 'full';
   /** REQUIRED: shown in the Studio lock banner (1–500 chars). */
   reason: string;
@@ -274,6 +273,8 @@ is not object-level `ownership` (`'user' | 'business_unit' | 'org' | 'none'`).
 `place: [{ field: 'tax_id', group: 'basic', after: 'industry' }, { list: 'acme_contract', after: 'crm_opportunity' }]`
 puts the extension's own fields, groups (`{ group: { key, label }, after }`) and child lists
 after (or `before`) a named item, where the target declares `fieldGroups` / `relatedLists`.
+`os validate` / `os build` accept a child list on another app package's object only in one
+artifact (`composeStacks`, `manifest: 'preserve'`), not through `dependencies`.
 
 **A `fieldPatches` patch** (`SKILL.md` trap 3) carries display keys only:
 `label`, `description`, `inlineHelpText`,
@@ -292,9 +293,8 @@ serves the patch text.
 **An object an installed package ships** is extended from the
 base's paired `.custom` package (`hotcrm.custom`; **objectstack-platform**
 § Customizing an installed package), never replaced: it takes no `overrides`
-declaration. Every field the pair adds ends in `__c` (`region__c`). The suffix is
-reserved to the pair, so a `__c` field in any other package, or an unsuffixed
-field in a `.custom` extension, is refused at save, publish and install and by
+declaration. Every field the pair adds ends in `__c` (`region__c`). A `__c` field in
+any other package, or an unsuffixed field in a `.custom` extension, is refused at save, publish and install and by
 `os validate` / `os build`.
 Only the pair's extension also writes `fieldGroups`, `relatedLists` and `actionLayout`
 (**objectstack-ui**), shaped as on an object. A written key replaces that arrangement
@@ -304,3 +304,9 @@ field shows after the last group, an unnamed tab after the listed ones, and
 refused at those doors: use `place`, or for an action its own `locations` and `order`.
 Studio's **Add field** on a base object writes the same extension, as an
 `object_extension` item of the pair.
+
+**A shared list (`picklist`) an installed package ships** gains values as a
+`picklist_extension` item of the pair, stored under the list's name:
+`{ extend: 'industry', options: [{ label: 'Aerospace', value: 'aerospace__c' }] }`.
+It only adds, and every value (not its label) ends in `__c`: `aerospace` is refused
+`400 VALIDATION_ERROR` at `options.0.value`. Studio's **Add option** writes the same item.

@@ -27,9 +27,12 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+    bindPackagelessGrantPermissionSets,
     bindSecurityCatalogReader,
     createSecurityCatalogReader,
+    findCallerlessPermissionSetDoubleHolders,
     holdsPlatformPermissionSet,
+    notePackagelessGrantRow,
     ObjectKernel,
     PERMISSION_SET_SHARED_NAMESPACES,
     permissionSetHoldersMeet,
@@ -704,5 +707,141 @@ describe('[#32780] two namespaces\' stored permission sets of one name: each ser
         expect(message).toContain('Rename this set to a name no other holder holds');
         expect(message).not.toContain('rename it in package');
         expect(message).not.toContain('delete the set');
+    });
+});
+
+/**
+ * [ADR-0150 D3, maintainer ruling 2026-12-11] A permission set every member
+ * receives by default has one holder. D9's one-name-per-namespace stays for an
+ * ordinary set (the CONTROL below, and the #31698 rows above), but a name some
+ * reader resolves with NO caller keeps one holder whatever the namespaces:
+ * a set declared `isDefault` (by the holder or by the arrival), a set the
+ * `everyone` / `guest` anchor binds, and a name grants carry with no package
+ * column. The second holder is refused at the package door, the item seam and
+ * the save door, before anything registers, naming the name, the holder and
+ * (for grants) the rows.
+ */
+describe('a permission set every member receives by default has one holder: three doors', () => {
+    const live: ObjectKernel[] = [];
+    afterEach(async () => {
+        while (live.length) {
+            const kernel = live.pop()!;
+            if (kernel.getState() === 'running') await kernel.shutdown();
+        }
+    });
+
+    const HOLDING = 'com.qa.default-holding';
+    const INCOMING = 'com.qa.default-incoming';
+    const NAME = 'qa_member_default';
+    const set = (isDefault: boolean) => ({ ...permissionSet(NAME), ...(isDefault ? { isDefault: true } : {}) });
+    const manifest = (id: string, namespace: string, sets: Array<Record<string, unknown>> = []) =>
+        ({ id, name: id, version: '1.0.0', namespace, ...(sets.length ? { permissions: sets } : {}) }) as any;
+
+    interface Arrangement {
+        holderDefault?: boolean;
+        incomingDefault?: boolean;
+        anchor?: string;
+        grantRows?: string[];
+    }
+
+    async function bootHolding(a: Arrangement): Promise<{ engine: ObjectQL; protocol: any }> {
+        const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
+        live.push(kernel);
+        const engine = new ObjectQL();
+        engine.registerDriver(makeMemoryDriver(new Map()), true);
+        await kernel.use(new ObjectQLPlugin({ ql: engine }));
+        await kernel.bootstrap();
+        engine.registry.logLevel = 'silent';
+        engine.registry.installPackage(manifest(HOLDING, 'crm', [set(a.holderDefault === true)]), 'authored');
+        if (a.anchor) {
+            engine.registry.registerItem('position', { name: a.anchor, label: a.anchor, permissionSets: [NAME] } as any, 'name', 'com.qa.anchors');
+        }
+        if (a.grantRows) bindPackagelessGrantPermissionSets(engine, new Map([[NAME, a.grantRows]]));
+        return { engine, protocol: (kernel as any).getService('protocol') };
+    }
+
+    /** Each door's answer for the incoming package (namespace `hr`), and every refusal's message. */
+    async function doorsFor(a: Arrangement) {
+        const messages: string[] = [];
+        const answer = async (run: () => unknown, refusedBy: (e: any) => boolean) => {
+            try { await run(); return 'admitted'; } catch (error) {
+                if (!refusedBy(error)) throw error;
+                messages.push((error as Error).message);
+                return 'refused';
+            }
+        };
+        const conflict = (e: any) => e instanceof SecurityCatalogNameConflictError && e.code === 'NAMESPACE_CONFLICT' && e.status === 422;
+        const incoming = set(a.incomingDefault === true);
+        const install = await bootHolding(a);
+        const installGate = await answer(() => install.engine.registry.installPackage(manifest(INCOMING, 'hr', [incoming]), 'authored'), conflict);
+        const installed = install.engine.registry.getPackage(INCOMING);
+        const seam = await bootHolding(a);
+        seam.engine.registry.installPackage(manifest(INCOMING, 'hr'), 'authored');
+        const itemSeam = await answer(() => seam.engine.registry.registerItem('permission', { ...incoming } as any, 'name', INCOMING), conflict);
+        const save = await bootHolding(a);
+        save.engine.registry.installPackage(manifest(INCOMING, 'hr'), 'authored');
+        const saveDoor = await answer(
+            () => save.protocol.saveMetaItem({ type: 'permission', name: NAME, item: { ...incoming }, packageId: INCOMING }),
+            (e: any) => e?.code === 'NAMESPACE_CONFLICT' && e?.status === 422,
+        );
+        const holders = findPackageHeldSecurityCatalogNames(save.engine.registry)
+            .filter((entry) => entry.catalogType === 'permission' && entry.name === NAME).flatMap((entry) => entry.packageIds);
+        return { doors: { installGate, itemSeam, saveDoor }, messages, installed: installed !== undefined, holders };
+    }
+
+    const refused = { installGate: 'refused', itemSeam: 'refused', saveDoor: 'refused' };
+
+    it('CONTROL: an ordinary set of one name in two namespaces is still admitted at all three doors', async () => {
+        const run = await doorsFor({});
+        expect(run.doors).toEqual({ installGate: 'admitted', itemSeam: 'admitted', saveDoor: 'admitted' });
+    });
+
+    it.each([
+        ['the holder declares it isDefault', { holderDefault: true }],
+        ['the arriving package declares it isDefault', { incomingDefault: true }],
+        ['the everyone anchor binds it', { anchor: 'everyone' }],
+        ['the guest anchor binds it', { anchor: 'guest' }],
+    ] as const)('%s: the second holder is refused at all three doors, naming the name and the holder, nothing registered', async (_why, a) => {
+        const run = await doorsFor(a);
+        expect(run.doors).toEqual(refused);
+        expect(run.installed).toBe(false);
+        expect(run.holders).toEqual([HOLDING]);
+        for (const message of run.messages) {
+            expect(message).toContain(`"${NAME}"`);
+            expect(message).toContain(`package "${HOLDING}"`);
+        }
+    });
+
+    it('grants carry the name with no package: the second holder is refused at all three doors, naming the rows', async () => {
+        const run = await doorsFor({ grantRows: ['grant_qa_1', 'grant_qa_2'] });
+        expect(run.doors).toEqual(refused);
+        expect(run.installed).toBe(false);
+        for (const message of run.messages) {
+            expect(message).toContain(`package "${HOLDING}"`);
+            expect(message).toContain('grant_qa_1');
+            expect(message).toContain('grant_qa_2');
+        }
+    });
+
+    it('a grant row noted, then forgotten: the doors follow the binding', async () => {
+        const { engine } = await bootHolding({ grantRows: [] });
+        expect(engine.registry.callerlessPermissionSetUses(NAME)).toEqual([]);
+        notePackagelessGrantRow(engine, 'grant_qa_3', NAME);
+        expect(engine.registry.callerlessPermissionSetUses(NAME)).toEqual([{ kind: 'packageless-grants', rows: ['grant_qa_3'] }]);
+        notePackagelessGrantRow(engine, 'grant_qa_3', undefined);
+        engine.registry.installPackage(manifest(INCOMING, 'hr', [set(false)]), 'authored');
+        expect(engine.registry.getPackage(INCOMING)).toBeDefined();
+    });
+
+    it('the boot report\'s reading names a name two packages already hold where one is due', async () => {
+        // Two holders admitted while the name had no caller-less use, then the
+        // anchor binds it: the doors cannot undo the double, the report names it.
+        const { engine } = await bootHolding({});
+        engine.registry.installPackage(manifest(INCOMING, 'hr', [set(false)]), 'authored');
+        expect(findCallerlessPermissionSetDoubleHolders(engine.registry)).toEqual([]);
+        engine.registry.registerItem('position', { name: 'everyone', label: 'Everyone', permissionSets: [NAME] } as any, 'name', 'com.qa.anchors');
+        expect(findCallerlessPermissionSetDoubleHolders(engine.registry)).toEqual([
+            { name: NAME, packageIds: [HOLDING, INCOMING].sort(), uses: [{ kind: 'anchor', anchor: 'everyone' }] },
+        ]);
     });
 });

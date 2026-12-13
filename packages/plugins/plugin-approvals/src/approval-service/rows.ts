@@ -21,6 +21,7 @@ import { pendingSlateAsDoorsRead, readStoredSlate } from '../approver-address.js
 import { pendingApproverOriginLabelsOf, pendingApproverOriginsOf } from '../approver-origins.js';
 import { requestDisplayLabels } from '../display-labels.js';
 import { nodeConfigLocksRecord } from '../lifecycle-hooks.js';
+import type { HeldReadingKey } from '../payload-redaction.js';
 import { parseJson } from './parse-json.js';
 import { slaDueAt } from './sla-due.js';
 
@@ -64,6 +65,31 @@ export function pendingSlateOf(row: { pending_approvers?: unknown; node_config_j
   return pendingSlateAsDoorsRead(row?.pending_approvers, platformAdminSlotOpened(row?.node_config_json));
 }
 
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * [ADR-0019 R3 / R8, #40399] What a stored request holds of its record beside
+ * the snapshot (`prior_values_json`), as the served row's members
+ * (`HELD_READING_KEYS` in `payload-redaction.ts`).
+ *
+ * A column that is empty — a request opened before requests recorded them —
+ * serves none of the members: "not recorded". A member is served only in the
+ * shape the contract declares: `prior_values` as an object or as `null` (the
+ * request holds none, a recorded fact, kept apart from an empty set), each
+ * reading as an object. The values are served raw here; every door narrows
+ * them per reader as it narrows the snapshot (`redactHeldReadings`).
+ */
+export function heldReadingsOf(raw: unknown): Pick<ApprovalRequestRow, HeldReadingKey> {
+  const stored = parseJson<unknown>(raw, undefined);
+  if (!isPlainObject(stored)) return {};
+  const out: Pick<ApprovalRequestRow, HeldReadingKey> = {};
+  if (stored.prior_values === null || isPlainObject(stored.prior_values)) out.prior_values = stored.prior_values;
+  if (isPlainObject(stored.opening_reading)) out.opening_reading = stored.opening_reading;
+  if (isPlainObject(stored.send_back_reading)) out.send_back_reading = stored.send_back_reading;
+  return out;
+}
+
 export function rowFromRequest(row: any): ApprovalRequestRow {
   // Display labels by the ONE chain (`display-labels.ts`, #23889) the open
   // write and the boot backfill use: the row's column, else the node-config
@@ -91,6 +117,9 @@ export function rowFromRequest(row: any): ApprovalRequestRow {
     current_step_index: row.current_step_index ?? undefined,
     pending_approvers: pending,
     payload: parseJson(row.payload_json, undefined),
+    // [ADR-0019 R3, #40399] The prior values and the readings of the record,
+    // beside the snapshot; absent on a request that does not record them.
+    ...heldReadingsOf(row.prior_values_json),
     flow_run_id: row.flow_run_id ?? undefined,
     flow_node_id: row.flow_node_id ?? undefined,
     completed_at: row.completed_at ?? undefined,

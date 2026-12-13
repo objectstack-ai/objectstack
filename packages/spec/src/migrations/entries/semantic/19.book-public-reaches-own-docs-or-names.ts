@@ -20,8 +20,10 @@ export const entry: SemanticMigration = {
     + 'runtime publish gate)',
   replacement:
     'Pin the exact name of each doc of another package, or bound to no package, that a public book means to carry '
-    + '(a group\'s `pages`), and claim the book\'s own pages by name: a namespace glob (`include: \'<namespace>_*\'`), '
-    + 'a tag include or pinned `pages`',
+    + '(a group\'s `pages`), and keep `\'...\'` in that group\'s `pages` (add it when the group first gains `pages`) '
+    + 'to keep the group\'s rule members and the docs placed in it by their own `group` (a group with `pages` keeps '
+    + 'them only through `\'...\'`); claim the book\'s own pages by name: a namespace glob '
+    + '(`include: \'<namespace>_*\'`), a tag include or pinned `pages`',
   reason:
     'What a public book carries is always its author\'s decision: a rule or a doc\'s own placement no longer adds a '
     + 'page the book does not own. A doc it stops carrying keeps the audience the other books that claim it give it, '

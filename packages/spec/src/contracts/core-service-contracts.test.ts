@@ -23,6 +23,7 @@ import type { IWebhookService } from './webhook-service';
 import type { ITriggerApiService } from './trigger-api-service';
 import type { ICommentDoorsService } from './comment-doors-service';
 import type { IPersonalViewDoorsService } from './personal-view-doors-service';
+import type { ITaskNoteDoorsService } from './task-note-doors-service';
 import type { ISegmenterService } from './segmenter-service';
 
 /** Compile-time assertion helper: fails to typecheck unless `T` is exactly `true`. */
@@ -139,6 +140,10 @@ describe('slot → contract ledger beyond the enum', () => {
         expectTypeOf(getService('personal-views')).toEqualTypeOf<IPersonalViewDoorsService | undefined>();
         expectTypeOf(getService('personal-views')?.handlePersonalViewDoor)
             .toEqualTypeOf<IPersonalViewDoorsService['handlePersonalViewDoor']>();
+        // [#40893] The task and note doors' slot, probed for its one member.
+        expectTypeOf(getService('task-notes')).toEqualTypeOf<ITaskNoteDoorsService | undefined>();
+        expectTypeOf(getService('task-notes')?.handleTaskNoteDoor)
+            .toEqualTypeOf<ITaskNoteDoorsService['handleTaskNoteDoor']>();
         // The segmenter's slot, which a knowledge search reads at the moment it cuts a question.
         expectTypeOf(getService('segmenter')).toEqualTypeOf<ISegmenterService | undefined>();
 
@@ -153,7 +158,7 @@ describe('slot → contract ledger beyond the enum', () => {
     it('holds exactly the non-core slots whose contract is written', () => {
         const extra = [
             'security', 'shareLinks', 'objectql', 'http.server', 'http-server', 'webhooks', 'trigger-api', 'comments',
-            'personal-views', 'segmenter',
+            'personal-views', 'task-notes', 'segmenter',
         ] as const;
         // Exact, not merely a subset: a key added to or dropped from the
         // non-core ledger without this list changing is a type error here.
@@ -166,7 +171,7 @@ describe('slot → contract ledger beyond the enum', () => {
             // into `CoreServiceContracts` and this assertion is what catches it.
             expect(slots.has(key), `'${key}' is a CoreServiceName — move its entry into CoreServiceContracts`).toBe(false);
         }
-        expect(extra).toHaveLength(10);
+        expect(extra).toHaveLength(11);
     });
 
     it('still resolves a slot with no written contract to unknown', () => {

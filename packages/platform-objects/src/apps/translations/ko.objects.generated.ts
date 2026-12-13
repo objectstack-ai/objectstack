@@ -5031,11 +5031,26 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "완료 시간",
         help: "상태가 '완료'가 되면 플랫폼이 기록하고, '완료'에서 벗어나면 지웁니다."
       },
+      object_name: {
+        label: "관련 개체",
+        help: "이 작업이 관련된 레코드가 속한 개체의 API 이름입니다. '관련 레코드'와 함께 설정하거나 둘 다 비워 둡니다."
+      },
+      record_id: {
+        label: "관련 레코드",
+        help: "이 작업이 관련된 레코드의 ID로, '관련 개체'에서 지정한 개체의 레코드입니다."
+      },
       owner_id: {
         label: "소유자"
       }
     },
     _views: {
+      by_due_date: {
+        label: "마감일순",
+        emptyState: {
+          title: "아직 작업이 없습니다",
+          message: "볼 수 있는 작업이 마감일이 가까운 순서로 여기에 표시됩니다."
+        }
+      },
       assigned_to_me: {
         label: "나에게 할당됨",
         emptyState: {
@@ -5069,6 +5084,14 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "표시 제목",
         help: "제목이며, 제목이 비어 있으면 본문의 첫 줄입니다. 플랫폼이 관리합니다."
+      },
+      object_name: {
+        label: "관련 개체",
+        help: "이 메모가 관련된 레코드가 속한 개체의 API 이름입니다. '관련 레코드'와 함께 설정하거나 둘 다 비워 둡니다."
+      },
+      record_id: {
+        label: "관련 레코드",
+        help: "이 메모가 관련된 레코드의 ID로, '관련 개체'에서 지정한 개체의 레코드입니다."
       },
       owner_id: {
         label: "소유자"

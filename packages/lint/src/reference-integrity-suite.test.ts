@@ -72,6 +72,9 @@ describe('reference-integrity suite — membership', () => {
       'validateMappingTargetFields',
       'validateMappingConnectorSources',
       'validateNavAccess',
+      // The access matrix's second join: an action that writes as the caller,
+      // placed beside the member that joins the same matrix against navigation.
+      'validateCallerWriteUngranted',
       'validateNavTargetRefs',
       // [#17063] `validateViewPageRefs` sat HERE, beside the nav twin that asks
       // the identical question one surface over. It left with the `type: 'page'`

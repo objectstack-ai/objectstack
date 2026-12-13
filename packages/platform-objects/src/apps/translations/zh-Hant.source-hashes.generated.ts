@@ -18,6 +18,12 @@
  */
 
 export const zhHantGeneratedSourceHashes: Readonly<Record<string, string>> = {
+  "metadataForms.agent.fields.description.helpText": "bee3c1847108e279",
+  "metadataForms.agent.fields.description.label": "779a4342c8eb6707",
+  "metadataForms.agent.fields.writeBack.helpText": "c8c651844e585a57",
+  "metadataForms.agent.fields.writeBack.label": "68ef6c9987c906f8",
+  "metadataForms.agent.sections.write_back.description": "6aa76c82e9577614",
+  "metadataForms.agent.sections.write_back.label": "3e156c4f967ebb18",
   "metadataForms.ai_context.fields.body.field.helpText": "e25b48c15258b83d",
   "metadataForms.ai_context.fields.body.field.label": "1b880a5fad37e8a3",
   "metadataForms.ai_context.fields.body.helpText": "48e8d6e37b041d39",
@@ -68,6 +74,8 @@ export const zhHantGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.knowledge_source.fields.source.content.label": "fb33868fefbf74b3",
   "metadataForms.knowledge_source.fields.source.documentBy.helpText": "e389b429286eb1a8",
   "metadataForms.knowledge_source.fields.source.documentBy.label": "b28af31bc5593158",
+  "metadataForms.knowledge_source.fields.source.expand.follow.helpText": "7a560c123bfc8a99",
+  "metadataForms.knowledge_source.fields.source.expand.follow.label": "355d340c8ad28cf1",
   "metadataForms.knowledge_source.fields.source.expand.helpText": "af2ba5bc25507655",
   "metadataForms.knowledge_source.fields.source.expand.label": "882dde35b6bea80b",
   "metadataForms.knowledge_source.fields.source.expand.window.helpText": "08b1e01e242b6163",

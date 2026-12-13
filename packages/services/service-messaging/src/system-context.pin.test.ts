@@ -329,11 +329,11 @@ describe('[#21908] Q2 — `owner_of:` carries the opt-in, reads only the owner f
 });
 
 describe('[#21908] rows 24 onward — the remaining fan-out and outbox calls carry the explicit system opt-in', () => {
-    it('resolveRole and resolveTeam', async () => {
-        const { engine, calls } = recordingEngine((verb) => (verb === 'find' ? [{ user_id: 'u1' }] : null));
+    it('resolveRole and resolveTeam (the team read in the emitting organization included)', async () => {
+        const { engine, calls } = recordingEngine((verb, object) => (verb === 'find' ? [object === 'sys_team' ? { id: 't1' } : { user_id: 'u1' }] : null));
         const resolver = new RecipientResolver({ getData: () => engine, logger: silentLogger() });
         expect(await resolver.resolve(['role:admin', 'team:t1'], { organizationId: 'org_1' })).toEqual(['u1']);
-        expect(calls.map((c) => c.object)).toEqual(['sys_member', 'sys_team_member']);
+        expect(calls.map((c) => c.object)).toEqual(['sys_member', 'sys_team', 'sys_team_member']);
         expectAllSystem(calls);
     });
 

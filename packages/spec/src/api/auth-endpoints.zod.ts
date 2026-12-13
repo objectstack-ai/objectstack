@@ -402,7 +402,7 @@ export const AuthFeaturesConfigSchema = lazySchema(() => z.object({
   // `AuthManagerOptions.signUpOffer`, only when the host sets it.
   signUpOffer: SignUpOfferTextSchema.optional().describe(
     'What an account created here gets, as a title and one to three short items the host already resolved in the request language. '
-    + 'The register page draws it as given, as one line of small text under its description, for an ordinary sign-up only: not for a sign-up from an invitation, which joins an organization that exists, and not for the deployment\'s first account. '
+    + 'The register page draws it as given, as one line of small text under its description, for an ordinary sign-up only: not for a sign-up from an invitation, which joins an organization that exists, and not for the deployment\'s first account, once the page\'s owner probe has answered that the deployment has no owner yet (before that answer, or when the probe fails, the offer may still show). '
     + 'Display text only: it changes no server behaviour. Served only when the host sets it; absent means the register page says nothing of the kind',
   ),
   turnstileSiteKey: z.string().optional().describe(

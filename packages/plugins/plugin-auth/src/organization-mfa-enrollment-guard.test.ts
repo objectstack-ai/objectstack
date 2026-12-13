@@ -15,6 +15,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// The auth manager reaches `import('@objectstack/core/egress')`; pay that load at collection, not in a test's clock.
+import '@objectstack/core/egress';
 import type { SettingsManifest } from '@objectstack/spec/system';
 import { SettingsService, SettingsValidationError, builtinSettingsManifests } from '@objectstack/service-settings';
 import { AuthManager } from './auth-manager';
@@ -187,6 +189,34 @@ describe('the toggle-era values move onto the levels', () => {
     expect(rows.map((r) => r.require_mfa)).toEqual([false, false, false]);
     // Convergent: a second boot finds nothing to move.
     expect(await migrateLegacyOrganizationRequireMfa(deps)).toEqual({ moved: 0, failed: 0 });
+  });
+
+  it('[#40957] every flagged organization is moved, in keyset pages — none is left past a fixed window', async () => {
+    const settings = settingsService();
+    const rows: any[] = Array.from({ length: 7600 }, (_, i) => ({ id: `org_${String(i).padStart(5, '0')}`, require_mfa: i % 3 !== 1 }));
+    const flagged = rows.filter((r) => r.require_mfa).length;
+    // A driver's reading of the page query: the filter, alone or AND-ed with the seek, in `id` order.
+    const engine = {
+      find: vi.fn(async (_obj: string, q: any) => {
+        const parts: any[] = q.where?.$and ?? [q.where ?? {}];
+        const want = parts.find((p) => 'require_mfa' in p)?.require_mfa;
+        const after = parts.find((p) => p.id)?.id?.$gt;
+        return rows
+          .filter((r) => r.require_mfa === want && (after === undefined || r.id > after))
+          .sort((a, b) => (a.id < b.id ? -1 : 1))
+          .slice(0, q.limit)
+          .map((r) => ({ ...r }));
+      }),
+      update: vi.fn(async (_obj: string, patch: any) => Object.assign(rows.find((r) => r.id === patch.id), patch)),
+    };
+    const deps = { settings: settings as any, manager: authManager(), engine: () => engine, security: () => undefined, logger: logger() };
+
+    expect(await migrateLegacyOrganizationRequireMfa(deps)).toEqual({ moved: flagged, failed: 0 });
+    expect(flagged).toBeGreaterThan(5000); // past the window the move used to read
+    expect(rows.filter((r) => r.require_mfa)).toEqual([]);
+    expect((await settings.get('access_policy', 'mfa_required', { tenantId: 'org_07599' })).value).toBe('everyone');
+    expect(engine.find.mock.calls.length).toBeGreaterThan(1);
+    expect(deps.logger.warn).not.toHaveBeenCalled();
   });
 
   it('a move whose settings write fails leaves the column for the next boot and says so at error', async () => {

@@ -28,6 +28,8 @@
 import '@testing-library/jest-dom/vitest';
 // The source under test reaches a dynamic import of this module: its first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
+// The source under test reaches a dynamic import of this module too (`ToolBindingFields`): its first load is paid here, at collection, never inside a case's clock.
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -361,7 +363,8 @@ describe('a create publishes after its save (objectstack#36902 item 2)', () => {
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/metadata/doc/new_guide'), { timeout: 8000 });
     expect(server.writes.map((w) => [w.method, w.key, w.ifNoneMatch, w.status])).toEqual([
       ['PUT', 'doc/new_guide', '*', 200],
-      ['POST', 'doc/new_guide', null, 200],
+      // objectstack#36963 — the create's publish asserts no live row is there (`If-None-Match: *`).
+      ['POST', 'doc/new_guide', '*', 200],
     ]);
     expect(server.active.get('doc/new_guide')?.body).toMatchObject({ name: 'new_guide', content: '# New' });
     expect(server.drafts.has('doc/new_guide')).toBe(false);
