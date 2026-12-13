@@ -1194,6 +1194,12 @@ describe('[#34602] OwnershipQueueService.objectsUsingQueues — the per-object q
         const rounds = roundCounter(engine);
         seen.push({ objects: n, rounds, answer: await service(engine).objectsUsingQueues('org_a') });
       }
+      // Rounds and reads per N, side by side: flat, not ceil(N / 8).
+      expect(seen.map(({ objects, rounds }) => ({ objects, rounds: rounds.length, reads: rounds.flat().length }))).toEqual([
+        { objects: 1, rounds: 1, reads: 2 },
+        { objects: 20, rounds: 1, reads: 2 },
+        { objects: 80, rounds: 1, reads: 2 },
+      ]);
       for (const { objects, rounds, answer } of seen) {
         expect({ objects, rounds: rounds.map((r) => [...r].sort()) }).toEqual({
           objects, rounds: [[METADATA_ACTIVATION_TABLE, 'sys_assignment_rule'].sort()],
