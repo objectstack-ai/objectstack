@@ -1318,8 +1318,9 @@ export const FlowSchema = lazySchema(() => strictObject(
         'its other writes are refused with PERMISSION_DENIED. A run that began for no caller is not judged by it, ' +
         'after an approval decision too. ' +
         "A record-change run fired by a guest's write (a public form submission, a write through an anonymous door) " +
-        "keeps that guest origin and, until a human decision, has its reads and writes judged by the guest's " +
-        "organization wall, as an elevated hook under the same write is. " +
+        "keeps that guest origin and has its reads and writes judged by the guest's organization wall, as an " +
+        'elevated hook under the same write is, after an approval decision too: the decider is its attribution ' +
+        "user and never widens that boundary, and so is a run a write of its decided segment starts. " +
         'A run with no trigger user has no identity to scope to, so under user its data operations are REFUSED — ' +
         'declare system to make the elevation explicit. This covers schedule/time-relative/api triggers AND any ' +
         'record-change flow fired by a write that carried no user. Except behind an anonymous door: publish refuses ' +
