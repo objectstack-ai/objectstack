@@ -106,9 +106,11 @@ import { MetadataListCreateDialog } from '../metadata-admin/MetadataListCreateDi
 import { createEmptyDataSource, failOnAbsorbedFetchError } from './__tests__/emptyDataSource';
 import { t } from '../metadata-admin/i18n';
 // The source under test reaches these dynamic imports (the command palette's
-// record preview, the drafts panel's lint, the code editor): their first load
-// is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
+// record preview, the drafts panel's lint, the code editor, the tool binding
+// fields): their first load is paid here, at collection, never inside a case's
+// clock (`check:test-source-alias`).
 import '@object-ui/plugin-detail';
+import '@objectstack/metadata-core';
 
 const dataSource = createEmptyDataSource();
 failOnAbsorbedFetchError();
