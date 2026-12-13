@@ -34,3 +34,7 @@ export function createKernelInboundRateLimitMiddleware(): never {
 }
 export type InboundRateLimitBudget = any;
 export type RateLimitLogger = any;
+export type ClientAddressTrust = any;
+export function readTrustProxy(): never {
+  throw new Error('readTrustProxy is stubbed in this suite; see packages/qa/http-conformance.');
+}

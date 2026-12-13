@@ -122,7 +122,7 @@ describe.each([
         expect(over.body).toMatchObject({ success: false, error: { code: 'RATE_LIMIT_EXCEEDED' } });
     });
 
-    it('a budget given to the dispatcher plugin meters that kernel\'s http.server, not this app', async () => {
+    it('this app applies only the budget handed to it', async () => {
         const { send, used, warnings } = await boot({ httpServer, dispatcherBudget: true });
         for (let i = 0; i < MAX_REQUESTS + 2; i += 1) {
             const answer = await send();
@@ -227,6 +227,11 @@ describe('createHonoApp({ rateLimit }) — the lane', () => {
         ['no budget', {}, /rateLimit\.budget` is required/],
         ['a value that is not an object', 'on', /must be an object/],
         ['a trusted-network form with no networks', { budget: BUDGET, trustProxy: { networks: [] } }, /`networks` must be a non-empty list/],
+        [
+            'a trusted-network form with no networks beside a budget that is not armed',
+            { budget: { ...BUDGET, enabled: false }, trustProxy: { networks: [] } },
+            /`networks` must be a non-empty list/,
+        ],
     ])('refuses to create the app with %s', (_label, rateLimit, message) => {
         const kernel = new LiteKernel();
         expect(() => createHonoApp({ kernel: kernel as any, prefix: PREFIX, cors: false, rateLimit: rateLimit as any }))

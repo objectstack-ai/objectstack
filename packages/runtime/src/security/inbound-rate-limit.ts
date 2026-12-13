@@ -273,8 +273,10 @@ export interface InboundRateLimitOptions {
     /**
      * The door's own remedy for a request with no peer address and no trusted
      * forwarded header, said once in the warning that all such callers share
-     * one bucket. Default: serve through an adapter that reports the socket
-     * address.
+     * one bucket. The string completes that warning's last sentence,
+     * "…, or REMEDY.", so it starts lower-case with a preposition and carries
+     * no closing period. Default: `by serving through an adapter that reports
+     * the socket address`.
      */
     unidentifiedCallerRemedy?: string;
     /** Injectable clock — tests only. */

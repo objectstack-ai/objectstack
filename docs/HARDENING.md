@@ -155,8 +155,8 @@ carries the CORS headers, and before every route the app registers,
 `/auth/*` included — with the same keys, the same `429` and the same
 `OPTIONS` exemption. A budget given only to the dispatcher plugin meters the
 kernel's `http.server`, never an app `createHonoApp` builds. An armed budget
-it cannot honour, or a malformed trusted-network form of `trustProxy`, refuses the app when it is
-created. On a runtime without a Node socket, also pass
+it cannot honour, or a malformed trusted-network form of `trustProxy` (armed budget or not, as
+`createDispatcherPlugin` refuses it), refuses the app when it is created. On a runtime without a Node socket, also pass
 `transportPeerAddress` (the adapter README maps each runtime to its reader):
 without a peer every anonymous caller shares the one `ip:unknown` bucket,
 and the app warns once naming that option. Prefer it to `trustProxy: true`

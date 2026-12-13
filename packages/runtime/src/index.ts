@@ -357,6 +357,8 @@ export {
     type RateLimitKeyInput,
     type RateLimitKeyKind,
     type RateLimitLogger,
+    readTrustProxy,
+    type ClientAddressTrust,
     type ActorUser,
     carriedPackageIds,
     resolveArtifactGrantBinding,

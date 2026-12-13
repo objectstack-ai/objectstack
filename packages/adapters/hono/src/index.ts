@@ -141,8 +141,9 @@ export interface ObjectStackHonoOptions {
    * headers only under `trustProxy`); with no peer, anonymous callers share
    * one bucket and the app warns once. Counts live in the kernel `cache`
    * service when one is registered, else per process (per isolate on a
-   * serverless runtime). A budget it cannot honour, or a malformed
-   * `trustProxy`, makes `createHonoApp` throw.
+   * serverless runtime). An armed budget it cannot honour, or a malformed
+   * `trustProxy` whether or not the budget is armed, makes `createHonoApp`
+   * throw.
    */
   rateLimit?: ObjectStackHonoRateLimitOptions;
   /**
