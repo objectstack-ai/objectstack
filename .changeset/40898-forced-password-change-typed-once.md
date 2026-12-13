@@ -6,7 +6,7 @@
 
 feat(auth): the sign-in page continues into an administrator's forced password change, so the temporary password is typed once
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 A person whose administrator created or reset their account with a temporary password used to sign in with it and then meet a full-screen form that asked for the same temporary password again. Now `LoginForm`, after a password sign-in, reads the session once; when it reports `PASSWORD_RESET_REQUIRED` the form asks for the new password (twice) right there and sends the password just typed as the current one, to the same change-password endpoint. The server's rule is unchanged: a password change still proves the current password.
