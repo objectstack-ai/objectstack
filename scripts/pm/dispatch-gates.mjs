@@ -14,6 +14,7 @@
  *   node scripts/pm/dispatch-gates.mjs --ran <file> ...      # VERDICT: reconcile what you RAN against what this derives; exit 1 if any family is unrun
  *   node scripts/pm/dispatch-gates.mjs                       # NO paths: derive them from git, off the merge base
  *   node scripts/pm/dispatch-gates.mjs --changed             # the same, said out loud
+ *   node scripts/pm/dispatch-gates.mjs --base <ref> [--commands | --ran <file>]  # the same, off merge-base(<ref>, HEAD): a branch cut from a trunk names the trunk
  *   node scripts/pm/dispatch-gates.mjs --repo <owner>/<name> ...  # refuse unless this checkout IS that repo
  *   node scripts/pm/dispatch-gates.mjs --tier --repo <sister> <path> ...  # a GOVERNED sister repo's tier verdict, from the path globs ALONE
  *   node scripts/pm/dispatch-gates.mjs --self-test [--fast]   # the battery; --fast runs the fast tier alone
@@ -17315,7 +17316,7 @@ export function changedPathsFromGit({ cwd = ROOT, base = DEFAULT_BASE_REF } = {}
   if (!baseSha) {
     throw new Error(
       `base ref '${base}' does not resolve in this checkout — fetch it first ` +
-        `(git fetch ${DEFAULT_BASE_REMOTE} ${DEFAULT_BASE_BRANCH}), or pass explicit paths.`,
+        `(git fetch ${DEFAULT_BASE_REMOTE} ${base === DEFAULT_BASE_REF ? DEFAULT_BASE_BRANCH : '<its branch>'}), or pass explicit paths.`,
     );
   }
 
@@ -17523,6 +17524,20 @@ export const REPO_FLAG = '--repo';
  * path this tool reads at runtime rather than a literal it declares.
  */
 export const RAN_FLAG = '--ran';
+
+/**
+ * The derivation-base flag. With no paths the change set is derived from
+ * `merge-base(<ref>, HEAD)`, and `<ref>` defaults to `DEFAULT_BASE_REF`. A
+ * branch cut from a TRUNK rather than from main has its merge base with main
+ * below the trunk's own commits, so the default counts every file the trunk
+ * changed as this branch's diff — measured at 140 families against 72 for the
+ * slice's own three files. `--base <ref>` names the trunk instead, the way
+ * `overlap-check.mjs --base=REF` does; with no `--base` nothing changes. It
+ * names a DERIVATION base, so beside explicit paths (which carry no diff) it
+ * is refused rather than silently ignored. `--ran` derives through the same
+ * call, so it reads the same base.
+ */
+export const BASE_FLAG = '--base';
 
 /**
  * `<owner>/<name>` out of a git remote URL, or null when it is not recoverable.
@@ -18004,6 +18019,7 @@ export function driftLines(drift) {
 const VALUE_FLAGS = new Map([
   [REPO_FLAG, 'the repo this answer must be about, as an owner and a name'],
   [RAN_FLAG, 'the run record to reconcile against, as a readable file path'],
+  [BASE_FLAG, 'the ref the change set is derived against (its merge base with HEAD), as a git ref'],
 ]);
 
 /**
@@ -18047,7 +18063,7 @@ export function splitArgv(argv) {
     if (arg.startsWith('-')) flags.push(arg);
     else paths.push(arg);
   }
-  return { paths, flags, assertion: values.get(REPO_FLAG), runRecord: values.get(RAN_FLAG), malformed };
+  return { paths, flags, assertion: values.get(REPO_FLAG), runRecord: values.get(RAN_FLAG), base: values.get(BASE_FLAG), malformed };
 }
 
 /**
@@ -18344,7 +18360,7 @@ export const NO_DIFF_REFUSAL = 'changes nothing against';
 export const USAGE_LINE =
   'usage: node scripts/pm/dispatch-gates.mjs'
   + ' [--tier | [--residue] [--commands | --json | --ran <file>]]'
-  + ' [--repo owner/name] [<path> ... | --changed] | --self-test';
+  + ' [--repo owner/name] [--base <ref>] [<path> ... | --changed] | --self-test';
 
 /**
  * Executed only as a CLI. Importing this module must have NO side effect.
@@ -18480,6 +18496,11 @@ if (invokedDirectly) {
     // word, which is the class of failure this whole file is about.
     console.error('dispatch-gates: --changed derives the paths itself — do not pass paths with it.');
     process.exit(2);
+  } else if (argv.base !== null && argvPaths.length > 0) {
+    // `--base` names the ref a DERIVED change set is measured against; explicit
+    // paths carry no diff, so the flag would be dropped without a word.
+    console.error(`dispatch-gates: ${BASE_FLAG} names the ref the change set is derived against — explicit paths carry no diff, so do not pass paths with it.`);
+    process.exit(2);
   } else {
     // Whose tree is about to answer? Printed BEFORE the answer and before the
     // change-set provenance, so no run of this tool can be read without reading
@@ -18585,7 +18606,7 @@ if (invokedDirectly) {
       // thing out for a caller that would rather say it than imply it.
       let derived;
       try {
-        derived = changedPathsFromGit();
+        derived = changedPathsFromGit(argv.base !== null ? { base: argv.base } : {});
       } catch (err) {
         console.error(`dispatch-gates: could not derive the change set — ${err.message}`);
         console.error(USAGE_LINE);

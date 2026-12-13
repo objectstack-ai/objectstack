@@ -83,6 +83,7 @@ import {
   PROGRAM_TEXT_TARGET,
   PR_TIME_TRIGGER_EVENTS,
   RAN_FLAG,
+  BASE_FLAG,
   REPO_FLAG,
   REPO_ROOT_WALK_SPELLINGS,
   ROOT,
@@ -13062,6 +13063,36 @@ export function selfTest({ tier = 'full' } = {}) {
     }
     t('an unresolvable base ref is refused on its own terms', !!missingBaseErr && /does not resolve/.test(missingBaseErr.message));
 
+    // ── A branch cut from a TRUNK names the trunk as its base (`--base`) ──
+    // Three levels: main, a trunk cut from it, a slice cut from the trunk. The
+    // CONTROL reproduces the measured inflation (the default base counts the
+    // trunk's file as the slice's own); the trunk as base drops it.
+    const trunked = nodePath.join(gitTmp, 'trunked');
+    mkdirSync(trunked, { recursive: true });
+    g(['init', '--initial-branch=main', '.'], trunked);
+    commit(trunked, 'packages/spec/base.ts', 'root');
+    g(['checkout', '-b', 'trunk'], trunked);
+    commit(trunked, 'packages/runtime/trunk-own.ts', 'the trunk own work');
+    g(['checkout', '-b', 'slice'], trunked);
+    commit(trunked, 'packages/objectql/slice-own.ts', 'the slice own work');
+    g(['update-ref', 'refs/remotes/origin/main', g(['rev-parse', 'main'], trunked)], trunked);
+    g(['update-ref', 'refs/remotes/origin/trunk', g(['rev-parse', 'trunk'], trunked)], trunked);
+    const offMain = changedPathsFromGit({ cwd: trunked });
+    const offTrunk = changedPathsFromGit({ cwd: trunked, base: 'origin/trunk' });
+    t(
+      'CONTROL: off the default base, a slice cut from a trunk counts the trunk file as its own diff — the inflation is real',
+      offMain.paths.join('|') === 'packages/objectql/slice-own.ts|packages/runtime/trunk-own.ts' && offMain.base === DEFAULT_BASE_REF,
+    );
+    t(
+      '⭐ with the trunk as base, the slice derives its OWN file only, and the provenance names that base',
+      offTrunk.paths.join('|') === 'packages/objectql/slice-own.ts' && offTrunk.base === 'origin/trunk'
+        && derivationProvenance(offTrunk).some((l) => l.includes("of 'origin/trunk'")),
+    );
+    t(
+      'no base passed is the default base, byte for byte — the unchanged run',
+      JSON.stringify(changedPathsFromGit({ cwd: trunked })) === JSON.stringify(changedPathsFromGit({ cwd: trunked, base: DEFAULT_BASE_REF })),
+    );
+
     // ── A name git would C-quote still reaches the tier and the gates (#33847)
     //
     // Without `-z` git prints a path holding a non-ASCII byte or a control
@@ -15297,7 +15328,7 @@ export function selfTest({ tier = 'full' } = {}) {
     );
     t(
       '…and every mode the argv chain accepts is still named in it, so the fix narrowed the grammar and dropped no flag',
-      ['--tier', '--residue', '--commands', '--json', '--ran', '--repo', '--changed', '--self-test']
+      ['--tier', '--residue', '--commands', '--json', '--ran', '--repo', '--base', '--changed', '--self-test']
         .every((flag) => USAGE_LINE.includes(flag)),
     );
     // ⭐ #14870 — the mirror-image fix: `--changed` sat OUTSIDE the alternation
@@ -15356,6 +15387,20 @@ export function selfTest({ tier = 'full' } = {}) {
     // The changed-line reading on a DERIVED run, end to end (2026-09-18
     // ruling): stdout carries the measured line beside the tier verdict and
     // stderr's provenance carries the count — or the same no-diff refusal.
+    // `--base` reaches the derivation: an unresolvable ref is refused by
+    // `changedPathsFromGit` naming THAT ref — which only the derivation can
+    // print — and beside explicit paths it is refused by argv instead.
+    const missingBaseRun = runCli(['--tier', BASE_FLAG, 'refs/remotes/origin/no-such-base-ref']);
+    t(
+      `⭐ ${BASE_FLAG} reaches the derivation: an unresolvable ref is refused there, naming the ref passed`,
+      missingBaseRun.status === 2 && (missingBaseRun.stderr ?? '').includes("base ref 'refs/remotes/origin/no-such-base-ref' does not resolve"),
+      { status: missingBaseRun.status, err: (missingBaseRun.stderr ?? '').slice(0, 300) },
+    );
+    const basePathsRun = runCli([BASE_FLAG, 'origin/main', 'packages/spec/src/index.ts']);
+    t(
+      `${BASE_FLAG} beside explicit paths is refused by argv — paths carry no diff, so the flag is never dropped silently`,
+      basePathsRun.status === 2 && (basePathsRun.stderr ?? '').includes(`${BASE_FLAG} names the ref the change set is derived against`),
+    );
     const tierDerivedRun = runCli(['--tier']);
     t(
       '--tier with no paths derives the change set and prints the MEASURED changed-lines line beside the tier verdict'
@@ -16238,6 +16283,12 @@ export function selfTest({ tier = 'full' } = {}) {
     t('and the two value-taking flags coexist', splitArgv([RAN_FLAG, 'ran.list', REPO_FLAG, 'an-owner/a-repo']).assertion === 'an-owner/a-repo');
     t('the joined spelling parses to the same thing', splitArgv([`${RAN_FLAG}=ran.list`]).runRecord === 'ran.list');
     t('no run record passed stays null, so every other run is untouched', splitArgv(['packages/spec/src/index.ts']).runRecord === null);
+    t(
+      'the derivation base parses in both spellings, beside the other value flags, and never falls into the path list',
+      splitArgv([BASE_FLAG, 'origin/trunk', RAN_FLAG, 'ran.list']).base === 'origin/trunk' && splitArgv([BASE_FLAG, 'origin/trunk']).paths.length === 0
+        && splitArgv([`${BASE_FLAG}=origin/trunk`]).base === 'origin/trunk' && splitArgv(['packages/spec/src/index.ts']).base === null,
+    );
+    t('a valueless base is malformed, with its own hint', (splitArgv([BASE_FLAG]).malformed ?? '').includes('derived against'));
     // ⭐ The message that would LIE: with one value-taking flag the hint was a
     // constant, and a second flag turned that constant into a sentence naming
     // the wrong argument.
