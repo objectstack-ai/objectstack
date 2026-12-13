@@ -13,8 +13,8 @@ The `objectstack-ai` skill no longer says that the `agent` type is closed and th
 
 - an example `defineAgent` with `description` and `writeBack`;
 - `description` is display text for administrators and never the prompt, and only `name`, `label` and `instructions` are required, so `role` may be omitted;
-- `writeBack: { object, field }` names where a run's final answer is written. The target must be an existing `text`, `textarea` or `markdown` field. `os validate`, `os build` and publish refuse any other with the reason (`agent-write-back-object-unknown`, `agent-write-back-field-unknown`, `agent-write-back-field-not-text`);
-- what a package's agent may not declare (`agent-authoring-withdrawn`): the name `ask` or `build`, `surface: 'build'`, `access`, `permissions`, and a skill off the `ask` surface;
+- `writeBack: { object, field }` names where a run's final answer is written. The target must be an existing `text`, `textarea` or `markdown` field. Publish refuses any other with the reason, and so do `os validate` and `os build` for an object they can see (`agent-write-back-object-unknown`, `agent-write-back-field-unknown`, `agent-write-back-field-not-text`);
+- what a package's agent may not declare, refused at build, publish and install (`agent-authoring-withdrawn`): a platform name (`ask`, `build`, their retired aliases), `surface: 'build'`, `access`, `permissions`, and a skill off the `ask` surface;
 - an agent is never overridden, is not a chat agent, and no action, page button or flow step runs one.
 
 The entry file's size does not change: the pointer is paid by the sentences it replaces. `content/docs/ai/skills-reference.mdx` is regenerated from the new description.

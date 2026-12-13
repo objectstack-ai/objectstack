@@ -63,7 +63,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["defineSkill", "skills", "surface", "aiExposed"],
-        "must_not_contain": ["knowledge:", "knowledge: ["]
+        "must_not_contain": ["knowledge:"]
       }
     },
     {

@@ -24,16 +24,16 @@ export default defineAgent({
   omitted.
 - **`writeBack`** names where a run's final answer is written: that field of
   the record the run was given, or nothing. `object` must exist and `field`
-  must be a field it declares of type `text`, `textarea` or `markdown`. Any
-  other target is refused with the reason by `os validate`, `os build` and
-  publish (`agent-write-back-object-unknown`, `agent-write-back-field-unknown`,
-  `agent-write-back-field-not-text`), `html` and `richtext` included: add a
-  `textarea` field and name it.
+  must be a field it declares of type `text`, `textarea` or `markdown`. Publish
+  refuses any other target with the reason, and so do `os validate` and
+  `os build` for an object they can see (`agent-write-back-object-unknown`,
+  `agent-write-back-field-unknown`, `agent-write-back-field-not-text`), `html`
+  and `richtext` included: add a `textarea` field and name it.
 - **`skills`** take `ask`-surface skills (`surface` `'ask'` or `'both'`); a name
-  no skill carries is refused at publish.
-- **Refused on a package's agent**, at build and at publish
-  (`agent-authoring-withdrawn`): the name `ask` or `build`, `surface: 'build'`,
-  `access` and `permissions`. An agent holds no authority of its own, and no
+  no skill carries is refused at publish and at install.
+- **Refused on a package's agent**, at build, publish and install
+  (`agent-authoring-withdrawn`): a platform name (`ask`, `build`, their retired
+  aliases), `surface: 'build'`, `access` and `permissions`. An agent holds no authority of its own, and no
   key names who may run it or a user to run as.
 - **Never overridden.** No package or environment replaces an agent at its
   name: edit one in the package that wrote it, or build a new one under a new

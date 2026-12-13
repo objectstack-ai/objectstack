@@ -3297,12 +3297,12 @@ export const CEILINGS = new Map([
   // no published teaching, and the entry above sits at the 9 KB router target, so the example,
   // `description`, the optional `role`, `writeBack` with its three refusals and the bounds on a
   // package's agent live here. Route: claim 7665001604 as widened by 7665030270, which adds this
-  // path. All 2132 bytes are new. No ratchet ruling covers a new file (there is no restatement
-  // to delete in one): the sum of ceilings rises by this row's 533 (the entry's row does not
+  // path. All 2214 bytes are new. No ratchet ruling covers a new file (there is no restatement
+  // to delete in one): the sum of ceilings rises by this row's 554 (the entry's row does not
   // move), and the pricing act is the maintainer's approval of the PR for #40967, which asks
   // for it by name, as PR #41121 did for the row above.
-  //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(2132 / 4)
-  ['skills/objectstack-ai/references/agents.md', 533],
+  //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(2214 / 4)
+  ['skills/objectstack-ai/references/agents.md', 554],
 
   // ── 2026-10-26 the objectui bundle joins the catalog — decision C, #25832 ──
   // The maintainer ruled (decision C, 2026-10-25, recorded as item 17d of the
