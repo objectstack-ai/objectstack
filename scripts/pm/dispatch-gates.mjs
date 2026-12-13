@@ -15655,6 +15655,38 @@ export function runRecordKillLabel(code) {
 }
 
 /**
+ * The code `scripts/pm/os-verify-lock.sh` exits with when the call NEVER
+ * ACQUIRED the shared verify lock (a queue-timeout, or a lock it could not
+ * use). The wrapped command never started, so there is no verdict to count —
+ * the lock's own header says a caller records that as NOT MEASURED.
+ *
+ * ## Why the digit and not the lock's own marker
+ *
+ * The lock tells the two 99s apart only on its stderr VERDICT line
+ * (`queue-timeout (exit 99)` against `command-exit 99`), and a run record
+ * carries no such marker: its one datum is `exit <code>`. So the class is read
+ * off the digit, and over-inclusion is the safe direction this module always
+ * takes — a gate whose own exit is 99, recorded bare, costs a rerun or a
+ * stated reason, never a false green. No gate this tool derives exits 99 of
+ * its own accord today; the lock is the one producer of the number.
+ */
+export const RUN_RECORD_LOCK_NOT_ACQUIRED_EXIT = 99;
+
+/**
+ * Why a recorded code is NOT-MEASURED by derivation — or `null` when it is a
+ * verdict (or a kill, which `runRecordKillLabel` answers). The one place the
+ * two non-verdict codes a gate run can record are compared, so no branch and
+ * no rendering line carries a bare number of its own.
+ */
+export function runRecordUnmeasuredLabel(code) {
+  if (code === EXIT_PREREQUISITE_NOT_MET) return 'PREREQUISITE NOT MET';
+  if (code === RUN_RECORD_LOCK_NOT_ACQUIRED_EXIT) {
+    return 'the verify lock was never acquired (os-verify-lock.sh queue-timeout), so the command never ran';
+  }
+  return null;
+}
+
+/**
  * The `source` a NOT-MEASURED row carries when the runner recorded a KILL code
  * AND declared the family with a stated reason.
  *
@@ -15935,7 +15967,7 @@ export function runReconciliation({
           // reading that costs a rerun, never the one that costs a false green.
           // Two lines disagreeing about one family is a record defect either
           // way, and it is REPORTED — the resolution is not a repair.
-          if (entry.exitCode === EXIT_PREREQUISITE_NOT_MET) recordedExits.set(entry.command, { code: entry.exitCode, line: entry.line });
+          if (runRecordUnmeasuredLabel(entry.exitCode)) recordedExits.set(entry.command, { code: entry.exitCode, line: entry.line });
         }
       }
       continue;
@@ -15971,10 +16003,11 @@ export function runReconciliation({
       // measuring the gate — it did not run it — it is the tool reading a
       // datum the runner captured, which is a strictly different thing from
       // the runner's own classification of it.
-      if (recorded.code === EXIT_PREREQUISITE_NOT_MET) {
+      const unmeasured = runRecordUnmeasuredLabel(recorded.code);
+      if (unmeasured) {
         notMeasured.push({
           command,
-          reason: `recorded ${RUN_RECORD_EXIT_PREFIX}${recorded.code} on line ${recorded.line} — PREREQUISITE NOT MET`,
+          reason: `recorded ${RUN_RECORD_EXIT_PREFIX}${recorded.code} on line ${recorded.line} — ${unmeasured}`,
           line: recorded.line,
           source: 'exit-code',
           exitCode: recorded.code,
@@ -16140,8 +16173,10 @@ export function runReconciliationLines(recon, outside = {}) {
   );
   if (derivedNotMeasured.length > 0) {
     lines.push(
-      `  ${marker} · DERIVED (${derivedNotMeasured.length}) — your record carries ${RUN_RECORD_EXIT_PREFIX}${EXIT_PREREQUISITE_NOT_MET} for these,`
-        + ` the number a gate refusing its own prerequisite exits with. ⛔ This tool did not run them either — it classified the code YOU recorded,`
+      `  ${marker} · DERIVED (${derivedNotMeasured.length}) — your record carries ${derivedExitPhrase(derivedNotMeasured)} for these,`
+        + `${derivedNotMeasured.some((e) => e.exitCode === EXIT_PREREQUISITE_NOT_MET) ? ' the number a gate refusing its own prerequisite exits with' : ''}`
+        + `${derivedNotMeasured.some((e) => e.exitCode === RUN_RECORD_LOCK_NOT_ACQUIRED_EXIT) ? `${derivedNotMeasured.some((e) => e.exitCode === EXIT_PREREQUISITE_NOT_MET) ? ', or' : ''} the number the verify lock exits with when it never ran the command` : ''}.`
+        + ' ⛔ This tool did not run them either — it classified the code YOU recorded,'
         + ' which is the one channel here that cannot be left undeclared:',
     );
     for (const { command, reason } of derivedNotMeasured) lines.push(`    - ${command}   [${reason}]`);
@@ -16207,7 +16242,7 @@ export function runReconciliationLines(recon, outside = {}) {
   for (const { command, held, also, line } of recon.exitContradictions ?? []) {
     lines.push(
       `  ⚠️ '${command}' is recorded with TWO different exit codes (${held}, then ${also} on line ${line}).`
-        + ` Read as ${held === EXIT_PREREQUISITE_NOT_MET || also === EXIT_PREREQUISITE_NOT_MET ? EXIT_PREREQUISITE_NOT_MET : held}`
+        + ` Read as ${runRecordUnmeasuredLabel(also) ? also : held}`
         + ' — the reading that costs a rerun rather than a false green; fix the record so it states one thing.',
     );
   }
@@ -16223,7 +16258,7 @@ export function runReconciliationLines(recon, outside = {}) {
     const both = `  ⚠️ '${command}' is recorded BOTH as run and as ${marker}.`;
     if (landedNotMeasured?.source === 'exit-code') {
       lines.push(
-        `${both} Read as ${marker}, derived from its recorded ${RUN_RECORD_EXIT_PREFIX}${EXIT_PREREQUISITE_NOT_MET}; fix the record so it states one thing.`,
+        `${both} Read as ${marker}, derived from its recorded ${RUN_RECORD_EXIT_PREFIX}${landedNotMeasured.exitCode}; fix the record so it states one thing.`,
       );
       continue;
     }
@@ -16262,6 +16297,16 @@ export function runReconciliationLines(recon, outside = {}) {
       : `✗ dispatch-gates --ran: ${recon.unrun.length} of ${recon.derivedTotal} derived famil(ies) UNRUN.`,
   );
   return lines;
+}
+
+/**
+ * `exit 3`, `exit 99` or `exit 3 or 99` — the codes the DERIVED NOT-MEASURED
+ * rows were read off, in the order the codes sort. A record that carries only
+ * `exit 3` reads byte-identically to before the lock code was classified.
+ */
+function derivedExitPhrase(notMeasured) {
+  const codes = [...new Set(notMeasured.filter((e) => e.source === 'exit-code').map((e) => e.exitCode))].sort((a, b) => a - b);
+  return `${RUN_RECORD_EXIT_PREFIX}${(codes.length ? codes : [EXIT_PREREQUISITE_NOT_MET]).join(' or ')}`;
 }
 
 /**
@@ -16327,15 +16372,15 @@ function notMeasuredEvidenceTerm(recon) {
       // kill rule for a structural reason: this sentence is only ever reached
       // from the ✓ line, so every derived family is in `ran` — and a killed
       // family can no longer be there (#18074).
-      return ` (a DERIVED zero — all ${accounted} recorded an exit code and none of them is ${code})`;
+      return ` (a DERIVED zero — all ${accounted} recorded an exit code and none of them is ${code} or ${RUN_RECORD_LOCK_NOT_ACQUIRED_EXIT})`;
     }
-    return ` (${derivedFromExit} DERIVED from a recorded ${RUN_RECORD_EXIT_PREFIX}${code}${killedTerm}${claimed > 0 ? `, ${claimed} claimed` : ''})`;
+    return ` (${derivedFromExit} DERIVED from a recorded ${derivedExitPhrase(recon.notMeasured)}${killedTerm}${claimed > 0 ? `, ${claimed} claimed` : ''})`;
   }
   if (kind === 'claimed') {
     return ` (⛔ CLAIMED — ${silent} of ${accounted} recorded no exit code, so this`
       + ` ${recon.notMeasured.length === 0 ? 'zero' : 'count'} is what the runner declared, not what the record shows)`;
   }
-  return ` (⛔ a FLOOR — ${derivedFromExit} derived from ${RUN_RECORD_EXIT_PREFIX}${code}${killedTerm}${claimed > 0 ? `, ${claimed} claimed` : ''};`
+  return ` (⛔ a FLOOR — ${derivedFromExit} derived from ${derivedExitPhrase(recon.notMeasured)}${killedTerm}${claimed > 0 ? `, ${claimed} claimed` : ''};`
     + ` ${silent} of ${coded + silent + claimed} recorded no exit code)`;
 }
 

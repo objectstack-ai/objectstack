@@ -89,6 +89,7 @@ import {
   ROOT_WALK_RESIDUE_REASONS,
   RUN_RECORD_EXIT_PREFIX,
   RUN_RECORD_KILL_EXITS,
+  RUN_RECORD_LOCK_NOT_ACQUIRED_EXIT,
   RUN_RECORD_NOT_MEASURED_KILL_SOURCE,
   RUN_RECORD_REASON_SEPARATOR,
   RUN_RECORD_UNMEASURED_MARKER,
@@ -259,6 +260,7 @@ import {
   runReconciliation,
   runReconciliationLines,
   runRecordKillLabel,
+  runRecordUnmeasuredLabel,
   runnableInvocation,
   scratchDirSitesInSource,
   selfTestCaseLines,
@@ -15690,6 +15692,56 @@ export function selfTest({ tier = 'full' } = {}) {
       bothChannels.notMeasured.length === 1 && bothChannels.notMeasured[0].source === 'exit-code' && bothChannels.conflicts.length === 1,
     );
 
+    // ── The verify lock's exit 99: the command never ran ────────────────────
+    // ONE world recorded with every code a gate run here can carry: 0 and 1 are
+    // verdicts and stay run, 3 stays the prerequisite refusal, 99 (the lock was
+    // never acquired) joins it as DERIVED NOT-MEASURED, and 98 is the control —
+    // a neighbouring number with no meaning here still reads as run.
+    const lockWorld = ['pnpm check:a', 'pnpm check:b', 'pnpm check:c', 'pnpm check:d', 'pnpm check:e'];
+    const lockRun = runReconciliation({
+      derived: lockWorld,
+      record: parseRunRecord(['pnpm check:a :: exit 0', 'pnpm check:b :: exit 1', 'pnpm check:c :: exit 3', 'pnpm check:d :: exit 99', 'pnpm check:e :: exit 98'].join('\n')),
+    });
+    const lockLanded = (command) => lockRun.notMeasured.find((e) => e.command === command);
+    t(
+      `⭐ a recorded ${RUN_RECORD_EXIT_PREFIX}${RUN_RECORD_LOCK_NOT_ACQUIRED_EXIT} reads NOT-MEASURED, derived from the code, and its reason names the lock queue-timeout`,
+      lockLanded('pnpm check:d')?.source === 'exit-code' && lockLanded('pnpm check:d')?.exitCode === RUN_RECORD_LOCK_NOT_ACQUIRED_EXIT
+        && /verify lock was never acquired/.test(lockLanded('pnpm check:d')?.reason ?? '') && /queue-timeout/.test(lockLanded('pnpm check:d')?.reason ?? ''),
+    );
+    t(
+      '…while 0 and 1 stay run and 3 stays the prerequisite refusal, exactly as before',
+      lockRun.ran.join('|') === 'pnpm check:a|pnpm check:b|pnpm check:e' && /PREREQUISITE NOT MET/.test(lockLanded('pnpm check:c')?.reason ?? '')
+        && lockRun.notMeasured.length === 2 && lockRun.unrun.length === 0 && lockRun.ok,
+    );
+    t(
+      'CONTROL: a neighbouring code (98) is a verdict and reads as run, and the label answers null for every verdict code',
+      lockRun.ran.includes('pnpm check:e') && [0, 1, 2, 98, 100].every((c) => runRecordUnmeasuredLabel(c) === null)
+        && runRecordUnmeasuredLabel(RUN_RECORD_LOCK_NOT_ACQUIRED_EXIT) !== null && runRecordUnmeasuredLabel(EXIT_PREREQUISITE_NOT_MET) !== null,
+    );
+    const lockText = runReconciliationLines(lockRun).join('\n');
+    t(
+      'the rendering names BOTH codes the derived rows were read off, on the block and on the verdict line',
+      lockText.includes(`${marker} · DERIVED (2)`) && lockText.includes('exit 3 or 99 for these')
+        && runReconciliationLines(lockRun).at(-1).includes('2 NOT-MEASURED (2 DERIVED from a recorded exit 3 or 99)'),
+    );
+    const lockOnly = runReconciliation({ derived: ['pnpm check:a'], record: parseRunRecord(`pnpm check:a${sep}exit 99`) });
+    t(
+      '…and a record whose only refusal is the lock names 99 alone, never the prerequisite number',
+      runReconciliationLines(lockOnly).at(-1).includes('1 NOT-MEASURED (1 DERIVED from a recorded exit 99)')
+        && !runReconciliationLines(lockOnly).join('\n').includes('refusing its own prerequisite'),
+    );
+    for (const [first, second] of [['exit 0', 'exit 99'], ['exit 99', 'exit 0']]) {
+      const lockTwo = runReconciliation({
+        derived: ['pnpm check:a'],
+        record: parseRunRecord([`pnpm check:a${sep}${first}`, `pnpm check:a${sep}${second}`].join('\n')),
+      });
+      t(
+        `a family recorded '${first}' then '${second}' reads as ${marker} — the rerun reading, as for exit 3 — and the rendering says 99`,
+        lockTwo.notMeasured.length === 1 && lockTwo.exitContradictions.length === 1
+          && runReconciliationLines(lockTwo).join('\n').includes(`Read as ${RUN_RECORD_LOCK_NOT_ACQUIRED_EXIT}`),
+      );
+    }
+
     // ── A KILL is not a verdict (#18074) ────────────────────────────────────
     // ⭐ The four readings on the card are four readings of ONE instrument: the
     // same command, the same derivation, and ONLY the record's spelling differs
@@ -15994,7 +16046,7 @@ export function selfTest({ tier = 'full' } = {}) {
     const noRefusalVerdict = verdictOf(noRefusal);
     t(
       '⭐ NEGATIVE CONTROL, rendered: a run genuinely without a refusal still ends in a zero — and it is a DERIVED zero, with no ⛔',
-      noRefusalVerdict.endsWith('3 run, 0 NOT-MEASURED (a DERIVED zero — all 3 recorded an exit code and none of them is 3).')
+      noRefusalVerdict.endsWith('3 run, 0 NOT-MEASURED (a DERIVED zero — all 3 recorded an exit code and none of them is 3 or 99).')
         && !noRefusalVerdict.includes('⛔'),
     );
     t(
@@ -16248,7 +16300,7 @@ export function selfTest({ tier = 'full' } = {}) {
       );
       t(
         'and the zero is marked DERIVED — the reward for recording the evidence is the clean line',
-        codedOut.includes(`(a DERIVED zero — all ${rows.length} recorded an exit code and none of them is 3)`),
+        codedOut.includes(`(a DERIVED zero — all ${rows.length} recorded an exit code and none of them is 3 or 99)`),
       );
       const refusedPath = nodePath.join(ranTmp, 'ran-refused.list');
       const refused = rows[0];
