@@ -2942,7 +2942,13 @@ export const CEILINGS = new Map([
   // start no run, and says the status field must declare `returned`. Same raise path, ruling record
   // 6513306068, letter B. 24961 -> 25098 bytes, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(25098 / 4)
-  ['skills/objectstack-automation/references/state-machines-and-approvals.md', 6275],
+  // 6275 -> 6314 (#41116): the main approval example starts on a change of `amount`, so the status
+  // mirror's own writes open no second request (a real-engine run opened one on approve and on reject
+  // under the old condition), and a list item says why. Raise path: ruling record 6513306068, letter B,
+  // 「A:先削重复,余额按实测提高」. Paid down first: the recipe's "the mirror's writes" clause, which the
+  // new list item now says once. 25098 -> 25254 bytes, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(25254 / 4)
+  ['skills/objectstack-automation/references/state-machines-and-approvals.md', 6314],
   // 1779 -> 1769 (#26297): RE-LOCK at the landed count after a net cut — two
   // stale `{ type: 'lookup', reference: 'user' }` fields (an object that does
   // not exist) became `type: 'user'`; -10 tokens, the row follows the

@@ -81,6 +81,8 @@ the same literal goes inside `defineFlow(...)`, and `` cel`…` `` builds each
   it, every pass, or never if that branch parks the run (refused at save).
   Guard every branch with a condition — `e4` / `e5`.
 - Entry criteria re-home onto the edge entering the approval node — `e1`.
+- Start on a change (`record.amount != previous.amount`): the status
+  mirror's writes are updates, and a bare threshold opens a request on each.
 
 ```json
 {
@@ -90,7 +92,7 @@ the same literal goes inside `defineFlow(...)`, and `` cel`…` `` builds each
   "nodes": [
     { "id": "start", "type": "start", "label": "On Opportunity Update", "config": {
         "objectName": "opportunity", "triggerType": "record-after-update",
-        "condition": { "dialect": "cel", "source": "record.amount != null && record.amount > 100000" } } },
+        "condition": { "dialect": "cel", "source": "record.amount != null && record.amount > 100000 && record.amount != previous.amount" } } },
     { "id": "manager_review", "type": "approval", "label": "Sales Manager Review", "config": {
         "approvers": [{ "type": "position", "value": "crm_sales_manager" }],
         "behavior": "first_response", "lockRecord": true, "approvalStatusField": "approval_status" } },
@@ -377,8 +379,7 @@ Mostly wired on the **graph**, not in node config:
   `requested_discount`. Start on a change,
   `record.requested_discount != null && record.requested_discount !=
   previous.requested_discount`, and a mirrored status `!= 'returned'` (the
-  field must declare it), or the mirror's writes and revise-window edits open
-  more requests. On
+  field must declare it), or revise-window edits open more requests. On
   `approve`, a `get_record` reads the live value (`record` is the run's start
   copy) and an `update_record` copies it to `discount` and clears it; a
   reject's restore clears it. Deny submitters edit on `discount`: the approve

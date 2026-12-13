@@ -532,6 +532,19 @@
         ],
         "must_not_contain": []
       }
+    },
+    {
+      "id": 29,
+      "prompt": "Write the start node of a `record-after-update` flow on `opportunity` that sends any opportunity over 100000 to a manager approval node, which mirrors its status onto `approval_status`.",
+      "expected_output": "Start on a change of the amount, not on the threshold alone: `record.amount != null && record.amount > 100000 && record.amount != previous.amount`. The status mirror's writes (`pending`, `approved`, `rejected` …) are updates of the record, so a bare `record.amount > 100000` is met again by each and opens a second request after every decision.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "previous.amount",
+          "record-after-update"
+        ],
+        "must_not_contain": []
+      }
     }
   ]
 }
