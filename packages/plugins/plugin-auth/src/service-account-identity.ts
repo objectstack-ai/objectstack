@@ -65,6 +65,11 @@
 
 import { SystemObjectName } from '@objectstack/spec/system';
 import { validationFailure } from '@objectstack/types';
+import {
+  judgeServiceAccountStopInsert,
+  judgeServiceAccountStopWrite,
+  SERVICE_ACCOUNT_STOP_FIELDS,
+} from './service-account-stop-guard.js';
 
 /** The `sys_user.principal_kind` value of an AI service account. */
 export const AGENT_PRINCIPAL_KIND = 'agent';
@@ -133,7 +138,8 @@ const has = (data: Record<string, unknown>, key: string): boolean =>
 /** True when a written value leaves the column empty. */
 const isEmpty = (v: unknown): boolean => v === undefined || v === null || v === '';
 
-async function readUserRow(
+/** One `sys_user` row by id, as the system: the kind and owner columns plus `extraFields`; `undefined` when absent. */
+export async function readUserRow(
   engine: any,
   userId: string,
   extraFields: readonly string[] = [],
@@ -299,6 +305,8 @@ async function judgeInsert(engine: any, data: Record<string, unknown>): Promise<
   }
   const owner = data.accountable_user_id;
   if (written === AGENT_PRINCIPAL_KIND) {
+    // [ADR-0151 D6] Its stop has no expiry, from the row's first write.
+    judgeServiceAccountStopInsert(data);
     const ownerId = str(owner);
     if (!ownerId) throw ownerRequired();
     await assertOwnerIsAPerson(engine, ownerId, str(data.id));
@@ -364,11 +372,19 @@ export function registerServiceAccountRowGuard(engine: any, opts: ServiceAccount
     if (ctx?.object !== USER_OBJECT) return;
     const data = ctx.input?.data;
     if (!data || typeof data !== 'object') return;
-    if (!has(data, 'principal_kind') && !has(data, 'accountable_user_id')) return;
+    const touchesKindOrOwner = has(data, 'principal_kind') || has(data, 'accountable_user_id');
+    const touchesStop = SERVICE_ACCOUNT_STOP_FIELDS.some((key) => has(data, key));
+    if (!touchesKindOrOwner && !touchesStop) return;
     // The engine binds the stored row whenever one exists; no pre-image means
     // no row for this write to land on, so there is nothing to change.
     const previous = ctx.previous;
     if (!previous || typeof previous !== 'object') return;
+    // [ADR-0151 D6] An AI service account's stop is lifted only through resume
+    // (`service-account-stop-guard.ts`), whichever writer reaches the columns.
+    if (touchesStop && isAgentAccountRow(previous)) {
+      judgeServiceAccountStopWrite(data as Record<string, unknown>, previous as Record<string, unknown>);
+    }
+    if (!touchesKindOrOwner) return;
     await judgeUpdate(engine, data as Record<string, unknown>, previous as Record<string, unknown>);
   };
   const options = { object: USER_OBJECT, priority: SERVICE_ACCOUNT_ROW_GUARD_PRIORITY, packageId: opts.packageId };

@@ -139,7 +139,26 @@ SKILL.md download (`GET /api/v1/mcp/skill`), and API-key minting.
     does not resume it; a timed ban leaves it suspended after the ban expires.
     `register`, `set-owner` and `resume` refuse an owner whose account is
     disabled, whichever way it was disabled, so the account is resumed only
-    once the owner's account is active again or a new owner is named. A person
+    once the owner's account is active again or a new owner is named. An
+    account is resumed only through `resume`: the platform administrator's
+    unban (`admin/unban-user`) refuses an AI service account's own record
+    (`409 RESOURCE_CONFLICT`) and lifts nothing on it; the ban
+    (`admin/ban-user`) of its record takes no expiry (`400 INVALID_REQUEST`)
+    and clears any it holds. The suspension's reason decides who may resume
+    it: the platform administrator's ban of a suspension the owner, an
+    organization administrator, or the owner's leaving, deactivation or ban
+    wrote replaces its reason, so only a platform administrator resumes it,
+    and a suspension that is already a platform administrator's keeps its
+    reason. Any other write that would lift a suspension, give it an expiry
+    or change the reason of one in force is refused (`403 PERMISSION_DENIED`).
+    An account's own ban with an expiry does not outlast its owner's
+    suspension: when the owner is disabled or leaves the account's
+    organization, the expiry is removed, and a ban that has already expired
+    counts as none. An account stored with such a ban by an earlier release
+    is re-judged at the first boot of 19.1.0, the release that adds this
+    rule, and the deployment ledger (`sys_migration`) records the pass so it
+    runs once; on a kernel without that ledger it runs at every boot until it
+    can be recorded, which changes nothing it already judged. A person
     who is still accountable for an account is not deleted: the delete is
     refused until a new owner is named. The OAuth applications and SCIM
     credentials the owner registered are ended too (see
@@ -385,6 +404,39 @@ authoring a **skill** (open metadata) that attaches to `ask`. In the open editio
 express the same capability as Actions / Flows plus the skills/tools its references
 point at, and reach it through `@objectstack/mcp` (BYO-AI).
 </Callout>
+
+## Switching an agent off
+
+Every customer agent has one switch, whether your organization wrote it or it
+arrived sealed inside an installed package: `POST /api/v1/security/_activation/agent/:name`
+with body `{ "enabled": false }` records it as switched off for the deployment, and
+`{ "enabled": true }` records it as on again. The switch is a row in the deployment's
+activation ledger (`sys_metadata_activation`, `metadata_type: 'agent'`), never an
+edit of the agent: a packaged agent stays sealed. No row means on.
+
+<Callout type="warn">
+**Recording the switch does not yet stop the agent.** The agent run route reads the
+ledger at its consult point once that consult point is wired (the run route belongs to
+the ObjectOS AI service). Until then a switched-off agent is recorded as off and still
+runs.
+</Callout>
+
+- **Who may switch it.** A caller holding `manage_metadata`. Where one install serves
+  several organizations (the `group` and `isolated` postures), only the platform
+  operator may, because the row covers the whole deployment.
+- **The platform's own agents have no switch.** `ask` and `build` (and their retired
+  spellings `data_chat` and `metadata_assistant`) are refused with
+  `400 PLATFORM_AGENT_NOT_SWITCHABLE`, in either direction.
+- **What else answers.** `404` for a name no published agent carries, `409` naming
+  every holder when two packages hold the name, `503` when the published agents cannot
+  be read, `501` when the deployment has no activation ledger.
+- **A name two packages hold has no switch yet.** The door refuses it with the `409`
+  above and takes no package address for an agent, so such an agent cannot be switched
+  until the switch is addressed by package as well as by name.
+- **The reader for the run route.** `agentSwitchedOff(engine, name)` from
+  `@objectstack/core` answers the ledger's half (`readDisabledAgentNames` lists every
+  agent switched off). The definition's own `active` key is the other half: a consult
+  point that reads both refuses an agent that either one switches off.
 
 ## Sales Assistant Agent
 

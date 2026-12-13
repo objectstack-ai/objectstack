@@ -200,7 +200,8 @@ An `include` rule takes one of two forms:
   membership that cuts across naming; prefer a name convention when one exists.
 
 `group.package` scopes a rule to one package id (default: the book's own), so a group can
-deliberately gather docs another package ships.
+deliberately gather docs another package ships — except in a `'public'` book, which reaches
+only the docs it owns, or names by pinning (see *Identity and access* below).
 
 ### The three per-doc keys the spine reads
 
@@ -262,6 +263,18 @@ pinned `pages`), not with `include: '*'`. A package scope leaves out only a doc 
 book would claim it as well and take it away from every reader outside the audience.
 `os validate`, `os build` and `os lint` refuse such a group (`book-gated-catch-all-include`),
 and so does saving the book through Studio, REST `/meta` or MCP.
+
+A `'public'` book reaches only the docs it owns, or names. Its rules (a name glob, a tag, a
+`...` rest) and a doc's own `group` placement reach only a doc owned as the book is owned: a
+doc of the book's own package, or, for a book bound to no package, a doc bound to none. A
+group's `package` scope does not widen that. Any other doc enters a public book only where a
+group pins its exact name in `pages`; keep `'...'` in that group's `pages` (add it when the
+group first gains `pages`) to keep the group's rule members and the docs placed in it by their
+own `group`, since a group with `pages` keeps them only through `'...'`. A doc a public book's
+rule or placement names but does not reach keeps the audience its other books give it (`'org'`
+when none claims it), and the book-tree read names it in the server log with that fix. A public book claims its pages by
+name too: `include: '*'` on one is refused (`book-public-catch-all-include`) by the same
+commands and doors.
 
 <Callout type="info">
 The gate is a **capability** reference, never a distribution one: packages own permission

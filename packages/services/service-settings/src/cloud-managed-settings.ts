@@ -33,7 +33,64 @@
  *    for every caller that is not the system.
  *
  * In-process readers (the storage service, the AI service) call the service
- * directly and keep reading every value.
+ * directly and keep reading every value. In-process WRITERS do not get the
+ * same latitude: `SettingsService.setMany` refuses a write naming a hidden key
+ * for every caller, the system included (see the next section).
+ *
+ * ## Settings history: the platform's configuration never enters it
+ *
+ * What a hosted environment does not show or accept is decided here; what its
+ * history holds follows from where values come from. The hosting platform
+ * configures these settings through environment variables, which store no
+ * row. Not every hidden key travels the settings environment-variable rung:
+ * the platform withholds every `password`-type key from that rung, and the
+ * tenant store's credentials arrive on a separate explicit list. None of them
+ * is stored as a settings row, so the platform's configuration never enters
+ * the customer's audit trail. And no new history row can name a hidden key on a hosted
+ * process, because every row that records a settings change is written behind
+ * one write entry that refuses it.
+ *
+ * The writers of a row that names a settings key, each with why:
+ *
+ *  - `SettingsService.setMany`: the write entry. It alone stores a manifest
+ *    key's row (`upsertRow`), and with it come the history rows: the
+ *    `sys_setting_audit` / `sys_platform_setting_audit` row (`auditWriter`),
+ *    the `config_change` row in `sys_audit_log` (`audit`, see
+ *    `config-change-audit.ts`), the audit plugin's mirror rows over the stored
+ *    row (`sys_audit_log`, `sys_activity`), the change event, and a secret's
+ *    `sys_secret` cipher row. `set`, `resetNamespace`, the built-in `reset`
+ *    action and any action handler that clears the namespace all reach it. On
+ *    a hosted process it runs {@link assertWriteServed} first, for every
+ *    caller, so a write naming a hidden key, a clear included, is refused
+ *    before any of these exists.
+ *  - `SettingsService.recordOnce`: writes `sys_platform_setting` only under a
+ *    namespace starting with `INTERNAL_RECORD_NAMESPACE_PREFIX`, which no
+ *    manifest registers and no hidden namespace starts with.
+ *  - The environment-variable rung: read at resolve time, never stored.
+ *  - Outside this package, a direct write to the settings stores is an
+ *    operator's upgrade step, not a settings change: the CLI's organization
+ *    ownership apply moves existing rows in SQL, below the data engine, so it
+ *    records a move of a stored value, never a new one. No other code in this
+ *    repository writes those stores.
+ *
+ * Measured, a hosted kernel has no in-process writer of a hidden key: its
+ * in-process writers are the locale seed (`localization`), the AI-builder
+ * group step (`ai_builder`), the auth plugin (`auth`, `access_policy`,
+ * `localization`), and the AI service's `ai/reset` handler, whose action the
+ * hosted door refuses before it runs. A writer added later that names a hidden key fails at the
+ * write entry, loudly (`cloud-managed-write-entry.pin.test.ts`), instead of
+ * recording the platform's value where the environment's administrators read.
+ *
+ * The readers of settings-change history: the six settings routes and the
+ * data-API read of the four settings stores ask this table (above). The audit
+ * plugin's `sys_audit_log` and `sys_activity` do not, and need not for new
+ * rows, by the writer census above. What they may still hold are rows of
+ * changes an environment's own administrators made through the settings door
+ * before the platform managed these settings. Those stay in its audit trail as
+ * they are: they are that environment's own history, and the trail is
+ * append-only. So the accurate statement is that a hosted environment does not
+ * show or accept changes to these settings, and changes its administrators
+ * made before the platform managed them stay in its audit trail.
  *
  * ## The refusal
  *

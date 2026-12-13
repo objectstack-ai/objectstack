@@ -558,3 +558,91 @@ describe('every recipient an emit resolves is a member of its organization, what
         expect(userReads.map((c) => c.query.where.id.$in.length)).toEqual([100, 20]);
     });
 });
+
+/**
+ * [#41102] A read that answers with no result set is a FAILED read, never a
+ * read of no rows. The CI miss this card opened on dropped a member's inbox
+ * message with "not members of the emitting organization"; whatever its cause,
+ * a membership read that did not answer must never produce that sentence, and
+ * must never let anyone through.
+ */
+describe('[#41102] a read that returns no result set is a failed read, never "no rows"', () => {
+    const DIRECTORY = [
+        { object: 'sys_member', id: 'm1', organization_id: 'org_a', user_id: 'u_inside' },
+        { object: 'sys_member', id: 'm2', organization_id: 'org_b', user_id: 'u_outside' },
+        { object: 'sys_user', id: 'u_inside' },
+        { object: 'sys_user', id: 'u_outside' },
+        { object: 'sys_team', id: 'team_a', organization_id: 'org_a' },
+        { object: 'sys_team_member', id: 'tm1', team_id: 'team_a', user_id: 'u_inside' },
+    ];
+
+    /** {@link membershipTable}, except that `object`'s reads answer `answer` instead of rows. */
+    function noResultSetOn(object: string, answer: unknown) {
+        const table = membershipTable(DIRECTORY);
+        return {
+            calls: table.calls,
+            engine: {
+                ...table.engine,
+                async find(o: string, query: any, options: any) {
+                    if (o === object) {
+                        table.calls.push({ object: o, query, options });
+                        return answer;
+                    }
+                    return table.engine.find(o, query, options);
+                },
+            } as any,
+        };
+    }
+
+    for (const answer of [undefined, null, { records: [{ user_id: 'u_inside' }] }]) {
+        const label = answer === undefined ? 'undefined' : JSON.stringify(answer);
+        it(`the membership read answering ${label}: the member is not called an outsider; the read is said to have failed`, async () => {
+            const data = noResultSetOn('sys_member', answer);
+            const log = recordingLogger();
+            const r = new RecipientResolver({ getData: () => data.engine, logger: log.logger });
+            // Nobody is reached on an unreadable membership: a read that did not answer never widens who is reached.
+            expect(await r.resolve(['u_inside'], { organizationId: 'org_a' })).toEqual([]);
+            expect(log.warns.some((l) => l.includes('are not members of the emitting organization'))).toBe(false);
+            const failed = log.warns.filter((l) => l.includes("1 recipient(s) are members of organization 'org_a' could not be read"));
+            expect(failed).toHaveLength(1);
+            expect(failed[0]).toContain("the 'sys_member' read returned no result set");
+            // The user read is not asked: the membership read failed first.
+            expect(data.calls.filter((c) => c.object === 'sys_user')).toEqual([]);
+        });
+    }
+
+    it('control: the same member, on a membership read that answers, is reached', async () => {
+        const table = membershipTable(DIRECTORY);
+        const r = new RecipientResolver({ getData: () => table.engine, logger: silentLogger() });
+        expect(await r.resolve(['u_inside'], { organizationId: 'org_a' })).toEqual(['u_inside']);
+    });
+
+    it('the user read answering no result set lets no unconfirmed id through as "no user"', async () => {
+        const data = noResultSetOn('sys_user', undefined);
+        const log = recordingLogger();
+        const r = new RecipientResolver({ getData: () => data.engine, logger: log.logger });
+        // u_outside is no member of org_a; read as "no user" it would pass as an address.
+        expect(await r.resolve(['u_outside', 'u_inside'], { organizationId: 'org_a' })).toEqual(['u_inside']);
+        expect(log.warns.some((l) => l.includes("the 'sys_user' read returned no result set"))).toBe(true);
+    });
+
+    it('org:members and role: on a page with no result set: 0 recipients, said as a failed lookup', async () => {
+        const data = noResultSetOn('sys_member', undefined);
+        const log = recordingLogger();
+        const r = new RecipientResolver({ getData: () => data.engine, logger: log.logger });
+        expect(await r.resolve(['org:members'], { organizationId: 'org_a' })).toEqual([]);
+        expect(await r.resolve(['role:member'], { organizationId: 'org_a' })).toEqual([]);
+        expect(log.warns.filter((l) => l.includes("the 'sys_member' read returned no result set"))).toHaveLength(2);
+        expect(log.infos.some((l) => l.includes('resolved 0 member(s)'))).toBe(false);
+    });
+
+    it('team: a team read or a team membership page with no result set is a failed lookup, not an empty team', async () => {
+        for (const object of ['sys_team', 'sys_team_member']) {
+            const data = noResultSetOn(object, undefined);
+            const log = recordingLogger();
+            const r = new RecipientResolver({ getData: () => data.engine, logger: log.logger });
+            expect(await r.resolve(['team:team_a'], { organizationId: 'org_a' })).toEqual([]);
+            expect(log.warns.filter((l) => l.includes(`the '${object}' read returned no result set`))).toHaveLength(1);
+        }
+    });
+});

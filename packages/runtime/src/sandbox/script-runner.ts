@@ -291,6 +291,22 @@ export interface ScriptContext {
   provenance?: {
     flowRunId?: string;
     flowRootRunId?: string;
+    /**
+     * The approval request whose RESTORE this write is: the approvals plugin
+     * putting a record back to its values before the save that started an
+     * approval which ended without being approved (ADR-0019 amendment R4).
+     * Mirrors `HookContextSchema.provenance.approvalRestoreRequestId`; set only
+     * from a system context, and spent on that one write. Provenance, not
+     * authorization.
+     */
+    approvalRestoreRequestId?: string;
+    /**
+     * The approval's OWN flow, beside {@link approvalRestoreRequestId} and only
+     * beside it: the flow the triggering save started, which the record-change
+     * trigger does not start off the restore (ADR-0019 amendment R4 ▲5).
+     * Mirrors `HookContextSchema.provenance.approvalRestoreFlowName`.
+     */
+    approvalRestoreFlowName?: string;
     attributedUserId?: string;
     performedByClientId?: string;
     performedByAgentId?: string;

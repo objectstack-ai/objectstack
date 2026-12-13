@@ -5044,6 +5044,13 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
+      by_due_date: {
+        label: "期日順",
+        emptyState: {
+          title: "タスクはまだありません",
+          message: "表示できるタスクが、期日の近い順にここに表示されます。"
+        }
+      },
       assigned_to_me: {
         label: "自分の担当",
         emptyState: {

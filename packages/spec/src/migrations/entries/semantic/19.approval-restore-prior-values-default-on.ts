@@ -19,8 +19,9 @@ export const entry: SemanticMigration = {
     + 'save that started it. The approval node now declares `restorePriorValues`, on where it is not written: '
     + 'a reject at any step, a recall, and an approval the platform abandons put back the fields that save '
     + 'changed, each to its value before the save, in one update the object\'s rules and hooks see. A field '
-    + 'another writer changed while the request was pending, a value the object declares closed, and a value '
-    + 'already there are skipped, and the request\'s trail records each. The metadata is unchanged and still '
+    + 'another writer changed while the request was pending and a value the object declares closed are '
+    + 'skipped, and the request\'s trail records each; a field that already holds its value from before the '
+    + 'save is not written again and counts as put back. The metadata is unchanged and still '
     + 'parses, which is why this is registered: what an approval does at its end has changed for every '
     + 'published update-started flow, with no edit to the flow. A flow started by a create, a schedule or a '
     + 'call holds no prior values and is unchanged.',
