@@ -73,6 +73,18 @@ import { PackageDependenciesEditor, type DependencyMap } from './PackageDependen
 import { romanizeHan, romanizerPending, useHanRomanizer } from './romanizeHan.js';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
 import type { NewAppStep } from '../studio-design/newAppDoor.js';
+import { withExpectedAdvisory } from '../../providers/saveAdvisoryToast.js';
+
+/**
+ * The one finding the app step's publish causes: the runtime authoring gate's
+ * reminder that an app has no navigation entry (`@objectstack/lint`'s
+ * `APP_NAVIGATION_EMPTY`). The new package has no object yet, so its app
+ * starts with no entry, and the package's first object adds one; the publish
+ * the step runs does not toast it. The door still returns it, and a later
+ * publish of the app while it is still empty (an API, CLI or AI publish)
+ * still reports it.
+ */
+const NEW_APP_SEED_FINDING = 'app-navigation-empty';
 
 /** The console's authenticated fetch: the stored bearer token beside the session cookie. */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -666,7 +678,11 @@ export function PackageFormDialog({
           // author in the dialog: the toast says so and the top bar's Create
           // app is the way to try again.
           try {
-            await appStep.create(id, appName, createdName);
+            const name = appName;
+            await withExpectedAdvisory(
+              { door: 'publish', type: 'app', name, rule: NEW_APP_SEED_FINDING },
+              () => appStep.create(id, name, createdName),
+            );
             result.app = appName;
             toast.success(tFormat('engine.packages.create.createdWithApp', locale, { name: createdName }));
           } catch (e) {
