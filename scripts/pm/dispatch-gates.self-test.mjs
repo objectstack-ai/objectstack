@@ -9696,7 +9696,7 @@ export function selfTest({ tier = 'full' } = {}) {
       // 753 -> 755 (the FieldSchema key-set row): the data import and its re-export each gained FIELD_SCHEMA_KEY_DECLARATIONS.
       // 755 -> 757 (the served key-set rows): that name became SERVED_KEY_SET_DECLARATIONS and SERVED_KEY_SET_PINS, in both.
       // 757 -> 759 (the spec export-origins row): the data import and its re-export each gained SPEC_EXPORT_ORIGINS_PIN_ROOTS.
-      'scripts/pm/dispatch-gates.mjs:759 inherited-population',
+      'scripts/pm/dispatch-gates.mjs:760 inherited-population',
       // Ninth row, added with the declaration it names: the recogniser's mailbox
       // doorbell battery pins the seven key templates verbatim in the pm-dispatch
       // references' project-forms.md, a population claim on a governed file, so
