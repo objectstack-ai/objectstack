@@ -1612,15 +1612,18 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const toastHandler = useCallback((message: string, options?: { type?: string; duration?: number; description?: string; undo?: { label?: string } }) => {
     // objectstack#40960 — an outcome the author toned `error` is still a
     // success (the work was done): its toast keeps the description and the
-    // Undo the success variant carries. A failed run passes neither.
+    // Undo the success variant carries. A failed run passes neither, and
+    // with nothing to carry the toast is raised bare, as it always was.
     if (options?.type === 'error') {
-      toast.error(message, {
-        duration: options.duration,
+      const errorOptions = {
+        ...(options.duration !== undefined ? { duration: options.duration } : {}),
         ...(options.description ? { description: options.description } : {}),
         ...(options.undo
           ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
           : {}),
-      });
+      };
+      if (Object.keys(errorOptions).length > 0) toast.error(message, errorOptions);
+      else toast.error(message);
       return;
     }
     // objectstack#37867 — a write that went through with warnings: the
