@@ -49,7 +49,10 @@ vi.mock('sonner', () => {
 });
 
 import { toast } from 'sonner';
-import { useObjectActions } from '../useObjectActions';
+import * as React from 'react';
+import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
+import { OWN_ROW_DELETE_DOORS } from '@object-ui/core';
+import { ownRowDeleteDoorOf, useObjectActions } from '../useObjectActions';
 import type { ActionResult, ConfirmationHandler } from '@object-ui/core';
 
 // Mirror ObjectView's real toastHandler: route the runner's post-execution
@@ -213,5 +216,97 @@ describe('useObjectActions — the delete confirmation names what it deletes (ob
     expect(dataSource.delete).not.toHaveBeenCalled();
     expect(one).toEqual({ success: false, error: 'Action cancelled by user' });
     expect(many).toEqual({ success: false, error: 'Action cancelled by user' });
+  });
+});
+
+/**
+ * objectstack#40996 — a member with no `delete` grant on `sys_task` deletes
+ * the tasks they own through `client.work.tasks.delete` (the grid and the list
+ * offer them Delete on those rows alone); the data door is never called for
+ * them. With the delete grant, and on an object with no owner door, the data
+ * door deletes as before.
+ */
+describe('useObjectActions — the owner door for a member\'s own task (objectstack#40996)', () => {
+  function member(objects: MePermissionsAuthenticatedResponse['objects']): MePermissionsAuthenticatedResponse {
+    return {
+      authenticated: true, userId: 'u1', tenantId: null, positions: [], hasAnyQueue: false,
+      objectsUsingQueues: [], permissionSets: [], objects, fields: {},
+    };
+  }
+  const GRANTS = { allowRead: true, allowCreate: true, allowEdit: true };
+
+  function doorDataSource() {
+    const tasks = { delete: vi.fn(async (id: string) => ({ id, deleted: true })) };
+    const notes = { delete: vi.fn(async (id: string) => ({ id, deleted: true })) };
+    return {
+      tasks,
+      notes,
+      dataSource: { delete: vi.fn(async () => true), getClient: () => ({ work: { tasks, notes } }) },
+    };
+  }
+
+  function setupAs(objectName: string, perms: MePermissionsAuthenticatedResponse, dataSource: any) {
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <MePermissionsProvider initialPermissions={perms}>{children}</MePermissionsProvider>
+    );
+    return renderHook(
+      () => useObjectActions({ objectName, objectLabel: 'Task', dataSource, onConfirm, onToast }),
+      { wrapper },
+    );
+  }
+
+  it('one task and a batch of tasks go through work.tasks.delete, never the data door', async () => {
+    const { tasks, notes, dataSource } = doorDataSource();
+    const { result } = setupAs('sys_task', member({ sys_task: GRANTS }), dataSource);
+    await act(async () => {
+      await result.current.deleteRecord('t1', { id: 't1', owner_id: 'u1' });
+    });
+    await act(async () => {
+      await result.current.deleteRecords([{ id: 't2', owner_id: 'u1' }, { id: 't3', owner_id: 'u1' }]);
+    });
+    expect(tasks.delete.mock.calls.map((c) => c[0])).toEqual(['t1', 't2', 't3']);
+    expect(notes.delete).not.toHaveBeenCalled();
+    expect(dataSource.delete).not.toHaveBeenCalled();
+  });
+
+  it('a note goes through work.notes.delete', async () => {
+    const { tasks, notes, dataSource } = doorDataSource();
+    const { result } = setupAs('sys_note', member({ sys_note: GRANTS }), dataSource);
+    await act(async () => {
+      await result.current.deleteRecord('n1', { id: 'n1', owner_id: 'u1' });
+    });
+    expect(notes.delete).toHaveBeenCalledWith('n1');
+    expect(tasks.delete).not.toHaveBeenCalled();
+    expect(dataSource.delete).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: with the delete grant on sys_task, the data door deletes', async () => {
+    const { tasks, dataSource } = doorDataSource();
+    const { result } = setupAs('sys_task', member({ sys_task: { ...GRANTS, allowDelete: true } }), dataSource);
+    await act(async () => {
+      await result.current.deleteRecord('t1', { id: 't1', owner_id: 'u1' });
+    });
+    expect(dataSource.delete).toHaveBeenCalledWith('sys_task', 't1', { onRecycleBinEntry: expect.any(Function) });
+    expect(tasks.delete).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: an object with no owner door uses the generic delete, grant or not', async () => {
+    const { tasks, notes, dataSource } = doorDataSource();
+    const { result } = setupAs('crm_lead', member({ crm_lead: GRANTS }), dataSource);
+    await act(async () => {
+      await result.current.deleteRecord('l1', { id: 'l1', owner_id: 'u1' });
+    });
+    expect(dataSource.delete).toHaveBeenCalledWith('crm_lead', 'l1', { onRecycleBinEntry: expect.any(Function) });
+    expect(tasks.delete).not.toHaveBeenCalled();
+    expect(notes.delete).not.toHaveBeenCalled();
+  });
+
+  it('every object with an owner door has a client door, and no other object does', () => {
+    for (const objectName of Object.keys(OWN_ROW_DELETE_DOORS)) {
+      expect(ownRowDeleteDoorOf(doorDataSource().dataSource, objectName), objectName).toBeTypeOf('function');
+    }
+    expect(ownRowDeleteDoorOf(doorDataSource().dataSource, 'crm_lead')).toBeUndefined();
+    // A data source with no client serving `work` finds no door.
+    expect(ownRowDeleteDoorOf({ delete: vi.fn() }, 'sys_task')).toBeUndefined();
   });
 });

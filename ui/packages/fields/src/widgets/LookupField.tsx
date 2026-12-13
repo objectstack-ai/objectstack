@@ -23,6 +23,7 @@ import type { DataSource, FormField, QueryParams, LookupColumnDef, LookupFieldMe
 import { RecordPickerDialog, lookupFiltersToRecord } from './RecordPickerDialog.js';
 import {
   collapseReference,
+  isRecordReference,
   readRecordBeingEdited,
   readsRecord,
   resolveLookupFilters,
@@ -869,6 +870,26 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
     };
     return Object.keys(f).length > 0 ? f : undefined;
   }, [dependentFilter, queryLookupFilters]);
+
+  // The values a record made through "+ New" opens with, so it is one this
+  // picker lists: every `eq` entry of `lookupFilters` whose comparand is a
+  // `{ $record }` reference, at the value it resolved to on the record being
+  // edited (`plant: { $record: 'plant' }` seeds the new row's `plant`), then
+  // the `dependsOn` values (objectstack#35050). An entry that resolved to
+  // nothing seeds nothing. Held as JSON so the create path keys on the
+  // values, never on a memo's identity (AGENTS.md #10).
+  const createSeedKey = (() => {
+    const seed: Record<string, unknown> = {};
+    if (filtersReadRecord && lookupFilters) {
+      for (const entry of lookupFilters) {
+        if (entry?.operator !== 'eq' || !isRecordReference(entry.value)) continue;
+        const [resolved] = resolveLookupFilters([entry], editedRecord, recordHops.rows);
+        if (resolved) seed[entry.field] = resolved.value;
+      }
+    }
+    Object.assign(seed, dependentFilter ?? {});
+    return Object.keys(seed).length > 0 ? JSON.stringify(seed) : '';
+  })();
 
   const popoverQuery = useRecordQuery({
     dataSource,
@@ -1731,6 +1752,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       if (onCreateNew) { onCreateNew(label); setIsOpen(false); return; }
       if (!allowCreate || !createGranted || !referenceTo) return;
       setCreateError(null);
+      const createSeed: Record<string, unknown> | undefined = createSeedKey ? JSON.parse(createSeedKey) : undefined;
 
       // Preferred path — open the referenced object's FULL create form so the
       // user fills every required field themselves, then select the record they
@@ -1753,15 +1775,17 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
         // A macrotask runs after Radix's focus-return layout effects, so focus is
         // safely back on the still-mounted field trigger before the Dialog opens.
         await new Promise((r) => setTimeout(r, 0));
-        // The new record is seeded with the `dependsOn` values this picker
-        // filters by (objectstack#35050), so the record the user makes is
-        // one the scoped picker lists. A picker with no cascade seeds nothing.
+        // The new record is seeded with the values this picker filters by
+        // (`createSeedKey`: its `{ $record }` equalities, objectstack#41086,
+        // and its `dependsOn` values, objectstack#35050), so the record the
+        // user makes is one the scoped picker lists. A picker with neither
+        // seeds nothing.
         const result: any = await execute({
           type: 'modal',
           modal: {
             objectName: referenceTo,
             mode: 'create',
-            ...(dependentFilter ? { initialValues: { ...dependentFilter } } : {}),
+            ...(createSeed ? { initialValues: createSeed } : {}),
           },
         } as any);
         if (result?.success && result.data) {
@@ -1781,7 +1805,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
       if (!dataSource || !label) return;
       setCreating(true);
       try {
-        const created = await (dataSource as any).create(referenceTo, { ...(dependentFilter ?? {}), [displayField]: label });
+        const created = await (dataSource as any).create(referenceTo, { ...(createSeed ?? {}), [displayField]: label });
         if (!(await admitCreated(created))) return;
         const opt = recordToOption(created, declaredDisplayField, idField, effectiveDescriptionField, refObjectSchema, perms, referenceTo);
         handleSelect(opt, created);
@@ -1791,7 +1815,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
         setCreating(false);
       }
     },
-    [onCreateNew, allowCreate, createGranted, referenceTo, hasActionProvider, execute, dataSource, displayField, declaredDisplayField, idField, effectiveDescriptionField, refObjectSchema, handleSelect, perms, dependentFilter, admitCreated],
+    [onCreateNew, allowCreate, createGranted, referenceTo, hasActionProvider, execute, dataSource, displayField, declaredDisplayField, idField, effectiveDescriptionField, refObjectSchema, handleSelect, perms, createSeedKey, admitCreated],
   );
 
   /**

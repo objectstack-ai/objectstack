@@ -236,3 +236,48 @@ export async function resolveReadableSnapshotFields(
   const keep = new Set(unmasked.map((f) => String(f)));
   return readable.filter((f) => keep.has(String(f)));
 }
+
+/**
+ * [ADR-0019 R3 / R8, #40399] The members of `sys_approval_request.prior_values_json`
+ * that hold the SUBJECT record's field values, each under the name the served
+ * request row carries it (`ApprovalRequestRow`): the prior values, the reading
+ * of the record as the request opened, and the reading as it was sent back.
+ */
+export const HELD_READING_KEYS = ['prior_values', 'opening_reading', 'send_back_reading'] as const;
+
+/** One of {@link HELD_READING_KEYS}. */
+export type HeldReadingKey = typeof HELD_READING_KEYS[number];
+
+/**
+ * [ADR-0019 R3, #40399] Narrow what a request holds of its record beside the
+ * snapshot — `value` is the parsed `prior_values_json`, or a served row's
+ * members of {@link HELD_READING_KEYS} — to the fields the reader may be
+ * served, by the snapshot's own rule: each member that is an object goes
+ * through {@link redactSnapshot} with the SAME `readable` answer the
+ * snapshot is narrowed by, so the two can never disagree about a field.
+ *
+ * `null` (the request holds no prior values, a recorded fact) and an absent
+ * member pass through unchanged, and so does every other key. `readable ===
+ * undefined` is the snapshot's "narrow nothing" here too. Returns a new object
+ * when anything was removed, `value` itself otherwise; `redactedKeys` is the
+ * union of the fields removed, sorted.
+ */
+export function redactHeldReadings<T>(value: T, readable: string[] | undefined): { value: T; redactedKeys: string[] } {
+  if (readable === undefined || value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return { value, redactedKeys: [] };
+  }
+  const source = value as Record<string, unknown>;
+  const removed = new Set<string>();
+  let narrowed: Record<string, unknown> | undefined;
+  for (const key of HELD_READING_KEYS) {
+    const member = source[key];
+    if (member === null || typeof member !== 'object' || Array.isArray(member)) continue;
+    const outcome = redactSnapshot(member, readable);
+    if (outcome.redactedKeys.length === 0) continue;
+    narrowed ??= { ...source };
+    narrowed[key] = outcome.payload;
+    for (const k of outcome.redactedKeys) removed.add(k);
+  }
+  if (!narrowed) return { value, redactedKeys: [] };
+  return { value: narrowed as T, redactedKeys: [...removed].sort() };
+}

@@ -863,6 +863,55 @@ describe('a book\'s claim is the docs its tree places, for every book BookSchema
   });
 });
 
+// ── A doc-name pattern matches only what its `*` wildcards spell ─────────────
+describe('a doc-name pattern matches only what its `*` wildcards spell', () => {
+  // Reference reading with no RegExp: the pattern is literal runs separated by
+  // `*`, each `*` standing for any run of characters (none included).
+  const spells = (pattern: string, name: string): boolean => {
+    const parts = pattern.split('*');
+    if (parts.length === 1) return name === pattern;
+    const head = parts[0];
+    const tail = parts[parts.length - 1];
+    if (!name.startsWith(head) || name.length < head.length + tail.length) return false;
+    let at = head.length;
+    for (const mid of parts.slice(1, -1)) {
+      const found = name.indexOf(mid, at);
+      if (found === -1 || found + mid.length > name.length - tail.length) return false;
+      at = found + mid.length;
+    }
+    return name.endsWith(tail);
+  };
+
+  const META = ['.', '+', '?', '^', '$', '{', '}', '(', ')', '|', '[', ']', '\\'];
+  const patterns = [
+    '*', '**', 'crm_*',
+    ...META.flatMap((m) => [m, `*${m}`, `${m}*`, `*${m}*`, `crm${m}*`]),
+    '*{0}', '.*', '*.*', '^*$', '(*)', '[*]', '*|*', '*?*', 'a{2}*', '[a-z]*',
+  ];
+  const names = [
+    'crm_intro', 'ops_manual', 'a', 'aa',
+    ...META.flatMap((m) => [m, `crm${m}x`, `x${m}`]),
+  ];
+  const corpus = docs(names);
+
+  it('claims exactly the names the pattern spells, for every RegExp metacharacter around a `*`', () => {
+    for (const include of patterns) {
+      const book: Book = { name: 'b', groups: [{ key: 'g', label: 'G', include }] };
+      const claimed = [...resolveBookClaimedDocs(book, corpus)].sort();
+      const expected = names.filter((n) => spells(include, n)).sort();
+      expect([include, claimed], include).toEqual([include, expected]);
+    }
+  });
+
+  it('matches every name only for a pattern made of `*` alone', () => {
+    for (const include of patterns) {
+      const book: Book = { name: 'b', groups: [{ key: 'g', label: 'G', include }] };
+      const claimsAll = resolveBookClaimedDocs(book, corpus).size === new Set(names).size;
+      expect([include, claimsAll], include).toEqual([include, /^\*+$/.test(include)]);
+    }
+  });
+});
+
 // ── Inline translation maps retired in 17.0.0 (#4667, ADR-0049) ─────────────
 describe('retired book translation maps', () => {
   it('rejects a book-level `translations` map and names the live neighbour', () => {

@@ -13,8 +13,10 @@ import {
   createOwnerPayload,
   createHolderPackagePayload,
   type EditOwnerSource,
+  loadedRecordFor,
   type LoadedRecordSnapshot,
 } from './sanitize';
+import { withClearedPointerObjects } from './recordPointerPair';
 import { isCreateFormMode, omitServerResolvedDefaults } from './schemaDefaults';
 import type { FieldWriteGate } from './fieldWriteGate';
 
@@ -122,6 +124,13 @@ export function formWritePayload(
   const hasInlineMembers = Array.isArray(form.customFields) && form.customFields.length > 0;
   const definition = hasInlineMembers ? null : objectSchema;
   let payload: Record<string, unknown> = sanitizeFormData(values, definition, { canEdit });
+  // A cleared `referenceVia` id half clears its object half in the same write,
+  // judged against what the form opened with (`recordPointerPair.ts`).
+  payload = withClearedPointerObjects(
+    payload,
+    isCreateFormMode(form) ? createBaseline : loadedRecordFor(snapshot, form),
+    definition?.fields,
+  );
   const owner = { values, objectSchema: definition, canEdit };
   // A CREATE payload omits the fields the producer owns (#4069): a rendered
   // control registers even when nothing seeded it, so an untouched

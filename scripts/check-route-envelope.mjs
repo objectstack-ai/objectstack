@@ -1138,6 +1138,9 @@ const DISPATCHER_DOMAINS = {
   // ADR-0131 D6), split out of `security.ts` beside the gate it calls. Every
   // answer it gives goes through `deps.success` / `deps.error`.
   'catalog-activation.ts': { handBuilt: 0 },
+  // [ADR-0164 point 4] The door's `agent` arm: the platform-agent refusal goes
+  // through `deps.error`; the declaration lookup builds no answer.
+  'catalog-activation-agent.ts': { handBuilt: 0 },
   // [#36469] The `/comments` bridge: the comments member's own JSON `Response`
   // is handed back as `result` (the `/webhooks/redeliver` shape), and every
   // answer the domain makes itself — the ordinary miss for a shape it does not

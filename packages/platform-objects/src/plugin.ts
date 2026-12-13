@@ -241,13 +241,42 @@ const ACTIVATION_LEDGER_MANIFEST = {
  * (`(package, name)`, ADR-0150 D1) and an organization's own objects and rules
  * never collide with the infrastructure manifest's. No `defaultDatasource`:
  * the rows live on the project database with every other business record.
+ *
+ * ## A platform-delivered business package, not a kernel package
+ *
+ * [ADR-0146 D3, the note dated 2026-12-12; ruling record 7652307414] Tasks and
+ * notes are business objects the platform delivers, as Workbench is a business
+ * app it delivers (`@objectstack/workbench`): they are outside the kernel
+ * suite. So the manifest is `scope: 'project'` and declares a namespace, and
+ * the two things an organization was promised follow from the one mechanism
+ * every other package uses:
+ *
+ *  - the ADR-0146 ensure door gives the package a paired customization
+ *    package, `com.objectstack.platform-objects.work.custom`, namespace
+ *    `work_custom` — the place an administrator's fields (`__c`), field groups
+ *    and views of a task or a note land, and the pair Studio opens for them
+ *    (a `system` package gets no pair, ruling record 6691217245);
+ *  - Studio lists the package, so its two objects are reached there.
+ *
+ * What does NOT change: the package registers at boot, so it is a code package
+ * — read-only, and no environment disables or uninstalls it (ADR-0070
+ * `isWritablePackage`); nobody authors a new object into it.
+ *
+ * ⛔ `sys_task` and `sys_note` are the CLOSED list of `sys_` object names a
+ * package outside the `sys` namespace ships (the ADR's note names the two):
+ * the exception is these two names, never a pattern. A third built-in business
+ * object is a new entry in that note first.
+ *
+ * ⛔ The namespace is `work` by ruling, and it fixes the pair's namespace
+ * (`work_custom`): changing the word would orphan every organization's pair.
  */
 export const WORK_OBJECTS_MANIFEST = {
   id: 'com.objectstack.platform-objects.work',
   name: 'Tasks and Notes',
   version: '1.0.0',
   type: 'plugin',
-  scope: 'system',
+  scope: 'project',
+  namespace: 'work',
 } as const;
 
 export class PlatformObjectsPlugin {

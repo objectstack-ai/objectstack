@@ -334,9 +334,14 @@ export const ResolvedBookSchema = lazySchema(() => z.object({
 
 const UNCATEGORIZED_KEY = 'uncategorized';
 
-/** Compile a `*`-glob over doc names to a RegExp anchored on the whole name. */
+/**
+ * Compile a `*`-glob over doc names to a RegExp anchored on the whole name.
+ * `*` is the only wildcard: every other character, each RegExp metacharacter
+ * included, is matched literally, so a pattern matches only what its `*`
+ * wildcards spell and no spelling fails to compile.
+ */
 function globToRegExp(glob: string): RegExp {
-  const escaped = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+  const escaped = glob.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
   return new RegExp(`^${escaped}$`);
 }
 

@@ -5,7 +5,7 @@ import { addLineItem, selectOption, fillLookup } from './helpers';
  * Tier 0 live e2e: an object's standard New/Edit modal renders inline child
  * collections derived from the DATA MODEL (no view config, no bespoke page).
  * `showcase_invoice_line.invoice` declares `inlineEdit: 'grid'`, so every
- * standard Invoice form auto-renders a spreadsheet-style "Line Items" grid;
+ * standard Invoice form auto-renders a spreadsheet-style "Lines" grid;
  * "New Invoice" opens a master-detail modal that submits the header + its
  * lines in one atomic /api/v1/batch.
  *
@@ -32,7 +32,7 @@ test('New <object> modal renders relationship-derived subforms and submits an at
   await expect(dialog.getByTestId('md-form-submit')).toBeVisible();
   // The section's heading, by role: a bare text match also hits the dialog's
   // sr-only description ("…its line items, then save.") and fails strict mode.
-  await expect(dialog.getByRole('heading', { name: 'Line Items' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Lines', exact: true })).toBeVisible();
 
   const name = `INV-${Date.now()}`;
   await dialog.locator('input[name="name"]').fill(name);

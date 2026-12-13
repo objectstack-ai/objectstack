@@ -95,19 +95,44 @@ function fakeJobService(): {
   };
 }
 
-function recordingLogger(): { logger: TriggerLogger; errors: string[]; warns: string[] } {
+/**
+ * [#41012] `debugs` is recorded because the sweep's own end-of-tick summary
+ * (`… N matched, N launched, …`) is written at `debug`, and that summary is
+ * the launched-run signal the DIFFERENTIAL pin reads.
+ */
+function recordingLogger(): { logger: TriggerLogger; errors: string[]; warns: string[]; debugs: string[] } {
   const errors: string[] = [];
   const warns: string[] = [];
+  const debugs: string[] = [];
   return {
     logger: {
       info: () => {},
-      debug: () => {},
+      debug: (msg: string) => { debugs.push(String(msg)); },
       warn: (msg: string) => { warns.push(String(msg)); },
       error: (msg: string) => { errors.push(String(msg)); },
     },
     errors,
     warns,
+    debugs,
   };
+}
+
+/**
+ * [#41012] The sweep's summary line for one flow, parsed. `TimeRelativeTrigger`
+ * writes it once per tick, after every launched run's callback has settled
+ * (the sweep awaits each one), so it is present the moment `job.fire()`
+ * resolves.
+ */
+function sweepSummary(
+  debugs: readonly string[],
+  flowName: string,
+): { matched: number; launched: number; deduped: number; failed: number } | undefined {
+  const line = [...debugs]
+    .reverse()
+    .find((l) => l.startsWith(`[time-relative] flow '${flowName}' swept `));
+  const m = line?.match(/: (\d+) matched, (\d+) launched, (\d+) already dispatched, (\d+) failed$/);
+  if (!m) return undefined;
+  return { matched: Number(m[1]), launched: Number(m[2]), deduped: Number(m[3]), failed: Number(m[4]) };
 }
 
 type Ql = any;
@@ -140,6 +165,7 @@ for (const databaseDriver of ['sqlite-wasm', 'memory'] as const) {
     let recipientId: string;
     let priorSwitch: string | undefined;
     let priorPosture: string | undefined;
+    let inboxBefore = new Set<string>();
 
     beforeAll(async () => {
       stack = await bootStack(scheduleOrganizationStack as never, {
@@ -405,20 +431,50 @@ for (const databaseDriver of ['sqlite-wasm', 'memory'] as const) {
      * With the fix it selects one, launches one, and one inbox row lands.
      */
     it('DIFFERENTIAL: exactly ONE run is launched — the declared organization\'s row', async () => {
-      const before = new Set((await rows(INBOX_OBJECT)).map((r) => String(r.id)));
+      // [#41012] This pin used to count inbox rows by polling for up to 5 s —
+      // the same 5 s as vitest's default test timeout. In merge-queue run
+      // 48850997197 the sweep launched its one run (the two pins below passed
+      // on that tick) but the notify step resolved 0 inbox recipients, so the
+      // poll spun until vitest killed the case: "Test timed out in 5000ms",
+      // and the assertion that would have said "0" never printed.
+      //
+      // So the launched-run COUNT is read from the sweep's own summary, which
+      // exists the moment `job.fire()` resolves — no wall clock. It is the
+      // discriminating number (1 vs the unfixed 3) and owes nothing to
+      // delivery, which the next case reads on its own.
+      inboxBefore = new Set((await rows(INBOX_OBJECT)).map((r) => String(r.id)));
       await job.fire(SWEEP_JOB, 'tick-16659-f2');
 
-      const deadline = Date.now() + 5_000;
-      let fresh: Array<Record<string, unknown>> = [];
-      do {
-        fresh = (await rows(INBOX_OBJECT)).filter((r) => !before.has(String(r.id)));
-        if (fresh.length > 0) break;
-        await new Promise<void>((r) => setTimeout(r, 50));
-      } while (Date.now() < deadline);
+      const summary = sweepSummary(log.debugs, SWEEP_FLOW);
+      expect(
+        summary,
+        `the sweep wrote no end-of-tick summary for '${SWEEP_FLOW}'; errors: ${JSON.stringify(log.errors)} · warns: ${JSON.stringify(log.warns)}`,
+      ).toBeTruthy();
+      expect(
+        summary!.matched,
+        'the sweep matched rows outside its declared organization — 3 is the unfixed reading (org B\'s two rows swept in)',
+      ).toBe(1);
+      expect(
+        summary!.launched,
+        `the sweep launched ${summary!.launched} run(s); 3 is the unfixed reading, 0 means nothing ran and the pins below would be vacuous (failed: ${summary!.failed}, already dispatched: ${summary!.deduped})`,
+      ).toBe(1);
+    });
 
+    it('the one launched run delivered exactly one inbox message', async () => {
+      // [#41012] Read ONCE, no poll. The trigger awaits each run and reliable
+      // delivery is off, so the inbox row is written before `fire()` resolves
+      // (measured: the first read after the fire already holds it); a poll
+      // could only turn a miss into a timeout. An in-app message reaches
+      // members of the emitting organization only, and a recipient the
+      // resolver did not find in org A is the one measured cause of 0 here —
+      // so a miss names the recipient's memberships.
+      const fresh = (await rows(INBOX_OBJECT)).filter((r) => !inboxBefore.has(String(r.id)));
+      const memberships = (await rows('sys_member', { user_id: recipientId }))
+        .map((m) => ({ org: m.organization_id, role: m.role }));
       expect(
         fresh.length,
-        `the sweep launched ${fresh.length} run(s); 3 is the unfixed reading (org B's two rows swept in), 0 means the sweep delivered nothing and the pin below would be vacuous`,
+        `the launched run delivered ${fresh.length} inbox row(s); 3 is the unfixed reading. `
+          + `recipient '${recipientId}' memberships: ${JSON.stringify(memberships)} (org A = '${orgA}', org B = '${orgB}')`,
       ).toBe(1);
     });
 

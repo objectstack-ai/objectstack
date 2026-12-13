@@ -52,6 +52,7 @@ import { negotiatedMessageLocale, objectDisplayLabel, validationMessageContext }
 // below hand each body the members it reads (`DatasourceRoutingHost`).
 import { getDriver, matchPattern, resolveDatasourceFromMapping } from './engine-datasource-routing.js';
 import { relationSemiJoinServes } from './relation-semi-join.js';
+import { compilesReadableIdsLeafFor } from './engine-readable-ids-leaf-capability.js';
 import { fixedReadLeafClassAnswerOf } from './fixed-read-leaf-engine-answer.js';
 // [#25522 cut 3] The lifecycle health bodies; the methods of the same names
 // below hand each body the members it reads (`LifecycleHealthHost`).
@@ -1120,16 +1121,16 @@ export class ObjectQL implements IObjectQLEngine {
    * which since D3 are refused at dispatch, so having the inventory is what
    * makes that refusal a checklist instead of a support ticket.
    *
-   * [ADR-0150 D4, #31673] With `options.packageId`, the handlers a call naming
-   * that package dispatches (`executeAction`'s package-keyed answer), one per
-   * key, each with the `coordinate` whose slot holds it, so a reader gating
-   * that call judges the handler it runs. Without it, every key the
-   * unqualified slot holds, each with the handler a call that names no package
-   * runs for it (`executeAction`'s unqualified answer: a disabled package's
-   * handler held there while an enabled owner remains is reported as that
-   * owner's), so a reader gating such a call judges the handler it runs too.
+   * [ADR-0150 D4, #31673] With `options.packageId`, the handlers a call naming that package
+   * dispatches (`executeAction`'s package-keyed answer), one per key, each with the `coordinate`
+   * whose slot holds it, so a reader gating that call judges the handler it runs. Without it, every
+   * key the unqualified slot holds, each with the handler a call that names no package runs for it
+   * (`executeAction`'s unqualified answer: a disabled package's handler held there while an enabled
+   * owner remains is reported as that owner's), so a reader gating such a call judges the handler
+   * it runs too. A key where such a call is refused is listed with `refused: true` (see
+   * engine-actions.ts).
    */
-  listRegisteredActions(options?: ExecuteActionOptions): Array<{ objectName: string; actionName: string; package?: string; coordinate?: string }> {
+  listRegisteredActions(options?: ExecuteActionOptions): Array<{ objectName: string; actionName: string; package?: string; coordinate?: string; refused?: true }> {
     // [#29986 codemod] The body moved to `engine-actions.ts` (see `ActionsHost`).
     return ActionsFacet.listRegisteredActions.call(actionsHost.of(this), options);
   }
@@ -1917,6 +1918,8 @@ export class ObjectQL implements IObjectQLEngine {
     // [#29986 codemod] The body moved to `engine-middleware-and-context.ts` (see `MiddlewareAndContextHost`).
     return MiddlewareAndContextFacet.hasObjectMiddleware.call(middlewareAndContextHost.of(this), objectName);
   }
+
+  compilesReadableIdsLeafFor(objectName: string): boolean { return compilesReadableIdsLeafFor(this, objectName); } // [ADR-0139 D7.4] see `engine-readable-ids-leaf-capability.ts`
 
   /** [ADR-0155 D4] `IObjectQLEngine.fixedReadLeafClassOf`: the seam's own recognition of D4's two classes for `leaf`, `null` for neither. */
   fixedReadLeafClassOf(leaf: FixedReadLeaf): EngineFixedReadLeafClass | null { return fixedReadLeafClassAnswerOf(this, leaf); }

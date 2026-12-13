@@ -301,14 +301,19 @@ export function fifthCandidate(issue, { sinceMs }) {
   return labels.includes('pm:queue') || labels.some((l) => l.startsWith('priority:'));
 }
 
-/** ⑤'s second half: a `labeled` event of `pm:queue` or a `priority:*` in the minute the card was created. Pure. */
+/** How long after `created_at` a label still counts as applied at filing (seconds). */
+export const FILING_WINDOW_S = 60;
+
+/** ⑤'s second half: a `labeled` event of `pm:queue` or a `priority:*` landing 0..FILING_WINDOW_S seconds after the card was created — an interval, not equal minute strings, so a card filed at hh:mm:59 and labelled at hh:(mm+1):00 still counts. Pure. */
 export function sameMinuteLabelled(issue, events) {
-  const minute = String(issue?.created_at ?? '').slice(0, 16);
-  if (minute.length < 16) return false;
+  const createdMs = Date.parse(issue?.created_at ?? '');
+  if (!Number.isFinite(createdMs)) return false;
   return (Array.isArray(events) ? events : []).some((e) => {
     if (e?.event !== 'labeled') return false;
     const name = lower(e?.label?.name ?? '');
-    return (name === 'pm:queue' || name.startsWith('priority:')) && String(e?.created_at ?? '').slice(0, 16) === minute;
+    if (!(name === 'pm:queue' || name.startsWith('priority:'))) return false;
+    const dt = (Date.parse(e?.created_at ?? '') - createdMs) / 1000;
+    return Number.isFinite(dt) && dt >= 0 && dt <= FILING_WINDOW_S;
   });
 }
 
@@ -673,7 +678,12 @@ export async function selfTest() {
     t('…an excluded card is not', fifthCandidate(card(9, ['pm:queue', 'pm:seat'], { created_at: born.created_at }), { sinceMs: SINCE }), false);
     t('⭐ pm:queue applied in the creation minute is ⑤, whoever applied it', sameMinuteLabelled(born, [{ event: 'labeled', label: { name: 'pm:queue' }, created_at: '2026-11-14T21:10:59Z', actor: { login: 'objectstack-fleet[bot]' } }]));
     t('⭐ …a person\'s hand in the creation minute is ⑤ as well: the card is listed for area and type, and the sweep says the grade stays', [sameMinuteLabelled(born, [{ event: 'labeled', label: { name: 'priority:p2' }, created_at: '2026-11-14T21:10:30Z', actor: { login: 'os-warren', type: 'User' }, performed_via_github_app: null }]), DISJUNCTIONS[5].includes('a grade a person set stays')], [true, true]);
-    t('…a priority applied a minute later is a touch, not ⑤', sameMinuteLabelled(born, [{ event: 'labeled', label: { name: 'priority:p2' }, created_at: '2026-11-14T21:11:00Z' }]), false);
+    t('…a priority applied minutes later is a touch, not ⑤', sameMinuteLabelled(born, [{ event: 'labeled', label: { name: 'priority:p2' }, created_at: '2026-11-14T21:13:00Z' }]), false);
+    t('⭐ created hh:mm:59, labelled hh:(mm+1):00 is ⑤ (the minute rolled over, the filing did not)', sameMinuteLabelled({ created_at: '2026-12-11T16:39:59Z' }, [{ event: 'labeled', label: { name: 'pm:queue' }, created_at: '2026-12-11T16:40:00Z' }]));
+    t('…the same across an hour boundary, with a priority:*', sameMinuteLabelled({ created_at: '2026-12-11T17:59:59Z' }, [{ event: 'labeled', label: { name: 'priority:p2' }, created_at: '2026-12-11T18:00:00Z' }]));
+    t('…a label stamped before created_at does not count', sameMinuteLabelled(born, [{ event: 'labeled', label: { name: 'pm:queue' }, created_at: '2026-11-14T21:10:06Z' }]), false);
+    t('…the window is closed at 60 s and shut at 61 s', [sameMinuteLabelled(born, [{ event: 'labeled', label: { name: 'pm:queue' }, created_at: '2026-11-14T21:11:07Z' }]), sameMinuteLabelled(born, [{ event: 'labeled', label: { name: 'pm:queue' }, created_at: '2026-11-14T21:11:08Z' }])], [true, false]);
+    t('…an unparseable created_at is never ⑤', sameMinuteLabelled({ created_at: 'x' }, [{ event: 'labeled', label: { name: 'pm:queue' }, created_at: '2026-11-14T21:10:08Z' }]), false);
     t('…another label in the minute is not ⑤', sameMinuteLabelled(born, [{ event: 'labeled', label: { name: 'area:ux' }, created_at: '2026-11-14T21:10:08Z' }]), false);
   }
 

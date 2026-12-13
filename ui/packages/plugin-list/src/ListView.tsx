@@ -66,7 +66,7 @@ import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
 import type { DataTableSchema, DependsOnInput, ListViewExportOptions, ListViewSchema, ObjectMapConfig } from '@object-ui/types';
 import { AUDIT_FIELD_NAMES, detectStatusField, isSystemManagedField } from '@object-ui/types';
 import { usePullToRefresh } from '@object-ui/mobile';
-import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNodeSafely, FilterOperatorError, columnIdentity, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
+import { type ListViewVisualization, resolveConditionalFormatting, buildExpandFields, buildExportFileName, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, type AffordanceVerdict, isObjectExportOffered, type SchemaLike, partitionRowsByPredicate, normalizeListViewSchema, isListViewVisualization, rowHeightToDensityMode, mergeFilterNodes, toFilterNodeSafely, FilterOperatorError, columnIdentity, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, PLATFORM_RECORD_COLUMNS, EXPANDABLE_FIELD_TYPES, UNMATERIALIZED_FIELD_TYPES, readObjectSortability, isPlatformSortableField, leadWithNameField, filterPlatformSortableSort, applyNonGridRowCeiling, type NonGridCeilingResult, resolveNameField, declaredNameField, resolveDependsOnFields, GANTT_CONFIG_SPELLING, kanbanDeclaredLanes, csvBlob, readWithheldFieldNames, refersToWithheldField, omitFilterFieldsNamed, viewBindingFieldRefs, withHeaderSortPick, shownQuantityUnitReads, fieldLockPredicates, type FieldHandLockDef } from '@object-ui/core';
 import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLocale, pickLocalized, recordCurrencyField, recordCurrencyReadField } from '@object-ui/i18n';
 // Two resolvers, two vocabularies — the repo spells the distinction into the
 // NAMES (objectui#4167). `resolveInlineI18nLabel` is the spec's own
@@ -3497,9 +3497,20 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // [objectui#12082] The four layers are the `listBulkDelete` row of the
   // affordance-to-grant map, resolved by `resolveAffordance` from
   // `@object-ui/core` — the one verdict every console affordance reads.
-  const bulkDeleteVerdict = React.useMemo(
-    () => resolveAffordance('listBulkDelete', { objectSchema: objectDef as SchemaLike, objectName: schema.objectName, perms: affordancePerms }),
-    [objectDef, schema.objectName, affordancePerms],
+  // objectstack#40996 — a caller with no `delete` grant on an object with an
+  // owner's delete door (the platform's tasks and notes) is offered the bar's
+  // Delete through that door (the `listBulkDeleteOwn` row), over the selected
+  // rows they own alone (`bulkDeleteEligibility` below).
+  const bulkDeletesThroughOwnDoor = resolveOwnRowDelete('listBulkDeleteOwn', {
+    objectName: schema.objectName,
+    perms: affordancePerms,
+    userId: affordancePerms.userId,
+  });
+  const bulkDeleteVerdict = React.useMemo<AffordanceVerdict>(
+    () => bulkDeletesThroughOwnDoor
+      ? { allowed: true }
+      : resolveAffordance('listBulkDelete', { objectSchema: objectDef as SchemaLike, objectName: schema.objectName, perms: affordancePerms }),
+    [objectDef, schema.objectName, affordancePerms, bulkDeletesThroughOwnDoor],
   );
   // [objectstack#36496] The bar's actions are the object's actions placed at
   // `selection`, in the order its `actionLayout.selection` gives, then the
@@ -3617,14 +3628,18 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // which is the only case the bar offers Delete in.
   const deleteVisibleWhen = bulkDeleteVerdict.predicates?.visibleWhen;
   const predicateScope = usePredicateScope();
-  const bulkDeleteEligibility = React.useMemo(
-    () => partitionRowsByPredicate(deleteVisibleWhen as never, selectedRows as Array<Record<string, unknown>>, {
+  const bulkDeleteEligibility = React.useMemo(() => {
+    const partition = partitionRowsByPredicate(deleteVisibleWhen as never, selectedRows as Array<Record<string, unknown>>, {
       scope: predicateScope,
       fields: objectDef?.fields,
       label: 'delete',
-    }),
-    [deleteVisibleWhen, selectedRows, predicateScope, objectDef],
-  );
+    });
+    if (!bulkDeletesThroughOwnDoor) return partition;
+    // objectstack#40996 — through the owner's door, only the caller's own
+    // rows: the rest are skipped, and the notice below says how many.
+    const owned = partition.eligible.filter((row) => ownsOwnRowDoorRow(schema.objectName, row, affordancePerms.userId));
+    return { ...partition, eligible: owned, skipped: partition.skipped + (partition.eligible.length - owned.length) };
+  }, [deleteVisibleWhen, selectedRows, predicateScope, objectDef, bulkDeletesThroughOwnDoor, schema.objectName, affordancePerms.userId]);
 
   /**
    * Is the grid editable in place? (objectstack#35684: there is no mode and no

@@ -114,6 +114,7 @@ import { inProcessSessionReadInput } from '@objectstack/types';
 import type { ShareLinkLabelProtocol, ShareLinkShapeSecurity } from '@objectstack/types';
 import { backfillStoredDeclarationPackagesAtBoot } from './stored-declaration-package-backfill.js';
 import { registeredObjectNames, reportInertShareGrantHolders, shareGrantRegistrationRefusal } from './share-arm-boot.js';
+import { reportPrimaryRecordArmAtBoot } from './primary-record-read-arm.js';
 
 /**
  * One page of the boot's organization enumeration. A PAGE size, not a cap: the
@@ -1394,6 +1395,20 @@ export class SharingServicePlugin implements Plugin {
       if (!this.service) return;
       const refusal = shareGrantRegistrationRefusal(this.engine as any, ctx.logger as any);
       if (refusal) throw refusal;
+    });
+
+    // [ADR-0139 D7.2, D7.3, D7.4] Where a task or a note derives no read
+    // access from its primary record, said once and refusing nothing. Judged
+    // here for the reason above: every registration is final. An instrument
+    // only; the arm is judged again on every read. See
+    // `primary-record-read-arm.ts`.
+    ctx.hook('kernel:bootstrapped', async () => {
+      if (!this.service) return;
+      try {
+        reportPrimaryRecordArmAtBoot(this.engine as any, ctx.logger as any);
+      } catch (err: any) {
+        ctx.logger.warn('SharingServicePlugin: the primary-record read report (kernel:bootstrapped) failed', { error: err?.message });
+      }
     });
 
     // [#2926 ③] Materialize sharing grants for rows already present at boot.

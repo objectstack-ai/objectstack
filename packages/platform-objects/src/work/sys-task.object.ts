@@ -55,6 +55,18 @@ export const TASK_DONE_STATUS = 'done';
  * machinery (a manual share, an organization's own sharing rule, a set with
  * view-all on the object).
  *
+ * ## When the owner or assignee leaves
+ *
+ * A task is work, not platform infrastructure, so it declares no `managedBy`,
+ * and that is what the offboarding hand-over reads (`@objectstack/core`'s
+ * `user-assigned-work.ts`): a banned user's tasks are counted by `owner_id`
+ * and by `assignee_id`, and handed to the person an administrator names, each
+ * row an ordinary update under the administrator's context. The primary-record
+ * pointer moves with the task as it is: that write changes neither half, so
+ * the read check is not asked again, and a pointer the new holder cannot read
+ * stays and grants nothing on the record it names. Declaring a `managedBy`
+ * here would take tasks out of the hand-over.
+ *
  * ## The completion stamp
  *
  * `completed_at` is read-only and the platform's: `PlatformObjectsPlugin`
@@ -182,5 +194,15 @@ export const SysTask = ObjectSchema.create({
 
   enable: {
     files: true,
+    // A member's agent answers "which of my tasks are overdue?" with the MCP
+    // record tools (list, describe, query, get one, aggregate). It reads the
+    // rows the member's own list shows, because the same gates decide both:
+    // this object's private sharing (the owner, and the assignee through
+    // `sys_task_assignee`). The primary record is served as the raw
+    // `object_name` + `record_id` pair; no read tool names that record past
+    // the member's own read of it. Read only: no MCP write tool opens a
+    // `sys_*` object, so a change an agent makes goes through an action that
+    // declares its own `ai.exposed`.
+    aiReadable: true,
   },
 });

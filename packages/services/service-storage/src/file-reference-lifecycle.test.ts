@@ -760,6 +760,50 @@ describe('File Reference Ownership (ADR-0104 D3 wave 2)', () => {
       expect(engine.tables.sys_file[0]).toMatchObject({ ref_id: 'p1', ref_field: 'image' });
       expect(logger.warn).toHaveBeenCalled();
     });
+
+    // A file an attachment holds keeps that holder (`attachment-held-file.ts`).
+    const withAttachments = { ...REGISTRY, sys_attachment: { name: 'sys_attachment', fields: { file_id: { type: 'text' } } } };
+    const attachedFile = () => ({
+      registry: withAttachments,
+      files: [file({ scope: 'attachments' })],
+      records: { sys_attachment: [{ id: 'att_1', file_id: 'file_a', parent_object: 'tag', parent_id: 't1' }] },
+    });
+
+    it('never takes a file an attachment holds when copying is impossible (no storage service): it stays unowned', async () => {
+      const engine = fakeEngine(attachedFile());
+      const logger = silentLogger();
+      installFileReferenceHooks(engine, () => null, logger);
+
+      await driveInsert(engine, 'product', { image: 'file_a' }, 'p2');
+
+      expect(engine.tables.sys_file).toHaveLength(1);
+      expect(engine.tables.sys_file[0].ref_id ?? null).toBeNull();
+      expect(logger.warn).toHaveBeenCalled();
+
+      // CONTROL: the same write, a file nothing holds, is taken.
+      const free = fakeEngine({ registry: withAttachments, files: [file()] });
+      installFileReferenceHooks(free, () => null, silentLogger());
+      await driveInsert(free, 'product', { image: 'file_a' }, 'p2');
+      expect(free.tables.sys_file[0]).toMatchObject({ ref_object: 'product', ref_id: 'p2', ref_field: 'image' });
+    });
+
+    it('a failed read of the attachment holders is not an answer: a write with no caller fails, and takes nothing', async () => {
+      const engine = fakeEngine(attachedFile());
+      const outage = new Error('sys_attachment read failed');
+      const find = engine.find.bind(engine);
+      engine.find = async (object: string, options: any) => {
+        if (object === 'sys_attachment') throw outage;
+        return find(object, options);
+      };
+      const { storage } = install(engine);
+
+      await expect(driveInsert(engine, 'product', { image: 'file_a' }, 'p2')).rejects.toBe(outage);
+
+      expect(storage.upload).not.toHaveBeenCalled();
+      expect(engine.tables.sys_file).toHaveLength(1);
+      expect(engine.tables.sys_file[0].ref_id ?? null).toBeNull();
+      expect(engine.tables.product ?? []).toHaveLength(0);
+    });
   });
 
   // ── Predicate (multi) update writing a file field — #7102 ────────

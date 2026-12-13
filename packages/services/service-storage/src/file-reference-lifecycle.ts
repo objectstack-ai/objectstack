@@ -8,6 +8,7 @@ import { isEmptyForRequired } from '@objectstack/core';
 import { validationFailure } from '@objectstack/types';
 import { callerContext } from './attachment-access-hooks.js';
 import { isReclaimStampedUpload } from './attachment-lifecycle.js';
+import { isHeldByAttachment } from './attachment-held-file.js';
 import { buildKey } from './storage-key.js';
 import {
   findReferenceableFile,
@@ -723,7 +724,10 @@ async function copyOwnedFile(
   const bytes = await storage.download(srcKey);
   const newId = randomUUID();
   const name = typeof src.name === 'string' && src.name ? src.name : newId;
-  const scope = typeof src.scope === 'string' && src.scope ? src.scope : 'user';
+  // A field's copy is a field file: a source an attachment holds lends its
+  // bytes, never its `attachments` scope, which says `sys_attachment` governs
+  // the file.
+  const scope = typeof src.scope === 'string' && src.scope && src.scope !== 'attachments' ? src.scope : 'user';
   const newKey = buildKey(scope, newId, name);
 
   await storage.upload(newKey, bytes, {
@@ -865,7 +869,9 @@ async function applyCopyOnClaim(
       assertFileConstraints(fieldDefOf(engine, object, field), field, row);
 
       // Unclaimed: the after-hook will claim it for this slot. Nothing to copy.
-      if (row.ref_id == null) {
+      // A file an attachment holds is not unclaimed: it keeps that holder, and
+      // the field gets its own copy below, as for a file another field owns.
+      if (row.ref_id == null && !(await isHeldByAttachment(engine, token))) {
         if (isReclaimStampedUpload(row)) stamped.push(token);
         continue;
       }
@@ -912,8 +918,8 @@ async function applyCopyOnClaim(
 /**
  * Record that `fileId` is owned by `object`/`recordId`/`field`.
  *
- * NEVER steals: a file already owned by a different slot is left alone and
- * logged. Reaching that branch means copy-on-claim could not run (no storage
+ * NEVER steals: a file already owned by a different slot, or held by an
+ * attachment ({@link isHeldByAttachment}), is left alone and logged. Reaching that branch means copy-on-claim could not run (no storage
  * service), and the safe outcome is that the original owner keeps the file —
  * a second record pointing at bytes it does not own is visible to
  * `verify-references`, whereas a silently transferred owner would not be.
@@ -943,6 +949,16 @@ async function claimFile(
     logger.warn(
       `[storage] file reference: ${fileId} is already owned by ` +
         `${row.ref_object}/${row.ref_id}.${row.ref_field} — not transferring it to ${object}/${recordId}.${field}`,
+    );
+    return;
+  }
+  // A file an attachment holds keeps that holder: a field never takes it.
+  // Copy-on-claim gave the field its own copy before the write; reaching
+  // here means it could not (no storage service), and the value is kept
+  // without being owned, as for a file another field owns.
+  if (row.ref_id == null && (await isHeldByAttachment(engine, fileId))) {
+    logger.warn(
+      `[storage] file reference: ${fileId} is held by an attachment — not transferring it to ${object}/${recordId}.${field}`,
     );
     return;
   }

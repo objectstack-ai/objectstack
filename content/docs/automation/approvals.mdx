@@ -20,7 +20,7 @@ Authoring flows/automations is a builder capability — it needs `manage_metadat
 
 A flow declares `runAs` (ADR-0049), and for approvals this is the decision that keeps it safe:
 
-- `runAs: 'user'` (default) — the flow's data operations run as the **submitter**, respecting their RLS. Good when the flow only touches records the submitter can already see.
+- `runAs: 'user'` (default) — the flow's data operations run as the **submitter** until a person decides, and as the **decider** after each decision, respecting that person's RLS. Good when the flow only touches records the people who submit and decide can already see.
 - `runAs: 'system'` — **elevated**, bypasses RLS. Needed when the flow must read/write records the submitter can't (e.g. post to a ledger, notify an approver who owns rows the submitter can't see). Declare it **explicitly** so the elevation is visible, not accidental.
 
 A run that resolves **no** triggering user has nothing to scope to, so under the default `runAs: 'user'` its data operations are **refused** — declare `system` to make the elevation explicit and intended. `os lint` rejects the shapes it can prove at authoring time (`flow-runas-unscoped`, covering schedule / time-relative / api triggers), and the engine warns at run setup before refusing.
@@ -569,7 +569,19 @@ deployment declares in `OS_PLATFORM_OWNER_EMAIL`. It takes no `value` and no
   decision, the server asks whether the caller has platform-administrator
   standing at that moment. A caller who has it sees the request under
   "My Pending" and decides it as an ordinary approver, and the decision records
-  that person. A caller whose standing was revoked cannot decide it, even if
+  that person. The approvals inbox serves these requests from every
+  organization, whichever one the caller is working in, together with those
+  already acted on under the slot (decided, or commented on as the slot), each
+  row naming its organization, and a search term finds them by the text the row
+  shows; nothing
+  else crosses, and the record itself stays in its organization. The steps
+  after a decision act as the decider, and a platform administrator deciding
+  from another organization holds no permissions there, so a flow whose steps
+  after this step change that organization's records declares
+  `runAs: 'system'`; under the default those steps are refused, and the
+  decision stands with the run stranded
+  ([The record changes and the flow resumes](#the-record-changes-and-the-flow-resumes)).
+  A caller whose standing was revoked cannot decide it, even if
   the request opened before the revocation. An organization administrator
   neither takes the slot nor overrides the request: the tenant admin override
   below is withheld from any request whose slate holds `platform_admin:*`,
@@ -733,7 +745,10 @@ curl -b cookies.txt \
 `approverId` accepts a user id, an email, or a `<type>:<value>` approver literal
 (`position:finance_manager` — the form a group entry falls back to when it
 resolves to no users) — and takes several values (comma-separated or repeated) to cover
-a person's identities in one call. A position literal matches under
+a person's identities in one call. Your own user id stands for every identity
+you act under (your email, the positions you hold, and the platform
+administrators' slot when you have that standing), so `approverId=<your id>`
+alone lists everything waiting on you. A position literal matches under
 `position:<name>`, the one spelling the service admits a holder of that
 position under as their own identity. The deprecated pre-rename prefix is no
 alias of it (ADR-0090 D3): it matches only a slot stored under that exact

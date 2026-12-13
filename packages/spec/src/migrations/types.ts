@@ -238,8 +238,8 @@ export interface MigrationHopResult {
 
 /**
  * A from-version that names a minor, `N.m` (or `N.m.p`): the release the
- * source was last migrated to, or the app is on. (`os migrate meta --from`
- * takes a bare major only, until the CLI half of this change lands.)
+ * source was last migrated to, or the app is on, as `os migrate meta --from
+ * N.m` passes it.
  *
  * A bare major (`--from N`, a plain `number` to the chain) means the line's
  * latest minor: step N is not replayed at all and the chain starts at N+1. A

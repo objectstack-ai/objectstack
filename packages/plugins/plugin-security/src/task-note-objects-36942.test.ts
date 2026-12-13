@@ -16,7 +16,10 @@
  *    (maintainer ruling 7131539862, option A: read, create and edit, no
  *    delete), and with that grant in place a task is still read by its
  *    creator and its assignee only, a note by its creator only — by id and by
- *    list. The ruling rests on that premise;
+ *    list. The ruling rests on that premise. [ADR-0139 D7] A member who can
+ *    read the record a task or note points at reads it too, and writes
+ *    nothing: that is `task-note-primary-record-read.test.ts`; the rows here
+ *    point at no record another member reads;
  *  - the assignee edits the task: the declared `sys_task_assignee` rule grants
  *    `edit`, and the member baseline's ownership floor (`owner_only_writes`,
  *    `created_by == current_user.id`) defers to that share;
