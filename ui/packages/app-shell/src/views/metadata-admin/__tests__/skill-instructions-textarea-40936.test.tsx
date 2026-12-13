@@ -196,3 +196,27 @@ describe('a form row that declares a textarea mounts one whatever its value (obj
     expect(control(container, 'note').tagName).toBe(tag);
   });
 });
+
+describe('the email template subject row is a single-line input (objectstack#41041)', () => {
+  const form = METADATA_FORM_REGISTRY.email_template as unknown as FormViewSpec;
+  const schema = servedSchema('email_template') as never;
+  const STORED = { name: 'crm.welcome', label: 'Welcome', bodyHtml: '<p>Hi</p>' };
+
+  it('the email template form declares no textarea for its subject', () => {
+    const paths = declaredTextareaRows().map((r) => `${r.type}.${r.path}`);
+    expect(paths).not.toContain('email_template.subject');
+    // The walk still reaches this form: its plain-text body stays a declared textarea.
+    expect(paths).toContain('email_template.bodyText');
+  });
+
+  it.each([
+    ['unset', STORED],
+    ['empty', { ...STORED, subject: '' }],
+    ['short', { ...STORED, subject: 'Welcome, {{user.name}}' }],
+  ])('a template with %s subject draws its subject row as a one-line input', (_case, value) => {
+    const { container } = render(<SchemaForm schema={schema} form={form} value={value} onChange={vi.fn()} />);
+    const el = control(container, 'subject');
+    expect(el.tagName).toBe('INPUT');
+    expect(el.getAttribute('type') ?? 'text').toBe('text');
+  });
+});
