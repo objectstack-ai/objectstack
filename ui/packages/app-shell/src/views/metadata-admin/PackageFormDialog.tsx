@@ -672,6 +672,10 @@ export function PackageFormDialog({
         });
         const id = String((created?.manifest?.id as string) ?? manifestBody.id);
         const createdName = String((created?.manifest?.name as string) ?? manifestBody.name);
+        // objectstack#41095 — the description the author typed carries to the
+        // app this confirm makes; the stored manifest's, else the one sent.
+        const sentDescription = created?.manifest?.description ?? manifestBody.description;
+        const packageDescription = typeof sentDescription === 'string' ? sentDescription : undefined;
         result = { id, mode, package: created };
         if (appStep && appName) {
           // The package is there now, so a refused app does not keep the
@@ -681,7 +685,7 @@ export function PackageFormDialog({
             const name = appName;
             await withExpectedAdvisory(
               { door: 'publish', type: 'app', name, rule: NEW_APP_SEED_FINDING },
-              () => appStep.create(id, name, createdName),
+              () => appStep.create(id, name, createdName, packageDescription),
             );
             result.app = appName;
             toast.success(tFormat('engine.packages.create.createdWithApp', locale, { name: createdName }));
