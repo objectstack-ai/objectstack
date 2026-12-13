@@ -2,7 +2,13 @@
 
 import { describe, it, expect } from 'vitest';
 import { ObjectSchema } from '@objectstack/spec/data';
+import {
+  customizationDependencyRange,
+  customizationNamespace,
+  validateObjectNamespacePrefix,
+} from '@objectstack/spec/kernel';
 import { SharingRuleSchema } from '@objectstack/spec/security';
+import { appOf, pairOf } from '@objectstack/metadata-core';
 import { PlatformObjectsPlugin, WORK_OBJECTS_MANIFEST } from '../plugin.js';
 import * as PlatformObjects from '../index.js';
 import {
@@ -282,7 +288,9 @@ describe('PlatformObjectsPlugin registers the work objects', () => {
     await new PlatformObjectsPlugin().init(ctx);
 
     const work = manifests.find((m) => m.id === WORK_OBJECTS_MANIFEST.id);
-    expect(work).toMatchObject({ scope: 'system', type: 'plugin' });
+    // [#40894, ADR-0146 D3's note of 2026-12-12] A platform-delivered business
+    // package: `project`, never the kernel's `system`, and its own namespace.
+    expect(work).toMatchObject({ scope: 'project', type: 'plugin', namespace: 'work' });
     expect(work.defaultDatasource).toBeUndefined();
     expect(work.objects).toEqual([SysTask, SysNote]);
     expect(work.sharingRules).toEqual(WORK_OBJECT_SHARING_RULES);
@@ -291,6 +299,61 @@ describe('PlatformObjectsPlugin registers the work objects', () => {
       expect(other.objects.map((o: { name: string }) => o.name)).not.toContain('sys_task');
       expect(other.objects.map((o: { name: string }) => o.name)).not.toContain('sys_note');
     }
+  });
+
+  /**
+   * [#40894, ADR-0146 D3's note of 2026-12-12; ruling record 7652307414] What an
+   * organization was promised — its own fields, field groups and views on a
+   * task and a note — rests on four readings of this one declaration. Each is
+   * asked of the predicate production asks, so a change of the declaration
+   * that would take the promise away fails here by name.
+   */
+  describe('the declaration is a customizable business package', () => {
+    const PLATFORM = { id: 'com.objectstack.platform-objects', type: 'plugin', scope: 'system' } as const;
+    const WORKBENCH = { id: 'com.objectstack.workbench', type: 'plugin', scope: 'project', namespace: 'workbench' } as const;
+    const CRM = { id: 'com.acme.crm', type: 'app', namespace: 'crm', version: '3.4.1' } as const;
+    const installed = (id: string) =>
+      [WORK_OBJECTS_MANIFEST, PLATFORM, WORKBENCH, CRM].find((m) => m.id === id) as Record<string, unknown> | undefined;
+
+    it('it is not a kernel package: neither `system` nor `cloud`, the two scopes that get no pair', () => {
+      // `READ_ONLY_PACKAGE_SCOPES` (metadata-protocol) and `KERNEL_PACKAGE_SCOPES`
+      // (metadata-core) are those two; this package cannot import the former.
+      expect(['system', 'cloud']).not.toContain(WORK_OBJECTS_MANIFEST.scope);
+    });
+
+    it('it is its own customization unit, and its pair is `<id>.custom`', () => {
+      // No declared App and no dependency: a `dependencies` entry naming an
+      // App would move every organization's customization into that App's pair.
+      expect('dependencies' in WORK_OBJECTS_MANIFEST).toBe(false);
+      expect(appOf(WORK_OBJECTS_MANIFEST.id, installed)).toBe(WORK_OBJECTS_MANIFEST.id);
+      expect(pairOf(WORK_OBJECTS_MANIFEST.id, installed)).toEqual({
+        ok: true,
+        value: 'com.objectstack.platform-objects.work.custom',
+      });
+    });
+
+    it('the pair\'s namespace is `work_custom` and its range `^1`: both are read off this manifest', () => {
+      // Changing either word orphans the pair every organization already holds.
+      expect(customizationNamespace(WORK_OBJECTS_MANIFEST.namespace)).toEqual({ ok: true, value: 'work_custom' });
+      expect(customizationDependencyRange(WORK_OBJECTS_MANIFEST.version)).toEqual({ ok: true, value: '^1' });
+    });
+
+    it('it ships exactly the two `sys_` names, the closed list the ADR note admits outside the `sys` namespace', async () => {
+      const manifests: any[] = [];
+      const { ctx } = makeCtx({ manifest: { register: (m: unknown) => manifests.push(m) } });
+      await new PlatformObjectsPlugin().init(ctx);
+      const shipped = manifests.find((m) => m.id === WORK_OBJECTS_MANIFEST.id).objects.map((o: { name: string }) => o.name);
+      // ⛔ A third name here is a new entry in the ADR's note first: the
+      // namespace rule lets every `sys_` name through whatever the namespace
+      // (asserted below), so this list is the only thing that keeps the
+      // exception from becoming a pattern.
+      expect(shipped).toEqual(['sys_task', 'sys_note']);
+      for (const name of shipped) {
+        expect(validateObjectNamespacePrefix(name, WORK_OBJECTS_MANIFEST.namespace)).toBeNull();
+      }
+      // An object the package would author under its own namespace is `work_<short>`.
+      expect(validateObjectNamespacePrefix('task', WORK_OBJECTS_MANIFEST.namespace)).toContain("'work_task'");
+    });
   });
 
   it('a refused registration is said, not swallowed', async () => {
