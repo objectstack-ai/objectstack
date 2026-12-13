@@ -1,0 +1,33 @@
+{
+  "number": 41206,
+  "kind": "issue",
+  "title": "skills/objectstack-data: pair-extension text omits the kernel-object refusal added by PR #41132",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-13T15:24:15Z",
+  "updated_at": "2026-12-13T16:38:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41206",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nFiling gate: ② landed-work follow-up with a named location · Source: fleet (dev report objectstack-ai/objectstack#issuecomment-7671310671 on #41136, relayed by zone ost-B; text re-read by the seat on main).\n\n## Problem\n\nPR #41132 (merged 2026-12-13T05:19Z, `fix(metadata-protocol)!`) refuses an object extension of a kernel object (scope `system` / `cloud`) at save, publish and restore. The data skill still describes pair extension with no such exception, so an AI author following it is steered toward metadata the door now refuses:\n\n- `skills/objectstack-data/SKILL.md:56-57` — \"An installed package's object is extended from its paired `.custom` package …\"\n- `skills/objectstack-data/references/examples-objects.md:293-307` — the Object Extension Model section, ending \"Studio's **Add field** on a base object writes the same extension\".\n\nNeither place says a kernel object (system / cloud scope) cannot be extended this way, nor what to do instead.\n\n## Expected\n\nBoth places name the kernel-object exception in one sentence, with the refusal the door answers and the supported route (if any), per what PR #41132 landed. Governed surface (`skills/**`): human approval needed.\n\nDone when: the two passages state the exception and agree with the refusal text of PR #41132."
+}

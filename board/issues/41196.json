@@ -2,9 +2,9 @@
   "number": 41196,
   "kind": "pull_request",
   "title": "fix(cli): os build names Studio-built packages the artifact leaves behind",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-13T12:25:31Z",
-  "updated_at": "2026-12-13T14:05:23Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 3,
+  "updated_at": "2026-12-13T15:50:11Z",
+  "closed_at": "2026-12-13T15:50:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-13T15:50:09Z",
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/41196",
   "body": "Fixes #41098\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：开发者在本地用 Studio 从零新建的软件包，执行构建时也会被列进“这些内容不会随产物发布”的提醒里，并附条目数和导出命令；以前只提醒对已有软件包的定制。\n- 为什么做：在界面上创建软件包再部署的开发者，此前构建时得不到任何提示，部署后才发现整个包没带上。\n- 出错会怎样：最坏是提醒多列或漏列某个包，构建本身不受影响、不会失败；改动只在命令行提示文字上，可直接撤回。\n- 要你做什么：无\n\n## What changes\n\n`os build` reads the local dev database after it writes the artifact and says what the artifact leaves behind. It used to count only `sys_metadata` rows of `.custom` customization packages, so a package built from scratch in Studio (its own id, e.g. `com.default.shebei-bao-xiu`) was never named.\n\n- `packages/cli/src/utils/local-customizations.ts`: the read now counts every `package_id` that holds `sys_metadata` rows, minus the ids the artifact this build wrote carries (`carriedPackageIds` from `@objectstack/runtime`, the names the artifact's packages register under). Rows bound to no package are still not counted. This is the `os package export` set (`GET /packages/export`: every registry row whose `source` is not `code`) read off the stored rows instead of a booted registry, so `os build` still boots no kernel. The notice names each package with its item count, the database file and `os package export`.\n- When the artifact's packages cannot be read, the answer is `unknown` with the reason, never a list that would hold the build's own packages.\n- `packages/cli/src/commands/compile.ts`: passes the artifact (`finalBundle`) to the reader; the call is otherwise unchanged and still runs on `os build` only.\n\nTrade-off, measured: the server set is registry rows with a non-`code` source; this derivation is stored rows of uncarried packages. On a fresh `os dev` boot of `examples/app-todo` the database held zero `sys_metadata` rows (no platform or plugin package writes any), and after creating a Studio package plus a `.custom` customization, the two sets were equal: `GET /api/v1/packages/export` answered `com.default.shebei-bao-xiu`, `com.example.todo.custom`, and the build named exactly those two. The two can differ only for a package with no stored item (an empty ensured pair, a marketplace package whose items are not rows): it has nothing stored to lose, so it is not named, as before.\n\nRead first:\n1. `packages/cli/src/utils/local-customizations.ts` — `readCustomizationsFromSqlite` and `readLocalCustomizations` (the carried-id filter and its `unknown` branch).\n2. `packages/cli/src/utils/local-customizations.sqlite.test.ts` — the Studio-built package case.\n\n## Tests\n\n<details><summary>New and updated cases, ablation, unit layer, typecheck</summary>\n\n- `local-customizations.sqlite.test.ts`: a Studio-built package (an app and an object under `com.default.shebei-bao-xiu`) is counted beside `.custom` pairs; every package the artifact carries and every package-less row is left out; an unreadable artifact package list answers `unknown`; a database holding only what the artifact carries answers `none` (prints nothing new).\n- `local-customizations.test.ts`: the notice text names each package, its count, the file and `os package export`.\n- Ablation (base sources of `local-customizations.ts` and `compile.ts` restored, CLI rebuilt): the sqlite file goes red, 2 failed / 5 passed (the Studio-package case and the `unknown` case); restored: 15/15 across both files.\n- `vitest run --project unit` (packages/cli): 481 files, 7415 tests passed. The `integration` layer is left to CI.\n- `pnpm --filter @objectstack/cli typecheck`: exit 0.\n- `test/validate-build-gate-parity.test.ts`: 42 passed (only its comment changed).\n\n</details>\n\n## Verification\n\nTwo minutes: in a project whose dev database holds a Studio-built package, run `pnpm run build`. Expected: the warning names that package with its item count and `os package export`.\n\n<details><summary>Real run: examples/app-todo, fresh database, one Studio package and one customization</summary>\n\nBefore (base CLI):\n\n```\n  ⚠ This build does not carry 1 Studio customization stored in your dev database: com.example.todo.custom (1).\n```\n\nAfter:\n\n```\n  ⚠ This build does not carry 2 packages stored in your dev database (2 items): com.default.shebei-bao-xiu (1), com.example.todo.custom (1).\n      src/ does not register them: a package built or customized in Studio lives in .../todo.db, so a deployment of this artifact (or the Dockerfile) does not have them.\n      Make the change in src/ to ship it with the app, or take the packages out while `os dev` runs: `os package export`.\n```\n\n</details>\n\n## Acceptance notes\n\n- No docs transcript quotes the notice text (searched `content/docs`, `docs`, `skills`), so no transcript changed.\n\nSigned: repo:objectstack@os-steve · os-steve · session_01ADHkmQpZ1zBGfVzvkQwUvd\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmQpZ1zBGfVzvkQwUvd)_\n"
