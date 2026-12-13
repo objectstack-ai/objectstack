@@ -1321,6 +1321,8 @@ export const FlowSchema = lazySchema(() => strictObject(
         "keeps that guest origin and has its reads and writes judged by the guest's organization wall, as an " +
         'elevated hook under the same write is, after an approval decision too: the decider is its attribution ' +
         "user and never widens that boundary, and a run that a write of its decided segment starts keeps the same boundary. " +
+        'A segment that runs as its decider (user after a decision, or a user sub-flow started after one) writes as ' +
+        'the decider, and a run that write starts begins for the decider. ' +
         'A run with no trigger user has no identity to scope to, so under user its data operations are REFUSED — ' +
         'declare system to make the elevation explicit. This covers schedule/time-relative/api triggers AND any ' +
         'record-change flow fired by a write that carried no user. Except behind an anonymous door: publish refuses ' +
