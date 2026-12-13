@@ -655,15 +655,14 @@ export const CEILINGS = new Map([
   // 7216253348 on the ratchet card, the maintainer's words of 2026-11-27 05:20Z, verbatim and
   // untranslated: 「后续遇到这种问题，能适当放宽token 的限制」.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(8972 / 4)
-  // 2243 -> 2377 (#38610): the knowledge source teaches `source.affinity` (re-orders, never
-  // narrows; the save refuses a field not pointing at its caller) and `source.expand`
-  // (`window`, `follow`), in the example and one bullet. PAID DOWN FIRST: "Passages never
-  // overlap: no key adds one." (the strict split shape refuses an overlap key with its fix).
-  // Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068,
-  // letter B): 8991 -> 9525 bytes (8971 -> 9505 priced, stamp line excluded), the row moves
-  // +134, the measured remainder only. Pinned AT the measurement.
-  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 20) / 4) == ceil(9505 / 4)
-  ['skills/objectstack-ai/SKILL.md', 2377],
+  // 2243 -> 2230 (#38610): the knowledge section routes `affinity`, `expand` (`window`, `follow`)
+  // and an app's own passages (`documentBy`, MOVED from the split bullet, byte-identical) to
+  // `references/knowledge-sources.md` (row below) with one pointer bullet; the split bullet keeps
+  // "Passages never overlap: no key adds one." (eval case 9 grades it). No ruling needed: the
+  // row falls. 8991 -> 8940 bytes (8971 -> 8920 priced), so the entry stays inside the 9 KB
+  // router target (decision record 6943107981, S3 = A), 60 bytes under it.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 20) / 4) == ceil(8920 / 4)
+  ['skills/objectstack-ai/SKILL.md', 2230],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying
@@ -3205,6 +3204,16 @@ export const CEILINGS = new Map([
   // the seat's claim amendment 7179788843 on that card: one new row for this file.
   // 5813 bytes -> ceil(5813 / 4) = 1454; zero headroom.
   ['skills/objectstack-ai/references/context-packs.md', 1453], // -1 to the measurement (was 1454)
+  // NEW FILE, pinned AT the measurement (#38610): `source.affinity` and `source.expand`
+  // (`window`, `follow`) had no published teaching, and the entry above sits at the 9 KB router
+  // target, so their example, rules and refusals live here (the card's Ask item 1 names "the
+  // reference file it routes knowledge sources to"; claim 7662677894's file surface lists
+  // `skills/objectstack-ai/references/` for it). It also takes the `documentBy` sentence the
+  // entry gave up. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record
+  // 6513306068, letter B): the entry row falls 13 in the same skill; the rest is the measured
+  // remainder. 1909 bytes -> ceil(1909 / 4) = 478; zero headroom.
+  //   ceil($(wc -c < skills/objectstack-ai/references/knowledge-sources.md) / 4) == ceil(1909 / 4)
+  ['skills/objectstack-ai/references/knowledge-sources.md', 478],
 
   // ── 2026-10-26 the objectui bundle joins the catalog — decision C, #25832 ──
   // The maintainer ruled (decision C, 2026-10-25, recorded as item 17d of the

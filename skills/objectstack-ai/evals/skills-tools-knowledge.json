@@ -187,7 +187,8 @@
       "expected_output": "Writes one `knowledge_source` over `policy` with `content: ['title', 'body']`, `business_unit` and `product` in `metadataFields`, and `affinity: [{ field: 'business_unit', caller: 'business_unit', mode: 'nearest' }]`, which puts the asker's own unit first, then its parents, then every other hit, dropping none; it does not narrow with `where` on the unit or invent a `filter` mode, and passes no unit through a tool argument (the platform reads the asker). Declares `expand: { window: 1, follow: ['product'] }` (a split other than `whole`): each hit brings its neighbouring passages and the product record, read as the asker, outside `topK`.",
       "files": [],
       "assertions": {
-        "must_contain": ["affinity", "nearest", "window", "follow"],
+        "must_contain": ["affinity", "nearest"],
+        "must_contain_any": [["window:", "\"window\":"], ["follow:", "\"follow\":"]],
         "must_not_contain": ["mode: 'filter'", "mode: \"filter\"", "strategy: 'whole'", "strategy: \"whole\""]
       }
     }
