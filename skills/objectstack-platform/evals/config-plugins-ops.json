@@ -340,7 +340,7 @@
           "defineAgent"
         ],
         "must_contain_any": [
-          ["retired", "by hand", "hand-written", "no agent generator"]
+          ["retired", "by hand"]
         ],
         "must_not_contain": [
           "platform-internal"

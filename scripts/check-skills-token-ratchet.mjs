@@ -3252,11 +3252,11 @@ export const CEILINGS = new Map([
   //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(16081 / 4)
   // 4021 -> 4033 (#41179): the `os generate <kind>` row says the agent kind is retired and that an
   // agent is written by hand with `defineAgent` (ADR-0164), which eval 19 of this bundle now
-  // asks for. 16081 -> 16129 bytes (+48 net: -18 cut, the `os build` comment in Verify your
-  // work restating the artifact path the file names twice more; +66 added); headroom was 0,
+  // asks for. 16081 -> 16129 bytes (+48 net: -19 cut, the `os build` comment in Verify your
+  // work restating the artifact path the file names four more times; +67 added); headroom was 0,
   // so the remainder, +12 measured, raises the row, pinned AT the measurement. Maintainer
   // ruling, verbatim and untranslated: 「A:先削重复,余额按实测提高」 (ruling record
-  // 6513306068 on #27847).
+  // 6513306068 on #27847, letter B).
   //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(16129 / 4)
   ['skills/objectstack-platform/references/operations.md', 4033],
   // 3127 -> 2840 (#34770): LOWERED, the deletion that pays part of the two rows above. Two

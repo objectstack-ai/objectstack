@@ -416,11 +416,14 @@ LLM-callable.
 <Callout type="warning">
 The agent definitions below illustrate agent **anatomy** — how an `AgentSchema`
 record is shaped (that schema and the `defineAgent` factory are part of the open
-`@objectstack/spec/ai` package). Note that the `agent` metadata type is
-`allowRuntimeCreate:false` / `allowEnvironmentOverlay:false` (ADR-0063 §2): the **cloud /
-Enterprise** in-product runtime honors only the two platform agents `ask` and
-`build`, so you do not ship a custom agent *to that runtime* — you extend it by
-authoring a **skill** (open metadata) that attaches to `ask`. In the open edition,
+`@objectstack/spec/ai` package). The `agent` metadata type is
+`allowRuntimeCreate: true` / `allowEnvironmentOverlay: false` (ADR-0164 D1 and D2): a
+package may declare its own agent within the bounds
+[above](#you-extend-the-platform-with-skills-not-agents), and no agent is overridden.
+Such an agent is a job on one record, not a chat agent. The **cloud / Enterprise**
+in-product chat runtime still offers only the two platform agents `ask` and `build`,
+so you extend chat by authoring a **skill** (open metadata) that attaches to `ask`.
+A run needs the AI service, and the open edition answers `501` without it: there,
 express the same capability as Actions / Flows plus the skills/tools its references
 point at, and reach it through `@objectstack/mcp` (BYO-AI).
 </Callout>
