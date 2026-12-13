@@ -1132,7 +1132,18 @@ export const CEILINGS = new Map([
   // under `__c`, and the Validation row of § Where to go names `closedStates`; § Validation
   // Patterns gives back the aside on entry states, which `rules/validation.md` § State Machine
   // Validation keeps. 8972 -> 8961 bytes; the row follows the measurement down.
-  ['skills/objectstack-data/SKILL.md', 2236],
+  // 2236 -> 2245: trap 3 names the kernel-object exception to pair extension. An
+  // `object_extension` item whose target a package of scope `system` or `cloud` owns (`sys_user`)
+  // is refused `400 VALIDATION_ERROR` at `extend` on save, publish and restore, and the entry
+  // taught pair extension with no exception; the clause gives the refusal and the route the
+  // refusal itself prescribes (an object of your own with a lookup). Raise path the standing
+  // ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST,
+  // same file: § Object Definition no longer says `readScope`/`writeScope` widen a `private`
+  // object and § Access depth no longer says "Only `own` and `org` work in open source", each of
+  // which § Access depth states in its other words. 8961 -> 8998 bytes, inside the 9 KB entry
+  // budget, pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 20) / 4) == ceil(8978 / 4)
+  ['skills/objectstack-data/SKILL.md', 2245],
   // 5997 -> 6008 (the formula skills follow-ups of PRs #34443 and #34447): the
   // `label(record.f)` row teaches a multi-select (`multiple: true`) reading each
   // selected label in stored order, joined with `, `, and the built-ins line
@@ -3093,7 +3104,17 @@ export const CEILINGS = new Map([
   // introduced states. Measured after the merge of `main`, whose own change to this file
   // left it at 14855 bytes: 14855 -> 14987 bytes -> 3747 tokens, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(14987 / 4)
-  ['skills/objectstack-data/references/examples-objects.md', 3747],
+  // 3747 -> 3786: § Object Extension Model names the kernel-object exception: an
+  // `object_extension` item of any package, a pair included, whose target a package of scope
+  // `system` or `cloud` owns (`sys_user`, not `sys_task`) is refused `400 VALIDATION_ERROR` at
+  // `extend` on save, publish and restore, with the route the refusal prescribes. The section
+  // ended on Studio's **Add field** writing that item, with no exception. Raise path the
+  // standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID
+  // DOWN FIRST, same file, § Metadata Protection: its opening line and "Default to **no**
+  // `protection` block", both of which the `lock` table states. 14987 -> 15142 bytes ->
+  // 3786 tokens, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/references/examples-objects.md) / 4) == ceil(15142 / 4)
+  ['skills/objectstack-data/references/examples-objects.md', 3786],
   // 970 -> 934: one row for `relationship/inline-edit-needs-bulk`, and the closing "target a
   // lint-clean model" paragraph cut — it restated the table's rows one by one. 3829 -> 3735
   // bytes -> ceil(3735 / 4) = 934; the row follows the measurement down, zero headroom.

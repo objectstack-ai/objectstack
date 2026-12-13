@@ -161,8 +161,6 @@ contract**, and the canonical patterns.
 
 ## Metadata Protection (`protection`)
 
-Package authors can lock shipped metadata against edits / deletes.
-
 The `protection` block is **declared on the source schema** (`*.object.ts`,
 `*.app.ts`, `*.view.ts`, …) and stripped at load time — it never appears in
 the runtime envelope. The runtime instead populates `_lock`, `_lockReason`,
@@ -212,8 +210,7 @@ export const SysUserObject = ObjectSchema.create({
 The same block works on non-object metadata (apps, views, dashboards, flows,
 agents, tools, skills, reports, email-templates). Enforcement: `PUT`/`DELETE` on
 `/api/v1/meta/:type/:name` return `403 item_locked`, and an artifact lock
-overrides a package lock. Default to **no** `protection` block for
-tenant-authored metadata.
+overrides a package lock.
 
 ## Search Fields (`searchableFields`)
 
@@ -304,6 +301,10 @@ field shows after the last group, an unnamed tab after the listed ones, and
 refused at those doors: use `place`, or for an action its own `locations` and `order`.
 Studio's **Add field** on a base object writes the same extension, as an
 `object_extension` item of the pair.
+A kernel object (its package's scope is `system` or `cloud`: `sys_user`, not `sys_task`)
+takes no `object_extension` item from another package, a pair included: save, publish and
+restore answer `400 VALIDATION_ERROR` at `extend`. Keep the data in an object of your own
+with a lookup to it.
 
 **A shared list (`picklist`) an installed package ships** gains values as a
 `picklist_extension` item of the pair, stored under the list's name:
