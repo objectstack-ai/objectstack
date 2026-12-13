@@ -53,6 +53,49 @@ const AGENT_PROVIDER_SPELLING_RETIRED =
   + 'removed in @objectstack/spec 19.0.0, ADR-0049 enforce-or-remove). Delete the key; to pin a '
   + 'model, name it in `agent.model.model`.';
 
+// ── Retired `access` and `permissions` (ADR-0049, #40906) ───────────────────
+//
+// Two per-agent gates: `access`, an allow-list of user ids or positions any one
+// of which admitted the caller, and `permissions`, entries the caller had to
+// hold ALL of. The maintainer ruled both void (objectstack-ai/cloud#5023,
+// 2026-11-26): an agent carries no gate of its own. It acts as the person who
+// runs it, so what it reads and changes is what that person's permission sets
+// grant, and whether a person may use AI at all is the deployment's setting
+// (the AI seat), never a field on the agent. Cloud's chat door stopped
+// reading `access` (cloud#5690) and the AI seat stopped riding in
+// `permissions` (cloud#5682); no agent the platform ships declares either.
+// Tombstoned with `retiredKey()`: `tsc` refuses both keys and the parse
+// answers with these prescriptions; the ADR-0087 conversion
+// `agent-access-permissions-removed` deletes them from stored rows and
+// existing sources. Module-private and written with `//`: prose the refusal
+// consumes.
+const AGENT_ACCESS_RETIRED =
+  '`agent.access` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — an agent '
+  + 'carries no gate of its own: no door judges its allow-list. Delete the key. An agent acts as the '
+  + 'person who runs it, so it reaches only the records, fields and actions that person\'s permission '
+  + 'sets grant; whether a person may use AI at all is the deployment\'s setting, not the agent\'s. '
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+
+const AGENT_PERMISSIONS_RETIRED =
+  '`agent.permissions` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — an '
+  + 'agent carries no gate of its own: the entries it named are not required of anyone. Delete the '
+  + 'key. An agent acts as the person who runs it, so it reaches only the records, fields and actions '
+  + 'that person\'s permission sets grant; whether a person may use AI at all is the deployment\'s '
+  + 'setting, not the agent\'s. '
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+
+/**
+ * The spellings that used to be aliases of `access`. They were never accepted
+ * (the shape refused them with a rename suggestion), so no source carries
+ * them; with their target retired, each is answered with the retirement
+ * instead of a rename onto a refused key (the `sharing.allowedDomains`
+ * precedent, `ui/sharing.zod.ts`).
+ */
+const AGENT_ACCESS_ALIAS_RETIRED = (alias: string): string =>
+  `\`agent.access\` (which \`${alias}\` aliased) was removed in @objectstack/spec 19.1.0 — an agent `
+  + 'carries no gate of its own. Delete the key; an agent acts as the person who runs it, with that '
+  + 'person\'s permissions.';
+
 // [#37712] The default the retired `provider` emitted, captured as a literal
 // at retirement (`acceptRetiredDefaultResidue`, the #12840 rule for a retired
 // DEFAULTED key). Every agent a released 18.x toolchain parsed with a `model`
@@ -366,7 +409,6 @@ export const AgentSchema = lazySchema(() => strictObject({
     persona: 'role', systemRole: 'role',
     prompt: 'instructions', systemPrompt: 'instructions', primeDirectives: 'instructions',
     enabled: 'active', isActive: 'active',
-    allowedUsers: 'access', users: 'access', audience: 'access',
     capabilities: 'skills', abilities: 'skills',
     icon: 'avatar', image: 'avatar',
     output: 'structuredOutput', responseFormat: 'structuredOutput',
@@ -387,16 +429,25 @@ export const AgentSchema = lazySchema(() => strictObject({
     // says nothing when you write it. An author who set `visibility: 'private'`
     // believed the agent was hidden. It was listed to everyone, and had been
     // all along.
+    //
+    // Both sentences used to send the author on to `access` / `permissions`.
+    // Those two are retired as well (#40906), so each now says what does
+    // decide who an agent serves instead of pointing at a tombstone.
     visibility:
       '`visibility` was removed — it never hid anything. No runtime read it: '
       + 'the chat-access evaluator ignored it and the agent list route did not filter on it, '
-      + "so `private` listed the agent to everyone. Use `access` (who may chat) and/or "
-      + '`permissions` (required permission-set capabilities) — both ENFORCED at the chat route.',
+      + 'so `private` listed the agent to everyone. Delete it. An agent carries no gate of its '
+      + 'own: it acts as the person who runs it, with that person\'s permissions, and whether a '
+      + 'person may use AI at all is the deployment\'s setting.',
     tenantId:
       '`tenantId` was removed — it never scoped anything. Tenancy comes from the '
       + 'request context (`resolveAuthzContext`), never from a field on the artifact, so this '
-      + 'key did not restrict which tenant could reach the agent. Delete it; scope reachability '
-      + 'with `access` / `permissions`.',
+      + 'key did not restrict which tenant could reach the agent. Delete it; an agent acts as '
+      + 'the person who runs it, inside that person\'s own organization and permissions.',
+    // ── Former aliases of the retired `access` (#40906) ───────────────────
+    allowedUsers: AGENT_ACCESS_ALIAS_RETIRED('allowedUsers'),
+    users: AGENT_ACCESS_ALIAS_RETIRED('users'),
+    audience: AGENT_ACCESS_ALIAS_RETIRED('audience'),
     // ── Wrong-layer pointers ──────────────────────────────────────────────
     temperature: 'model settings live under `model` — write `model: { temperature: … }`',
     // Not a wrong-layer pointer any more (#37712): `model.provider` was retired,
@@ -501,10 +552,30 @@ export const AgentSchema = lazySchema(() => strictObject({
 
   /** Interface */
   active: z.boolean().default(true),
-  access: z.array(z.string()).optional().describe('Who can chat with this agent'),
 
-  /** Permission-set capabilities required to use this agent */
-  permissions: z.array(z.string()).optional().describe('Required permission-set capabilities'),
+  /**
+   * [REMOVED — #40906] The agent's chat allow-list (user ids or positions).
+   * ADR-0049 enforce-or-remove, ruled void on objectstack-ai/cloud#5023: an
+   * agent carries no gate of its own. It acts as the person who runs it, so it
+   * reaches what that person's permission sets grant, and whether a person may
+   * use AI at all is the deployment's setting (the AI seat). Cloud's chat door
+   * stopped reading the list (cloud#5690) before this tombstone landed.
+   *
+   * Tombstoned rather than deleted, for the two channels `retiredKey()` gives:
+   * `tsc` refuses the key and the parse answers with the prescription. The
+   * ADR-0087 conversion `agent-access-permissions-removed` deletes it from
+   * stored rows and existing sources.
+   */
+  access: retiredKey(AGENT_ACCESS_RETIRED),
+
+  /**
+   * [REMOVED — #40906] The permission-set entries a caller had to hold ALL of
+   * to use this agent. Retired with `access`, for the same ruling: the agent
+   * acts as its caller, under the caller's own permissions, and the AI seat
+   * stopped riding in this list (cloud#5682). Tombstoned (`retiredKey()`) and
+   * stripped by the same conversion, `agent-access-permissions-removed`.
+   */
+  permissions: retiredKey(AGENT_PERMISSIONS_RETIRED),
 
   // Two agent-scoping fields were REMOVED as unenforced security properties
   // (ADR-0049 / ADR-0056 D8 "design+enforce or remove"), not merely marked:
@@ -517,10 +588,10 @@ export const AgentSchema = lazySchema(() => strictObject({
   //     agent. Enforcing it correctly needs owner/org anchors that do not exist
   //     yet (agents have no owner field; the `EXTERNAL` posture rung is never
   //     derived — see #1901). Carrying a security-shaped field that lies is a
-  //     liability, so it was dropped rather than left marked. Restrict who can
-  //     use an agent with `access` / `permissions` — both ENFORCED at the chat
-  //     route (#1884). Re-introduce `visibility` when the listing surface gains
-  //     real owner/org semantics.
+  //     liability, so it was dropped rather than left marked. Re-introduce
+  //     `visibility` when the listing surface gains real owner/org semantics.
+  //     (This note used to send readers to `access` / `permissions` instead;
+  //     both are retired above, #40906 — an agent acts as its caller.)
 
   /** Autonomous Reasoning */
   planning: strictObject({
@@ -640,7 +711,8 @@ export const AgentSchema = lazySchema(() => strictObject({
       // someone asking for a control that does not exist. Say which do.
       allowedTopics:
         'there is no allow-list — only `blockedTopics` (a deny-list). Steer permitted scope '
-        + 'in `instructions`; restrict WHO can invoke the agent with `access` / `permissions`',
+        + 'in `instructions`; an agent acts as the person who runs it, so what it can reach is '
+        + 'that person\'s permissions',
       maxCostUsd: 'there is no cost ceiling here — budget by tokens with `maxTokensPerInvocation`',
       rateLimit: 'per-caller rate limiting is not an agent field — it is enforced by the quota service',
     },

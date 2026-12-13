@@ -80,7 +80,7 @@ describe('SkillSchema', () => {
     expect(result.triggerConditions).toHaveLength(2);
   });
 
-  it('REJECTS a `permissions` key and points at the agent-level gate', () => {
+  it('REJECTS a `permissions` key and says where the gate really is — the caller\'s own permissions, never an agent field', () => {
     // This used to be stripped, so an author who wrote it believed they had
     // gated skill invocation and had not — a silent permission hole, which is
     // the worst thing for this key in particular to be quiet about. The
@@ -96,7 +96,9 @@ describe('SkillSchema', () => {
     expect(result.success).toBe(false);
     const message = result.success ? '' : result.error.issues[0].message;
     expect(message).toContain('`permissions` is not a skill key');
-    expect(message).toContain('Gate at the AGENT');
+    expect(message).toContain("that person's permission sets grant");
+    // The agent-level gate it once pointed at is retired too (#40906).
+    expect(message).not.toMatch(/Gate at the AGENT|agent\.(access|permissions)/);
   });
 
   it('should enforce snake_case for skill name', () => {
