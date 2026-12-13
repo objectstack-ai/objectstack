@@ -20,6 +20,7 @@ import {
   mapMissSentence,
 } from './map-shape.js';
 import type { IPubSub } from '@objectstack/spec/contracts';
+import { assertWriteServed } from './cloud-managed-settings.js';
 import {
   SETTINGS_CHANGE_CLUSTER_CHANNEL,
   type ClusterSettingsChangePayload,
@@ -3267,6 +3268,13 @@ export class SettingsService {
     ctx: SettingsContext = {},
     display: SettingsWriteOptions = {},
   ): Promise<Record<string, ResolvedSettingValue>> {
+    // A cloud-managed process refuses a write that names a key the hosting
+    // platform manages, for EVERY caller — the trusted in-process one
+    // included, not only the HTTP route — first, before any row, ledger row
+    // or change event exists. This is the write entry every stored settings
+    // value passes, so no new history row can name such a key on a hosted
+    // process. The census and the reason are in `cloud-managed-settings.ts`.
+    assertWriteServed(namespace, Object.keys(patch));
     // The pre-bind window: refuse rather than resolve against a store nothing
     // will ever read. See `assertEngineBound`.
     this.assertEngineBound(namespace, Object.keys(patch));
