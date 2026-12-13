@@ -2163,7 +2163,12 @@ export const CEILINGS = new Map([
   // § Access depth. 21496 -> 21635 bytes -> 5409 tokens, the measured remainder, pinned AT
   // the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(21635 / 4)
-  ['skills/objectstack-data/rules/security.md', 5409],
+  // 5409 -> 5412 (#39242): a queue claim's loser gets 409, 404 or 403; one owner; a transfer
+  // grant's write wins. 「A:先削重复,余额按实测提高」 (record 6513306068, letter B). PAID DOWN
+  // FIRST: the boot-log parenthetical (the re-point list beside it) and "sharing recipients".
+  // 21634 -> 21647 bytes -> 5412 tokens, the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(21647 / 4)
+  ['skills/objectstack-data/rules/security.md', 5412],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
