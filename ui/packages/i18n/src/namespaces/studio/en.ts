@@ -3352,6 +3352,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentRun.reason.draftNotFound': 'there is no saved draft',
   'engine.agentRun.reason.draftSkillUnresolved': 'the draft names skills that cannot be found',
   'engine.agentRun.reason.draftOutsideBounds': 'the draft goes past a limit publishing refuses',
+  'engine.agentRun.reason.agentHasNoWriteBack': 'the version being run has no write-back field',
+  'engine.agentRun.reason.agentHasNoWriteBackHint': 'Save the write-back field in the form (and publish, to run the published version), then try again.',
   'engine.agentRun.reason.recordNotOfWriteBackObject': 'the record is not a record of {object}',
   'engine.agentRun.reason.permissionDenied': 'you are not an administrator who can manage this agent',
   'engine.agentRun.reason.recordNotFound': 'the record does not exist, or you cannot read it',

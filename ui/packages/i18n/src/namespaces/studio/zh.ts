@@ -3021,6 +3021,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentRun.reason.draftNotFound': '没有已保存的草稿',
   'engine.agentRun.reason.draftSkillUnresolved': '草稿用了找不到的技能',
   'engine.agentRun.reason.draftOutsideBounds': '草稿越过了发布会拦的限制',
+  'engine.agentRun.reason.agentHasNoWriteBack': '运行的这一版还没设写回字段',
+  'engine.agentRun.reason.agentHasNoWriteBackHint': '先在表单里保存写回字段（要试运行已发布版，还得发布），再试。',
   'engine.agentRun.reason.recordNotOfWriteBackObject': '这条记录不是 {object} 的记录',
   'engine.agentRun.reason.permissionDenied': '你不是能管理这个 AI 员工的管理员',
   'engine.agentRun.reason.recordNotFound': '这条记录不存在，或你无权查看',

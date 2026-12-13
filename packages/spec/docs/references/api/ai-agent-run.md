@@ -61,9 +61,9 @@ const result = AiAgentRunSchema.parse(data);
 | **agentName** | `string` | ✅ | The agent that ran |
 | **version** | `Enum<'published' \| 'draft'>` | ✅ | Which definition ran: the published one, or the saved draft |
 | **definitionVersion** | `string` | optional | Which published definition ran, as the history of the agent numbers it; absent for a draft run |
-| **object** | `string` | ✅ | Object of the record the run was given (for an agent that declares a writeBack, its object at run time) |
+| **object** | `string` | ✅ | Object of the record the run was given (the writeBack object at run time) |
 | **recordId** | `string` | ✅ | The record the run was given |
-| **field** | `string` | optional | The writeBack field at run time: where a write goes, or went. Always set for an agent that declares a writeBack; optional because what a run does for an agent that declares none is not settled yet |
+| **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went. Every run has one: an agent that declares no writeBack is refused before it runs (agent_has_no_write_back) |
 | **startedBy** | `{ id: string; name?: string }` | ✅ | Who ran it |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
 | **endedAt** | `string` | optional | End time (ISO 8601); absent while running |
@@ -146,6 +146,7 @@ Allowed Values: `ROUTE_NOT_FOUND`
 * `draft_not_found`
 * `draft_skill_unresolved`
 * `draft_outside_bounds`
+* `agent_has_no_write_back`
 * `record_not_of_write_back_object`
 
 
@@ -201,9 +202,9 @@ This schema accepts one of the following structures:
 | **agentName** | `string` | ✅ | The agent that ran |
 | **version** | `Enum<'published' \| 'draft'>` | ✅ | Which definition ran: the published one, or the saved draft |
 | **definitionVersion** | `string` | optional | Which published definition ran, as the history of the agent numbers it; absent for a draft run |
-| **object** | `string` | ✅ | Object of the record the run was given (for an agent that declares a writeBack, its object at run time) |
+| **object** | `string` | ✅ | Object of the record the run was given (the writeBack object at run time) |
 | **recordId** | `string` | ✅ | The record the run was given |
-| **field** | `string` | optional | The writeBack field at run time: where a write goes, or went. Always set for an agent that declares a writeBack; optional because what a run does for an agent that declares none is not settled yet |
+| **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went. Every run has one: an agent that declares no writeBack is refused before it runs (agent_has_no_write_back) |
 | **startedBy** | `{ id: string; name?: string }` | ✅ | Who ran it |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
 | **endedAt** | `string` | optional | End time (ISO 8601); absent while running |
@@ -280,9 +281,9 @@ running: not ended yet (a list read while it runs); succeeded: the model answere
 | **agentName** | `string` | ✅ | The agent that ran |
 | **version** | `Enum<'published' \| 'draft'>` | ✅ | Which definition ran: the published one, or the saved draft |
 | **definitionVersion** | `string` | optional | Which published definition ran, as the history of the agent numbers it; absent for a draft run |
-| **object** | `string` | ✅ | Object of the record the run was given (for an agent that declares a writeBack, its object at run time) |
+| **object** | `string` | ✅ | Object of the record the run was given (the writeBack object at run time) |
 | **recordId** | `string` | ✅ | The record the run was given |
-| **field** | `string` | optional | The writeBack field at run time: where a write goes, or went. Always set for an agent that declares a writeBack; optional because what a run does for an agent that declares none is not settled yet |
+| **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went. Every run has one: an agent that declares no writeBack is refused before it runs (agent_has_no_write_back) |
 | **startedBy** | `{ id: string; name?: string }` | ✅ | Who ran it |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
 | **endedAt** | `string` | optional | End time (ISO 8601); absent while running |

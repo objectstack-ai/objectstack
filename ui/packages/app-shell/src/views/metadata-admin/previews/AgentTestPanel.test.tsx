@@ -237,15 +237,33 @@ describe('#40905 AgentTestPanel — refused (frame 3)', () => {
     expect(box.textContent).toContain('recordId must not be blank');
   });
 
+  it('an agent whose run version has no write-back field: the panel names it in its own words (F6, 409)', async () => {
+    fakeRunEndpoint(
+      409,
+      fail({
+        code: 'RESOURCE_CONFLICT',
+        message: 'This agent declares no writeBack, so it cannot run.',
+        details: { reason: 'agent_has_no_write_back' },
+      }),
+    );
+    renderPanel();
+    typeRecord('T-1');
+    fireEvent.click(runButton());
+    const box = await screen.findByTestId('agent-run-refused');
+    expect(box.textContent).toContain('Not run: the version being run has no write-back field');
+    expect(box.textContent).toMatch(/Save the write-back field/);
+    // A named reason: the producer's sentence is not shown in its place.
+    expect(box.textContent).not.toContain('This agent declares no writeBack');
+  });
+
   it('a reason the spec enum does not list shows the producer sentence, not only the generic title', async () => {
-    // A newer producer can send a reason before the enum names it (the
-    // ruled-but-not-yet-specced no-write-back refusal is the live case). The
+    // A newer producer can send a reason before the enum names it. The
     // run-route schema refuses that body, so it is parsed as the generic
-    // ApiError envelope the producer still owes.
+    // ApiError envelope.
     const error = {
       code: 'RESOURCE_CONFLICT',
-      message: 'This agent declares no writeBack, so it cannot run.',
-      details: { reason: 'agent_has_no_write_back' },
+      message: 'This agent is busy with another run.',
+      details: { reason: 'agent_busy_invented' },
     };
     expect(AiAgentRunErrorSchema.safeParse(error).success).toBe(false);
     fakeRunEndpoint(409, { success: false, error: ApiErrorSchema.parse(error) });
@@ -254,7 +272,7 @@ describe('#40905 AgentTestPanel — refused (frame 3)', () => {
     fireEvent.click(runButton());
     const box = await screen.findByTestId('agent-run-refused');
     expect(box.textContent).toContain('the request was refused');
-    expect(box.textContent).toContain('This agent declares no writeBack, so it cannot run.');
+    expect(box.textContent).toContain('This agent is busy with another run.');
   });
 });
 

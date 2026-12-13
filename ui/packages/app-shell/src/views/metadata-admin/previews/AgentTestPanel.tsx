@@ -341,7 +341,7 @@ function RunOutcome({
   }
 
   const { run, reply } = result.data;
-  const field = run.field ?? writeBack.field;
+  const { field } = run;
 
   if (run.status === 'failed') {
     const refused = run.writeBack === 'refused';
@@ -431,6 +431,8 @@ export function refusalReasonText(
       return tr('engine.agentRun.reason.draftSkillUnresolved', locale);
     case 'draft_outside_bounds':
       return tr('engine.agentRun.reason.draftOutsideBounds', locale);
+    case 'agent_has_no_write_back':
+      return tr('engine.agentRun.reason.agentHasNoWriteBack', locale);
     case 'record_not_of_write_back_object':
       return tFormat('engine.agentRun.reason.recordNotOfWriteBackObject', locale, { object: writeBack.object });
     default:
@@ -487,6 +489,9 @@ function RefusedNotice({
     >
       {reason === 'agent_disabled' && (
         <p className="text-[13px] text-muted-foreground">{tr('engine.agentRun.reason.agentDisabledHint', locale)}</p>
+      )}
+      {reason === 'agent_has_no_write_back' && (
+        <p className="text-[13px] text-muted-foreground">{tr('engine.agentRun.reason.agentHasNoWriteBackHint', locale)}</p>
       )}
       {list && list.length > 0 && (
         <ul className="list-disc space-y-0.5 pl-5 text-[13px] text-muted-foreground" data-testid="agent-run-refused-list">

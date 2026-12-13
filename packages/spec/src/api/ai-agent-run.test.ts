@@ -91,9 +91,9 @@ describe('AiAgentRunSchema', () => {
     expect(AiAgentRunSchema.safeParse({ ...failed, error: { code: 'INTERNAL_ERROR', message: 'x'.repeat(501) } }).success).toBe(false);
   });
 
-  it('leaves field optional while what a run does without a writeBack is unruled (F6)', () => {
+  it('requires field: an agent without a writeBack is refused before it runs (F6, ruling 7652931504)', () => {
     const { field: _f, ...noField } = run;
-    expect(AiAgentRunSchema.safeParse({ ...noField, dryRun: true, writeBack: 'preview' }).success).toBe(true);
+    expect(AiAgentRunSchema.safeParse({ ...noField, dryRun: true, writeBack: 'preview' }).success).toBe(false);
   });
 
   it('refuses a run without who started it or what it wrote', () => {
@@ -128,6 +128,7 @@ describe('AiAgentRunErrorSchema', () => {
       { code: 'RESOURCE_NOT_FOUND', httpStatus: 404, details: { reason: 'draft_not_found' } },
       { code: 'VALIDATION_ERROR', httpStatus: 422, details: { reason: 'draft_skill_unresolved', skills: ['ticket_reader'] } },
       { code: 'VALIDATION_ERROR', httpStatus: 422, details: { reason: 'draft_outside_bounds', violations: ['surface build'] } },
+      { code: 'RESOURCE_CONFLICT', httpStatus: 409, details: { reason: 'agent_has_no_write_back' } },
       { code: 'VALIDATION_ERROR', httpStatus: 422, details: { reason: 'record_not_of_write_back_object' } },
     ];
     for (const c of cases) {
@@ -144,7 +145,12 @@ describe('AiAgentRunErrorSchema', () => {
   it('refuses a code outside the route vocabulary and an unnamed reason', () => {
     expect(AiAgentRunErrorSchema.safeParse({ code: 'DATABASE_ERROR', message: 'x' }).success).toBe(false);
     expect(AiAgentRunErrorSchema.safeParse({ code: 'RESOURCE_CONFLICT', message: 'x', details: { reason: 'agent_busy' } }).success).toBe(false);
-    // F6 is unruled, so the contract names no reason for an agent without a writeBack yet.
-    expect(AiAgentRunErrorSchema.safeParse({ code: 'RESOURCE_CONFLICT', message: 'x', details: { reason: 'agent_has_no_write_back' } }).success).toBe(false);
+  });
+
+  it('names the refusal of an agent without a writeBack, preview only included (F6, ruling 7652931504)', () => {
+    const parsed = AiAgentRunErrorSchema.parse({ code: 'RESOURCE_CONFLICT', message: 'x', httpStatus: 409, details: { reason: 'agent_has_no_write_back' } });
+    expect(parsed.code).toBe('RESOURCE_CONFLICT');
+    expect(parsed.httpStatus).toBe(409);
+    expect(parsed.details?.reason).toBe('agent_has_no_write_back');
   });
 });

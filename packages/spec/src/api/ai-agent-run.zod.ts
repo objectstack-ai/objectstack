@@ -143,11 +143,11 @@ export const AiAgentRunSchema = lazySchema(() => z.object({
   definitionVersion: z.string().optional().describe(
     'Which published definition ran, as the history of the agent numbers it; absent for a draft run',
   ),
-  object: z.string().describe('Object of the record the run was given (for an agent that declares a writeBack, its object at run time)'),
+  object: z.string().describe('Object of the record the run was given (the writeBack object at run time)'),
   recordId: z.string().describe('The record the run was given'),
-  field: z.string().optional().describe(
-    'The writeBack field at run time: where a write goes, or went. Always set for an agent that declares a '
-    + 'writeBack; optional because what a run does for an agent that declares none is not settled yet',
+  field: z.string().describe(
+    'The writeBack field at run time: where a write goes, or went. Every run has one: an agent that declares '
+    + 'no writeBack is refused before it runs (agent_has_no_write_back)',
   ),
   startedBy: z.object({
     id: z.string().describe('User id of the person who ran it: the subject of every read and of the write'),
@@ -244,6 +244,11 @@ export const AiAgentRunErrorCodeSchema = lazySchema(() => z.union([StandardError
  *   door's words. A draft run is held to every bound a published agent is
  *   (F3 of reading 7643814747: by the purpose of ruling 7637148428, not its
  *   letter, since a draft run is none of the three doors it names).
+ * - `agent_has_no_write_back` (409 RESOURCE_CONFLICT): the definition the run
+ *   executes (the published one, or the saved draft) declares no `writeBack`.
+ *   Refused for a preview-only run too: a test run is always of the whole
+ *   agent, and the panel asks the administrator to set a write-back field first
+ *   (F6 of card #40905, ruling 7652931504).
  * - `record_not_of_write_back_object` (422 VALIDATION_ERROR): the record is not
  *   a record of the `writeBack` object.
  *
@@ -252,16 +257,13 @@ export const AiAgentRunErrorCodeSchema = lazySchema(() => z.union([StandardError
  * published answers 404 RESOURCE_NOT_FOUND with no reason, as an unknown agent
  * does. When more than one refusal holds, the first in this list's order is
  * answered.
- *
- * Not named yet: what a run does for an agent that declares no `writeBack`.
- * ADR-0164 leaves it outside its record, and it is with the maintainer (F6 of
- * card #40905, pending); a reason for it is added when it is ruled.
  */
 export const AiAgentRunRefusalReasonSchema = lazySchema(() => z.enum([
   'agent_disabled',
   'draft_not_found',
   'draft_skill_unresolved',
   'draft_outside_bounds',
+  'agent_has_no_write_back',
   'record_not_of_write_back_object',
 ]));
 
