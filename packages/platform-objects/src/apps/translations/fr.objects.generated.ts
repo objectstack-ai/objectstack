@@ -5044,6 +5044,13 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
+      by_due_date: {
+        label: "Par date d'échéance",
+        emptyState: {
+          title: "Aucune tâche pour l'instant",
+          message: "Les tâches que vous pouvez voir apparaissent ici, les plus proches de leur échéance en premier."
+        }
+      },
       assigned_to_me: {
         label: "Qui me sont assignées",
         emptyState: {

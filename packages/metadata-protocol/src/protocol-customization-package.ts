@@ -121,7 +121,7 @@ import {
     customizationDependencyRange,
     customizationNamespace,
 } from '@objectstack/spec/kernel';
-import { appOf, pairOf } from '@objectstack/metadata-core';
+import { appOf, pairOf, type InstalledManifestLookup } from '@objectstack/metadata-core';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import type { CustomizationNamespaceRefusal } from '@objectstack/spec/kernel';
 
@@ -199,7 +199,18 @@ function kernelPackageScopeOf(row: PairPackageRow | undefined): string | undefin
  * know beforehand that a kernel package has none (the "new similar" doors).
  */
 export function kernelPackageScope(engine: unknown, packageId: string): string | undefined {
-    const manifest = installedManifestsOfEngine(engine)(packageId);
+    return kernelPackageScopeIn(installedManifestsOfEngine(engine), packageId);
+}
+
+/**
+ * {@link kernelPackageScope} over an installed-manifest lookup the caller
+ * already holds (`installedManifestsOf(registry)`): the same one reading, for
+ * a gate that is handed the engine's registry rather than the engine — the
+ * `object_extension` save gate, which refuses an extension of an object a
+ * kernel package owns (`objectExtensionItemRefusal`).
+ */
+export function kernelPackageScopeIn(installed: InstalledManifestLookup, packageId: string): string | undefined {
+    const manifest = installed(packageId);
     return kernelPackageScopeOf(manifest === undefined ? undefined : { manifest });
 }
 

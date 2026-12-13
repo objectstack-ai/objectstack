@@ -367,6 +367,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol-object-extension-item.kernel-owner.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol-package-commits.seed-copy.test.ts",
       "verb": "delete",
       "pinned": 1

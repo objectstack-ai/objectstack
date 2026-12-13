@@ -160,7 +160,9 @@ describe('objectExtensionItemRefusal — a `.custom` writer is judged by role wh
     const SERVICE = 'com.vendor.crm-service';
     const LEGACY = `${SALES}.custom`;
     const PARTNER_PAIR = `${PARTNER}.custom`;
-    const KERNEL = 'com.objectstack.platform';
+    // A business package the platform delivers (scope `project`, as Tasks and Notes is): an
+    // extension of a kernel package's object is refused before this step (step 5a).
+    const PLATFORM_BUSINESS = 'com.objectstack.platform-objects.work';
     const manifests: Record<string, Record<string, unknown>> = {
         [BASE]: { id: BASE, type: 'app' },
         [PAIR]: { id: PAIR, type: 'app', dependencies: { [BASE]: '*' } },
@@ -170,14 +172,14 @@ describe('objectExtensionItemRefusal — a `.custom` writer is judged by role wh
         [LEGACY]: { id: LEGACY, type: 'app', dependencies: { [SALES]: '*' } },
         [PARTNER]: { id: PARTNER, type: 'app', dependencies: { [BASE]: '*' } },
         [PARTNER_PAIR]: { id: PARTNER_PAIR, type: 'app', dependencies: { [PARTNER]: '*' } },
-        [KERNEL]: { id: KERNEL, scope: 'system' },
+        [PLATFORM_BUSINESS]: { id: PLATFORM_BUSINESS, type: 'plugin', scope: 'project', namespace: 'work' },
     };
     /** object → its owner's package id (`null` = registered by no package). */
     const owners: Record<string, string | null> = {
         crm_lead: BASE,
         crm_quote: SALES,
         crm_case: SERVICE,
-        sys_user: KERNEL,
+        sys_task: PLATFORM_BUSINESS,
         crm_region__c: PAIR,
         loose_note: null,
     };
@@ -196,7 +198,7 @@ describe('objectExtensionItemRefusal — a `.custom` writer is judged by role wh
 
     it.each([
         ['an object of another App the writer\'s base depends on', PARTNER_PAIR, 'crm_lead', `is '${PAIR}'`],
-        ['a platform object', PAIR, 'sys_user', `is '${KERNEL}.custom'`],
+        ['an object of a business package the platform delivers', PAIR, 'sys_task', `is '${PLATFORM_BUSINESS}.custom'`],
         ['an object the `.custom` package itself owns', PAIR, 'crm_region__c', 'has no paired `.custom` package'],
         ['an object registered by no package', PAIR, 'loose_note', 'has no paired `.custom` package'],
         ['a sibling module\'s object, from an older per-package pair', LEGACY, 'crm_case', `is '${PAIR}'`],

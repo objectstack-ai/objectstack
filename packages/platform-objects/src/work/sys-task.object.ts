@@ -84,7 +84,21 @@ export const SysTask = ObjectSchema.create({
   highlightFields: ['status', 'due_at', 'assignee_id', 'completed_at'],
   sharingModel: 'private',
 
+  // objectstack#40888 (ruling 7662341675) — the first declared list view is
+  // the object's default list (no view here can carry `isDefault`): the Tasks
+  // list opens on it, and a record page's Tasks tab orders its rows by its
+  // sort, the soonest due first, completed tasks included.
   listViews: {
+    by_due_date: {
+      type: 'grid',
+      name: 'by_due_date',
+      label: 'By Due Date',
+      data: { provider: 'object', object: 'sys_task' },
+      columns: ['title', 'status', 'due_at', 'assignee_id'],
+      sort: [{ field: 'due_at', order: 'asc' }],
+      pagination: { pageSize: 50 },
+      emptyState: { title: 'No tasks yet', message: 'Tasks you can see appear here, the soonest due first.' },
+    },
     assigned_to_me: {
       type: 'grid',
       name: 'assigned_to_me',

@@ -5044,6 +5044,13 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
+      by_due_date: {
+        label: "Nach Fälligkeit",
+        emptyState: {
+          title: "Noch keine Aufgaben",
+          message: "Aufgaben, die Sie sehen können, erscheinen hier, die am frühesten fälligen zuerst."
+        }
+      },
       assigned_to_me: {
         label: "Mir zugewiesen",
         emptyState: {

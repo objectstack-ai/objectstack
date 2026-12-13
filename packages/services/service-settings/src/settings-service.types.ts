@@ -64,7 +64,10 @@ export interface SettingsContext {
    * `writePermission` and drops the "empty permissions ⇒ pass-through" escape —
    * so an unauthenticated request can neither enumerate protected namespaces nor
    * write. In-process callers (seed/boot/kernel.getService('settings')) leave it
-   * unset and keep full trusted access.
+   * unset and skip those permission checks. That trust is not unconditional: on
+   * a cloud-managed process (`OS_CLOUD_MANAGED=1`) a write naming a key the
+   * hosting platform manages is refused whatever this flag says, for the
+   * in-process caller too (`SettingsService.setMany`, `cloud-managed-settings.ts`).
    */
   enforced?: boolean;
   /**
