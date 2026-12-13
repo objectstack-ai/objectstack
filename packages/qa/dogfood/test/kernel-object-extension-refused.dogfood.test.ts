@@ -85,7 +85,7 @@ describe('[ADR-0146 D3] dogfood: a customization cannot add fields to a kernel o
       expect(codeOf(answer), key).toBe('VALIDATION_ERROR');
       expect(String(errorOf(answer)), key).toContain(
         `Object extension '${USER}' in package '${PAIR}': object '${USER}' is a kernel object (package '${AUTH}', `
-        + `scope 'system'), and no kernel object takes fields or rules from a customization in this version.`,
+        + `scope 'system'), and no kernel object takes fields or rules from another package in this version.`,
       );
     }
     // Nothing reached the served object.

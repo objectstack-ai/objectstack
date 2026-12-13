@@ -33,7 +33,11 @@ export const entry: SemanticMigration = {
     + '`sys_user` saved as a draft into `com.example.showcase.custom` answered 200, its publish 200, and the column '
     + 'was created. No first-party app ships such a row. ADR-0087.',
   acceptanceCriteria:
-    'No stored `object_extension` row extends an object whose owning package declares scope `system` or `cloud`; '
+    'Outside a kernel package\'s own pair (below), no stored `object_extension` row extends an object whose owning '
+    + 'package declares scope `system` or `cloud`; '
     + 'the data it carried lives in an object of the deployment\'s own package with a lookup to the kernel object. '
-    + 'A row already stored in the shape is not re-judged when the stored rows load; its next save or publish is refused.',
+    + 'A row already stored in the shape is not dropped when the stored rows load: it stays served, the boot names it '
+    + 'in one error line (`[metadata_kernel_object_extension]`), and its next save, publish or restore is refused. '
+    + 'A row in a kernel package\'s own pair (`KERNEL_ID.custom`, which the 18.3.0 ensure door created) is served as '
+    + 'it is until the kernel whitelist version re-identifies that pair (ADR-0146 D3), so its data is not moved.',
 };
