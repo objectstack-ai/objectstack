@@ -16,7 +16,7 @@ import { SystemUserId } from '@objectstack/spec/system';
 import { PRINCIPAL_SESSION_MAX_TTL_SECONDS, type IAuthService } from '@objectstack/spec/contracts';
 import { createMemoryEngine } from './impersonation-bearer-rotation.test';
 import { bootMintFixture, expiresAtMs, rawTokenOf, type MintFixture } from './principal-session-mint-test-support';
-import { PRINCIPAL_SESSION_TOKEN_PREFIX, holdPrincipalSessionExpiry } from './principal-session-mint';
+import { IMPERSONATION_SESSION_SECONDS, PRINCIPAL_SESSION_TOKEN_PREFIX, holdPrincipalSessionExpiry } from './principal-session-mint';
 
 const SLACK_MS = 5_000;
 
@@ -198,5 +198,18 @@ describe('[#23772] holdPrincipalSessionExpiry — the renewal guard itself', () 
     expect(holdPrincipalSessionExpiry(renewal, openedAs)?.expiresAt).toEqual(ceiling);
     const blank = { context: { session: { session: { token: 'plain', expiresAt: ceiling, impersonatedBy: '  ' } } } };
     expect(holdPrincipalSessionExpiry(renewal, blank)).toBeUndefined();
+  });
+
+  it('a session opened as another user ends one lifetime after it was opened, even when its stored expiry is later', () => {
+    const lifetimeMs = IMPERSONATION_SESSION_SECONDS * 1000;
+    const createdAt = new Date(Date.now() - 10 * 60_000);
+    const cap = new Date(createdAt.getTime() + lifetimeMs);
+    const beyond = new Date(createdAt.getTime() + 5 * lifetimeMs);
+    const stale = { context: { session: { session: { token: 'plain', createdAt, expiresAt: beyond, impersonatedBy: 'u-admin' } } } };
+    expect(holdPrincipalSessionExpiry(renewal, stale)?.expiresAt).toEqual(cap);
+
+    const below = new Date(createdAt.getTime() + lifetimeMs / 2);
+    const own = { context: { session: { session: { token: 'plain', createdAt, expiresAt: below, impersonatedBy: 'u-admin' } } } };
+    expect(holdPrincipalSessionExpiry(renewal, own)?.expiresAt).toEqual(below);
   });
 });

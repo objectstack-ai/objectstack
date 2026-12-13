@@ -117,6 +117,16 @@ export function isPrincipalSessionToken(token: unknown): boolean {
 export const IMPERSONATION_SESSION_TOKEN_PREFIX = 'imp_';
 
 /**
+ * Impersonation session lifetime, seconds — the vendor's default for a plugin
+ * constructed WITHOUT `impersonationSessionDuration`, which is how
+ * `auth-manager.ts` constructs it (`admin({ schema })`). Pinned rather than
+ * inherited because the vendor never exposes the resolved option. It is also
+ * the hard ceiling {@link holdPrincipalSessionExpiry} holds a session opened
+ * as another user to, counted from the row's `createdAt`.
+ */
+export const IMPERSONATION_SESSION_SECONDS = 3600;
+
+/**
  * True when `token` is the token of a session whose expiry is fixed at mint:
  * a minted principal session, or a session opened as another user.
  */
@@ -355,11 +365,20 @@ export function holdPrincipalSessionExpiry(
   if (!update || update.expiresAt == null) return undefined;
   const target = (
     endpointCtx as {
-      context?: { session?: { session?: { token?: unknown; expiresAt?: unknown; impersonatedBy?: unknown } } };
+      context?: {
+        session?: { session?: { token?: unknown; expiresAt?: unknown; createdAt?: unknown; impersonatedBy?: unknown } };
+      };
     }
   )?.context?.session?.session;
-  if (!isFixedExpirySessionToken(target?.token) && !isOpenedAsAnotherUser(target)) return undefined;
-  const ceiling = toMs(target!.expiresAt);
+  const openedAs = isOpenedAsAnotherUser(target);
+  if (!isFixedExpirySessionToken(target?.token) && !openedAs) return undefined;
+  let ceiling = toMs(target!.expiresAt);
+  // A session opened as another user never outlives its lifetime from the
+  // moment it was opened, whatever its stored expiry says.
+  if (openedAs && target!.createdAt != null) {
+    const cap = toMs(target!.createdAt) + IMPERSONATION_SESSION_SECONDS * 1000;
+    if (Number.isFinite(cap)) ceiling = Math.min(ceiling, cap);
+  }
   if (!Number.isFinite(ceiling) || toMs(update.expiresAt) <= ceiling) return undefined;
   return { ...update, expiresAt: new Date(ceiling) };
 }

@@ -7,6 +7,6 @@ fix(plugin-auth): a session opened as another user keeps the expiry it was minte
 Clause-②: no
 Metadata-protocol: none
 
-When an administrator signs in as another user, the session that opens lasts one hour from the moment it is opened, and reading it does not extend it. This now holds the same way whether the client sends the session as a bearer token or as a cookie, and it is enforced on the server: once the hour is up the session ends and the client is signed out of it.
+When an administrator signs in as another user, the session that opens lasts one hour from the moment it is opened: a session opened as another user keeps its minted expiry on every lane (bearer or cookie), reading it never extends it, and it ends no later than one hour after it was opened.
 
 Ordinary sessions are unchanged and still renew as before. Nothing an author can write changes, and no configuration is needed.

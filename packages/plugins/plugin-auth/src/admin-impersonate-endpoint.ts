@@ -135,7 +135,9 @@
 
 import { isPlatformAdminUser, judgeHeldSession } from './platform-admin-gate.js';
 import { IMPERSONATE_USER_PATH, ADMIN_SESSION_COOKIE_KEY } from './impersonation-bearer-rotation.js';
-import { IMPERSONATION_SESSION_TOKEN_PREFIX } from './principal-session-mint.js';
+import { IMPERSONATION_SESSION_SECONDS, IMPERSONATION_SESSION_TOKEN_PREFIX } from './principal-session-mint.js';
+/** Lives beside the token prefix in `principal-session-mint.ts`, which also reads it. */
+export { IMPERSONATION_SESSION_SECONDS } from './principal-session-mint.js';
 
 /**
  * Answers ADR-0068 D2's "is this user id a platform admin?" — a
@@ -205,14 +207,6 @@ export interface AdminPluginLike {
   endpoints: Record<string, any>;
   $ERROR_CODES?: Record<string, { code: string; message: string }>;
 }
-
-/**
- * Impersonation session lifetime, seconds — the vendor's default for a plugin
- * constructed WITHOUT `impersonationSessionDuration`, which is how
- * `auth-manager.ts` constructs it (`admin({ schema })`). Pinned rather than
- * inherited because the vendor never exposes the resolved option.
- */
-export const IMPERSONATION_SESSION_SECONDS = 3600;
 
 /**
  * better-auth's `BASE_ERROR_CODES.USER_NOT_FOUND`, restated locally.
