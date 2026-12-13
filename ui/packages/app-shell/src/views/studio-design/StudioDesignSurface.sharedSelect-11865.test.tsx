@@ -193,9 +193,9 @@ async function submitObject(): Promise<string> {
  * first-write pin, `ifNoneMatch: '*'` (objectui#11773), stated as a create, `createOnly: true` (objectstack#39998).
  */
 const OWD_WRITES: ReadonlyArray<readonly [string, string]> = [
-  [OWD_PRIVATE, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"private","fields":{"name":{"type":"text","label":"Name"}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
-  [OWD_PUBLIC_READ, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"public_read","fields":{"name":{"type":"text","label":"Name"}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
-  [OWD_PUBLIC_READ_WRITE, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"public_read_write","fields":{"name":{"type":"text","label":"Name"}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
+  [OWD_PRIVATE, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"private","fields":{"name":{"type":"text","label":"Name","required":true}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
+  [OWD_PUBLIC_READ, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"public_read","fields":{"name":{"type":"text","label":"Name","required":true}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
+  [OWD_PUBLIC_READ_WRITE, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"public_read_write","fields":{"name":{"type":"text","label":"Name","required":true}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
 ];
 
 describe('New object picks its record sharing with the shared Select (objectui#11865)', () => {
