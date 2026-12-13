@@ -5037,7 +5037,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "관련 레코드",
-        help: "이 작업이 관련된 레코드의 ID로, '관련 개체'에서 지정한 개체의 레코드입니다."
+        help: "이 작업과 관련된 레코드입니다. 어떤 개체의 레코드든 지정할 수 있습니다."
       },
       owner_id: {
         label: "소유자"
@@ -5091,7 +5091,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "관련 레코드",
-        help: "이 메모가 관련된 레코드의 ID로, '관련 개체'에서 지정한 개체의 레코드입니다."
+        help: "이 메모와 관련된 레코드입니다. 어떤 개체의 레코드든 지정할 수 있습니다."
       },
       owner_id: {
         label: "소유자"

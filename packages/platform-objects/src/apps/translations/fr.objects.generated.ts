@@ -5037,7 +5037,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Associé à",
-        help: "ID de l’enregistrement concerné par cette tâche, dans l’objet indiqué par « Objet associé »."
+        help: "L’enregistrement concerné par cette tâche. Il peut s’agir d’un enregistrement de n’importe quel objet."
       },
       owner_id: {
         label: "Propriétaire"
@@ -5091,7 +5091,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "Associé à",
-        help: "ID de l’enregistrement concerné par cette note, dans l’objet indiqué par « Objet associé »."
+        help: "L’enregistrement concerné par cette note. Il peut s’agir d’un enregistrement de n’importe quel objet."
       },
       owner_id: {
         label: "Propriétaire"

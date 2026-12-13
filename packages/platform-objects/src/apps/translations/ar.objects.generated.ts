@@ -5037,7 +5037,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "مرتبط بـ",
-        help: "معرّف السجل الذي تخصّه هذه المهمة، في الكائن المحدد في «الكائن المرتبط»."
+        help: "السجل الذي تخصّه هذه المهمة، ويمكن أن يكون سجلًا من أي كائن."
       },
       owner_id: {
         label: "المالك"
@@ -5091,7 +5091,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       record_id: {
         label: "مرتبط بـ",
-        help: "معرّف السجل الذي تخصّه هذه الملاحظة، في الكائن المحدد في «الكائن المرتبط»."
+        help: "السجل الذي تخصّه هذه الملاحظة، ويمكن أن يكون سجلًا من أي كائن."
       },
       owner_id: {
         label: "المالك"
