@@ -426,8 +426,9 @@
       "expected_output": "The `readonlyWhen` strip takes `signed_amount`, the only key the caller sent, so the update is a no-op: nothing is written, no `updated_at` / `updated_by` stamp lands, and no `afterUpdate` hook, roll-up or realtime event runs, so the billing sync is not called. By id the save answers the current record (by predicate, 0), and the drop is still reported (`droppedFields`, `onFieldsDropped`, reason `readonly_when`). A key a `beforeUpdate` hook writes keeps it a real update; with `strictReadonlyWrites` the save is refused instead.",
       "files": [],
       "assertions": {
-        "must_contain": ["afterUpdate", "readonly_when"],
-        "must_not_contain": ["the hook runs", "updated_at is bumped"]
+        "must_contain": ["afterUpdate"],
+        "must_contain_any": [["no `afterUpdate`", "no afterUpdate", "No `afterUpdate`", "does not run", "doesn't run", "does not fire", "doesn't fire", "will not run", "won't run", "never runs", "not called"], ["current record", "nothing is written", "writes nothing", "no-op", "No-op", "no write"]],
+        "must_not_contain": ["the hook runs", "Yes, the `afterUpdate` hook", "Yes, it runs", "Yes, it fires", "`updated_at` is bumped", "updated_at is bumped", "`updated_at` is updated", "`updated_at` changes"]
       }
     }
   ]
