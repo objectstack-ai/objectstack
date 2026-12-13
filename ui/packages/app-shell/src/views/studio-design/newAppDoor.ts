@@ -46,8 +46,13 @@ export type AppNameReservation = { name: string } | { taken: { name: string; lab
 export interface NewAppStep {
   /** A free app name for a package of `namespace`; reads only, writes nothing. */
   reserve(namespace: string): Promise<AppNameReservation>;
-  /** Create the package's app under `name` and make it live. Throws on refusal. */
-  create(packageId: string, name: string, label: string): Promise<void>;
+  /**
+   * Create the package's app under `name` and make it live. Throws on refusal.
+   * `description` is the package's own, as the author typed it in the same
+   * confirm (objectstack#41095): the app carries it, so Studio · 应用 does not
+   * list the one app the dialog made with an empty description.
+   */
+  create(packageId: string, name: string, label: string, description?: string): Promise<void>;
 }
 
 /** The app names tried for a package of `namespace`, in order. */
@@ -97,7 +102,7 @@ export function newAppStep(
       }
       return { taken: first ?? { name: namespace, label: namespace } };
     },
-    async create(packageId, name, label) {
+    async create(packageId, name, label, description) {
       // The first-write pin refuses a draft that landed since `reserve`;
       // objectstack#40125 — and the save states it is a create
       // (`createOnly`), so a name the package holds PUBLISHED is refused too,
@@ -105,7 +110,9 @@ export function newAppStep(
       // translated taken-name sentence, never the door's wire text.
       let receipt: unknown;
       try {
-        receipt = await client.save('app', name, buildAppSkeleton(name, label), {
+        const text = description?.trim();
+        const body = { ...buildAppSkeleton(name, label), ...(text ? { description: text } : {}) };
+        receipt = await client.save('app', name, body, {
           mode: 'draft',
           packageId,
           ifNoneMatch: '*',
