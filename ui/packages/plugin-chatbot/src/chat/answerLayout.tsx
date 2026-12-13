@@ -78,8 +78,8 @@ export const CHAT_CHART_BOX_CLASS = 'w-full max-w-[520px] rounded-lg border bg-b
  * the chart box above has a definite width to fill. A live result table
  * (`data-answer-table`, objectstack#40182) takes the same full width.
  */
-export const MESSAGE_CONTENT_WITH_CHART_CLASS =
-  'has-[[data-answer-chart]]:w-full has-[[data-answer-table]]:w-full';
+// One line on purpose: ui/e2e/chat-chart-column-width-39749.spec.ts reads this literal with a one-line regex.
+export const MESSAGE_CONTENT_WITH_CHART_CLASS = 'has-[[data-answer-chart]]:w-full has-[[data-answer-table]]:w-full';
 
 /** The charts drawn at one point of an assistant answer, each through the SDUI `<chart>`. */
 export function AnswerCharts({ charts }: { charts: ChatChart[] }) {

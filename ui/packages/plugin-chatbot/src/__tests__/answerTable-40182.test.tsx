@@ -102,6 +102,65 @@ describe('data-table part contract (objectstack#40182)', () => {
   });
 });
 
+describe('data-table part contract is closed below the top level (objectstack#40182)', () => {
+  const withCondition = (condition: unknown, envelope: Record<string, unknown> = {}) => ({
+    ...TABLE,
+    filter: { logic: 'and', conditions: [condition], ...envelope },
+  });
+  const ROWS = [{ id: 'r1', name: 'Secret deal', amount: 900000 }];
+
+  it('refuses a condition carrying rows: nothing reaches the stored parts, the history rebuild or the live mapper', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const smuggled = withCondition({ field: 'status', operator: 'equals', value: 'open', rows: ROWS });
+      // the live mapper (useObjectChat's rebuild reads the message through it)
+      const msg = uiMessageToChatMessage({
+        id: 'a1',
+        role: 'assistant',
+        parts: [{ type: 'text', text: 'Open tasks:' }, { type: TABLE_PART_TYPE, id: 't1', data: smuggled }] as never,
+      });
+      expect(msg.tables).toBeUndefined();
+      // the stored answer (what the browser cache and the server history keep)
+      const parts = storedAnswerParts('Open tasks:', { tables: [smuggled as never] });
+      expect(parts.some((p) => p.type === TABLE_PART_TYPE)).toBe(false);
+      expect(JSON.stringify(parts)).not.toContain('Secret deal');
+      // the /ai history rebuild over a stored row that already carries it
+      expect(storedAnswerData([{ type: TABLE_PART_TYPE, id: 'table-0', data: smuggled }] as never).tables).toBeUndefined();
+      // and each refusal says why in dev mode
+      expect(warn).toHaveBeenCalled();
+      expect(String(warn.mock.calls[0][0])).toContain('filter');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('refuses an extra key on the filter envelope, a condition field outside the field grammar, and a row-shaped value', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const refused = [
+        withCondition({ field: 'status', operator: 'equals', value: 'open' }, { rows: ROWS }),
+        withCondition({ field: 'Status; drop', operator: 'equals', value: 'open' }),
+        withCondition({ field: 'status', operator: 'in', value: ROWS }),
+        withCondition({ field: 'status', operator: 'equals', value: { rows: ROWS } }),
+      ];
+      for (const data of refused) {
+        expect(extractTables([{ type: TABLE_PART_TYPE, data } as never])).toBeUndefined();
+      }
+      expect(warn).toHaveBeenCalledTimes(refused.length);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('keeps a well-formed condition, unary ones without a value included', () => {
+    const data = { ...TABLE, filter: { logic: 'or', conditions: [
+      { field: 'status', operator: 'in', value: ['open', 'blocked'] },
+      { field: 'owner', operator: 'is_empty' },
+    ] } };
+    expect(extractTables([{ type: TABLE_PART_TYPE, data } as never])).toEqual([data]);
+  });
+});
+
 describe('<AnswerTable> reads live, as the viewer (objectstack#40182)', () => {
   it('reads the first page through the viewer data source and states the read time and list link', async () => {
     const ds = viewerSource();
@@ -115,6 +174,7 @@ describe('<AnswerTable> reads live, as the viewer (objectstack#40182)', () => {
     const table = screen.getByTestId('chat-table');
     expect(table).toHaveAttribute('data-state', 'read');
     expect(screen.getByTestId('chat-table-read-time').querySelector('time')).toHaveAttribute('dateTime');
+    expect(screen.getByTestId('chat-table-read-time').querySelector('time')).toHaveAttribute('aria-label');
     fireEvent.click(screen.getByTestId('chat-table-open-list'));
     expect(openList).toHaveBeenCalledWith({ objectName: TABLE.object, filter: TABLE.filter });
   });
@@ -135,10 +195,12 @@ describe('<AnswerTable> reads live, as the viewer (objectstack#40182)', () => {
 
   it('a viewer without read access sees the refusal and no rows', async () => {
     const ds = viewerSource({ refuse: true });
-    renderTable(ds);
+    renderTable(ds, TABLE, vi.fn());
     await waitFor(() => expect(screen.getByTestId('chat-table')).toHaveAttribute('data-state', 'refused'));
     await waitFor(() => expect(screen.getByText(/Permission denied/)).toBeInTheDocument());
     expect(screen.queryByText(/^Task \d+$/)).not.toBeInTheDocument();
+    // nothing to open and no count to offer when the read was refused
+    expect(screen.queryByTestId('chat-table-open-list')).not.toBeInTheDocument();
   });
 
   it('a reloaded conversation reads again: the stored query draws a table that re-reads', async () => {

@@ -276,74 +276,123 @@ export function extractTables(parts: readonly AnyPart[]): ChatTable[] | undefine
   return tables.length > 0 ? tables : undefined;
 }
 
-/**
- * Narrow one `data-table` part's `data` to a {@link ChatTable}, or refuse it.
- * Closed: a key the contract does not name (row data above all) refuses the
- * part, so no producer can store rows through it.
- */
-export function tableFromDescriptor(d: unknown): ChatTable | undefined {
-  if (!d || typeof d !== 'object' || Array.isArray(d)) return undefined;
-  const t = d as Record<string, unknown>;
-  const known = new Set(['object', 'filter', 'sort', 'columns', 'total', 'askedAt']);
-  if (Object.keys(t).some((k) => !known.has(k))) return undefined;
-  if (typeof t.object !== 'string' || !TABLE_OBJECT_PATTERN.test(t.object)) return undefined;
-  const columns = t.columns;
+/** The keys a `data-table` part's `data` may carry, and the only ones. */
+const TABLE_KEYS: ReadonlySet<string> = new Set(['object', 'filter', 'sort', 'columns', 'total', 'askedAt']);
+
+/** The keys the `filter` envelope may carry, and the only ones. */
+const TABLE_FILTER_KEYS: ReadonlySet<string> = new Set(['logic', 'conditions']);
+
+/** The keys one filter condition may carry (a spec `ViewFilterRule`), and the only ones. */
+const TABLE_CONDITION_KEYS: ReadonlySet<string> = new Set(['field', 'operator', 'value']);
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v);
+
+const onlyKeys = (o: Record<string, unknown>, allowed: ReadonlySet<string>): boolean =>
+  Object.keys(o).every((k) => allowed.has(k));
+
+/** A condition value of the spec's `ViewFilterRule.value` shape: a scalar, or a list of strings and numbers. */
+function isConditionValue(v: unknown): boolean {
+  if (v === null || ['string', 'number', 'boolean'].includes(typeof v)) return true;
+  return Array.isArray(v) && v.every((x) => typeof x === 'string' || typeof x === 'number');
+}
+
+/** One filter condition, narrowed to field / operator / value, or `undefined` when refused. */
+function conditionFromDescriptor(c: unknown): { field: string; operator: string; value?: unknown } | undefined {
+  if (!isPlainObject(c) || !onlyKeys(c, TABLE_CONDITION_KEYS)) return undefined;
+  if (typeof c.field !== 'string' || !TABLE_FIELD_PATTERN.test(c.field)) return undefined;
+  if (typeof c.operator !== 'string' || c.operator.length === 0) return undefined;
+  if ('value' in c && c.value !== undefined && !isConditionValue(c.value)) return undefined;
+  const value = Array.isArray(c.value) ? [...c.value] : c.value;
+  return { field: c.field, operator: c.operator, ...(c.value !== undefined ? { value } : {}) };
+}
+
+/** Why a part was refused, for the dev-mode warning. */
+type TableRefusal = { refused: string };
+
+function readTable(d: unknown): ChatTable | TableRefusal {
+  if (!isPlainObject(d)) return { refused: 'its data is not an object' };
+  const extra = Object.keys(d).filter((k) => !TABLE_KEYS.has(k));
+  if (extra.length > 0) return { refused: `it carries keys the contract does not name: ${extra.join(', ')}` };
+  if (typeof d.object !== 'string' || !TABLE_OBJECT_PATTERN.test(d.object)) return { refused: '`object` is not an object name' };
+  const columns = d.columns;
   if (
     !Array.isArray(columns) ||
     columns.length === 0 ||
     columns.length > CHAT_TABLE_MAX_COLUMNS ||
     !columns.every((c) => typeof c === 'string' && TABLE_FIELD_PATTERN.test(c))
   ) {
-    return undefined;
+    return { refused: `\`columns\` is not 1 to ${CHAT_TABLE_MAX_COLUMNS} field names` };
   }
-  if (typeof t.total !== 'number' || !Number.isInteger(t.total) || t.total < 0) return undefined;
-  if (typeof t.askedAt !== 'string' || Number.isNaN(Date.parse(t.askedAt))) return undefined;
+  if (typeof d.total !== 'number' || !Number.isInteger(d.total) || d.total < 0) return { refused: '`total` is not a count' };
+  if (typeof d.askedAt !== 'string' || Number.isNaN(Date.parse(d.askedAt))) return { refused: '`askedAt` is not a time' };
   let filter: ChatTable['filter'];
-  if (t.filter !== undefined) {
-    const f = t.filter as Record<string, unknown> | null;
+  if (d.filter !== undefined) {
+    const f = d.filter;
     if (
-      !f ||
-      typeof f !== 'object' ||
+      !isPlainObject(f) ||
+      !onlyKeys(f, TABLE_FILTER_KEYS) ||
       (f.logic !== 'and' && f.logic !== 'or') ||
       !Array.isArray(f.conditions) ||
-      f.conditions.length === 0 ||
-      !f.conditions.every(
-        (c) =>
-          !!c &&
-          typeof c === 'object' &&
-          typeof (c as Record<string, unknown>).field === 'string' &&
-          typeof (c as Record<string, unknown>).operator === 'string',
-      )
+      f.conditions.length === 0
     ) {
-      return undefined;
+      return { refused: '`filter` is not a { logic, conditions } envelope' };
     }
-    filter = { logic: f.logic, conditions: [...f.conditions] };
+    const conditions = f.conditions.map(conditionFromDescriptor);
+    if (conditions.some((c) => c === undefined)) {
+      return { refused: 'a `filter` condition is not { field, operator, value }' };
+    }
+    filter = { logic: f.logic, conditions };
   }
   let sort: ChatTable['sort'];
-  if (t.sort !== undefined) {
+  if (d.sort !== undefined) {
     if (
-      !Array.isArray(t.sort) ||
-      !t.sort.every(
+      !Array.isArray(d.sort) ||
+      !d.sort.every(
         (s) =>
-          !!s &&
-          typeof s === 'object' &&
-          typeof (s as Record<string, unknown>).field === 'string' &&
-          TABLE_FIELD_PATTERN.test((s as Record<string, unknown>).field as string) &&
-          ((s as Record<string, unknown>).order === 'asc' || (s as Record<string, unknown>).order === 'desc'),
+          isPlainObject(s) &&
+          typeof s.field === 'string' &&
+          TABLE_FIELD_PATTERN.test(s.field) &&
+          (s.order === 'asc' || s.order === 'desc'),
       )
     ) {
-      return undefined;
+      return { refused: '`sort` is not a list of { field, order }' };
     }
-    sort = (t.sort as Array<{ field: string; order: 'asc' | 'desc' }>).map((s) => ({ field: s.field, order: s.order }));
+    sort = (d.sort as Array<{ field: string; order: 'asc' | 'desc' }>).map((s) => ({ field: s.field, order: s.order }));
   }
   return {
-    object: t.object,
+    object: d.object,
     ...(filter ? { filter } : {}),
     ...(sort && sort.length > 0 ? { sort } : {}),
     columns: [...(columns as string[])],
-    total: t.total,
-    askedAt: t.askedAt,
+    total: d.total,
+    askedAt: d.askedAt,
   };
+}
+
+const isDev = (): boolean =>
+  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.NODE_ENV !==
+  'production';
+
+/**
+ * Narrow one `data-table` part's `data` to a {@link ChatTable}, or refuse it.
+ * Closed at every level: a key the contract does not name — on the part, on
+ * its `filter` envelope, or on any condition — refuses the part, so no
+ * producer can store rows through it. A refusal warns in dev mode, naming
+ * why, since the table then simply is not drawn.
+ */
+export function tableFromDescriptor(d: unknown): ChatTable | undefined {
+  const read = readTable(d);
+  if ('refused' in read) {
+    if (isDev()) {
+      console.warn(
+        `[@object-ui/plugin-chatbot] a \`${TABLE_PART_TYPE}\` part was refused and is not drawn: ${read.refused}. ` +
+          'Fix it at the producer: the part carries the query (object, filter, sort, columns, total, askedAt), never rows.',
+      );
+    }
+    return undefined;
+  }
+  return read;
 }
 
 /**

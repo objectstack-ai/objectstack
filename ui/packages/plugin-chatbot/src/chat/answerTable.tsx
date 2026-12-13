@@ -162,14 +162,19 @@ export function AnswerTable({ table }: { table: ChatTable }) {
         {read ? (
           <span className="inline-flex items-center gap-1" data-testid="chat-table-read-time">
             <ClockIcon aria-hidden className="size-3.5" />
-            <time dateTime={read.at.toISOString()} title={read.at.toLocaleString(language)}>
+            <time
+              dateTime={read.at.toISOString()}
+              title={read.at.toLocaleString(language)}
+              aria-label={t('chatbot.tableReadAt', { time: read.at.toLocaleString(language) })}
+            >
               {read.at.toLocaleTimeString(language)}
             </time>
           </span>
         ) : (
           <span data-testid="chat-table-loading">{t('list.loading')}</span>
         )}
-        {openList ? (
+        {/* A refused read has no count to offer and no list the viewer may open. */}
+        {openList && state !== 'refused' ? (
           <button
             type="button"
             className="inline-flex items-center gap-1 font-medium text-primary hover:underline"

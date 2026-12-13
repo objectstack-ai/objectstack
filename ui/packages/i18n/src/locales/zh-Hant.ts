@@ -5252,6 +5252,8 @@ const zhHant = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: '傳送訊息',
     scrollToBottom: '滾動到最新訊息',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: '資料列讀取於 {{time}}',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: '當前回覆結束後傳送',

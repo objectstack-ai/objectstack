@@ -4993,6 +4993,8 @@ const ko = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: '메시지 보내기',
     scrollToBottom: '최신 메시지로 스크롤',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: '{{time}}에 읽은 행',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: "현재 응답이 끝나면 전송됩니다",

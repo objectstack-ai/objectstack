@@ -5091,6 +5091,8 @@ const pt = {
     // objectui#13461 — the composer's send button and the scroll-to-latest button.
     sendMessage: 'Enviar mensagem',
     scrollToBottom: 'Ir para a mensagem mais recente',
+    // objectstack#40182 — a live result table's read time, as its accessible name.
+    tableReadAt: 'Linhas lidas às {{time}}',
     // objectstack#32984 — a message typed while a reply is running waits above the composer.
     composer: {
       queued: "Será enviada quando a resposta atual terminar",
