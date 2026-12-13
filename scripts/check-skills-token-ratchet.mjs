@@ -2972,7 +2972,44 @@ export const CEILINGS = new Map([
   // start no run, and says the status field must declare `returned`. Same raise path, ruling record
   // 6513306068, letter B. 24961 -> 25098 bytes, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(25098 / 4)
-  ['skills/objectstack-automation/references/state-machines-and-approvals.md', 6275],
+  // 6275 -> 6314 (#41116): the main approval example starts on a change of `amount`, so the status
+  // mirror's own writes open no second request (a real-engine run opened one on approve and on reject
+  // under the old condition), and a list item says why. Raise path: ruling record 6513306068, letter B,
+  // 「A:先削重复,余额按实测提高」. Paid down first: the recipe's "the mirror's writes" clause, which the
+  // new list item now says once. 25098 -> 25254 bytes, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(25254 / 4)
+  // 6314 -> 6357 (#41084): the restore bullet says what the reject or recall answer's `restore`
+  // reads (its four `status` values, `refusal`, absent where nothing is restored, the key off
+  // included), per the `ApprovalRestoreOutcome` docblock merged in #41079. Raise path: ruling record
+  // 6513306068, letter B, 「A:先削重复,余额按实测提高」. Paid down first: the refusal sentence now
+  // rides the `refused` value instead of standing alone. (This step also cut "the answer's `restore`
+  // name each", which restated nothing; the contract review's S1 put it back, see 6398 -> 6436.)
+  // 25254 -> 25426 bytes, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(25426 / 4)
+  // 6357 -> 6398 (#38961, ADR-0162 D9): § Reading the lock points a page at the data layer's lock
+  // read (`client.data.getRecordLock` / `getRecordLocks`, the record page's `dataLock` part), which
+  // answers a closed state and an approval alike, and keeps the approvals read as the pending-request
+  // answer that calls a closed record unlocked. Raise path: ruling record 6513306068, letter B,
+  // 「A:先削重复,余额按实测提高」. Withdrawn as superseded, not as restatement: the approvals read's
+  // REST path and envelope, and "the same judgement the lock hook applies". (This step also cut the
+  // `approvalsVisibleToReaders` clause, which restated nothing; S2 put it back, see 6398 -> 6436.)
+  // 25426 -> 25591 bytes, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(25591 / 4)
+  // 6398 -> 6436 (#41116/#41084/#38961, os-tesla's contract review 7664115233 S1, S2, N1, N4): the
+  // restore bullet again says the answer's `restored` and `skipped` name each field, and that
+  // `restored` means some field went back; § Reading the lock again teaches
+  // `enable.approvalsVisibleToReaders`, the pack's only mention of the key; "on each decision".
+  // Neither restored clause restates anything, so this step pays nothing down: same raise path,
+  // ruling record 6513306068, letter B, 「A:先削重复,余额按实测提高」, the measured remainder only.
+  // 25591 -> 25743 bytes, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(25743 / 4)
+  // 6436 -> 6445 (the same fold, os-tesla's delta review 7664411306 and L1-a's nit): `restored` is
+  // glossed as the `ApprovalRestoreOutcome` docblock does ("a field holds its value from before the
+  // triggering save"), and the restore bullet is re-flowed to 76 columns. Nothing paid down: same
+  // raise path, ruling record 6513306068, letter B, 「A:先削重复,余额按实测提高」, the measured
+  // remainder only. 25743 -> 25780 bytes, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(25780 / 4)
+  ['skills/objectstack-automation/references/state-machines-and-approvals.md', 6445],
   // 1779 -> 1769 (#26297): RE-LOCK at the landed count after a net cut — two
   // stale `{ type: 'lookup', reference: 'user' }` fields (an object that does
   // not exist) became `type: 'user'`; -10 tokens, the row follows the
