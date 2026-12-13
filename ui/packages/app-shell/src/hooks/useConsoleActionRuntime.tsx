@@ -419,7 +419,19 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
     : { ...FALLBACK_USER, systemPermissions };
 
   const toastHandler = useCallback<ToastHandler>((message, options) => {
-    if (options?.type === 'error') { toast.error(message); return; }
+    // objectstack#40960 — an outcome the author toned `error` is still a
+    // success (the work was done): its toast keeps the description and the
+    // Undo the success variant carries. A failed run passes neither.
+    if (options?.type === 'error') {
+      toast.error(message, {
+        duration: options.duration,
+        ...(options.description ? { description: options.description } : {}),
+        ...(options.undo
+          ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
+          : {}),
+      });
+      return;
+    }
     // objectstack#37867 — a write that went through with warnings: the
     // runner's success toast on its warning variant, the warnings under the
     // title, the Undo button kept (the same toast a record save raises).
@@ -439,6 +451,10 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
       toast.info(message, {
         duration: options.duration,
         ...(options.description ? { description: options.description } : {}),
+        // objectstack#40960 — an outcome toned `info` keeps its Undo.
+        ...(options.undo
+          ? { action: { label: options.undo.label || 'Undo', onClick: () => { void undoCtl.undo(); } } }
+          : {}),
       });
       return;
     }
