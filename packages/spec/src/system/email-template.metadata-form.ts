@@ -8,7 +8,7 @@ import { defineMetadataForm } from '../ui/view.zod';
  * Bound to `EmailTemplateDefinitionSchema` (the canonical `email_template`
  * metadata type). Bodies are rendered with the `code` widget so admins
  * get syntax highlighting for the HTML body; the plain-text body uses
- * a textarea since it is rarely styled.
+ * a textarea since it is rarely styled. The subject is a single-line input.
  */
 export const emailTemplateForm = defineMetadataForm({
   schemaId: 'email_template',
@@ -36,7 +36,10 @@ export const emailTemplateForm = defineMetadataForm({
       description: 'Subject line. Supports {{var.path}} interpolation.',
       columns: 1,
       fields: [
-        { field: 'subject', required: true, widget: 'textarea' },
+        // No `widget`: a subject is one line, and a declared `textarea` would
+        // mount a multi-line box that accepts line breaks mail clients do not
+        // show as written. The plain string row is the single-line input.
+        { field: 'subject', required: true },
       ],
     },
     {
