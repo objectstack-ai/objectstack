@@ -190,3 +190,53 @@ describe('the snapshot column is served under the reader\'s field-level redactio
     });
   });
 });
+
+describe('the generic door withholds the snapshot where a field-visibility source is installed and has no answer for the reader', () => {
+  /** A source is installed, and has no answer for the reader. */
+  const installedNoAnswer: Array<[string, () => any]> = [
+    ['the field answer is undefined', () => visibility(undefined)],
+    ['the field answer throws', () => ({
+      async getReadableFields() { throw new Error('field visibility unavailable'); },
+      async getQueryableFields() { throw new Error('field visibility unavailable'); },
+    })],
+  ];
+  /** No source is installed: nothing narrows a direct read of the record either. */
+  const noSource: Array<[string, () => any]> = [
+    ['no field-visibility source is wired', () => undefined],
+    ['the field-visibility source has no read answer', () => ({})],
+  ];
+
+  for (const [how, source] of installedNoAnswer) {
+    for (const [operation, many] of READS) {
+      it(`${how}, ${operation}: neither value-bearing column is served to a non-system reader, projected or not`, async () => {
+        const middleware = mount(source);
+        const whole: any = { operation, context: asUser('approver'), ast: {} };
+        await middleware(whole, projectingDriver(whole, many));
+        expect(served(whole, many)).not.toHaveProperty(SNAPSHOT_COLUMN);
+        expect(served(whole, many)).not.toHaveProperty(HELD_READINGS_COLUMN);
+        expect(served(whole, many).id).toBe(REQUEST);
+
+        const projected: any = { operation, context: asUser('approver'), ast: { fields: ['id', SNAPSHOT_COLUMN] } };
+        await middleware(projected, projectingDriver(projected, many));
+        expect(Object.keys(served(projected, many))).toEqual(['id']);
+      });
+    }
+
+    it(`${how}: a system read is served both columns whole`, async () => {
+      const middleware = mount(source);
+      const read: any = { operation: 'find', context: { isSystem: true }, ast: {} };
+      await middleware(read, projectingDriver(read, true));
+      expect(JSON.parse(read.result[0][SNAPSHOT_COLUMN])).toEqual(SNAPSHOT);
+      expect(JSON.parse(read.result[0][HELD_READINGS_COLUMN])).toEqual(HELD);
+    });
+  }
+
+  for (const [how, source] of noSource) {
+    it(`${how}: the snapshot column is served whole and the prior values column is not, as before`, async () => {
+      const rows: any[] = [stored()];
+      await redactRowsInPlace(rows, source(), asUser('approver'));
+      expect(JSON.parse(rows[0][SNAPSHOT_COLUMN])).toEqual(SNAPSHOT);
+      expect(rows[0]).not.toHaveProperty(HELD_READINGS_COLUMN);
+    });
+  }
+});

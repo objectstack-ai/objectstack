@@ -247,7 +247,7 @@ describe('a locked record\'s refusal names it only by a field the writer may rea
 
   const OBJECTS = [INTERNAL_NAMED, INTERNAL_DERIVED, CREDENTIAL_NAMED, ORDINARY, LINE, APPROVAL_REQUEST];
 
-  type Mode = 'full' | 'throws' | 'none';
+  type Mode = 'full' | 'throws' | 'no-answer' | 'none';
   let mode: Mode;
   let engine: ObjectQL;
   const locked: Record<string, string> = {};
@@ -260,6 +260,7 @@ describe('a locked record\'s refusal names it only by a field the writer may rea
     return {
       async getReadableFields(object: string, context?: any) {
         if (mode === 'throws' && !context?.isSystem) throw new Error('field-visibility source unavailable');
+        if (mode === 'no-answer' && !context?.isSystem) return undefined;
         return every(object);
       },
       async getQueryableFields(object: string) {
@@ -347,6 +348,11 @@ describe('a locked record\'s refusal names it only by a field the writer may rea
 
   it('a served-fields source that cannot answer gives no title', async () => {
     mode = 'throws';
+    expectUntitled(await update('plain_deal'), 'Plain Deal');
+  });
+
+  it('a served-fields source that has no answer for the writer gives no title', async () => {
+    mode = 'no-answer';
     expectUntitled(await update('plain_deal'), 'Plain Deal');
   });
 
