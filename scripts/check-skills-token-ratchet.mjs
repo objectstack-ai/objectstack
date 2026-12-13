@@ -2537,7 +2537,14 @@ export const CEILINGS = new Map([
   // ticked row" (the selection bullet says it). 16800 -> 17050 bytes, ceiling +63, the measured
   // remainder only, pinned AT the measurement. Same ruling, record 6513306068, letter B.
   //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(17050 / 4)
-  ['skills/objectstack-ui/rules/actions.md', 4263],
+  // 4263 -> 4296 (#41142): the sentence over the Examples says what `onSuccess.navigate` reads as
+  // `${result.*}` after each executor: an `api` call's response (`${result.id}` after a data
+  // create), a `script`'s return, a flow's `isOutput` variable. It named the flow read only, so a
+  // "create and open" button had its binding guessed. PAID DOWN FIRST: the old sentence's "its URL
+  // template reads" folds into the new one's subject; nothing else in the file states the read. 17050 -> 17182 bytes (+132), ceiling +33, the measured remainder only, pinned AT the
+  // measurement. Same ruling, record 6513306068, letter B.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(17182 / 4)
+  ['skills/objectstack-ui/rules/actions.md', 4296],
   // 6090 -> 6252 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +162 tokens,
   // zero headroom to absorb any of it, ceiling +162. Maintainer ruling
