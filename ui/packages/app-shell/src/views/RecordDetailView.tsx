@@ -3697,7 +3697,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       ...childRelations.filter((relation) => relation.isPrimary),
       ...childRelations.filter((relation) => !relation.isPrimary),
     ];
-    const related = orderedRelations.map(({ childObject, childLabel, referenceField, title: titleOverride, columns: columnsOverride, isPrimary, keepsTab, sort: inheritedSort, filter: declaredFilter }) => {
+    const related = orderedRelations.map(({ childObject, childLabel, referenceField, title: titleOverride, columns: columnsOverride, isPrimary, keepsTab, byFieldOnly, sort: inheritedSort, filter: declaredFilter }) => {
       const childObjectDef = objects.find((o: any) => o.name === childObject);
       // objectstack#27055, Target 8 — the record's own BODY: a list the author
       // marks `relatedList: 'primary'`, or a `master_detail` FK declaring no
@@ -3754,6 +3754,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // objectstack#35889 item 4 — a body table a field group makes one
         // keeps its tab as well; a `'primary'` one does not.
         ...(keepsTab ? { keepsTab: true } : {}),
+        // objectstack#41112 — a pointer list only `child.field` names: the
+        // tab strip ranks it by the derivation's own reading.
+        ...(byFieldOnly ? { byFieldOnly: true } : {}),
       };
     });
 

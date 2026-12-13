@@ -288,6 +288,14 @@ export interface BuildPageOptions {
      * `relatedList: 'primary'` one never did.
      */
     keepsTab?: boolean;
+    /**
+     * objectstack#41112 — a record pointer's list of a child that also holds a
+     * lookup / master_detail to this object (the host copies
+     * `deriveRelatedLists`' flag): a bare `relatedLists` entry naming the
+     * child does not place its tab; only `child.field` does
+     * (`relatedListEntryNames`).
+     */
+    byFieldOnly?: boolean;
   }>;
   // objectstack#27055 (Target 3): `showActivity` and `history` are gone too.
   // The timeline is ONE stream — discussion, activity (`sys_activity`) and
@@ -1233,7 +1241,7 @@ function synthTabs(
   // objectstack#34590 — the 动态 tab closes the strip.
   if (timeline.length > 0) items.push({ label: 'Activity stream', value: 'timeline', children: timeline });
   return componentNode('page:tabs', {
-    items: arrangeDeclaredTabs(def?.relatedLists, items, readRelatedListsArrangement(def)?.unlisted),
+    items: arrangeDeclaredTabs(def?.relatedLists, items, readRelatedListsArrangement(def)?.unlisted, sides),
   });
 }
 
@@ -1274,9 +1282,16 @@ const BUILTIN_TAB_VALUES: Readonly<Record<RecordPageBuiltinTab, string>> = {
  * tab is not drawn.
  *
  * Which related lists exist is the host's: `deriveRelatedLists` drops the
- * unlisted side lists. A pure, stable reorder of the tabs already built.
+ * unlisted side lists. `related` is the side lists as passed: a pointer list
+ * flagged `byFieldOnly` sits at its `child.field` entry, never at the bare
+ * child's (objectstack#41112). A pure, stable reorder of the tabs already built.
  */
-function arrangeDeclaredTabs(declared: readonly unknown[] | undefined, items: any[], unlistedTabs?: 'shown' | 'hidden'): any[] {
+function arrangeDeclaredTabs(
+  declared: readonly unknown[] | undefined,
+  items: any[],
+  unlistedTabs?: 'shown' | 'hidden',
+  related: ReadonlyArray<{ objectName: string; relationshipField: string; byFieldOnly?: boolean }> = [],
+): any[] {
   const entries = Array.isArray(declared) ? declared : [];
   if (entries.length === 0 && unlistedTabs !== 'hidden') return items;
   const unlistedShown = unlistedTabs === 'shown';
@@ -1309,7 +1324,13 @@ function arrangeDeclaredTabs(declared: readonly unknown[] | undefined, items: an
     if (value.startsWith('related:')) {
       const id = value.slice('related:'.length);
       const dot = id.indexOf('.');
-      const list = { childObject: id.slice(0, dot), referenceField: id.slice(dot + 1) };
+      const childObject = id.slice(0, dot);
+      const referenceField = id.slice(dot + 1);
+      // objectstack#41112 — the tab's own list, so a pointer list only
+      // `child.field` names is ranked by the one reading the derivation uses.
+      const byFieldOnly = related.some((rel) => rel.byFieldOnly === true
+        && rel.objectName === childObject && rel.relationshipField === referenceField);
+      const list = { childObject, referenceField, byFieldOnly };
       const at = names.findIndex((name) => name !== undefined && !isRecordPageBuiltinTab(name) && relatedListEntryNames(name, list));
       return at === -1 ? unlistedRelated : at;
     }
