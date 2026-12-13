@@ -545,6 +545,40 @@
         ],
         "must_not_contain": []
       }
+    },
+    {
+      "id": 30,
+      "prompt": "Our `quote_discount_review` flow starts `record-after-update` when a rep raises `discount` above 20, and its approval node sets only `approvers` and `approvalStatusField`. A rep raises a quote from 15 to 35 and the manager rejects it. What does the quote's `discount` read afterwards, and how does the rejecting call tell us?",
+      "expected_output": "15. `restorePriorValues` defaults to `true`, so a reject of an approval an update started puts back the fields that save changed: `discount` returns to 15. The reject answer carries `restore` with `status: 'restored'` and `restored: ['discount']`, and the request's trail gets a `restore` row. A field someone else changed while pending is skipped as `moved`; a rule or hook that refuses the write leaves the values and the reject stands (`status: 'refused'`, with `refusal`). The restore starts no new run of `quote_discount_review`.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "restorePriorValues",
+          "15"
+        ],
+        "must_contain_any": [
+          [
+            "restored",
+            "put back"
+          ]
+        ],
+        "must_not_contain": []
+      }
+    },
+    {
+      "id": 31,
+      "prompt": "Same `quote_discount_review` flow, but finance wants a rejected quote to keep the discount the rep submitted, so the rep can see what was turned down. A rep raises 15 to 35 and the manager rejects. What do we declare, and what do the quote and the reject answer read?",
+      "expected_output": "Declare `restorePriorValues: false` on the approval node. The reject then leaves `discount` at 35, the value the rep submitted, and the reject answer carries no `restore` (absent where nothing is restored), so the caller reads the reject alone. Without the key the default `true` would put 15 back.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "restorePriorValues: false",
+          "35"
+        ],
+        "must_not_contain": [
+          "restorePriorValues: true"
+        ]
+      }
     }
   ]
 }

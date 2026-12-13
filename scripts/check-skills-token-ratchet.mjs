@@ -2948,7 +2948,14 @@ export const CEILINGS = new Map([
   // 「A:先削重复,余额按实测提高」. Paid down first: the recipe's "the mirror's writes" clause, which the
   // new list item now says once. 25098 -> 25254 bytes, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(25254 / 4)
-  ['skills/objectstack-automation/references/state-machines-and-approvals.md', 6314],
+  // 6314 -> 6357 (#41084): the restore bullet says what the reject or recall answer's `restore`
+  // reads (its four `status` values, `refusal`, absent where nothing is restored, the key off
+  // included), per the `ApprovalRestoreOutcome` docblock merged in #41079. Raise path: ruling record
+  // 6513306068, letter B, 「A:先削重复,余额按实测提高」. Paid down first: the refusal sentence now
+  // rides the `refused` value instead of standing alone, and "the answer's `restore` name each" left
+  // the trail-row clause. 25254 -> 25426 bytes, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-automation/references/state-machines-and-approvals.md) / 4) == ceil(25426 / 4)
+  ['skills/objectstack-automation/references/state-machines-and-approvals.md', 6357],
   // 1779 -> 1769 (#26297): RE-LOCK at the landed count after a net cut — two
   // stale `{ type: 'lookup', reference: 'user' }` fields (an object that does
   // not exist) became `type: 'user'`; -10 tokens, the row follows the
