@@ -58,7 +58,9 @@
  * The host draws the menu only where there is a current package (never on
  * `~all`) and only for a `manage_metadata` holder
  * (`useCanAuthorMetadata`); rows 3 and 4 ask that capability themselves too,
- * through the shared rule. Writability the host has not learned yet (still
+ * through the shared rule, and ask it of the set Studio's entry gate read
+ * (`useHoldsManageMetadata`), which answers inside the console where the
+ * session's provider is not mounted around Studio. Writability the host has not learned yet (still
  * reading, or the read failed) greys nothing on rows 1 and 2: the server's
  * write gate stays the authority, the same courtesy posture as the rest of
  * Studio.
@@ -80,7 +82,7 @@ import {
   DropdownMenuTrigger,
 } from '@object-ui/components';
 import { errorCodeIs } from '@object-ui/types';
-import { useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
+import { AUTHORING_CAPABILITY, useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
 import { t, tFormat } from '../metadata-admin/i18n.js';
 import {
   DeletePackageDialog,
@@ -99,6 +101,7 @@ import type { PackageManifestRow } from '../metadata-admin/PackagesPage.js';
 import { setupPackagePath } from '../metadata-admin/packageSource.js';
 import { duplicatePackage, fetchListedPackageManifests } from './packages-io.js';
 import { STUDIO_ROOT_PATH } from './studioAddress.js';
+import { useStudioEntryPermissions } from './studioEntryPermissions.js';
 
 /**
  * The menu's items, in their order; each `data-testid` is
@@ -113,6 +116,22 @@ type Busy = 'edit' | 'duplicate' | 'toggle' | 'delete' | null;
 
 /** The announcement a changed package list makes; 概览 and the switcher re-read on it. */
 const PACKAGES_CHANGED_EVENT = 'objectui:packages-changed';
+
+/**
+ * Whether this caller holds `manage_metadata`, asked the way that has an
+ * answer inside Studio. The console draws `/studio/*` outside the session's
+ * permission provider, so `useCanAuthorMetadata` has nothing to read there
+ * and fails open; the set Studio's entry gate read
+ * (`useStudioEntryPermissions`) is a loaded answer in that place, and a set
+ * that does not list the capability withholds the rows. Where no entry gate
+ * provides a set (a host that mounts the menu on its own), the session's
+ * answer stands alone.
+ */
+function useHoldsManageMetadata(): boolean {
+  const entrySet = useStudioEntryPermissions();
+  const session = useCanAuthorMetadata();
+  return session && (entrySet === undefined || entrySet.includes(AUTHORING_CAPABILITY));
+}
 
 const failureText = (e: unknown, locale: string): string =>
   e instanceof Error && e.message ? e.message : t('engine.packages.detail.actionFailed', locale);
@@ -151,7 +170,7 @@ export function StudioPackageMenu({
   // package's own served verdicts, read from its detail door on arrival and
   // again after each of them answers. `null` until the read answers, and when
   // it fails: an answer the server did not give offers no row.
-  const canManage = useCanAuthorMetadata();
+  const canManage = useHoldsManageMetadata();
   const [lifecycle, setLifecycle] = React.useState<{ packageId: string; facts: PackageLifecycleFacts } | null>(null);
   const [lifecycleRead, setLifecycleRead] = React.useState(0);
   React.useEffect(() => {

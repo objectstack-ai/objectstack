@@ -66,6 +66,9 @@ import { fileURLToPath } from 'node:url';
 // The surface's reach loads `@objectstack/lint` lazily; pay that load during
 // collection, not inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
+// The reach also holds a lazy `@objectstack/metadata-core` load (a tool binding's
+// fields); it is paid at collection as well.
+import '@objectstack/metadata-core';
 // The surface mounts the command palette, which reaches the record preview's
 // `lazy()` detail entry: its first load is paid at collection too.
 import '@object-ui/plugin-detail';
@@ -726,6 +729,42 @@ describe('Disable, Enable and Delete are drawn from the package’s served verdi
 
   it('CONTROL: the same menu over the same verdicts draws them for a manage_metadata holder', async () => {
     renderMenuAlone(AUTHOR);
+    const content = await openMenuAlone();
+    await lifecycleRead();
+    expect(drawnRows(content)).toEqual([...AUTHORED_ROWS]);
+  });
+
+  // The console draws `/studio/*` OUTSIDE the session's permission provider:
+  // only the set Studio's entry gate read is there (`StudioEntryPermissionsProvider`),
+  // and the session's own answer, with nothing to read, fails open. The rows
+  // ask the entry set, so a caller let in on `studio.access` alone is drawn none.
+  function renderMenuAsTheConsoleDoes(entrySet: string[]) {
+    return render(
+      <StudioEntryPermissionsProvider value={entrySet}>
+        <MemoryRouter>
+          <StudioPackageMenu
+            packageId={OWN}
+            packageName="Sales"
+            writable
+            locale="en-US"
+            onRenamed={() => {}}
+            beforeNavigate={() => true}
+            navigate={() => {}}
+          />
+        </MemoryRouter>
+      </StudioEntryPermissionsProvider>,
+    );
+  }
+
+  it('inside the console’s Studio gate, with no session provider: studio.access alone is drawn none of the three', async () => {
+    renderMenuAsTheConsoleDoes(['studio.access']);
+    const content = await openMenuAlone();
+    await detailAnswered(OWN);
+    expect(drawnRows(content)).toEqual([...PLAIN_ROWS]);
+  });
+
+  it('CONTROL: the same arrangement with manage_metadata in the entry set draws them', async () => {
+    renderMenuAsTheConsoleDoes(['studio.access', 'manage_metadata']);
     const content = await openMenuAlone();
     await lifecycleRead();
     expect(drawnRows(content)).toEqual([...AUTHORED_ROWS]);

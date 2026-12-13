@@ -38,8 +38,10 @@ import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '
 
 import { PackageDetailSheet, type InstalledPackageRow } from './PackagesPage';
 import { t } from './i18n';
-// Pay the source's dynamic `@objectstack/lint` load during collection, never inside a clocked case.
+// Pay the source's dynamic `@objectstack/lint` and `@objectstack/metadata-core` loads during collection,
+// never inside a clocked case.
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 const label = (key: string) => t(`engine.packages.detail.${key}`, 'en');
 

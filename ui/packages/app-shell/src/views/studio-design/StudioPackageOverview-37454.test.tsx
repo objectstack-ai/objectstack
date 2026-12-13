@@ -54,6 +54,9 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 // The surface's reach loads `@objectstack/lint` lazily; pay that load during
 // collection, not inside a case's clocked window (`check:test-source-alias`).
 import '@objectstack/lint';
+// The reach also holds a lazy `@objectstack/metadata-core` load (a tool binding's
+// fields); it is paid at collection as well.
+import '@objectstack/metadata-core';
 // The surface mounts the command palette, which reaches the record preview's
 // `lazy()` detail entry: its first load is paid at collection too.
 import '@object-ui/plugin-detail';
