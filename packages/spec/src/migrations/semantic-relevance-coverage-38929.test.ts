@@ -478,7 +478,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
       'knowledge-source-where-field-unknown-refused',
     ],
   },
-  { site: 'agents[]', stack: { agents: [{ name: 'a' }] }, entries: ['agent-model-provider-retired'] },
+  { site: 'agents[]', stack: { agents: [{ name: 'a' }] }, entries: ['agent-model-provider-retired', 'customer-agent-bounds-refused'] },
   { site: 'datasets[]', stack: { datasets: [{ name: 'ds' }] }, entries: ['dataset-record-mode-measure-ungrouped-refused'] },
   {
     site: 'skills[]',

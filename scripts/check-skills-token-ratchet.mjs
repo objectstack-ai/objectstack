@@ -663,6 +663,13 @@ export const CEILINGS = new Map([
   // row falls. 8991 -> 8940 bytes (8971 -> 8920 priced), so the entry stays inside the 9 KB
   // router target (decision record 6943107981, S3 = A), 60 bytes under it.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 20) / 4) == ceil(8920 / 4)
+  // 2230 -> 2230 (#40967): the entry stops calling the `agent` type closed (ADR-0164) and
+  // routes a package's own agent to `references/agents.md` (row below) with one pointer bullet
+  // and `*.agent.ts` in the description's "use when" list. PAID IN FULL in this file: the
+  // "type is closed / filtered out / `os validate` warns" clause of the Skills bullet and the
+  // description's "not by authoring `*.agent.ts`" sentence. The file is 8940 bytes before and
+  // after (8920 priced), so the row does not move and the entry stays under the 9 KB router
+  // target.
   ['skills/objectstack-ai/SKILL.md', 2230],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
@@ -2537,7 +2544,14 @@ export const CEILINGS = new Map([
   // ticked row" (the selection bullet says it). 16800 -> 17050 bytes, ceiling +63, the measured
   // remainder only, pinned AT the measurement. Same ruling, record 6513306068, letter B.
   //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(17050 / 4)
-  ['skills/objectstack-ui/rules/actions.md', 4263],
+  // 4263 -> 4296 (#41142): the sentence over the Examples says what `onSuccess.navigate` reads as
+  // `${result.*}` after each executor: an `api` call's response (`${result.id}` after a data
+  // create), a `script`'s return, a flow's `isOutput` variable. It named the flow read only, so a
+  // "create and open" button had its binding guessed. PAID DOWN FIRST: the old sentence's "its URL
+  // template reads" folds into the new one's subject; nothing else in the file states the read. 17050 -> 17182 bytes (+132), ceiling +33, the measured remainder only, pinned AT the
+  // measurement. Same ruling, record 6513306068, letter B.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(17182 / 4)
+  ['skills/objectstack-ui/rules/actions.md', 4296],
   // 6090 -> 6252 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +162 tokens,
   // zero headroom to absorb any of it, ceiling +162. Maintainer ruling
@@ -3279,6 +3293,16 @@ export const CEILINGS = new Map([
   // and the pricing act is the maintainer's approval of PR #41121, which asks for it by name.
   //   ceil($(wc -c < skills/objectstack-ai/references/knowledge-sources.md) / 4) == ceil(1959 / 4)
   ['skills/objectstack-ai/references/knowledge-sources.md', 490],
+  // NEW FILE, pinned AT the measurement (#40967): a customer package's own agent (ADR-0164) had
+  // no published teaching, and the entry above sits at the 9 KB router target, so the example,
+  // `description`, the optional `role`, `writeBack` with its three refusals and the bounds on a
+  // package's agent live here. Route: claim 7665001604 as widened by 7665030270, which adds this
+  // path. All 2214 bytes are new. No ratchet ruling covers a new file (there is no restatement
+  // to delete in one): the sum of ceilings rises by this row's 554 (the entry's row does not
+  // move), and the pricing act is the maintainer's approval of the PR for #40967, which asks
+  // for it by name, as PR #41121 did for the row above.
+  //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(2214 / 4)
+  ['skills/objectstack-ai/references/agents.md', 554],
 
   // ── 2026-10-26 the objectui bundle joins the catalog — decision C, #25832 ──
   // The maintainer ruled (decision C, 2026-10-25, recorded as item 17d of the

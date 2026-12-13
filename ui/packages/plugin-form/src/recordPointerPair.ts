@@ -22,9 +22,12 @@
  *   pointer control ({@link RECORD_POINTER_WIDGET_TYPE}), and its object half,
  *   when drawn too, is folded into it and not drawn as a text box of its own.
  *   Generic: every pair the object declares, never a named object.
- * - The control is told the pair the form OPENED with, by a stamp only this
- *   module issues ({@link openingRecordPointerOf}). A value under the stamp key
- *   that arrived as data is not one.
+ * - The control is told the pair the form OPENED with, and the names of both
+ *   halves, by a stamp only this module issues ({@link openingRecordPointerOf}).
+ *   A value under the stamp key that arrived as data is not one.
+ * - Picking ({@link pickedRecordPointerPatch}). A pick writes both halves in
+ *   one change; the live pair is read back from the form's record
+ *   ({@link liveRecordPointerOf}).
  * - An id half whose author chose a `widget` keeps it: nothing is folded.
  * - The control is locked when either half is locked: clearing writes both.
  * - Writing ({@link withClearedPointerObjects}). When a save clears an id half
@@ -45,6 +48,10 @@ export const RECORD_POINTER_STAMP_KEY = 'recordPointerOpening';
 export interface RecordPointerOpening {
   /** The pair, or `null` when the form opened with no complete pair. */
   pointer: RecordPointer | null;
+  /** The id half's field name. */
+  idField: string;
+  /** The object half's field name: the id half's `referenceVia`. */
+  objectField: string;
 }
 
 /** Every stamp this module issued; nothing parsed from JSON is ever in it. */
@@ -86,10 +93,48 @@ export function openingRecordPointerOf(field: unknown): RecordPointerOpening | u
   return isDef(stamp) && ISSUED.has(stamp) ? (stamp as unknown as RecordPointerOpening) : undefined;
 }
 
-function issueStamp(pointer: RecordPointer | null): RecordPointerOpening {
-  const stamp: RecordPointerOpening = { pointer };
+function issueStamp(pointer: RecordPointer | null, pair: PointerPair): RecordPointerOpening {
+  const stamp: RecordPointerOpening = { pointer, idField: pair.id, objectField: pair.object };
   ISSUED.add(stamp);
   return stamp;
+}
+
+/**
+ * The pair the form now holds, for a control stamped `opening` whose id half
+ * holds `value`, read against `liveValues` (the form's in-progress record).
+ *
+ * - The pair the form opened with, while both halves still hold it: the
+ *   opening pair is returned as stamped (it carries `deletedLabel`).
+ * - Otherwise the live pair: the id half's `value` and the object half's live
+ *   value, both non-blank, as `resolveRecordPointer` reads a pair.
+ * - `null` when either half is blank, or no live record was handed in and the
+ *   id is not the one the form opened with.
+ */
+export function liveRecordPointerOf(
+  opening: RecordPointerOpening,
+  value: unknown,
+  liveValues: Readonly<Record<string, unknown>> | null | undefined,
+): RecordPointer | null {
+  if (isBlankPointerHalf(value)) return null;
+  const recordId = String(value);
+  const known = opening.pointer;
+  const liveObject = isDef(liveValues) ? liveValues[opening.objectField] : undefined;
+  if (known && known.recordId === recordId && (liveObject === undefined || liveObject === known.objectName)) {
+    return known;
+  }
+  if (typeof liveObject !== 'string' || isBlankPointerHalf(liveObject)) return null;
+  return { objectName: liveObject, recordId };
+}
+
+/** The one write a pick makes: both halves of the pair, object half first. */
+export function pickedRecordPointerPatch(
+  opening: RecordPointerOpening,
+  picked: { objectName: string; recordId: string } | null,
+): Record<string, string | null> {
+  return {
+    [opening.objectField]: picked ? picked.objectName : null,
+    [opening.idField]: picked ? picked.recordId : null,
+  };
 }
 
 const hasWidgetHint = (f: Def): boolean =>
@@ -140,7 +185,7 @@ export function foldRecordPointerPairs<T extends Record<string, any>>(
       ...idField,
       type: RECORD_POINTER_WIDGET_TYPE,
       ...(locked ? { disabled: true } : {}),
-      field: { ...meta, [RECORD_POINTER_STAMP_KEY]: issueStamp(pointer) },
+      field: { ...meta, [RECORD_POINTER_STAMP_KEY]: issueStamp(pointer, pair) },
     });
     if (objectField) folded.add(pair.object);
   }

@@ -106,9 +106,11 @@ import { MetadataListCreateDialog } from '../metadata-admin/MetadataListCreateDi
 import { createEmptyDataSource, failOnAbsorbedFetchError } from './__tests__/emptyDataSource';
 import { t } from '../metadata-admin/i18n';
 // The source under test reaches these dynamic imports (the command palette's
-// record preview, the drafts panel's lint, the code editor): their first load
-// is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
+// record preview, the drafts panel's lint, the code editor, the tool binding
+// fields): their first load is paid here, at collection, never inside a case's
+// clock (`check:test-source-alias`).
 import '@object-ui/plugin-detail';
+import '@objectstack/metadata-core';
 
 const dataSource = createEmptyDataSource();
 failOnAbsorbedFetchError();
@@ -193,9 +195,9 @@ async function submitObject(): Promise<string> {
  * first-write pin, `ifNoneMatch: '*'` (objectui#11773), stated as a create, `createOnly: true` (objectstack#39998).
  */
 const OWD_WRITES: ReadonlyArray<readonly [string, string]> = [
-  [OWD_PRIVATE, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"private","fields":{"name":{"type":"text","label":"Name"}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
-  [OWD_PUBLIC_READ, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"public_read","fields":{"name":{"type":"text","label":"Name"}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
-  [OWD_PUBLIC_READ_WRITE, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"public_read_write","fields":{"name":{"type":"text","label":"Name"}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
+  [OWD_PRIVATE, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"private","fields":{"name":{"type":"text","label":"Name","required":true}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
+  [OWD_PUBLIC_READ, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"public_read","fields":{"name":{"type":"text","label":"Name","required":true}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
+  [OWD_PUBLIC_READ_WRITE, '["object","visit",{"name":"visit","label":"Visit","sharingModel":"public_read_write","fields":{"name":{"type":"text","label":"Name","required":true}}},{"mode":"draft","packageId":"com.test.crmext","ifNoneMatch":"*","createOnly":true,"surface":"studio"}]'],
 ];
 
 describe('New object picks its record sharing with the shared Select (objectui#11865)', () => {
