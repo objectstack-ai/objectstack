@@ -5044,6 +5044,13 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
+      by_due_date: {
+        label: "By Due Date",
+        emptyState: {
+          title: "No tasks yet",
+          message: "Tasks you can see appear here, the soonest due first."
+        }
+      },
       assigned_to_me: {
         label: "Assigned to Me",
         emptyState: {

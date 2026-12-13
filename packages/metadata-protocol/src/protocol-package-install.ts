@@ -47,7 +47,7 @@
 
 import type { ObjectStackProtocolImplementation, PackagePersistService } from './protocol.js';
 import { packagePersistFailureError } from './protocol.js';
-import { assertDeclaredDependencies, assertProtocolCompat } from '@objectstack/metadata-core';
+import { assertDeclaredDependencies, assertProtocolCompat, platformReservedMarkerError, platformReservedMarkerRefusal } from '@objectstack/metadata-core';
 // [#24086] The install door's own manifest declaration — `ManifestSchema` with
 // `scope` narrowed to `project` — judged whole at the top of `installPackage`.
 import { PackageInstallManifestSchema } from '@objectstack/spec/api';
@@ -350,6 +350,27 @@ export async function installPackage(
     if (pairRefusal !== undefined) {
         throw Object.assign(new Error(pairRefusal), { statusCode: 400 });
     }
+
+    // [#40601] The platform's markers are not an author's: a manifest
+    // declaring a platform-reserved namespace ("base", "system", "sys") or an
+    // id under `com.objectstack.` is refused `400 INVALID_REQUEST`, the
+    // markers in `details`, before any write. Asked here, beside the pair
+    // rule, so every caller of this primitive inherits it — the HTTP install
+    // door (which asks it too, for its no-protocol limb), `duplicatePackage`
+    // (whose target id and namespace are the caller's), the unmanaged
+    // import, and the ensure door, whose derived pair of an installed
+    // platform package the predicate exempts. (`scope: 'system'` never gets here: the declaration parse
+    // above refuses it.) Judged on the namespace the package ends up
+    // holding — the one the default below settles — not only on the key as
+    // sent.
+    const heldNamespace = typeof manifest.namespace === 'string' && manifest.namespace
+        ? manifest.namespace
+        : deriveNamespaceFromPackageId(manifest.id) ?? undefined;
+    const reservedRefusal = platformReservedMarkerRefusal({ ...manifest, namespace: heldNamespace }, {
+        packageId: manifest.id,
+        installed: (id) => this.engine.registry.getPackage?.(id),
+    });
+    if (reservedRefusal !== undefined) throw platformReservedMarkerError(reservedRefusal);
 
     // Studio-authored writable packages arrive WITHOUT a namespace. The
     // protocol mandates a package namespace whose prefix every object name

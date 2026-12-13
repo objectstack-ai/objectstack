@@ -105,6 +105,7 @@ import {
   registerIdpGroupMappingMatchTrigger,
 } from './idp-group-mapping-match.js';
 import { registerServiceAccountOwnerLeavesTrigger } from './service-account-owner-leaves.js';
+import { runOneTimeServiceAccountTimedBanHeal } from './service-account-timed-ban-heal.js';
 import { registerMemberRoleCanonicalization } from './member-role-canonical.js';
 import { registerUserLocaleCaseFold } from './sys-user-locale-case.js';
 import { registerSessionFirstActivity } from './session-first-activity.js';
@@ -2353,7 +2354,9 @@ export class AuthPlugin implements Plugin {
         // [ADR-0151 D1] A user's principal kind is fixed when the row is
         // created, and an AI service account names a person accountable for
         // it — for every writer, the system included, ahead of every other
-        // `sys_user` hook (priority 4). See service-account-identity.ts.
+        // `sys_user` hook (priority 4). See service-account-identity.ts. Its
+        // stop is lifted only through resume (ADR-0151 D6,
+        // service-account-stop-guard.ts).
         registerServiceAccountRowGuard(engine, {
           packageId: 'com.objectstack.plugin-auth.service-account-row',
           logger: ctx.logger,
@@ -2429,6 +2432,11 @@ export class AuthPlugin implements Plugin {
           packageId: 'com.objectstack.plugin-auth.service-account-owner-leaves',
           logger: ctx.logger,
         });
+        // [ADR-0151 D6] An AI service account stored with a timed ban from
+        // before its stop lost the expiry is re-judged at boot until the
+        // deployment ledger records the pass (service-account-timed-ban-heal.ts).
+        // Never throws into boot.
+        await runOneTimeServiceAccountTimedBanHeal(engine, ctx.logger);
         // An IdP group mapping says whether it matches a group its SCIM
         // connection pushes now, kept current on every write to either side
         // and re-judged once per boot. It describes the row; the projection

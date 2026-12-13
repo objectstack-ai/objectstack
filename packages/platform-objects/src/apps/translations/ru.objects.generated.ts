@@ -5044,6 +5044,13 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
+      by_due_date: {
+        label: "По сроку",
+        emptyState: {
+          title: "Задач пока нет",
+          message: "Здесь появляются задачи, которые вы можете видеть, сначала с ближайшим сроком."
+        }
+      },
       assigned_to_me: {
         label: "Назначенные мне",
         emptyState: {
