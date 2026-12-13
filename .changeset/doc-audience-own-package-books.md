@@ -1,16 +1,16 @@
 ---
-'@objectstack/spec': patch
-'@objectstack/rest': patch
+'@objectstack/spec': minor
+'@objectstack/rest': minor
 ---
 
 fix(spec): a doc's readers are decided by its governing books; a book that lists a doc it does not govern never opens it
 
 Clause-②: yes (narrowing)
-Metadata-protocol: none
+Metadata-protocol: semantic
 
 <!-- adr-0087: registered doc-audience-decided-by-governing-books -->
 
-Who sees it: a reader of package documentation (`/meta/doc`, `/meta/doc/NAME`, `/meta/book/NAME/tree`, an app's `doc` and `book` navigation entries, and the MCP package-doc tools) in an environment where a book lists a doc it does not govern: a book that gathers another package's pages (a cross-package group, a pinned page), a page that files itself into another package's manual (by explicit `doc.group`, or a page bound to no package that a package manual's name or tag rule picks up), and a paired customization package's new book or new page against its base, in both directions.
+Who sees it: a reader of package documentation (`/meta/doc`, `/meta/doc/NAME`, `/meta/book/NAME/tree`, an app's `doc` and `book` navigation entries, and the MCP package-doc tools) in an environment where a book lists a doc it does not govern: a doc of another package (a customization package and its base are two packages), or, for a package's book, a doc bound to no package.
 
 **BREAKING** for a doc listed by a book that does not govern it: that book no longer decides who reads it (ADR-0046 §6.7).
 

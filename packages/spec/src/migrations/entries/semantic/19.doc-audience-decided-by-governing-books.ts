@@ -29,10 +29,9 @@ export const entry: SemanticMigration = {
     + 'another package\'s book still lists it there, read as its governing books say.',
   reason:
     'Who reads a page is its owner\'s decision, its package\'s or the tenant\'s, never another party\'s table of '
-    + 'contents: a book that lists a page it does not govern is a pointer. Such a book opened another package\'s '
-    + 'gated page to every member, and a public book\'s pin published it to anonymous visitors, without the '
-    + 'owner\'s word. Nothing is rewritten and no book is refused: which book publishes a page is a choice only its '
-    + 'owner can make. The book-tree read names each page a public or members book lists but does not open in the '
+    + 'contents. A book that lists a page it does not govern is a pointer, and a pointer never opens a page. '
+    + 'Nothing is rewritten and no book is refused: which book publishes a page is a choice only its owner can '
+    + 'make. The book-tree read names each page a public or members book lists but does not open in the '
     + 'server log, with these routes.',
   acceptanceCriteria:
     'Every page a public book is meant to publish, or a members book to open to every member, is claimed with '

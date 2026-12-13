@@ -385,7 +385,8 @@ the resolved groups and entries. Two behaviours follow from that:
 - **Access is filtered twice.** The book's `audience` gates the whole tree (401 anonymous,
   403 for a missing permission set), and then each entry is filtered by its doc's own
   effective audience — the union over the doc's governing books that claim it, defaulting to
-  `'org'` for a doc no book claims. An anonymous reader of a public book therefore never sees a nav
+  `'org'` for a doc none of them claims; where none claims it, another book may restrict it but
+  never open it. An anonymous reader of a public book therefore never sees a nav
   entry that would fail on fetch. Orphans in the *Uncategorized* group are deliberately
   excluded from what a book "claims", so an unclaimed doc can never ride a public book out
   of the tenant.
@@ -407,8 +408,8 @@ the resolved groups and entries. Two behaviours follow from that:
   pointer may still restrict the doc but never opens it: its claim reads as `'org'`, the
   default the doc already has. So a `'public'` book's exact-name pin of a doc it does not
   govern lists the doc and never publishes it. A doc bound to no package that a package's book
-  reaches is judged by the environment's books, so under a package's `public` manual it reads
-  as `'org'`. A package and its customization pair (`<package>.custom`) are two parties: a
+  reaches is judged by the environment's books: where no environment book claims it, it reads
+  as `'org'` under a package's `public` manual. A package and its customization pair (`<package>.custom`) are two parties: a
   pair's own book is a pointer to the package's docs, and a declared override of the
   package's book is served as the package's own book.
 - **Listed here, not opened here.** The book-tree read logs a warning, once per environment,
