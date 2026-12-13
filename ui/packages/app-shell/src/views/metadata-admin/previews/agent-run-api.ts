@@ -7,28 +7,40 @@
  *   POST /api/v1/ai/agents/:agentName/run   → runAgent()
  *   GET  /api/v1/ai/agents/:agentName/runs  → fetchAgentRuns() / useAgentRuns()
  *
- * Each call answers one of four outcomes, so the panels never read a status
+ * Each call answers one of five outcomes, so the panels never read a status
  * code themselves:
  *
- *   - `ok`             the envelope's `data` (a run that started, or a page of runs);
+ *   - `ok`             the envelope's `data`, read through the contract's response
+ *                      schema (a run that started, or a page of runs);
  *   - `not_configured` 501 NOT_IMPLEMENTED (the deployment serves no AI) or 404
  *                      ROUTE_NOT_FOUND (an AI service older than the routes) —
  *                      the contract reads the two the same way;
- *   - `refused`        any other failure envelope, with its `error` as sent
- *                      (`code`, `message`, `details.reason`, ...);
- *   - `offline`        no answer at all (network failure, a body that is not JSON).
+ *   - `refused`        a failure envelope whose `error` reads as the contract's
+ *                      `AiAgentRunErrorSchema` AND carries one of the refusal
+ *                      codes the contract names: the request was turned away
+ *                      before the model was called;
+ *   - `unknown`        any other answer: a code outside the contract (a gateway's
+ *                      TIMEOUT, a limiter's RATE_LIMIT_EXCEEDED), a server error,
+ *                      a 5xx with no envelope, or a 2xx whose `data` the contract
+ *                      does not describe. The model may have been called and, on
+ *                      a write run, the record written (the contract's jsdoc on
+ *                      `AiAgentRunErrorCodeSchema`): the outcome is not known;
+ *   - `offline`        no answer at all (network failure, a 2xx body that is not JSON).
  *
  * A run that reached the model is always `ok`, whether it succeeded or failed:
  * the run record's own `status` and `writeBack` say how it ended.
  */
 
 import * as React from 'react';
-import type {
-  AiAgentRun,
-  AiAgentRunError,
-  AiAgentRunRequest,
-  AiAgentRunResponse,
-  AiAgentRunsResponse,
+import {
+  AiAgentRunErrorSchema,
+  AiAgentRunResponseSchema,
+  AiAgentRunsResponseSchema,
+  type AiAgentRun,
+  type AiAgentRunError,
+  type AiAgentRunRequest,
+  type AiAgentRunResponse,
+  type AiAgentRunsResponse,
 } from '@objectstack/spec/api';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { apiBase } from '../../../utils/apiBase.js';
@@ -36,8 +48,29 @@ import { apiBase } from '../../../utils/apiBase.js';
 export type AgentRunCallResult<T> =
   | { kind: 'ok'; data: T }
   | { kind: 'not_configured' }
-  | { kind: 'refused'; status: number; error: AiAgentRunError | null }
+  | { kind: 'refused'; status: number; error: AiAgentRunError }
+  | { kind: 'unknown'; status: number; message?: string }
   | { kind: 'offline' };
+
+/**
+ * The contract codes that mean "turned away before the model call". The rest of
+ * the contract's set is not a refusal: NOT_IMPLEMENTED and ROUTE_NOT_FOUND are
+ * `not_configured`, and INTERNAL_ERROR / SERVICE_UNAVAILABLE can come from a
+ * failure after the call started (or from a proxy), so they are `unknown`.
+ */
+const REFUSAL_CODES: ReadonlySet<string> = new Set([
+  'UNAUTHENTICATED',
+  'PERMISSION_DENIED',
+  'VALIDATION_ERROR',
+  'RESOURCE_NOT_FOUND',
+  'RECORD_NOT_FOUND',
+  'RESOURCE_CONFLICT',
+  'QUOTA_EXCEEDED',
+]);
+
+interface ParseableSchema {
+  safeParse(value: unknown): { success: boolean };
+}
 
 /** The console's authenticated fetch: the stored bearer token beside the session cookie. */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -48,20 +81,25 @@ function agentPath(agentName: string): string {
   return `${apiBase()}/ai/agents/${encodeURIComponent(agentName)}`;
 }
 
-async function classify<T>(res: Response): Promise<AgentRunCallResult<T>> {
+async function classify<T>(res: Response, dataSchema: ParseableSchema): Promise<AgentRunCallResult<T>> {
   const body = (await res.json().catch(() => null)) as
     | { success?: boolean; data?: T; error?: unknown }
     | null;
-  const error =
-    body && typeof body.error === 'object' && body.error !== null ? (body.error as AiAgentRunError) : null;
-  if (res.status === 501 || (res.status === 404 && error?.code === 'ROUTE_NOT_FOUND')) {
+  const raw = body && typeof body.error === 'object' && body.error !== null ? (body.error as Record<string, unknown>) : null;
+  if (res.status === 501 || (res.status === 404 && raw?.code === 'ROUTE_NOT_FOUND')) {
     return { kind: 'not_configured' };
   }
   if (res.ok && body && body.success !== false && body.data !== undefined) {
-    return { kind: 'ok', data: body.data };
+    return dataSchema.safeParse(body.data).success
+      ? { kind: 'ok', data: body.data }
+      : { kind: 'unknown', status: res.status };
   }
   if (body === null && res.ok) return { kind: 'offline' };
-  return { kind: 'refused', status: res.status, error };
+  if (raw && REFUSAL_CODES.has(String(raw.code)) && AiAgentRunErrorSchema.safeParse(raw).success) {
+    return { kind: 'refused', status: res.status, error: raw as AiAgentRunError };
+  }
+  const message = typeof raw?.message === 'string' && raw.message ? raw.message : undefined;
+  return { kind: 'unknown', status: res.status, ...(message ? { message } : {}) };
 }
 
 /** `POST .../run`: run the agent once on one record. */
@@ -78,7 +116,7 @@ export async function runAgent(
       body: JSON.stringify(request),
       signal,
     });
-    return await classify<AiAgentRunResponse>(res);
+    return await classify<AiAgentRunResponse>(res, AiAgentRunResponseSchema);
   } catch {
     return { kind: 'offline' };
   }
@@ -100,7 +138,7 @@ export async function fetchAgentRuns(
       headers: { 'Content-Type': 'application/json' },
       signal,
     });
-    return await classify<AiAgentRunsResponse>(res);
+    return await classify<AiAgentRunsResponse>(res, AiAgentRunsResponseSchema);
   } catch {
     return { kind: 'offline' };
   }
@@ -114,7 +152,7 @@ export type AgentRunsState =
   | { status: 'loading' }
   | { status: 'ready'; runs: AiAgentRun[]; nextCursor?: string; loadingMore: boolean }
   | { status: 'not_configured' }
-  | { status: 'refused'; httpStatus: number; error: AiAgentRunError | null }
+  | { status: 'refused'; httpStatus: number; message?: string }
   | { status: 'offline' };
 
 /**
@@ -175,7 +213,9 @@ function toState(result: AgentRunCallResult<AiAgentRunsResponse>): AgentRunsStat
     case 'not_configured':
       return { status: 'not_configured' };
     case 'refused':
-      return { status: 'refused', httpStatus: result.status, error: result.error };
+      return { status: 'refused', httpStatus: result.status, message: result.error.message || undefined };
+    case 'unknown':
+      return { status: 'refused', httpStatus: result.status, message: result.message };
     default:
       return { status: 'offline' };
   }

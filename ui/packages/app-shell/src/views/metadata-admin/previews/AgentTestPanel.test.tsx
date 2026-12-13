@@ -256,10 +256,10 @@ describe('#40905 AgentTestPanel — refused (frame 3)', () => {
     expect(box.textContent).not.toContain('This agent declares no writeBack');
   });
 
-  it('a reason the spec enum does not list shows the producer sentence, not only the generic title', async () => {
+  it('a reason the spec enum does not list is not called "Not run": outcome unknown, with the producer sentence', async () => {
     // A newer producer can send a reason before the enum names it. The
     // run-route schema refuses that body, so it is parsed as the generic
-    // ApiError envelope.
+    // ApiError envelope, and the panel cannot say the model was not called.
     const error = {
       code: 'RESOURCE_CONFLICT',
       message: 'This agent is busy with another run.',
@@ -270,9 +270,75 @@ describe('#40905 AgentTestPanel — refused (frame 3)', () => {
     renderPanel();
     typeRecord('T-1');
     fireEvent.click(runButton());
-    const box = await screen.findByTestId('agent-run-refused');
-    expect(box.textContent).toContain('the request was refused');
-    expect(box.textContent).toContain('This agent is busy with another run.');
+    const box = await screen.findByTestId('agent-run-unknown');
+    expect(box.textContent).toContain('Outcome unknown');
+    expect(box.textContent).not.toMatch(/model was not called/i);
+    expect(screen.getByTestId('agent-run-unknown-message').textContent).toBe('This agent is busy with another run.');
+    expect(screen.queryByTestId('agent-run-refused')).toBeNull();
+  });
+});
+
+describe('#40905 AgentTestPanel — outcome unknown (an answer the contract does not describe)', () => {
+  /** A fake endpoint that answers a raw body (or none): what a gateway in front of the service sends. */
+  function rawEndpoint(status: number, body: string) {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status })));
+  }
+
+  const runWrite = async (props: Partial<React.ComponentProps<typeof AgentTestPanel>> = {}) => {
+    const rendered = renderPanel(props);
+    typeRecord('T-1');
+    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.click(runButton());
+    return { ...rendered, box: await screen.findByTestId('agent-run-unknown') };
+  };
+
+  it('a 504 with no body on a write run: never "Not run" nor "no usage"; sends the administrator to Runs', async () => {
+    rawEndpoint(504, '');
+    const onShowRuns = vi.fn();
+    const { box, onRunEnded } = await runWrite({ onShowRuns });
+    expect(box.textContent).toContain('Outcome unknown: check Runs before running again');
+    expect(box.textContent).toContain('504');
+    expect(box.textContent).not.toMatch(/Not run/);
+    expect(box.textContent).not.toMatch(/model was not called/i);
+    expect(screen.queryByTestId('agent-run-refused')).toBeNull();
+    // The request reached a server, so the run lists refresh.
+    expect(onRunEnded).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /open runs/i }));
+    expect(onShowRuns).toHaveBeenCalledTimes(1);
+  });
+
+  it('a TIMEOUT code (outside the contract set) is outcome unknown, with the gateway sentence', async () => {
+    const error = { code: 'TIMEOUT', message: 'Upstream request timed out' };
+    // The gateway's code is outside the run routes' set: the contract refuses the body.
+    expect(AiAgentRunErrorSchema.safeParse(error).success).toBe(false);
+    rawEndpoint(504, JSON.stringify({ success: false, error: ApiErrorSchema.parse(error) }));
+    const { box } = await runWrite();
+    expect(box.textContent).toContain('Outcome unknown');
+    expect(box.textContent).not.toMatch(/model was not called/i);
+    expect(screen.getByTestId('agent-run-unknown-message').textContent).toBe('Upstream request timed out');
+  });
+
+  it('a contract code that is not a refusal (INTERNAL_ERROR) is outcome unknown too', async () => {
+    fakeRunEndpoint(500, fail({ code: 'INTERNAL_ERROR', message: 'Run crashed' }));
+    const { box } = await runWrite();
+    expect(box.textContent).toContain('Outcome unknown');
+    expect(box.textContent).not.toMatch(/model was not called/i);
+  });
+
+  it('a 200 whose run the contract does not describe (no field) is outcome unknown, never "undefined"', async () => {
+    const { field: _field, ...noField } = baseRun();
+    expect(AiAgentRunResponseSchema.safeParse({ run: noField }).success).toBe(false);
+    rawEndpoint(200, JSON.stringify({ success: true, data: { run: noField } }));
+    const { box } = await runWrite();
+    expect(box.textContent).toContain('Outcome unknown');
+    expect(screen.queryByTestId('agent-run-written')).toBeNull();
+    expect(document.body.textContent).not.toContain('undefined');
+  });
+
+  it('offers no Runs button when the page gives no way to switch', async () => {
+    rawEndpoint(504, '');
+    await runWrite();
+    expect(screen.queryByRole('button', { name: /open runs/i })).toBeNull();
   });
 });
 

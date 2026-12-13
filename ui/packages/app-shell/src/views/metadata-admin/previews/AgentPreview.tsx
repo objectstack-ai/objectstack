@@ -196,6 +196,7 @@ export function AgentPreview({ name, draft, locale }: MetadataPreviewProps) {
                     writeBack={writeBack}
                     runsState={runsState}
                     onRunEnded={() => setRunsReload((k) => k + 1)}
+                    onShowRuns={() => setTab('runs')}
                     locale={locale}
                   />
                 </div>

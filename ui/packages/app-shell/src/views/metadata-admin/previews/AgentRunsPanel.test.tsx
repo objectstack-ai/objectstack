@@ -175,6 +175,15 @@ describe('#40905 fetchAgentRuns — what each answer reads as', () => {
     answer(404, fail({ code: 'RESOURCE_NOT_FOUND', message: 'No such agent' }));
     const unknown = await fetchAgentRuns('a');
     expect(unknown.kind).toBe('refused');
-    expect(unknown.kind === 'refused' && unknown.error?.code).toBe('RESOURCE_NOT_FOUND');
+    expect(unknown.kind === 'refused' && unknown.error.code).toBe('RESOURCE_NOT_FOUND');
+  });
+
+  it('reads a gateway answer and a page the contract does not describe as unknown, not refused', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 504 })));
+    expect(await fetchAgentRuns('a')).toEqual({ kind: 'unknown', status: 504 });
+    answer(504, { success: false, error: { code: 'TIMEOUT', message: 'Upstream request timed out' } });
+    expect(await fetchAgentRuns('a')).toEqual({ kind: 'unknown', status: 504, message: 'Upstream request timed out' });
+    answer(200, { success: true, data: { runs: [{ id: 'r1' }] } });
+    expect((await fetchAgentRuns('a')).kind).toBe('unknown');
   });
 });

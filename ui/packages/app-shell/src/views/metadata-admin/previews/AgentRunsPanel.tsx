@@ -129,7 +129,7 @@ export function AgentRunsPanel({ state, variant, onRefresh, onLoadMore, onShowAl
         return (
           <EmptyDescription className="text-xs" data-testid="agent-runs-refused">
             {tFormat('engine.agentRun.runs.refused', locale, {
-              message: state.error?.message || String(state.httpStatus),
+              message: state.message || String(state.httpStatus),
             })}
           </EmptyDescription>
         );

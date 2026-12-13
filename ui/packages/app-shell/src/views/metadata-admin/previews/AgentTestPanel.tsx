@@ -23,11 +23,15 @@
  *
  * A run that reached the model is shown from its run record (`status`,
  * `writeBack`); a request refused before the model call is shown as "Not run",
- * with the contract's named reason in words.
+ * with the contract's named reason in words. "Not run" (and "no usage") is said
+ * only for a failure body the contract describes with a refusal code; any
+ * other answer (a gateway TIMEOUT, a 5xx with no envelope, a 2xx the contract
+ * does not describe) is "outcome unknown", since the model may have been
+ * called and the record written: check Runs before running again.
  */
 
 import * as React from 'react';
-import { AlertTriangle, Ban, CheckCircle2, ChevronsUpDown, Loader2, Lock, Play, ServerOff, XCircle } from 'lucide-react';
+import { AlertTriangle, Ban, CheckCircle2, ChevronsUpDown, CircleHelp, Loader2, Lock, Play, ServerOff, XCircle } from 'lucide-react';
 import { Button, Input, Switch, cn } from '@object-ui/components';
 import { RecordPickerDialog } from '@object-ui/fields';
 import { useAdapter } from '@object-ui/react';
@@ -54,6 +58,8 @@ export interface AgentTestPanelProps {
   runsState: AgentRunsState;
   /** Called after every request that reached the server, so the run lists refresh. */
   onRunEnded?: () => void;
+  /** Switches the page to its Runs tab (offered when a run's outcome is unknown). */
+  onShowRuns?: () => void;
   locale?: string;
 }
 
@@ -66,7 +72,7 @@ export function buildRunRequest(version: Version, recordId: string, previewOnly:
     : { recordId, dryRun: previewOnly, version: 'published' };
 }
 
-export function AgentTestPanel({ agentName, writeBack, runsState, onRunEnded, locale }: AgentTestPanelProps) {
+export function AgentTestPanel({ agentName, writeBack, runsState, onRunEnded, onShowRuns, locale }: AgentTestPanelProps) {
   const adapter = useAdapter() as unknown;
   const [version, setVersion] = React.useState<Version>('published');
   const [recordId, setRecordId] = React.useState('');
@@ -217,6 +223,7 @@ export function AgentTestPanel({ agentName, writeBack, runsState, onRunEnded, lo
             result={outcome.result}
             recordId={outcome.recordId}
             writeBack={writeBack}
+            onShowRuns={onShowRuns}
             locale={locale}
           />
         )
@@ -325,11 +332,13 @@ function RunOutcome({
   result,
   recordId,
   writeBack,
+  onShowRuns,
   locale,
 }: {
   result: AgentRunCallResult<AiAgentRunResponse>;
   recordId: string;
   writeBack: AgentWriteBack;
+  onShowRuns?: () => void;
   locale?: string;
 }) {
   if (result.kind === 'not_configured') return <NotConfiguredNotice locale={locale} />;
@@ -338,6 +347,9 @@ function RunOutcome({
   }
   if (result.kind === 'refused') {
     return <RefusedNotice status={result.status} error={result.error} writeBack={writeBack} locale={locale} />;
+  }
+  if (result.kind === 'unknown') {
+    return <OutcomeUnknownNotice status={result.status} message={result.message} onShowRuns={onShowRuns} locale={locale} />;
   }
 
   const { run, reply } = result.data;
@@ -467,6 +479,39 @@ export function isNamedRefusal(error: AiAgentRunError | null): boolean {
   return NAMED_REFUSAL_CODES.has(String(error?.code));
 }
 
+/**
+ * An answer the panel cannot read as a run or as a contract refusal: neither
+ * "Not run" nor "no usage" can be said, so the administrator is sent to Runs.
+ */
+function OutcomeUnknownNotice({
+  status,
+  message,
+  onShowRuns,
+  locale,
+}: {
+  status: number;
+  message?: string;
+  onShowRuns?: () => void;
+  locale?: string;
+}) {
+  return (
+    <Notice
+      testId="agent-run-unknown"
+      icon={CircleHelp}
+      tone="amber"
+      title={tr('engine.agentRun.unknown.title', locale)}
+      body={tFormat('engine.agentRun.unknown.body', locale, { status: String(status) })}
+    >
+      {message && <p className="text-[13px] text-muted-foreground" data-testid="agent-run-unknown-message">{message}</p>}
+      {onShowRuns && (
+        <Button type="button" variant="outline" size="sm" className="mt-1 h-9" onClick={onShowRuns}>
+          {tr('engine.agentRun.unknown.openRuns', locale)}
+        </Button>
+      )}
+    </Notice>
+  );
+}
+
 function RefusedNotice({
   status,
   error,
@@ -474,7 +519,7 @@ function RefusedNotice({
   locale,
 }: {
   status: number;
-  error: AiAgentRunError | null;
+  error: AiAgentRunError;
   writeBack: AgentWriteBack;
   locale?: string;
 }) {
