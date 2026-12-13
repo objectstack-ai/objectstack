@@ -95,7 +95,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "Instantâneo",
-        help: "Instantâneo do registro no momento do envio"
+        help: "Instantâneo do registro tirado quando a execução começou: a cópia própria da execução, a mesma em cada solicitação da execução"
+      },
+      prior_values_json: {
+        label: "Valores anteriores",
+        help: "Os valores que os campos envolvidos na aprovação tinham antes da atualização que a iniciou, o registro quando esta solicitação foi aberta e o registro quando foi devolvida"
       },
       flow_run_id: {
         label: "Execução do fluxo",
@@ -310,7 +314,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           revise: "Devolver para revisão",
           resubmit: "Reenviar",
           ooo_substitute: "Substituição por ausência",
-          cancel: "Cancelar"
+          cancel: "Cancelar",
+          restore: "Restaurar"
         }
       },
       actor_id: {
@@ -339,6 +344,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       reassign_to: {
         label: "Reatribuído a",
         help: "O endereço de aprovador pendente para o qual a vaga foi repassada, na grafia armazenada: um ID de usuário, um e-mail ou um endereço de cargo (somente reatribuições)."
+      },
+      restore_outcome: {
+        label: "Resultado da restauração",
+        help: "Em uma linha de restauração: cada campo do qual a solicitação guardava um valor anterior ao envio, e se foi restaurado ou por que foi ignorado (alterado, valor fechado, não aplicado)."
       },
       attachments: {
         label: "Anexos",

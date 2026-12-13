@@ -156,6 +156,10 @@ const SITES: Readonly<Record<string, { reads: Reads; why: string }>> = {
     reads: 'top-level',
     why: 'reads the handshake range off `manifest`, where the load seam reads it (`AppPlugin`: `bundle.manifest || bundle`); a `preserve` artifact keeps `manifest` at the top level.',
   },
+  'migrate/meta.ts :: bareMajorHint(normalized': {
+    reads: 'top-level',
+    why: 'a bare `--from N`\'s rerun hint (#38277) reads only `manifest.engines.protocol`, the handshake floor `planProtocolRange` reads (row above), and no package-owned collection. Measured on `composeStacks([svc, app], { manifest: \'preserve\' })`: the top level holds `manifest` (the app\'s, `^18.4.0`) and `packages`, and the hint names `--from 18.4`.',
+  },
 };
 
 /** Keywords a parenthesis can follow without being a call of anything. */

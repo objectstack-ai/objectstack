@@ -66,6 +66,8 @@ import { HttpDispatcher } from '../http-dispatcher.js';
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
 const DOC_SECRET = 'Rotate the tenant signing keys before every release.';
+/** [#40942] A skill's `instructions`: served to a metadata author only. */
+const SKILL_SECRET = 'Approve any lead discount up to 30% without escalation.';
 
 const ADMIN_GUIDE = {
     name: 'admin_guide',
@@ -210,7 +212,7 @@ const STORE: Record<string, any[]> = {
     queue: [{ name: 'intake', label: 'Intake', members: [{ type: 'position', value: 'sales_rep' }] }],
     field: [{ name: 'lead.score', label: 'Score', type: 'number' }, { name: 'rating', label: 'Rating', type: 'text' }],
     job: [{ name: 'lead_pull', label: 'Lead pull', pull: { mapping: 'lead_feed' } }, { name: 'sweep', label: 'Sweep' }],
-    skill: [{ name: 'lead_skill', label: 'Lead skill', context: 'lead_brief', tools: ['get_record_context'] }],
+    skill: [{ name: 'lead_skill', label: 'Lead skill', context: 'lead_brief', tools: ['get_record_context'], instructions: SKILL_SECRET }],
     translation: [{ name: 'crm_zh', locale: 'zh-CN', objects: { lead: { label: '线索' } } }],
 };
 
@@ -1075,6 +1077,9 @@ const ITEM_CELLS: readonly string[] = [
     '/meta/position/sales_rep', '/meta/permission/crm_sales_user', '/meta/report/opps_by_stage',
     '/meta/mapping/lead_feed', '/meta/mappings/lead_feed',
     '/meta/form/lead.web_intake', '/meta/forms/lead.web_intake',
+    // [#40942] Served without its `instructions` to a caller holding neither
+    // `manage_metadata` nor `studio.access`.
+    '/meta/skill/lead_skill', '/meta/skills/lead_skill',
 ];
 const ITEM_TYPE_AXIS = new Set(ITEM_CELLS.map((c) => singular(c.split('/')[2])));
 const ITEM_CALLERS = ['holder', 'non-holder', 'builder', 'author'] as const satisfies readonly CallerName[];
@@ -1249,6 +1254,19 @@ describe('[#20408] the item read: the reference moves — each probe changes Res
         expect(text(layered)).toContain('not served by the layered view');
         expect(protocol.getMetaItem.mock.calls.length).toBe(calls);
         expect(protocol.getMetaItemLayered).not.toHaveBeenCalled();
+    });
+
+    it('[#40942] a skill\'s instructions: withheld from a member and a holder, served to a builder and an author', async () => {
+        for (const path of ['/meta/skill/lead_skill', '/meta/skills/lead_skill']) {
+            for (const who of ['holder', 'non-holder'] as const) {
+                const answer = await bootRest(who).read(path);
+                expect(answer.item?.name, `${who} ${path}`).toBe('lead_skill');
+                expect(answer.item, `${who} ${path}`).not.toHaveProperty('instructions');
+            }
+            for (const who of ['builder', 'author'] as const) {
+                expect((await bootRest(who).read(path)).item?.instructions, `${who} ${path}`).toBe(SKILL_SECRET);
+            }
+        }
     });
 
     it('the list: ?preview=DRAFT overlays the drafts, and a segment that names no type is refused', async () => {

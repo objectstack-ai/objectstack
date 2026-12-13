@@ -20,6 +20,7 @@ import { usePermissions } from '@object-ui/permissions';
 import {
   recordDelete,
   readCascadeDeleteObjects,
+  resolveOwnRowDelete,
   type ActionDef,
   type ActionResult,
   type ConfirmationHandler,
@@ -52,6 +53,41 @@ export async function resolveCascadeDeleteLabels(
     return undefined;
   }
   return readCascadeDeleteObjects(schema)?.map((name) => labelOf(name));
+}
+
+/**
+ * The owner's delete door of each object that has one
+ * (`OWN_ROW_DELETE_DOORS` in `@object-ui/core`, objectstack#40996), as the
+ * client's `work` namespace serves it.
+ */
+const OWN_ROW_DELETE_CLIENT_DOORS: Readonly<Record<string, 'tasks' | 'notes'>> = Object.freeze({
+  sys_task: 'tasks',
+  sys_note: 'notes',
+});
+
+/** The client surface {@link ownRowDeleteDoorOf} reads off the data source. */
+type OwnRowDoorDataSource = {
+  getClient?: () => { work?: Partial<Record<'tasks' | 'notes', { delete?: (id: string) => Promise<unknown> }>> } | null | undefined;
+};
+
+/**
+ * The owner's delete door for `objectName`, bound to the data source's client
+ * (`client.work.tasks.delete` for `sys_task`, `client.work.notes.delete` for
+ * `sys_note`), or `undefined` when the object has no door or the data source
+ * carries no client that serves it. The caller decides whether the door is
+ * the one to use (`resolveOwnRowDelete`); this only finds it.
+ */
+export function ownRowDeleteDoorOf(
+  dataSource: unknown,
+  objectName: string,
+): ((id: string) => Promise<unknown>) | undefined {
+  const door = OWN_ROW_DELETE_CLIENT_DOORS[objectName];
+  const getClient = (dataSource as OwnRowDoorDataSource | null | undefined)?.getClient;
+  if (!door || typeof getClient !== 'function') return undefined;
+  const namespace = getClient.call(dataSource)?.work?.[door];
+  const remove = namespace?.delete;
+  if (typeof remove !== 'function') return undefined;
+  return (id: string) => remove.call(namespace, id);
 }
 
 interface ObjectActionConfig {
@@ -115,7 +151,18 @@ export function useObjectActions({
   const { t } = useObjectTranslation();
   // ADR-0148 — the delete toast's Undo needs the caller's own-delete restore
   // grant on the object, read from the effective map (recycleBinRestoreOf).
-  const { effectiveObjects } = usePermissions();
+  const permissions = usePermissions();
+  const { effectiveObjects } = permissions;
+  // objectstack#40996 — a caller with no `delete` grant on an object with an
+  // owner's delete door deletes the rows they own through that door: the
+  // grid and the list offer such a caller Delete on those rows alone (the
+  // `rowDeleteOwn` / `listBulkDeleteOwn` rows), and every delete this hook
+  // runs for them goes through the door.
+  const deletesThroughOwnDoor = resolveOwnRowDelete('rowDeleteOwn', {
+    objectName,
+    perms: permissions,
+    userId: permissions.userId,
+  });
   const baseUrl = `/apps/${appName}`;
 
   const { execute, loading, error, runner } = useActionRunner({
@@ -156,6 +203,7 @@ export function useObjectActions({
           onRefresh,
           restore: recycleBinRestoreOf(dataSource, objectName, effectiveObjects),
           refusalLabels: recycleBinRefusalLabelsOf(objectName, objectDef, objectLabelOf),
+          deleteOwn: deletesThroughOwnDoor ? ownRowDeleteDoorOf(dataSource, objectName) : undefined,
         },
         action,
       ),
@@ -175,7 +223,7 @@ export function useObjectActions({
       onRefresh?.();
       return { success: true, reload: true };
     });
-  }, [runner, objectName, dataSource, onEdit, onRefresh, navigate, baseUrl, t, objectLabel, objectDef, effectiveObjects, objectLabelOf]);
+  }, [runner, objectName, dataSource, onEdit, onRefresh, navigate, baseUrl, t, objectLabel, objectDef, effectiveObjects, objectLabelOf, deletesThroughOwnDoor]);
 
   const create = useCallback(() => {
     onEdit?.(null);

@@ -235,6 +235,11 @@ export * from './utils/fixed-read-leaf-refusal.js';
 // the row contract lives here, reached by table NAME.
 export * from './utils/metadata-activation-store.js';
 
+// [ADR-0164 point 4, #41034] The disable switch of a customer agent, read off
+// the same ledger: the activation door writes it, and the consult point of
+// the agent run route (cloud's `service-ai`) is to read it.
+export * from './ai/agent-activation.js';
+
 // Export the shared single-record 404 (#4435/#5138, moved down here in #7867) —
 // the one `RECORD_NOT_FOUND` envelope `protocol.updateData`/`deleteData`,
 // `callData`'s ObjectQL fallback and the engine's own by-id write gate answer

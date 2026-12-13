@@ -456,6 +456,36 @@ On `kernel:ready`, **single mode + `membershipPolicy: 'auto'` only**:
 - opt-out: `OS_SKIP_MEMBERSHIP_BACKFILL=1` for operators who curate
   memberships manually.
 
+> **Note (2026-12-12, #21813 `149153c252`; #40939 `1c9fff1a5f`; #40995 `69b329acfb`) — the scan reads
+> every row, and neither backfill is bounded.** The first bullet above says the pass finds
+> member-less users by a "bounded scan, same pattern and limits as `backfillOrgAdminGrants`". On
+> `main` neither pass takes a bounded window:
+>
+> - **This pass has read both tables whole since #21813** (merged 2026-10-05), the change that made
+>   it one-time (the note at the head of this section). `backfillMemberships`
+>   (`packages/plugins/plugin-auth/src/reconcile-membership.ts`) reads every `sys_member` row, then
+>   every `sys_user` row, in keyset pages ordered by `id` through the shared `keysetWalk`
+>   (`@objectstack/types`): 500 rows a page and no row cap. Its `limit` option is the page size.
+>   Before #21813 it read one window of each table, 5,000 rows by default.
+> - **An incomplete scan decides nothing.** When a page read fails or the walk cannot advance, the
+>   pass binds nobody and answers `scan-incomplete`. The ledger does not record that answer
+>   (`isRecordableVerdict`, `packages/plugins/plugin-auth/src/membership-backfill-ledger.ts`), so a
+>   later trigger runs the pass again. A recorded verdict is final, which is why the scan has no cap:
+>   a capped or partial scan would leave every user past it unbound for good.
+> - **`backfillOrgAdminGrants` reads every row too.** Until #40939 (merged 2026-12-11) it read one
+>   window of `sys_member` and one of each org-admin grant variant, 5,000 rows by default. It now
+>   walks all of them in keyset pages, and since #40995 (merged the same day) through the same
+>   `keysetWalk`: 1,000 rows a page and no row cap
+>   (`packages/plugins/plugin-security/src/auto-org-admin-grant.ts`).
+> - **The two passes share the walk, and differ on a read that falls short.** In
+>   `backfillOrgAdminGrants` a page read that fails ends the walk as "no further rows", and a walk
+>   that cannot advance throws, which the pass's `kernel:ready` caller logs at `warn`.
+>
+> So "bounded" and "limits" describe neither pass, and what the two share is the keyset walk. The
+> TL;DR's "A bounded, idempotent **backfill**" and the Rollout table's "low — bounded, opt-out" are
+> read with this note too. All three passages stay as written. This note records what `main` does and
+> makes no decision.
+
 The backfill **also re-runs on the app plugin's `app:seeded` hook** (#2996).
 App seeds insert `sys_user` via a raw `engine.insert`, bypassing the
 `user.create.after` reconciler, so seeded users depend on this backfill as

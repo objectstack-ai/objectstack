@@ -175,3 +175,64 @@ describe('[ruling 6677709817 (b), first half] scrubHistoryDrainedKeys count mode
     expect(find).not.toHaveBeenCalled();
   });
 });
+
+describe('[#40982] the count walks keyset pages in the database collation, not in code-unit order', () => {
+  // Platform ids are mixed-case; a database on a linguistic collation
+  // (Postgres `en_US.utf8`, MySQL's defaults) orders and bounds them
+  // differently than JavaScript's `<`. The walk must take both from the
+  // database and judge only whether it advanced.
+  const collator = new Intl.Collator('en');
+  const IDS = ['Bq9x', 'aZ3k', '_x1', '-y2', '9ab', 'Cc', 'bb'];
+  const rows: Row[] = IDS.map((id, i) => ({
+    id,
+    type: 'connector',
+    name: `api_${i}`,
+    metadata: JSON.stringify(i % 2 === 0 ? legacyConnector(`api_${i}`) : declaredConnector(`api_${i}`)),
+  }));
+
+  /** A reader that orders and bounds `id` the way a linguistic collation does. */
+  function collatingReader() {
+    const matches = (row: Row, where: any): boolean => {
+      for (const [k, v] of Object.entries(where ?? {}) as Array<[string, any]>) {
+        if (k === '$and') {
+          if (!(v as any[]).every((part) => matches(row, part))) return false;
+        } else if (k.startsWith('$')) {
+          throw new Error(`collating reader: unsupported combinator ${k}`);
+        } else if (v && typeof v === 'object') {
+          const ops = Object.keys(v);
+          if (ops.length !== 1 || ops[0] !== '$gt') throw new Error(`collating reader: unsupported operator ${ops.join(',')}`);
+          if (!(collator.compare(String(row[k]), String(v.$gt)) > 0)) return false;
+        } else if (row[k] !== v) {
+          return false;
+        }
+      }
+      return true;
+    };
+    return {
+      find: vi.fn(async (_object: string, q: any = {}) => {
+        const ordered = rows
+          .filter((r) => matches(r, q.where))
+          .sort((a, b) => collator.compare(String(a.id), String(b.id)));
+        const page = typeof q.limit === 'number' ? ordered.slice(0, q.limit) : ordered;
+        return page.map((r) => ({ ...r }));
+      }),
+    };
+  }
+
+  it('reads every row across page boundaries and counts each once', async () => {
+    const reader = collatingReader();
+    const report = await scrubHistoryDrainedKeys(reader, { mode: 'count', pageSize: 2 });
+    expect(report.scanned).toBe(IDS.length);
+    expect(report.affectedRows).toBe(4); // indexes 0, 2, 4, 6 hold the undeclared key
+    expect([...report.handles].sort()).toEqual(['Bq9x', '_x1', '9ab', 'bb'].sort());
+    expect(reader.find.mock.calls.length).toBeGreaterThan(2);
+  });
+
+  it('still refuses a reader that ignores the bound, rather than looping or double-counting', async () => {
+    const reader = collatingReader();
+    const ignoresBound = { find: (object: string, q: any) => reader.find(object, { ...q, where: undefined }) };
+    await expect(scrubHistoryDrainedKeys(ignoresBound, { mode: 'count', pageSize: 2 })).rejects.toThrow(
+      /already returned .*so the count would be wrong/,
+    );
+  });
+});

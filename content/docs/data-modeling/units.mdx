@@ -84,6 +84,20 @@ With no shell on the deployment (a hosted organization), an organization admin h
 `POST /api/v1/meta/_migrate-unit-codes` and the body `{ "object", "field", "mapping", "apply" }`,
 a preview unless `apply` is `true`.
 
+## Datasets
+
+A dataset `sum`, `avg`, `min` or `max` measure over a `record` quantity is refused at
+compile with **`DATASET_INVALID` / 400** when the dataset declares no dimension over the
+quantity's `unitField`: every query of it would add quantities in different units, and the
+cube door already refuses each one. So is a `derived` `sum` or `difference` that combines a
+`record` quantity with a measure over another unit field, a `fixed` unit or no unit; a
+`ratio` or `product` is not judged. `os validate`, `os build`, `os lint` and a dataset save
+report `measure-record-mode-ungrouped-refused` and `measure-derived-unit-mixed-refused`.
+Add a dimension over the `unitField` and select it with the measure, for one row per unit.
+A measure along an `include` path is judged on the object the path reaches: a sum of
+`order.qty` needs a dimension over `order.unit_code`, and two quantities reached by
+different paths are two records, so their units are compared as different unit fields.
+
 ## See also
 
 - [Currency fields](/docs/data-modeling/currency) — the money counterpart of these modes.

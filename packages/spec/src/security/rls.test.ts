@@ -317,6 +317,21 @@ describe('Row-Level Security (RLS) Protocol', () => {
 
         expect(policy.using).toBe('assigned_to_id == current_user.id');
       });
+
+      it('judges the row a write leaves, so a caller cannot hand a row they own to another user', () => {
+        for (const policy of [RLS.ownerPolicy('opportunity'), RLS.ownerPolicy('task', 'assigned_to_id')]) {
+          expect(policy.check).toBe(policy.using);
+          expect(RowLevelSecurityPolicySchema.safeParse(policy).success).toBe(true);
+        }
+      });
+
+      it('as a read-only scope, it drops its check with its operation (a select policy refuses one)', () => {
+        const { check: _write, ...owner } = RLS.ownerPolicy('opportunity');
+        expect(RowLevelSecurityPolicySchema.safeParse({ ...owner, operation: 'select' }).success).toBe(true);
+        const kept = RowLevelSecurityPolicySchema.safeParse({ ...RLS.ownerPolicy('opportunity'), operation: 'select' });
+        expect(kept.success).toBe(false);
+        expect(kept.error?.issues.map((i) => i.path.join('.'))).toContain('check');
+      });
     });
 
     describe('tenantPolicy', () => {
@@ -364,6 +379,7 @@ describe('Row-Level Security (RLS) Protocol', () => {
         expect(policy.object).toBe('account');
         expect(policy.operation).toBe('all');
         expect(policy.using).toBe('1 == 1'); // Always true
+        expect(policy.check).toBe('1 == 1'); // keeps writing every row beside a policy that declares a check
         expect(policy.positions).toEqual(['ceo', 'cfo']);
         expect(policy.enabled).toBe(true);
       });

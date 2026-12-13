@@ -36,7 +36,8 @@ import {
     type MetadataLockSource,
     type MetadataProvenance,
 } from '@objectstack/spec/kernel';
-import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
+import { pluralToSingular } from '@objectstack/spec/shared';
+import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import {
     type StoredOverlayRow,
     resolveItemLock,
@@ -104,10 +105,10 @@ export async function packagelessLayeredReadRefusal(host: Pick<ProtocolHost, 'de
     // two or more of them are this door's refusal, naming only those, never
     // the disabled one. Answered, not thrown (contract review S1).
     const member = resolveBundleMemberSelector(type, request.member);
-    const judged = await servedAddressJudgment(host, PLURAL_TO_SINGULAR[type] ?? type, name, member);
+    const judged = await servedAddressJudgment(host, pluralToSingular(type), name, member);
     if (judged?.kind === 'refused') return judged.error;
     if (judged !== undefined) return undefined;
-    const address = await host.packagelessAddress(PLURAL_TO_SINGULAR[type] ?? type, name, member);
+    const address = await host.packagelessAddress(pluralToSingular(type), name, member);
     // [#34441 cell 2] …and a base whose dependents' rows at the member are
     // bundle additions to it is the one holder, read at its address by
     // {@link getMetaItemLayered} ({@link rowHeldBaseAddressOf}), as the plain
@@ -120,7 +121,7 @@ export async function packagelessLayeredReadRefusal(host: Pick<ProtocolHost, 'de
     return address.candidates.length > 1
         ? withPackageCandidates(
             packagelessAddressAmbiguityRefusal('layered read', type, name, address.candidates),
-            PLURAL_TO_SINGULAR[type] ?? type, name, address.candidates,
+            pluralToSingular(type), name, address.candidates,
         )
         : undefined;
 }
@@ -487,7 +488,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
                     ? bareDocEnvironmentEntry
                     : host.engine.registry.getItem(request.type, request.name, request.packageId, member)));
         if (regItem === undefined && bareDocEnvironmentEntry === undefined) {
-            const alt = PLURAL_TO_SINGULAR[request.type] ?? SINGULAR_TO_PLURAL[request.type];
+            const alt = otherCollectionSpelling(request.type);
             if (alt) regItem = namedMemberOnly(runtimeOnly(host.engine.registry.getItem(alt, request.name, request.packageId, member)));
         }
         // [ADR-0150 D3/D5, red line 2] …and at such an address, the package's

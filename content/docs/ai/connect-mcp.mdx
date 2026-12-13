@@ -559,6 +559,13 @@ can reach is the **default exposure policy (v1)**:
   sign-in phone) withheld, on results and on filters. Names repeat, so where
   several people share one, the agent tells them apart by email. No write tool
   opens it.
+  `sys_task` and `sys_note` declare it too, so an agent answers "which of my
+  tasks are overdue?" or reads your notes: it is served the rows your own task
+  and note lists show you, a task you created or one assigned to you, a note
+  you created, and never another member's private task or note. A task or note
+  that names a record (`object_name` + `record_id`) is served with that pair as
+  stored; the agent learns that record's name only by reading the record
+  itself, as you. No write tool opens either.
 - **Actions require the author's opt-in**: `ai: { exposed: true }` plus an
   `ai.description` of at least 40 characters, and the action must be callable
   without a UI. In the open framework that means three types — `script`
@@ -712,6 +719,16 @@ export const RecordWritingSkill = defineSkill({
   mcpPrompt: false, // written for the in-product agents only
 });
 ```
+
+**A skill offered as a prompt is public to whoever connects.** On MCP the model
+runs in the client, so serving the prompt and showing its text are the same act:
+any signed-in user whose connection is offered the skill can read its
+`instructions` in full through `prompts/get`. The `/meta` reads hold a skill's
+`instructions` back from a caller that holds neither `manage_metadata` nor
+`studio.access`; the prompt surface does not, by design. Keep internal policy
+or approval thresholds you do not want members to read out of a skill offered
+over MCP, or set `mcpPrompt: false` on that skill so it is never offered as a
+prompt on any connection.
 
 **Only the instructions half projects.** A skill's `tools` / `surface` /
 `triggerConditions` are bound by the **in-product agent runtime** (the `ask` /

@@ -95,7 +95,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "Momentaufnahme",
-        help: "Momentaufnahme des Datensatzes zum Zeitpunkt der Einreichung"
+        help: "Momentaufnahme des Datensatzes beim Start des Laufs: die eigene Kopie des Laufs, auf jeder Anfrage des Laufs dieselbe"
+      },
+      prior_values_json: {
+        label: "Vorherige Werte",
+        help: "Die Werte, die die von der Genehmigung betroffenen Felder vor der Aktualisierung hatten, die sie gestartet hat, der Datensatz beim Öffnen dieser Anfrage und der Datensatz bei ihrer Zurücksendung"
       },
       flow_run_id: {
         label: "Ablaufausführung",
@@ -310,7 +314,8 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           revise: "Überarbeiten",
           resubmit: "Erneut einreichen",
           ooo_substitute: "Abwesenheitsvertretung",
-          cancel: "Stornieren"
+          cancel: "Stornieren",
+          restore: "Wiederherstellen"
         }
       },
       actor_id: {
@@ -339,6 +344,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       reassign_to: {
         label: "Neu zugewiesen an",
         help: "Die Adresse des ausstehenden Genehmigers, an die der Slot übergeben wurde, in ihrer gespeicherten Schreibweise: eine Benutzer-ID, eine E-Mail-Adresse oder eine Positionsadresse (nur bei Neuzuweisungen)."
+      },
+      restore_outcome: {
+        label: "Ergebnis der Wiederherstellung",
+        help: "Auf einer Wiederherstellungszeile: jedes Feld, für das die Anfrage einen Wert vor der Einreichung hielt, und ob es zurückgesetzt oder warum es übersprungen wurde (geändert, geschlossener Wert, nicht übernommen)."
       },
       attachments: {
         label: "Anhänge",

@@ -57,6 +57,7 @@ import { registerAgentAccountGrantRefusal } from './agent-account-grant-refusal.
 import { registerBusinessUnitPendingInvitationDeleteRefusal } from './business-unit-pending-invitation-delete-refusal.js';
 import { denialLabels, denialTranslator } from './security-plugin-authz-middleware.js';
 import { reportCatalogReferences } from './catalog-reference-report.js';
+import { bindPackagelessGrantSetNamesAtBoot, registerPackagelessGrantSetNameHooks } from './packageless-grant-set-names.js';
 import { backfillStoredPermissionSetPackagesAtBoot } from './stored-permission-set-package-backfill.js';
 import { createPositionRenameCarryRuns } from './position-renamed-holder-carry.js';
 import {
@@ -135,6 +136,11 @@ export function registerStartHooks(
         'permission set the security catalog does not hold is NOT refused',
     );
   }
+  // [ADR-0150 D3, ruling 2026-12-11] The grants naming a set with no package
+  // keep that name to one holder at the install and save doors: the binding
+  // the boot read below fills, kept current per write. See
+  // `packageless-grant-set-names.ts`.
+  registerPackagelessGrantSetNameHooks(ql as any);
   // [ADR-0150 D8 R1/R3] Every write naming a permission set in a grant or a
   // suggestion stamps `permission_set_package` with the set's holder, by the
   // boot backfill's one rule, once the holders are sealed — the column the
@@ -160,7 +166,9 @@ export function registerStartHooks(
   // scope is refused by the set's name (`400 VALIDATION_FAILED`,
   // `invalid_value`). The clamp at evaluation is the guarantee; this is the
   // early answer. Engine hooks; see `agent-account-grant-refusal.ts`.
-  registerAgentAccountGrantRefusal(ql, ctx.logger);
+  // [#32600] With the metadata service, the catalog's second reader, so a
+  // disabled package's set or position is judged wherever the catalog keeps it.
+  registerAgentAccountGrantRefusal(ql, ctx.logger, () => this.metadata);
   // [ADR-0105 D8] A business unit that a pending invitation places its
   // invitee in is not deleted (`409 DELETE_RESTRICTED`, naming
   // `sys_invitation` and the count): the delete would null the placement, so
@@ -415,6 +423,16 @@ export function registerStartHooks(
         await backfillStoredPermissionSetPackagesAtBoot(ql as any, (ql as any)?.registry, ctx.logger);
       } catch (e) {
         ctx.logger.warn('[security] the permission-set package backfill did not run — it is tried again at the next boot', {
+          error: (e as Error)?.message,
+        });
+      }
+      // [ADR-0150 D3, ruling 2026-12-11] After the backfill bound what it
+      // could, the grants still naming a set with no package are bound to the
+      // registry by name. Never fails the boot.
+      try {
+        await bindPackagelessGrantSetNamesAtBoot(ql as any, ctx.logger);
+      } catch (e) {
+        ctx.logger.warn('[security] the grants naming a permission set with no package were not read — the next boot reads them', {
           error: (e as Error)?.message,
         });
       }

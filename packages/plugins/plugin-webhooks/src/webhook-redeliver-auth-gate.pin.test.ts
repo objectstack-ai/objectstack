@@ -31,6 +31,12 @@
  *
  * The same caller un-held replays the same delivery, and a CORS preflight is
  * answered the same held or not.
+ *
+ * ## [#40711] The test-send door shares the gate
+ *
+ * `POST /api/v1/webhooks/test` is admitted by the same code as redeliver
+ * (`admitWebhookAdministrator`), so it is in the census and refuses a held
+ * session the same way, on both faces, before anything is enqueued.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -45,6 +51,7 @@ import { WebhookOutboxPlugin } from './webhook-outbox-plugin.js';
 import { webhookAdministrationSecurity } from './redeliver-entitlement.testkit.js';
 
 const PATH = '/api/v1/webhooks/redeliver';
+const TEST_PATH = '/api/v1/webhooks/test';
 const ORIGIN = 'http://webhooks.test';
 const SUBSCRIPTION = 'wh_live';
 const ORG = 'org_a';
@@ -79,7 +86,9 @@ class FixturePlugin implements Plugin {
     }
 
     init(ctx: PluginContext): void {
-        const subscriptions = new Map([[SUBSCRIPTION, { id: SUBSCRIPTION, name: 'orders_hook', active: true }]]);
+        const subscriptions = new Map([[SUBSCRIPTION, {
+            id: SUBSCRIPTION, name: 'orders_hook', active: true, url: 'https://receiver.example/hook', organization_id: ORG,
+        }]]);
         ctx.registerService('manifest', { register: () => {}, list: () => [] });
         // [ADR-0093 D8.1, as amended] A person's data access requires a
         // current membership in the organization, under every posture: the
@@ -98,6 +107,8 @@ class FixturePlugin implements Plugin {
             },
             async findOne(object: string, opts?: any) {
                 assertEngineFindOnePredicate(object, opts);
+                // [#40711] The test send reads its delivery back: answered as attempted.
+                if (object === 'sys_http_delivery') return { id: opts?.where?.id, status: 'success', attempts: 1, response_code: 204 };
                 return subscriptions.get(opts?.where?.id) ?? null;
             },
             registerHook() {},
@@ -151,6 +162,15 @@ async function boot() {
             return svc.handleRedeliver(request);
         },
     };
+    /** [#40711] The two faces of the test-send door. */
+    const testFaces: Record<'mount' | 'member', (request: Request) => Promise<Response>> = {
+        mount: async (request) => fixture.app.fetch(request),
+        member: (request) => {
+            const svc = kernel.getService<IWebhookService>('webhooks');
+            if (typeof svc?.handleTest !== 'function') throw new Error('the webhooks slot holds no handleTest');
+            return svc.handleTest(request);
+        },
+    };
     /** A delivery the dispatcher attempted once and dead-lettered: a row redeliver may replay. */
     const attempted = async (): Promise<string> => {
         const id = await fixture.outbox.enqueue({
@@ -167,7 +187,7 @@ async function boot() {
         return id;
     };
     const statusOf = async (id: string) => (await fixture.outbox.list()).find((row) => row.id === id)?.status;
-    return { kernel, fixture, faces, attempted, statusOf };
+    return { kernel, fixture, faces, testFaces, attempted, statusOf };
 }
 
 const redeliver = (deliveryId: string, auth: string, method = 'POST') =>
@@ -191,11 +211,13 @@ async function read(res: Response) {
 const FACES = ['mount', 'member'] as const;
 
 describe('the redeliver door census — read off the mount', () => {
-    it('mounts exactly one route on the host raw app, POST at the redeliver path, and fills the webhooks slot', async () => {
+    it('mounts exactly two routes on the host raw app, POST at the redeliver and test paths, and fills the webhooks slot', async () => {
         const { kernel, fixture } = await boot();
-        // ⭐ A count, on purpose: a second route on this app has to come through this file.
-        expect(fixture.app.routes.map((r) => `${r.method} ${r.path}`)).toEqual([`POST ${PATH}`]);
+        // ⭐ A count, on purpose: another route on this app has to come through this file.
+        // [#40711] The test-send door is the second, gated below.
+        expect(fixture.app.routes.map((r) => `${r.method} ${r.path}`)).toEqual([`POST ${PATH}`, `POST ${TEST_PATH}`]);
         expect(typeof kernel.getService<IWebhookService>('webhooks').handleRedeliver).toBe('function');
+        expect(typeof kernel.getService<IWebhookService>('webhooks').handleTest).toBe('function');
     });
 });
 
@@ -242,4 +264,31 @@ describe('CONTROL — a CORS preflight is answered the same, held or not', () =>
         expect(held).toEqual(unheld);
         expect(held.body?.error?.code).not.toBe('PASSWORD_EXPIRED');
     });
+});
+
+describe('[#40711] ADR-0069 — the test-send door refuses a held session 403 with the gate code, on both faces, before any send', () => {
+    const sendTest = (auth: string) => new Request(`${ORIGIN}${TEST_PATH}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth}` },
+        body: JSON.stringify({ webhookId: SUBSCRIPTION }),
+    });
+    for (const face of FACES) {
+        for (const posture of Object.keys(POSTURES)) {
+            it(`${face} · held by ${posture} → 403 ${posture}, nothing enqueued`, async () => {
+                const { testFaces, fixture } = await boot();
+                const { status, body } = await read(await testFaces[face](sendTest(`u_1@${ORG}!${posture}`)));
+                expect(status).toBe(403);
+                expect(body?.error?.code).toBe(posture);
+                expect(body?.error?.message).toBe(POSTURES[posture]!.message);
+                expect(await fixture.outbox.list()).toEqual([]);
+            });
+        }
+        it(`CONTROL · ${face} · un-held → 200, one test delivery enqueued`, async () => {
+            const { testFaces, fixture } = await boot();
+            const { status, body } = await read(await testFaces[face](sendTest(`u_1@${ORG}`)));
+            expect(status).toBe(200);
+            expect(body?.data?.outcome).toBe('delivered');
+            expect((await fixture.outbox.list()).map((r) => r.label)).toEqual(['webhook.test']);
+        });
+    }
 });

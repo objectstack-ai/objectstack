@@ -3,7 +3,7 @@
 - [Available Rule Types](#available-rule-types) · [Expression Syntax](#expression-syntax) · [Script Validation](#script-validation)
 - [Uniqueness — Use Unique Indexes](#uniqueness--use-unique-indexes) · [State Machine Validation](#state-machine-validation)
 - [Format](#format-validation) · [Cross-Field](#cross-field-validation) · [JSON Schema](#json-schema-validation) · [Conditional](#conditional-validation)
-- [External / Custom Validation → Lifecycle Hooks](#external--custom-validation--lifecycle-hooks) · [Messages](#messages--record-values-in-holes) · [Validation Properties](#validation-properties)
+- [External / Custom Validation → Lifecycle Hooks](#external--custom-validation--lifecycle-hooks) · [Messages](#messages--record-values-in-holes) · [Validation Properties](#validation-properties) · [Closing a Record](#closing-a-record)
 
 Unmarked blocks are fragments; `check:skill-examples` skips them.
 
@@ -36,6 +36,12 @@ see **objectstack-formula**.
 An ordering or arithmetic operator on a field with no `required: true` /
 `defaultValue` is refused at publish unless a `!= null` test guards it.
 
+A `select` (or other choice) field is compared with its option `value`:
+`record.status == 'approved'`. Its label (`== 'Approved'`) never matches, and
+`os validate` and publish refuse it (`validation-condition-option-label`). A
+stored rule that compares a label blocks the object's next publish: write the
+value, or switch the rule off with `active: false`.
+
 **⚠️ CRITICAL:** For `script` **and** `cross_field`, the predicate expresses
 the **failure** condition — validation **fails** when it evaluates to `true`.
 
@@ -57,7 +63,7 @@ const validations = [
   {
     name: 'prevent_past_dates',
     type: 'script',
-    condition: P`record.due_date != null && record.due_date < today()`,  // ❌ Fails when this is TRUE
+    condition: P`record.due_date != null && record.due_date < today()`,
     message: 'Due date cannot be in the past',
     severity: 'error',
     events: ['insert', 'update'],
@@ -68,22 +74,17 @@ const validations = [
 ### Common Script Patterns
 
 ```typescript
-// Prevent negative values
-condition: P`record.amount != null && record.amount < 0`
-
 // Require field when another field has value
 condition: P`record.status == 'approved' && isBlank(record.approver_id)`
 ```
 
 > On **insert**, an optional field omitted from the payload reads as `null`
-> in the predicate — `record.due_date == null` matches an omitted field the
-> same as an explicit `null`. Use `isBlank(v)` to catch `null` and
-> empty strings together.
+> in the predicate. Use `isBlank(v)` to catch `null` and empty strings
+> together.
 
 ## Uniqueness — Use Unique Indexes
 
-Uniqueness — including composite
-uniqueness — is declared as a unique **index** on the object:
+A unique **index** on the object, composite included:
 
 ```typescript
 indexes: [
@@ -153,16 +154,9 @@ validations: [
   {
     name: 'date_range',
     type: 'cross_field',
-    condition: P`record.start_date != null && record.end_date != null && record.end_date <= record.start_date`,  // ❌ TRUE = invalid
+    condition: P`record.start_date != null && record.end_date != null && record.end_date <= record.start_date`,
     message: 'End date must be after start date',
     fields: ['start_date', 'end_date'],
-  },
-  {
-    name: 'discount_limit',
-    type: 'cross_field',
-    condition: P`record.discount_amount != null && record.subtotal != null && record.discount_amount > record.subtotal * 0.5`,
-    message: 'Discount cannot exceed 50% of subtotal',
-    fields: ['discount_amount', 'subtotal'],
   },
 ]
 ```
@@ -309,6 +303,15 @@ priority: 100    // Application validations (default)
 priority: 1000   // User validations (run last)
 ```
 
+### Rule Names on an Installed Package's Object
+
+A rule a `.custom` package adds to an installed package's object ends in
+`__c`, like its fields (`require_reason__c`), and never takes a package rule's
+name: pick another `NAME__c`, and the package's rule keeps running. Save and
+publish refuse either (`400 VALIDATION_ERROR`); `os validate` and `os build`
+fail on it.
+The pair: [Object Extension Model](../references/examples-objects.md#object-extension-model).
+
 ## Conditional Field Rules
 
 A rule that belongs to the data model goes on the **field definition** and
@@ -351,9 +354,7 @@ export const Invoice = ObjectSchema.create({
   enforces it on submit. The removed `conditionalRequired` alias is a parse
   error.
 - **Choose by intent — invariant or transition gate**
-  ([Script Validation](#script-validation), Tool choice). "Required when X"
-  reads like an invariant and is not one; an invariant written as a gate never
-  enforces itself.
+  ([Script Validation](#script-validation), Tool choice).
 - For inline `master_detail` grids, predicates are evaluated row-by-row against
   the child row's `record`, so line-item rules should live on child fields.
 - For complex predicates, load **objectstack-formula** and emit CEL via
@@ -419,3 +420,40 @@ export const SalesOrder = ObjectSchema.create({
   `uiReadonly: false` does not.
 - `uiReadonly` beside `readonly: true` is refused. Only read-only has a `ui`
   twin: there is no `uiVisibleWhen`.
+
+## Closing a Record
+
+A finished document (a paid invoice, an approved order) is closed by
+`closedStates` on its object, never by hooks guarding it and its lines:
+
+```typescript
+// on `invoice`; `invoice_line`, its `master_detail` line, declares nothing
+closedStates: { status: ['paid'] },   // state field → the values that close
+```
+
+Every caller's update or delete of a closed record, the state field included,
+and every create, update, delete or move of a `master_detail` line under it,
+is refused with `409 RECORD_LOCKED` whatever the caller's grants; the sentence
+to show is the error's `userMessage`.
+
+- Each key is a stored, single-value `select` with inline `options` (no
+  `picklist`), each value one of its options. Any one key closes the record.
+- Lines close with their master, one level deep; `lookup` rows stay open. A
+  line object may declare `closedStates` of its own.
+- No tie to a `state_machine`: that rule says which moves are legal,
+  `closedStates` when a caller's writes stop.
+- **A system context still writes**, and is the way to reopen: a
+  `type: 'script'` action, or a flow or hook declared `runAs: 'system'`. The
+  action's body skips the caller's rights: declare who may run it in its
+  `requiredPermissions`. A
+  declarative `operation: 'update'` action, and a flow or hook acting as the
+  caller (their default), are refused: set the field in the closing write (a
+  `beforeUpdate` hook), or run as system.
+- Line edits go before the closing write; a caller creates the document
+  open, adds its lines and closes it last.
+- Publishing a declaration closes at once every stored record already in a
+  listed state.
+- The lock read (`GET /api/v1/data/:object/:id/lock`) tells every reader that
+  a record is closed: do not list a state field some readers must not learn.
+
+Guide: https://objectstack.ai/docs/data-modeling/closed-states

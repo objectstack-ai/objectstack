@@ -345,6 +345,8 @@ const MODULES = {
   // mounted by `AuthPlugin` straight on `IHttpServer`. It supplies its part of the
   // shared own-row delete door below and answers nothing itself, so it builds no body.
   'packages/plugins/plugin-auth/src/personal-view-routes.ts': { responses: 0, ok: 0, err: 0 },
+  // [#40893] The task and note delete doors, the personal-view door's shape: core's own-row delete door answers.
+  'packages/plugins/plugin-auth/src/task-note-routes.ts': { responses: 0, ok: 0, err: 0 },
 
   // The uploader's removal door for an attachment (`DELETE /api/v1/attachments/:id`),
   // mounted by `StorageServicePlugin` straight on `IHttpServer`. It supplies its part
@@ -1136,6 +1138,9 @@ const DISPATCHER_DOMAINS = {
   // ADR-0131 D6), split out of `security.ts` beside the gate it calls. Every
   // answer it gives goes through `deps.success` / `deps.error`.
   'catalog-activation.ts': { handBuilt: 0 },
+  // [ADR-0164 point 4] The door's `agent` arm: the platform-agent refusal goes
+  // through `deps.error`; the declaration lookup builds no answer.
+  'catalog-activation-agent.ts': { handBuilt: 0 },
   // [#36469] The `/comments` bridge: the comments member's own JSON `Response`
   // is handed back as `result` (the `/webhooks/redeliver` shape), and every
   // answer the domain makes itself — the ordinary miss for a shape it does not
@@ -1179,6 +1184,8 @@ const DISPATCHER_DOMAINS = {
   'permission-set-clone.ts': { handBuilt: 0 },
   // [#36506] The `/personal-views` bridge, as `attachments.ts`.
   'personal-views.ts': { handBuilt: 0 },
+  // [#40893] The `/work` bridge (task and note delete doors), as `attachments.ts`.
+  'task-notes.ts': { handBuilt: 0 },
   // [#36840] The `/print` bridge, as `attachments.ts`.
   'print.ts': { handBuilt: 0 },
   'security.ts': { handBuilt: 0 },

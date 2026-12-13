@@ -28,6 +28,7 @@ import { getMetadataTypeSchema } from '../kernel/metadata-type-schemas';
 import { ObjectStackDefinitionSchema } from '../stack.zod';
 import {
   KNOWLEDGE_AFFINITY_MAX_PLACES,
+  KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS,
   KNOWLEDGE_EXPAND_MAX_WINDOW,
   KNOWLEDGE_RETRIEVAL_MODES,
   KnowledgeSourceSchema,
@@ -509,8 +510,8 @@ describe('KnowledgeSourceSchema — `source.expand.window`, the neighbouring pas
     expect(KnowledgeSourceSchema.safeParse(withExpand({}, { strategy: 'whole' })).success).toBe(true);
   });
 
-  it('refuses an unknown key under `expand` — `follow` included, which this version does not carry yet — never drops it', () => {
-    for (const key of ['follow', 'siblingsBy']) {
+  it('refuses an unknown key under `expand` — never drops it', () => {
+    for (const key of ['siblingsBy', 'related']) {
       const issues = issuesOf(withExpand({ window: 1, [key]: ['policy'] }));
       expect(issues.map(([code, path]) => [code, path]), key).toEqual([['unrecognized_keys', 'source.expand']]);
     }
@@ -523,5 +524,56 @@ describe('KnowledgeSourceSchema — `source.expand.window`, the neighbouring pas
     const expand = json.properties.source.properties.expand;
     expect(expand?.properties?.window).toMatchObject({ minimum: 1, maximum: 9 });
     expect(expand?.additionalProperties).toBe(false);
+  });
+});
+
+describe('KnowledgeSourceSchema — `source.expand.follow`, the record each listed lookup points at (ADR-0161, the dated note of 2026-11-29)', () => {
+  const withFollow = (follow: unknown, metadataFields?: unknown, expandRest: Record<string, unknown> = {}): unknown => ({
+    ...SOURCE,
+    source: {
+      ...SOURCE.source,
+      ...(metadataFields === undefined ? {} : { metadataFields }),
+      expand: { ...expandRest, follow },
+    },
+  });
+
+  it('positive control: members listed in `metadataFields` parse and are kept as written, beside `window`', () => {
+    const r = KnowledgeSourceSchema.safeParse(withFollow(['account', 'owner_unit'], ['status', 'account', 'owner_unit'], { window: 1 }));
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.source.expand).toEqual({ window: 1, follow: ['account', 'owner_unit'] });
+    // An empty list declares nothing, as `expand: {}` does.
+    expect(KnowledgeSourceSchema.safeParse(withFollow([])).success).toBe(true);
+  });
+
+  it('states the bound a `multiple` lookup brings on the key: 10 records', () => {
+    expect(KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS).toBe(10);
+    const json = z.toJSONSchema(KnowledgeSourceSchema, { io: 'input', unrepresentable: 'any' }) as unknown as {
+      properties: { source: { properties: Record<string, { properties?: Record<string, { description?: string }> }> } };
+    };
+    expect(json.properties.source.properties.expand?.properties?.follow?.description).toMatch(/first 10$/);
+  });
+
+  it('refuses a member not listed in `metadataFields`, naming the list and the fix', () => {
+    const issues = issuesOf(withFollow(['account'], ['status']));
+    expect(issues.map(([code, path]) => [code, path])).toEqual([['custom', 'source.expand.follow.0']]);
+    expect(issues[0]![2]).toMatch(/^`knowledge_source\.source\.expand\.follow\[0\]` names 'account', which is not one of `source\.metadataFields` \('status'\)/);
+    expect(issues[0]![2]).toContain("Add 'account' to `metadataFields`");
+    // With no list at all.
+    expect(issuesOf(withFollow(['account']))[0]![2]).toContain('(the list is empty)');
+  });
+
+  it('refuses a member named twice, and an empty member', () => {
+    const twice = issuesOf(withFollow(['account', 'account'], ['account']));
+    expect(twice.map(([code, path]) => [code, path])).toEqual([['custom', 'source.expand.follow.1']]);
+    expect(twice[0]![2]).toMatch(/names 'account' twice \(members 0 and 1\)/);
+    const empty = issuesOf(withFollow([''], ['account']));
+    expect(empty.map(([code, path]) => [code, path])).toEqual([['too_small', 'source.expand.follow.0']]);
+  });
+
+  it('refuses a `follow` that is not a list of names', () => {
+    for (const follow of ['account', [1], { account: true }]) {
+      const issues = issuesOf(withFollow(follow, ['account']));
+      expect(issues.every(([, path]) => path.startsWith('source.expand.follow')), JSON.stringify(follow)).toBe(true);
+    }
   });
 });

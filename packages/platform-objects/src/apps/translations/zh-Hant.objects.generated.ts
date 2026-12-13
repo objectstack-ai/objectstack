@@ -5031,11 +5031,26 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "完成時間",
         help: "狀態變為「完成」時由平台寫入，離開「完成」時清除。"
       },
+      object_name: {
+        label: "關聯物件",
+        help: "這項任務所關聯記錄的物件 API 名稱。與「關聯記錄」同時填寫，或都不填。"
+      },
+      record_id: {
+        label: "關聯記錄",
+        help: "這項任務所關聯記錄的 ID，屬於「關聯物件」指定的物件。"
+      },
       owner_id: {
         label: "擁有者"
       }
     },
     _views: {
+      by_due_date: {
+        label: "依到期日",
+        emptyState: {
+          title: "尚無任務",
+          message: "你能看到的任務會顯示在這裡，最先到期的排在前面。"
+        }
+      },
       assigned_to_me: {
         label: "指派給我的",
         emptyState: {
@@ -5069,6 +5084,14 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       heading: {
         label: "顯示標題",
         help: "標題；標題為空時取內文第一行。由平台維護。"
+      },
+      object_name: {
+        label: "關聯物件",
+        help: "這則備忘所關聯記錄的物件 API 名稱。與「關聯記錄」同時填寫，或都不填。"
+      },
+      record_id: {
+        label: "關聯記錄",
+        help: "這則備忘所關聯記錄的 ID，屬於「關聯物件」指定的物件。"
       },
       owner_id: {
         label: "擁有者"

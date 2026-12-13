@@ -235,6 +235,7 @@ import type { Invitation, InvitationStatus, Member, Organization } from '@object
 import { Logger, createLogger } from '@objectstack/core/logger';
 import type { PackageScopedHolder } from '@objectstack/core';
 import { RealtimeAPI } from './realtime-api';
+import { createWorkApi, type WorkApi } from './work-api';
 import {
   actionsQualifier,
   addressCandidatesOf,
@@ -7503,6 +7504,14 @@ export class ObjectStackClient {
    * [NOT_IMPLEMENTED] on deployments without the sharing service.
    */
   /**
+   * [#40996] The owner's delete doors for the platform's tasks and notes:
+   * `work.tasks.delete(id)` / `work.notes.delete(id)` remove ONE row the
+   * caller owns, with no object `delete` grant (the data door refuses a member
+   * that delete). Built in `./work-api`, which states each door's answers.
+   */
+  work: WorkApi = createWorkApi(this);
+
+  /**
    * Comment threads across records. Served by `@objectstack/plugin-audit`
    * on both server shapes: on a self-hosted kernel from its own HTTP mount,
    * and on a hosted tenant kernel (no HTTP server of its own) through the
@@ -9724,6 +9733,9 @@ export class ScopedEnvironmentClient {
 
 // Re-export type-safe query builder
 export { QueryBuilder, FilterBuilder, createQuery, createFilter } from './query-builder';
+
+// Re-export the task and note owner's delete doors' types (#40996)
+export type { WorkApi, WorkOwnRowDoor, WorkRowDeleteResult } from './work-api';
 
 // Re-export realtime API types
 export { RealtimeAPI, RealtimeSubscriptionFilter, RealtimeEventHandler } from './realtime-api';

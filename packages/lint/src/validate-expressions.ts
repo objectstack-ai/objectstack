@@ -120,6 +120,7 @@ import { bulkConfirmTemplateRoots } from '@objectstack/spec/ui';
 // is a `template` slot too, judged in its own module by the same judge.
 import { actionCopyTemplateIssues } from './validate-action-copy-templates.js';
 import { actionRefusalTemplateIssues, hookRefusalTemplateIssues } from './validate-hook-refusal-templates.js';
+import { hookHasReadEvent, hookReadEventConditionIssues, hookRunsOnReadEventsOnly, readEventBareReferenceMessage } from './validate-hook-read-event-reads.js';
 import {
   ruleMessages,
   ruleMessageTemplateIssues,
@@ -152,6 +153,7 @@ import {
   referenceCarrierOf,
   referenceTargetOf,
   REFERENCE_VALUE_TYPES,
+  SYNC_PROVENANCE_COLUMNS,
 } from '@objectstack/spec/data';
 import {
   isStoredMetadataBodyObject,
@@ -606,6 +608,9 @@ function isAlwaysValuedSummary(def: AnyRec): boolean {
  */
 const FLOW_ENGINE_BOUND_NAMES: ReadonlySet<string> = new Set(['record', 'previous', 'vars', 'current_user']);
 
+/** [#39598 N1] The date verdicts graded apart on an inert node condition (see `gradeInertDateVerdicts`). */
+const INERT_DATE_VERDICT_RE = /^date-(?:arithmetic|number-ordering|text-arithmetic|text-call)(?:-|$)/;
+
 /**
  * [#29959, #30025] What one flow's bare condition names can hold instead of
  * the trigger record's field, read once per flow and handed to every flow
@@ -659,6 +664,19 @@ interface FlowBareNames {
  *   tenant column at all. Not every reachable row, so it stays nullable.
  */
 const PLATFORM_STAMPED_COLUMNS: ReadonlySet<string> = new Set(['created_at', 'updated_at']);
+
+/**
+ * [#34196] The injected columns the validation-rule and `requiredWhen` sites
+ * leave out of {@link buildInjectedNullableIndex}: the five `_sync_`
+ * provenance columns of a `managedBy: 'synced'` object (ADR-0153 D4). The
+ * measurement behind those two sites covered `organization_id`, `owner_id`
+ * and `created_by`, never these, and the code argues against judging three of
+ * them unmeasured: the pull stamps `_sync_source`, `_sync_external_id` and
+ * `_sync_pulled_at` on every row before the import runner writes it, and no
+ * member write reaches the bucket, so a rule over one of them may never read
+ * `null`. Left out until measured; the flow and hook sites keep judging them.
+ */
+const RULE_SITE_UNMEASURED_COLUMNS: ReadonlySet<string> = new Set(SYNC_PROVENANCE_COLUMNS);
 
 /**
  * [#33246] Is this served field a platform-stamped column that is never `null`
@@ -746,8 +764,10 @@ function hookReadsStampedRow(hookEvents: unknown): boolean {
  * door the served ones, the injected system columns among them. [#33435] The
  * flow and hook condition sites add the injected columns the objects as read
  * do not carry ({@link buildInjectedNullableIndex}, {@link buildPreStampIndex}),
- * so the build gives the door's verdict there; every other site judges this
- * index alone.
+ * so the build gives the door's verdict there; [#34196] the validation-rule
+ * and `requiredWhen` sites add them too, bar the `_sync_` columns
+ * ({@link RULE_SITE_UNMEASURED_COLUMNS}). Every null-guard site passes its
+ * joined index; none judges this one alone.
  */
 function buildNullableFieldIndex(objects: AnyRec[]): Map<string, Set<string>> {
   const idx = new Map<string, Set<string>>();
@@ -780,20 +800,35 @@ function injectedColumnsNotCarried(obj: AnyRec): string[] {
  * [#33435] object name → the injected columns a stored row can hold `null` in
  * ({@link PLATFORM_STAMPED_COLUMNS} says which ones it cannot), for the
  * objects as read that do not carry them ({@link injectedColumnsNotCarried}).
- * Read by the flow and hook condition sites only, beside
+ * Read by the flow and hook condition sites, beside
  * {@link buildNullableFieldIndex}: a runtime door judges those two sites over
  * the served objects, whose injected columns are `required: false` fields
  * with no default, so this is what makes `os build` give the door's verdict
- * there. Every other null-guard site (a validation rule, `requiredWhen`) is
- * judged over the authored object at the door too, and keeps its declared
- * fields only.
+ * there.
+ *
+ * [#34196] Read by the validation-rule and `requiredWhen` sites too, which
+ * both doors judge over the authored object, so without this index neither
+ * door judged an injected column there. Measured through the data API, REST,
+ * import and a flow write (sqlite, `single` posture): `organization_id` is
+ * `null` when the rules run on EVERY create, since driver-sql fills it at the
+ * driver call after `evaluateValidationRules`; `owner_id` and `created_by` are
+ * `null` on a system write (an `isSystem` data-API write, a flow running as
+ * system), on create and on the update of such a row. `created_at` /
+ * `updated_at` are stamped before the rules run on every path, so they stay
+ * out, as {@link PLATFORM_STAMPED_COLUMNS} says. Those two sites pass
+ * {@link RULE_SITE_UNMEASURED_COLUMNS} as `leftOut`: the `_sync_` columns were
+ * not measured there.
  */
-function buildInjectedNullableIndex(objects: AnyRec[]): Map<string, Set<string>> {
+function buildInjectedNullableIndex(
+  objects: AnyRec[],
+  leftOut: ReadonlySet<string> = new Set(),
+): Map<string, Set<string>> {
   const idx = new Map<string, Set<string>>();
   for (const obj of objects) {
     const name = typeof obj.name === 'string' ? obj.name : undefined;
     if (!name) continue;
-    const nullable = injectedColumnsNotCarried(obj).filter((fname) => !PLATFORM_STAMPED_COLUMNS.has(fname));
+    const nullable = injectedColumnsNotCarried(obj)
+      .filter((fname) => !PLATFORM_STAMPED_COLUMNS.has(fname) && !leftOut.has(fname));
     if (nullable.length > 0) idx.set(name, new Set(nullable));
   }
   return idx;
@@ -1664,8 +1699,10 @@ function isFlattenedNearMissFor(diagnostic: string, roots: readonly string[]): b
  * declares none, it stays the advisory warning. An advisory rule is graded
  * `error` too: the twin refuses it, and a rule that can never be evaluated
  * never gives its advisory — the message says so instead of a refused write.
- * The date verdicts (`date-arithmetic`, `date-text-arithmetic`) are an error
- * at every site; in a flow condition the same outcome picks their sentence:
+ * The date verdicts (`date-arithmetic`, `date-number-ordering`,
+ * `date-text-arithmetic`, `date-text-call`) are an error at every site but an
+ * inert node condition, where they take the warning above (#39598, the walk's
+ * `gradeInertDateVerdicts`); in a flow condition the same outcome picks their sentence:
  * `-run-fails` under `run-fails`, `-run-may-fail` anywhere else (#30016); on
  * a `fail-closed` site it is `-fail-closed`, the refused write (#30250).
  */
@@ -2624,7 +2661,10 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // is the date-against-text ordering that used to be served as
   // `type-mismatch-run-may-fail`. No other code is: the date verdicts'
   // `-run-may-fail` arm is an error whatever the outcome, so a sweep of
-  // another object does not soften it and there is nothing to explain.
+  // another object does not soften it and there is nothing to explain. (On a
+  // non-start node's inert `config.condition` it is graded a warning,
+  // #39598, and not counted here: nothing runs that key, so no run's note is
+  // owed for it.)
   let runMayFailServed = 0;
   // [#22019] See {@link StackExpressionOptions.runtimeWriteType}: on an object
   // write only the passes over the object's own body judge: the field-formula
@@ -2700,7 +2740,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   const fieldTypeIndex = buildFieldTypeIndex(typedObjects);
   const multiValueFieldIndex = buildMultiValueFieldIndex(typedObjects);
   const nullableIndex = buildNullableFieldIndex(typedObjects);
-  // [#33435] The flow and hook condition sites also judge the injected
+  // [#33435] The flow and hook condition sites (and, #34196, the
+  // validation-rule and `requiredWhen` sites, see `ruleSiteNullableIndex`) also judge the injected
   // columns a stored row can hold `null` in, and a `beforeInsert` hook the two
   // stamped timestamps, wherever the objects as read do not carry them as
   // fields: at `os build`, so it gives the verdict a runtime door gives over
@@ -2711,6 +2752,13 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // (the pending-draft door: the draft body replaces the served object). Read off the objects as served, a tied field included: a column
   // two packages tie on is carried, so it gets no verdict, as above.
   const flowHookNullableIndex = joinNullableIndexes(nullableIndex, buildInjectedNullableIndex(servedObjects));
+  // [#34196] The validation-rule and `requiredWhen` sites judge the same
+  // columns bar the `_sync_` ones, which were not measured there
+  // ({@link RULE_SITE_UNMEASURED_COLUMNS}).
+  const ruleSiteNullableIndex = joinNullableIndexes(
+    nullableIndex,
+    buildInjectedNullableIndex(servedObjects, RULE_SITE_UNMEASURED_COLUMNS),
+  );
   const preStampIndex = buildPreStampIndex(servedObjects);
   // [#33246] Read at a runtime publish door only: the build passes no write
   // type, so its null-guard verdicts are what they were.
@@ -2965,7 +3013,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // platform-stamped column ({@link isStampedComparisonFinding}). A caller
     // whose predicate can run before the stamp passes `false`.
     // [#33435] `nullable`: the index the site judges against; a flow or hook
-    // condition passes `flowHookNullableIndex`. `beforeStamp`: a hook that can
+    // condition passes `flowHookNullableIndex`, [#34196] a validation rule or
+    // `requiredWhen` passes `ruleSiteNullableIndex`. `beforeStamp`: a hook that can
     // run before the stamp also judges the stamped columns the objects as read
     // do not carry ({@link buildPreStampIndex}).
     {
@@ -3083,6 +3132,14 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
      * (`record.<field>.contains(…)`). Absent, the call is byte for byte what it was.
      */
     filterCompiled?: boolean,
+    /**
+     * [#33529] The `events` of a hook whose events include a read event
+     * (`beforeFind` / `afterFind`). There the bare-reference finding is worded
+     * by {@link readEventBareReferenceMessage}: its generic `record.<name>`
+     * rewrite faults on a read event too. Absent, the call is byte for byte
+     * what it was.
+     */
+    readEventHookEvents?: readonly string[],
   ): void => {
     if (raw == null) return;
     // Absent unless this is a served-row site on an object that declares a
@@ -3111,7 +3168,9 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
         : { scope, ...roots });
     for (const e of res.errors) {
       if (fieldRuleVerdictIssued && isBareReferenceToAny(e.message, FIELD_RULE_NOWHERE_BOUND_ROOTS)) continue;
-      issues.push({ where, message: e.message, source: e.source, severity: 'error' });
+      const message = readEventHookEvents && e.code === 'bare-reference'
+        ? readEventBareReferenceMessage(e.params.name, readEventHookEvents) : e.message;
+      issues.push({ where, message, source: e.source, severity: 'error' });
     }
     for (const w of res.warnings) {
       if (w.code === 'type-mismatch-run-may-fail' || (w.code === 'date-text-ordering' && scope === 'flattened')) runMayFailServed++;
@@ -3610,6 +3669,37 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       }
       return { refused: false };
     };
+    /**
+     * [#39598 N1] A non-start node's `config.condition` is inert
+     * (`flow-inert-node-condition`): no executor reads it, so nothing runs it
+     * and nothing fails on it. The date verdicts (`date-arithmetic*`,
+     * `date-number-ordering*`, `date-text-arithmetic*`, `date-text-call*`)
+     * are errors at every flow site that declares no outcome, so on that key
+     * `due_date > 5` failed the build over a predicate nothing evaluates. They
+     * take the grade the `type-mismatch` verdict takes there (the ledger's
+     * "the same warning" row): a warning, for the whole family at once. Asked
+     * of the validator by code under the hint `check` hands it, then matched
+     * to the findings `check` pushed from `from` on by their message.
+     */
+    const gradeInertDateVerdicts = (from: number, raw: unknown): void => {
+      if (!objectName || validatorRunByCaller || issues.length === from) return;
+      const multiValueFields = multiValueFieldIndex.get(objectName);
+      const res = validateExpression('predicate', raw as string | { dialect?: string; source?: string }, {
+        objectName,
+        fields: withAttachedBlocks(fieldIndex.get(objectName), undefined),
+        fieldTypes: fieldTypeIndex.get(objectName),
+        scope: 'flattened',
+        ...(multiValueFields ? { multiValueFields } : {}),
+        flowVariables: flowBare.variables,
+        ...(flowBare.unproven ? { bareNamesUnproven: true } : {}),
+        ...(flowBare.timeRelativeSweep ? { timeRelativeSweep: true } : {}),
+      });
+      const dateVerdicts = new Set(res.errors.filter((e) => INERT_DATE_VERDICT_RE.test(e.code)).map((e) => e.message));
+      for (let i = from; i < issues.length; i++) {
+        const issue = issues[i];
+        if (issue.severity === 'error' && dateVerdicts.has(issue.message)) issues[i] = { ...issue, severity: 'warning' };
+      }
+    };
 
     // [#28054] The flow's OWN text slots — `successMessage` / `errorMessage`,
     // which the engine renders at the run's terminal exit — judged by the same
@@ -3656,6 +3746,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
             nodeCondWhere, cfg.condition, objectName, undefined, undefined, undefined, undefined, undefined,
             isTriggerGate ? flowFaultOutcome : undefined, flowBare,
           );
+          if (!isTriggerGate) gradeInertDateVerdicts(from, cfg.condition);
           warnShadowedFieldReads(nodeCondWhere, cfg.condition);
           refuseUnboundRoots(nodeCondWhere, cfg.condition, from, 'predicate');
           // [#29026] The start node's is the trigger gate; on any other node
@@ -4128,10 +4219,14 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       atSlot(p.key, first);
     }
     // #4763 — null-guard gate over every predicate the rule carries, nested
-    // `then`/`otherwise` branches included.
+    // `then`/`otherwise` branches included. [#34196] Judged against the
+    // injected columns a write can hold `null` in too
+    // ({@link buildInjectedNullableIndex}): the rule runs before the driver
+    // fills `organization_id` on every create, and a system write carries no
+    // `owner_id` / `created_by`. The `_sync_` columns are left out, unmeasured.
     for (const p of predicates) {
       first = issues.length;
-      checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome);
+      checkNullGuards(`${locus} · ${p.label}`, p.label, p.raw, objectName, ruleOutcome, {}, { nullable: ruleSiteNullableIndex });
       atSlot(p.key, first);
     }
     // [#37909, ruling P3] The rule's `message` — and each nested branch's —
@@ -4518,12 +4613,18 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       // ADR-0137 D2 too. `visibleWhen` has no record-scoped total binding of
       // its own. See the surface ledger in
       // `validate-null-guards.ts`.
+      //
+      // [#34196] `requiredWhen` is evaluated inside the validation-rule pass,
+      // so it judges the same injected columns a validation rule does
+      // (`ruleSiteNullableIndex`, the `_sync_` columns left out).
       checkNullGuards(
         `object '${objectName}' · field '${fname}' requiredWhen`,
         `field '${fname}' requiredWhen`,
         f.requiredWhen,
         objectName,
         'fail-closed',
+        {},
+        { nullable: ruleSiteNullableIndex },
       );
       // [#20078] The two field-rule slots the server evaluates on a write are
       // never hydrated, so a read THROUGH a reference field faults there on
@@ -4898,10 +4999,15 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       nullable: flowHookNullableIndex,
       beforeStamp: hookRunsBeforeStamp(hook.events),
     };
+    // [#33529] On a read event the bare-reference finding is worded for it,
+    // and on read events alone the read-event pass refuses every record read,
+    // so no null-guard finding keeps one.
+    const readEventHookEvents = hookHasReadEvent(hook.events) ? (hook.events as string[]) : undefined;
+    const guardNulls = !hookRunsOnReadEventsOnly(hook.events);
     if (typeof hook.object === 'string') {
-      check(`hook '${hookName}' (${hook.object}) condition`, hook.condition, hook.object, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }));
+      check(`hook '${hookName}' (${hook.object}) condition`, hook.condition, hook.object, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }), undefined, undefined, readEventHookEvents);
       // #4763 — the third instance the issue found lived on exactly this path.
-      checkNullGuards(
+      if (guardNulls) checkNullGuards(
         `hook '${hookName}' (${hook.object}) condition`,
         `hook '${hookName}' condition`,
         hook.condition,
@@ -4926,7 +5032,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     if (targets.length === 0) {
       // `'*'` (or an unusable shape) — no single field set to judge against;
       // syntax/shape is still validated.
-      check(`hook '${hookName}' condition`, hook.condition, undefined, 'record');
+      check(`hook '${hookName}' condition`, hook.condition, undefined, 'record', undefined, undefined, undefined, undefined, undefined, undefined, undefined, readEventHookEvents);
       continue;
     }
 
@@ -4935,8 +5041,8 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     const kept: ExprIssue[] = [];
     for (const target of targets) {
       const mark = issues.length;
-      check(`hook '${hookName}' (${target}) condition`, hook.condition, target, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }));
-      checkNullGuards(
+      check(`hook '${hookName}' (${target}) condition`, hook.condition, target, 'record', undefined, undefined, undefined, undefined, faultOutcomeOf({ kind: 'hook condition' }), undefined, undefined, readEventHookEvents);
+      if (guardNulls) checkNullGuards(
         `hook '${hookName}' (${target}) condition`,
         `hook '${hookName}' condition`,
         hook.condition,
@@ -4966,6 +5072,10 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // argument-less `currency` are errors), off an object write, like the hook
   // `condition` walk above.
   if (!objectWrite) issues.push(...hookRefusalTemplateIssues(stack));
+  // [#33529] A hook on a read event (`beforeFind` / `afterFind`) whose
+  // `condition` reads a record field it does not carry, off an object write,
+  // like the hook `condition` walk above.
+  if (!objectWrite) issues.push(...hookReadEventConditionIssues(stack));
 
   // [#24798] The bulk `confirmText` template slots: an object's own
   // `listViews` on every run (an object write included — they are the

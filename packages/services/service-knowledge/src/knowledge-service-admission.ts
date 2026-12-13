@@ -46,6 +46,7 @@ import {
   affinityTargetRefusalText,
   documentTitleField,
   documentUnitRefusalText,
+  followMemberRefusalText,
   mayServeEarlierRuleTitle,
 } from './knowledge-source-admission.js';
 import { type DocumentUnitVerdict, documentUnitOf } from './knowledge-search-scope.js';
@@ -376,6 +377,39 @@ export async function admitAuthoredSource(
         const text = affinityTargetRefusalText(object, schema, entry as { field?: unknown; caller?: unknown; mode?: unknown }, i);
         if (text !== undefined) return refuse(400, 'VALIDATION_ERROR', `${named}: ${text}${wording.thenAgain}.`, field);
       }
+    }
+  }
+
+  // [`source.expand.follow`] A member the hop could bring nothing through —
+  // no lookup or master_detail field, or one whose target the record tools
+  // serve to no caller — is a permanent mistake, judged on the definitions
+  // alone. A member not listed in `metadataFields` is left to the parse,
+  // which names that fix.
+  const expand = (declared as { expand?: unknown }).expand;
+  const follow = expand !== null && typeof expand === 'object' ? (expand as { follow?: unknown }).follow : undefined;
+  if (Array.isArray(follow) && follow.length > 0) {
+    let refusal: { text: string; field: string } | undefined;
+    try {
+      const deps = this.admissionDeps(engine);
+      const schema = deps.isObjectPackageDisabled(object) ? undefined : deps.readSchema(object);
+      const readTarget = (target: string): unknown =>
+        deps.isObjectPackageDisabled(target) ? undefined : deps.readSchema(target);
+      if (schema !== undefined) {
+        for (const [i, field] of follow.entries()) {
+          if (typeof field !== 'string' || !objSource.metadataFields?.includes(field)) continue;
+          const text = followMemberRefusalText(object, schema, field, i, readTarget);
+          if (text !== undefined) {
+            refusal = { text, field };
+            break;
+          }
+        }
+      }
+    } catch (err) {
+      this.reportGateFailure(object, err instanceof Error ? err : new Error(String(err)));
+      return unavailable(operatorText(err));
+    }
+    if (refusal !== undefined) {
+      return refuse(400, 'VALIDATION_ERROR', `${named}: ${refusal.text}${wording.thenAgain}.`, refusal.field);
     }
   }
 

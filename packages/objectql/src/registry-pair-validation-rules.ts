@@ -107,9 +107,21 @@ export interface ValidationRuleProvenance {
  */
 export interface FoldedRuleLedger {
   readonly owners: Map<string, string | undefined>;
+  /**
+   * Each held copy, keyed by {@link heldCopyKey} (the rule name and the
+   * contributor package that holds it): two `.custom` packages extending one
+   * object may each hold a copy under one packaged name (a package upgrade can
+   * start shipping a name both stored extensions already carry), and each copy
+   * is reported, never one in place of the other.
+   */
   readonly held: Map<string, ValidationRuleProvenance>;
   /** Whether any `extend` contributor was folded: without one, every served rule is the owner's. */
   extended: boolean;
+}
+
+/** The {@link FoldedRuleLedger.held} key of one held copy: its name and the contributor package holding it. */
+function heldCopyKey(name: string, packageId: string | undefined): string {
+  return JSON.stringify([packageId ?? null, name]);
 }
 
 export function newFoldedRuleLedger(): FoldedRuleLedger {
@@ -135,7 +147,7 @@ export function noteFoldedRules(
     if (name === undefined) continue;
     if (packaged?.has(name)) {
       const holder = packaged.get(name);
-      ledger.held.set(name, {
+      ledger.held.set(heldCopyKey(name, contrib.packageId), {
         name,
         ...(contrib.packageId === undefined ? {} : { packageId: contrib.packageId }),
         state: 'held',

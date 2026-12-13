@@ -15,7 +15,8 @@
  *    organization exists, or any registered object declares
  *    `currencyConfig.homeAmount` on a field. The refusal names both.
  *  - **The page says so.** {@link localizationCurrencyLiveStatus} heads the
- *    Localization page with what uses the currency, in the caller's language.
+ *    Localization page with what uses the currency, in the caller's language,
+ *    and with what lifts the lock, in the refusal's own sentence (`lifts`).
  *
  * Setting the currency while it is UNSET is not a change of home currency:
  * nothing has been converted into a currency that does not exist, so that
@@ -118,9 +119,16 @@ interface CurrencyLockCopy {
   rates(count: number): string;
   and: string;
   listSeparator: string;
-  refusal(current: string, usage: string): string;
+  /**
+   * What lifts the lock (ADR-0144 D4), one sentence. The refusal and the page
+   * both say it, so the two never disagree on whether the lock can lift.
+   */
+  lifts: string;
+  refusal(current: string, usage: string, lifts: string): string;
   lockedLabel(current: string): string;
-  lockedText(usage: string): string;
+  lockedText(usage: string, lifts: string): string;
+  /** The value is pinned by the environment: the pin, not the usage, is why it cannot change here. */
+  pinnedText(usage: string): string;
   unsetLabel: string;
   unsetText(usage: string): string;
 }
@@ -138,13 +146,15 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     rates: (n) => `${n} ${n === 1 ? 'exchange rate' : 'exchange rates'}`,
     and: ' and ',
     listSeparator: ', ',
-    refusal: (current, usage) =>
+    lifts: 'It can change again only once no exchange rate is recorded and no object declares a home-currency amount.',
+    refusal: (current, usage, lifts) =>
       `The default currency is locked at ${current} because it is in use by ${usage}. ` +
-      'Changing it would relabel every amount already converted into it. It can change again only once ' +
-      'no exchange rate is recorded and no object declares a home-currency amount.',
+      `Changing it would relabel every amount already converted into it. ${lifts}`,
     lockedLabel: (current) => `Default currency locked: ${current}`,
-    lockedText: (usage) =>
-      `In use by ${usage}. Converted amounts are stored in this currency, so it can no longer be changed.`,
+    lockedText: (usage, lifts) => `In use by ${usage}. Converted amounts are stored in this currency. ${lifts}`,
+    pinnedText: (usage) =>
+      'Pinned by the platform administrator, so it cannot be changed here. ' +
+      `In use by ${usage}; converted amounts are stored in this currency.`,
     unsetLabel: 'No default currency set',
     unsetText: (usage) =>
       'Exchange rates and home-currency amounts need a default currency, and none is set. ' +
@@ -155,11 +165,12 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     rates: (n) => `${n} 条汇率`,
     and: '和 ',
     listSeparator: '、',
-    refusal: (current, usage) =>
-      `默认币种已锁定为 ${current}：它已被 ${usage}使用。修改它会给所有已换算成该币种的金额换上错误的币种。` +
-      '只有在不再有任何汇率记录、也没有任何对象声明本位币金额之后，才能修改。',
+    lifts: '只有在不再有任何汇率记录、也没有任何对象声明本位币金额之后，才能修改。',
+    refusal: (current, usage, lifts) =>
+      `默认币种已锁定为 ${current}：它已被 ${usage}使用。修改它会给所有已换算成该币种的金额换上错误的币种。${lifts}`,
     lockedLabel: (current) => `默认币种已锁定：${current}`,
-    lockedText: (usage) => `已被 ${usage}使用。换算后的金额都以该币种存储，因此不能再修改。`,
+    lockedText: (usage, lifts) => `已被 ${usage}使用。换算后的金额都以该币种存储。${lifts}`,
+    pinnedText: (usage) => `此值已由平台管理员固定，无法在这里修改。已被 ${usage}使用，换算后的金额都以该币种存储。`,
     unsetLabel: '尚未设置默认币种',
     unsetText: (usage) =>
       `汇率和本位币金额都需要默认币种，但目前尚未设置。使用情况：${usage}。请在下方选择；保存后将无法修改。`,
@@ -169,12 +180,15 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     rates: (n) => `${n} 件の為替レート`,
     and: 'と ',
     listSeparator: '、',
-    refusal: (current, usage) =>
+    lifts: '為替レートが 1 件もなく、基準通貨の金額を宣言するオブジェクトもなくなった場合にのみ変更できます。',
+    refusal: (current, usage, lifts) =>
       `既定の通貨は ${current} でロックされています。${usage}で使用されているためです。` +
-      '変更すると、この通貨に換算済みのすべての金額に誤った通貨が付きます。' +
-      '為替レートが 1 件もなく、基準通貨の金額を宣言するオブジェクトもなくなった場合にのみ変更できます。',
+      `変更すると、この通貨に換算済みのすべての金額に誤った通貨が付きます。${lifts}`,
     lockedLabel: (current) => `既定の通貨はロックされています: ${current}`,
-    lockedText: (usage) => `${usage}で使用中です。換算後の金額はこの通貨で保存されるため、変更できません。`,
+    lockedText: (usage, lifts) => `${usage}で使用中です。換算後の金額はこの通貨で保存されます。${lifts}`,
+    pinnedText: (usage) =>
+      'プラットフォーム管理者によって固定されているため、ここでは変更できません。' +
+      `${usage}で使用中で、換算後の金額はこの通貨で保存されます。`,
     unsetLabel: '既定の通貨が設定されていません',
     unsetText: (usage) =>
       '為替レートと基準通貨の金額には既定の通貨が必要ですが、まだ設定されていません。' +
@@ -185,13 +199,16 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     rates: (n) => `${n} ${n === 1 ? 'tipo de cambio' : 'tipos de cambio'}`,
     and: ' y ',
     listSeparator: ', ',
-    refusal: (current, usage) =>
+    lifts:
+      'Solo podrá cambiarse cuando no quede ningún tipo de cambio y ningún objeto declare un importe en la moneda principal.',
+    refusal: (current, usage, lifts) =>
       `La moneda predeterminada está bloqueada en ${current} porque está en uso en ${usage}. ` +
-      'Cambiarla volvería a etiquetar todos los importes ya convertidos a ella. Solo podrá cambiarse ' +
-      'cuando no quede ningún tipo de cambio y ningún objeto declare un importe en la moneda principal.',
+      `Cambiarla volvería a etiquetar todos los importes ya convertidos a ella. ${lifts}`,
     lockedLabel: (current) => `Moneda predeterminada bloqueada: ${current}`,
-    lockedText: (usage) =>
-      `En uso en ${usage}. Los importes convertidos se guardan en esta moneda, por lo que ya no se puede cambiar.`,
+    lockedText: (usage, lifts) => `En uso en ${usage}. Los importes convertidos se guardan en esta moneda. ${lifts}`,
+    pinnedText: (usage) =>
+      'Fijada por el administrador de la plataforma: no se puede cambiar aquí. ' +
+      `En uso en ${usage}; los importes convertidos se guardan en esta moneda.`,
     unsetLabel: 'No hay moneda predeterminada',
     unsetText: (usage) =>
       'Los tipos de cambio y los importes en la moneda principal necesitan una moneda predeterminada, ' +
@@ -202,11 +219,12 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     rates: (n) => `${n} 筆匯率`,
     and: '和 ',
     listSeparator: '、',
-    refusal: (current, usage) =>
-      `預設幣別已鎖定為 ${current}：它已被 ${usage}使用。修改它會讓所有已換算成該幣別的金額標上錯誤的幣別。` +
-      '只有在不再有任何匯率紀錄、也沒有任何物件宣告本位幣金額之後，才能修改。',
+    lifts: '只有在不再有任何匯率紀錄、也沒有任何物件宣告本位幣金額之後，才能修改。',
+    refusal: (current, usage, lifts) =>
+      `預設幣別已鎖定為 ${current}：它已被 ${usage}使用。修改它會讓所有已換算成該幣別的金額標上錯誤的幣別。${lifts}`,
     lockedLabel: (current) => `預設幣別已鎖定：${current}`,
-    lockedText: (usage) => `已被 ${usage}使用。換算後的金額都以該幣別儲存，因此不能再修改。`,
+    lockedText: (usage, lifts) => `已被 ${usage}使用。換算後的金額都以該幣別儲存。${lifts}`,
+    pinnedText: (usage) => `此值已由平台管理員固定，無法在這裡修改。已被 ${usage}使用，換算後的金額都以該幣別儲存。`,
     unsetLabel: '尚未設定預設幣別',
     unsetText: (usage) =>
       `匯率和本位幣金額都需要預設幣別，但目前尚未設定。使用情況：${usage}。請在下方選擇；儲存後將無法修改。`,
@@ -218,13 +236,16 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
       arabicCount(n, { one: 'سعر صرف واحد', two: 'سعرا صرف', few: 'أسعار صرف', many: 'سعر صرف', other: 'سعر صرف' }),
     and: ' و',
     listSeparator: '، ',
-    refusal: (current, usage) =>
+    lifts:
+      'لا يمكن تغييرها مجددًا إلا عندما لا يبقى أي سعر صرف مسجّل ولا يعلن أي كائن عن مبلغ بالعملة الأساسية.',
+    refusal: (current, usage, lifts) =>
       `العملة الافتراضية مقفلة على ${current} لأنها مستخدمة في ${usage}. تغييرها سيُعيد تسمية كل المبالغ التي ` +
-      'حُوّلت إليها بالفعل. لا يمكن تغييرها مجددًا إلا عندما لا يبقى أي سعر صرف مسجّل ولا يعلن أي كائن عن مبلغ ' +
-      'بالعملة الأساسية.',
+      `حُوّلت إليها بالفعل. ${lifts}`,
     lockedLabel: (current) => `العملة الافتراضية مقفلة: ${current}`,
-    lockedText: (usage) =>
-      `مستخدمة في ${usage}. تُخزَّن المبالغ المحوّلة بهذه العملة، لذا لم يعد بالإمكان تغييرها.`,
+    lockedText: (usage, lifts) => `مستخدمة في ${usage}. تُخزَّن المبالغ المحوّلة بهذه العملة. ${lifts}`,
+    pinnedText: (usage) =>
+      'ثبّت مسؤول المنصة هذه القيمة، لذا لا يمكن تغييرها هنا. ' +
+      `مستخدمة في ${usage}، وتُخزَّن المبالغ المحوّلة بهذه العملة.`,
     unsetLabel: 'لم تُضبط عملة افتراضية',
     unsetText: (usage) =>
       'تحتاج أسعار الصرف والمبالغ بالعملة الأساسية إلى عملة افتراضية، ولم تُضبط أي عملة. ' +
@@ -235,15 +256,18 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     rates: (n) => `${n} taux de change`,
     and: ' et ',
     listSeparator: ', ',
-    refusal: (current, usage) =>
+    lifts:
+      'Elle ne pourra changer à nouveau qu’une fois qu’aucun taux de change n’est enregistré et qu’aucun objet ne ' +
+      'déclare de montant en devise principale.',
+    refusal: (current, usage, lifts) =>
       `La devise par défaut est verrouillée sur ${current}, car elle est utilisée par ${usage}. ` +
-      'La changer réétiquetterait tous les montants déjà convertis dans cette devise. Elle ne pourra changer à ' +
-      'nouveau qu’une fois qu’aucun taux de change n’est enregistré et qu’aucun objet ne déclare de montant en ' +
-      'devise principale.',
+      `La changer réétiquetterait tous les montants déjà convertis dans cette devise. ${lifts}`,
     lockedLabel: (current) => `Devise par défaut verrouillée : ${current}`,
-    lockedText: (usage) =>
-      `Utilisée par ${usage}. Les montants convertis sont stockés dans cette devise, elle ne peut donc plus être ` +
-      'modifiée.',
+    lockedText: (usage, lifts) =>
+      `Utilisée par ${usage}. Les montants convertis sont stockés dans cette devise. ${lifts}`,
+    pinnedText: (usage) =>
+      'Fixée par l’administrateur de la plateforme : modification impossible ici. ' +
+      `Utilisée par ${usage} ; les montants convertis sont stockés dans cette devise.`,
     unsetLabel: 'Aucune devise par défaut définie',
     unsetText: (usage) =>
       'Les taux de change et les montants en devise principale nécessitent une devise par défaut, et aucune ' +
@@ -255,15 +279,18 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     rates: (n) => `${n} ${n === 1 ? 'taxa de câmbio' : 'taxas de câmbio'}`,
     and: ' e ',
     listSeparator: ', ',
-    refusal: (current, usage) =>
+    lifts:
+      'Ela só poderá ser alterada novamente quando não houver nenhuma taxa de câmbio registrada e nenhum objeto ' +
+      'declarar um valor na moeda principal.',
+    refusal: (current, usage, lifts) =>
       `A moeda padrão está bloqueada em ${current} porque está em uso por ${usage}. ` +
-      'Alterá-la trocaria a moeda de todos os valores já convertidos para ela. Ela só poderá ser alterada ' +
-      'novamente quando não houver nenhuma taxa de câmbio registrada e nenhum objeto declarar um valor na moeda ' +
-      'principal.',
+      `Alterá-la trocaria a moeda de todos os valores já convertidos para ela. ${lifts}`,
     lockedLabel: (current) => `Moeda padrão bloqueada: ${current}`,
-    lockedText: (usage) =>
-      `Em uso por ${usage}. Os valores convertidos são armazenados nesta moeda, por isso ela não pode mais ser ` +
-      'alterada.',
+    lockedText: (usage, lifts) =>
+      `Em uso por ${usage}. Os valores convertidos são armazenados nesta moeda. ${lifts}`,
+    pinnedText: (usage) =>
+      'Fixada pelo administrador da plataforma — não pode ser alterada aqui. ' +
+      `Em uso por ${usage}; os valores convertidos são armazenados nesta moeda.`,
     unsetLabel: 'Nenhuma moeda padrão definida',
     unsetText: (usage) =>
       'As taxas de câmbio e os valores na moeda principal precisam de uma moeda padrão, e nenhuma está ' +
@@ -275,14 +302,17 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     rates: (n) => russianCount(n, { one: 'обменный курс', few: 'обменных курса', many: 'обменных курсов' }),
     and: ' и ',
     listSeparator: ', ',
-    refusal: (current, usage) =>
+    lifts:
+      'Изменить её снова можно будет только тогда, когда не останется ни одного записанного обменного курса и ни ' +
+      'один объект не будет объявлять сумму в базовой валюте.',
+    refusal: (current, usage, lifts) =>
       `Валюта по умолчанию зафиксирована как ${current}, потому что она используется: ${usage}. ` +
-      'Её смена переименовала бы валюту всех сумм, уже пересчитанных в неё. Изменить её снова можно будет только ' +
-      'тогда, когда не останется ни одного записанного обменного курса и ни один объект не будет объявлять сумму в ' +
-      'базовой валюте.',
+      `Её смена переименовала бы валюту всех сумм, уже пересчитанных в неё. ${lifts}`,
     lockedLabel: (current) => `Валюта по умолчанию зафиксирована: ${current}`,
-    lockedText: (usage) =>
-      `Используется: ${usage}. Пересчитанные суммы хранятся в этой валюте, поэтому её больше нельзя изменить.`,
+    lockedText: (usage, lifts) => `Используется: ${usage}. Пересчитанные суммы хранятся в этой валюте. ${lifts}`,
+    pinnedText: (usage) =>
+      'Закреплено администратором платформы — изменить здесь нельзя. ' +
+      `Используется: ${usage}; пересчитанные суммы хранятся в этой валюте.`,
     unsetLabel: 'Валюта по умолчанию не задана',
     unsetText: (usage) =>
       'Обменным курсам и суммам в базовой валюте нужна валюта по умолчанию, а она не задана. ' +
@@ -293,15 +323,18 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     rates: (n) => `${n} ${n === 1 ? 'Wechselkurs' : 'Wechselkurse'}`,
     and: ' und ',
     listSeparator: ', ',
-    refusal: (current, usage) =>
+    lifts:
+      'Sie kann erst wieder geändert werden, wenn kein Wechselkurs mehr erfasst ist und kein Objekt einen Betrag in ' +
+      'der Hauswährung deklariert.',
+    refusal: (current, usage, lifts) =>
       `Die Standardwährung ist auf ${current} festgelegt, weil sie in Gebrauch ist: ${usage}. ` +
-      'Eine Änderung würde jedem bereits in sie umgerechneten Betrag eine andere Währung zuschreiben. Sie kann ' +
-      'erst wieder geändert werden, wenn kein Wechselkurs mehr erfasst ist und kein Objekt einen Betrag in der ' +
-      'Hauswährung deklariert.',
+      `Eine Änderung würde jedem bereits in sie umgerechneten Betrag eine andere Währung zuschreiben. ${lifts}`,
     lockedLabel: (current) => `Standardwährung gesperrt: ${current}`,
-    lockedText: (usage) =>
-      `In Gebrauch: ${usage}. Umgerechnete Beträge werden in dieser Währung gespeichert, daher kann sie nicht ` +
-      'mehr geändert werden.',
+    lockedText: (usage, lifts) =>
+      `In Gebrauch: ${usage}. Umgerechnete Beträge werden in dieser Währung gespeichert. ${lifts}`,
+    pinnedText: (usage) =>
+      'Vom Plattformadministrator festgelegt — kann hier nicht geändert werden. ' +
+      `In Gebrauch: ${usage}; umgerechnete Beträge werden in dieser Währung gespeichert.`,
     unsetLabel: 'Keine Standardwährung festgelegt',
     unsetText: (usage) =>
       'Wechselkurse und Beträge in der Hauswährung benötigen eine Standardwährung, und es ist keine festgelegt. ' +
@@ -312,12 +345,14 @@ export const CURRENCY_LOCK_COPY: Record<SettingsCopyLocale, CurrencyLockCopy> = 
     rates: (n) => `환율 ${n}개`,
     and: ' 및 ',
     listSeparator: ', ',
-    refusal: (current, usage) =>
+    lifts: '기록된 환율이 하나도 없고 기본 통화 금액을 선언하는 오브젝트도 없어야 다시 변경할 수 있습니다.',
+    refusal: (current, usage, lifts) =>
       `기본 통화가 ${current}(으)로 잠겨 있습니다. ${usage}에서 사용 중이기 때문입니다. ` +
-      '변경하면 이미 이 통화로 환산된 모든 금액의 통화 표시가 바뀝니다. 기록된 환율이 하나도 없고 기본 통화 ' +
-      '금액을 선언하는 오브젝트도 없어야 다시 변경할 수 있습니다.',
+      `변경하면 이미 이 통화로 환산된 모든 금액의 통화 표시가 바뀝니다. ${lifts}`,
     lockedLabel: (current) => `기본 통화 잠김: ${current}`,
-    lockedText: (usage) => `${usage}에서 사용 중입니다. 환산된 금액이 이 통화로 저장되므로 더 이상 변경할 수 없습니다.`,
+    lockedText: (usage, lifts) => `${usage}에서 사용 중입니다. 환산된 금액이 이 통화로 저장됩니다. ${lifts}`,
+    pinnedText: (usage) =>
+      `플랫폼 관리자가 고정한 값이므로 여기에서 변경할 수 없습니다. ${usage}에서 사용 중이며, 환산된 금액이 이 통화로 저장됩니다.`,
     unsetLabel: '기본 통화가 설정되지 않았습니다',
     unsetText: (usage) =>
       `환율과 기본 통화 금액에는 기본 통화가 필요하지만 설정되어 있지 않습니다. 사용 현황: ${usage}. ` +
@@ -379,23 +414,35 @@ export function localizationCurrencyWritePredicate(
     if (!isUsed(usage)) return undefined;
     const copy = currencyLockCopy(locale);
     return {
-      message: copy.refusal(String(current), describeCurrencyUsage(copy, inLocale(usage, objectLabel, locale))),
+      message: copy.refusal(String(current), describeCurrencyUsage(copy, inLocale(usage, objectLabel, locale)), copy.lifts),
       constraint: usageConstraint(usage),
     };
   };
 }
 
+/** The currency as the page resolves it: its value, and where the value comes from. */
+export interface ResolvedCurrency {
+  value: unknown;
+  /** `env` when the environment pins it (`ResolvedSettingValue.source`). */
+  source?: string;
+}
+
 /**
- * The Localization page's statement: what uses the home currency, and that it
- * is locked — or, while it is unset, that it is needed. Nothing to state while
- * nothing uses it.
+ * The Localization page's statement: what uses the home currency, that it is
+ * locked and what lifts the lock — or, while it is unset, that it is needed.
+ * Nothing to state while nothing uses it.
+ *
+ * A value pinned by the environment is refused for the pin (`locked-by-env`)
+ * before the usage is ever read, so there the statement names the pin as the
+ * reason, in the settings page's own words for an env-pinned value: the
+ * organization's admin cannot lift it, and the usage condition would mislead.
  *
  * Reads the currency the caller's page resolves through `currentCurrency`, so
  * the statement and the form below it name the same value.
  */
 export function localizationCurrencyLiveStatus(
   engine: CurrencyUsageEngine,
-  currentCurrency: (ctx: Parameters<SettingsLiveStatusProvider>[0]['ctx']) => Promise<unknown>,
+  currentCurrency: (ctx: Parameters<SettingsLiveStatusProvider>[0]['ctx']) => Promise<ResolvedCurrency>,
   objectLabel?: CurrencyLockObjectLabel,
 ): SettingsLiveStatusProvider {
   return async ({ ctx, organizationId, locale }): Promise<SettingsLiveStatus | undefined> => {
@@ -406,10 +453,11 @@ export function localizationCurrencyLiveStatus(
     const copy = currencyLockCopy(locale);
     const described = describeCurrencyUsage(copy, inLocale(usage, objectLabel, locale));
     const current = await currentCurrency(ctx);
-    if (isUnset(current)) {
+    if (isUnset(current.value)) {
       return { label: copy.unsetLabel, bannerText: copy.unsetText(described), bannerSeverity: 'warning' };
     }
-    return { label: copy.lockedLabel(String(current)), bannerText: copy.lockedText(described), bannerSeverity: 'info' };
+    const bannerText = current.source === 'env' ? copy.pinnedText(described) : copy.lockedText(described, copy.lifts);
+    return { label: copy.lockedLabel(String(current.value)), bannerText, bannerSeverity: 'info' };
   };
 }
 
@@ -418,7 +466,7 @@ export interface CurrencyLockHost {
   getManifest(namespace: string): unknown;
   registerWritePredicate(namespace: string, key: string, predicate: SettingsWritePredicate): void;
   registerLiveStatus(namespace: string, provider: SettingsLiveStatusProvider): void;
-  get(namespace: string, key: string, ctx?: Parameters<SettingsLiveStatusProvider>[0]['ctx']): Promise<{ value: unknown }>;
+  get(namespace: string, key: string, ctx?: Parameters<SettingsLiveStatusProvider>[0]['ctx']): Promise<ResolvedCurrency>;
 }
 
 /**
@@ -444,7 +492,10 @@ export function registerLocalizationCurrencyLock(
     'localization',
     localizationCurrencyLiveStatus(
       engine,
-      async (ctx) => (await host.get('localization', 'currency', ctx)).value,
+      async (ctx) => {
+        const { value, source } = await host.get('localization', 'currency', ctx);
+        return { value, source };
+      },
       objectLabel,
     ),
   );

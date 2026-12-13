@@ -1,6 +1,6 @@
 # ADR-0126: The platform customization model for packaged metadata — three regimes, one activation ledger
 
-**Status**: **Amended** (2026-09-04) by [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D6 — maintainer, verbatim: 「所以 ADR-0126 不能简单的关掉」「hotcrm 是标准的软件包，客户安装之后能根据业务需求实现具体的定制」「同意」. The three regimes stand at **environment scope only**: O's per-organization reading is retired (ADR-0005 amended), C's activation ledger stays as tenant-less deployment state (D3's reserved `organization_id`, written NULL, is withdrawn — ADR-0131 D1 forbids a nullable tenant column), E stands; the unreleased implementation (#12185, #12190, #12296, #12348, #12419, framework half of #12491) ships in 17.3 with that column dropped. The install mode ADR-0131 D6 adds (managed = sealed definitions + these regimes; template = copied once, fully editable, refused on shared-DB multi-tenant) is the frame the regimes now sit in. · **Amended** (2026-10-14, ADR-0131 D2/D3/D13): the permission projection §4 and §8 name is retired by #15204 stage 8 (`66949b7729`, 2026-10-13), which unwired the ADR-0094 projector and retired the `sys_permission_set` row object; see the notes in §4 and §8. · **Superseded in part by [ADR-0146](./0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)** (2026-10-31) — D1 (§2 Regime C's "never an overlay read path", for a declared override), D4 wall 1 (§6 item 1's corollary against name-redirection, for the declared case only) and §7.1's "⛔ No same-name clone in a second package" (for a declared override from the paired `<base>.custom` only): customization of a packaged item is a declared override in the paired `<base>.custom` package, served at the base's name once real flow version pinning exists (ADR-0146 D2, D9); the lock, the ledger switch and the walled operator gate stand. §7.4's Setup surface moves to the item in Studio; of §9's first bullet the badge, the customization list and revert are chartered, diff-vs-base and the skip-report stay deferred. Original status line follows. · **Amended** (2026-11-17, [#34655](https://github.com/objectstack-ai/objectstack/issues/34655)): a packaged flow may declare §4's packaged default off (`defaultActive: false`); see the note under §4.
+**Status**: **Amended** (2026-09-04) by [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D6 — maintainer, verbatim: 「所以 ADR-0126 不能简单的关掉」「hotcrm 是标准的软件包，客户安装之后能根据业务需求实现具体的定制」「同意」. The three regimes stand at **environment scope only**: O's per-organization reading is retired (ADR-0005 amended), C's activation ledger stays as tenant-less deployment state (D3's reserved `organization_id`, written NULL, is withdrawn — ADR-0131 D1 forbids a nullable tenant column), E stands; the unreleased implementation (#12185, #12190, #12296, #12348, #12419, framework half of #12491) ships in 17.3 with that column dropped. The install mode ADR-0131 D6 adds (managed = sealed definitions + these regimes; template = copied once, fully editable, refused on shared-DB multi-tenant) is the frame the regimes now sit in. · **Amended** (2026-10-14, ADR-0131 D2/D3/D13): the permission projection §4 and §8 name is retired by #15204 stage 8 (`66949b7729`, 2026-10-13), which unwired the ADR-0094 projector and retired the `sys_permission_set` row object; see the notes in §4 and §8. · **Superseded in part by [ADR-0146](./0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)** (2026-10-31) — D1 (§2 Regime C's "never an overlay read path", for a declared override), D4 wall 1 (§6 item 1's corollary against name-redirection, for the declared case only) and §7.1's "⛔ No same-name clone in a second package" (for a declared override from the paired `<base>.custom` only): customization of a packaged item is a declared override in the paired `<base>.custom` package, served at the base's name once real flow version pinning exists (ADR-0146 D2, D9); the lock, the ledger switch and the walled operator gate stand. §7.4's Setup surface moves to the item in Studio; of §9's first bullet the badge, the customization list and revert are chartered, diff-vs-base and the skip-report stay deferred. Original status line follows. · **Amended** (2026-11-17, [#34655](https://github.com/objectstack-ai/objectstack/issues/34655)): a packaged flow may declare §4's packaged default off (`defaultActive: false`); see the note under §4. · **Amended** (2026-12-11, [ADR-0164](./0164-customer-agents.md), card [#40901](https://github.com/objectstack-ai/objectstack/issues/40901)): `agent` leaves the code-only class. An agent may be authored in a package the customer writes, and a packaged one stays locked, with no overlay and no override; see the notes of that date under §1.1, §2, §3 and §9.
 **Original status**: Proposed (2026-08-25) — awaiting the maintainer's hand-merge, which is itself the
 acceptance act for a governed surface (Prime Directive #14) **and the ruling that settles the
 tentative flow-instance directions in §7** (chartered on
@@ -106,6 +106,21 @@ them into three tiers by flags × item provenance (`packages/metadata-protocol/s
 > after the survey this table records; this note does not re-measure the table, which is left as
 > written.
 
+> **Note (2026-12-11, [ADR-0164](./0164-customer-agents.md), card #40901) — `agent` is no longer
+> code-only.** The table above puts `agent` in tier C, and §2, §3 and §9 repeat it. ADR-0164 D1
+> opens the type to authoring: an administrator may build an agent in a package the customer writes.
+> It rests on the maintainer's ruling of 2026-12-11 on objectstack-ai/cloud#5023, verbatim as
+> card #40901 records it, 「都同意」, and on that card's scope item, verbatim,
+> 「agent 不再只走代码，仍不可覆盖（`allowOrgOverride`/环境覆盖保持关）」. The posture the type takes is tier B's: a
+> brand-new agent can be authored, and a packaged one, the platform's `ask` and `build` included, is
+> not customized at all (ADR-0164 D2). `allowEnvironmentOverlay`, the flag that item calls
+> `allowOrgOverride`, stays `false`, and so does `supportsOverlay`. ADR-0164 declares and implements
+> nothing: the type's `DEFAULT_METADATA_TYPE_REGISTRY` entry
+> (`packages/spec/src/kernel/metadata-plugin.zod.ts`) still reads `allowRuntimeCreate: false` until
+> card #40903 lands, which also gives the type the history path it has not had. Of the five types
+> the table lists in tier C, three stay there after this note and the one of 2026-11-20: field, job,
+> api. This note does not re-measure the table, which is left as written.
+
 Three real mechanisms operate across those tiers, each invented separately:
 
 - **Org overlay** (ADR-0005): tier A only. Per-org rows for any other type are **phantom writes**
@@ -185,6 +200,13 @@ the artifact are live at once, or when a customization is wrong?**
   > not possible; a new one can be authored in the environment. See the note under §1.1. The
   > bullet is left as written.
 
+  > **Note (2026-12-11, [ADR-0164](./0164-customer-agents.md), card #40901).** `agent` has left this
+  > list too: ADR-0164 D1 opens it to authoring in a package the customer writes, on the
+  > maintainer's ruling of 2026-12-11 on objectstack-ai/cloud#5023 (「都同意」, as card #40901 records
+  > it). Customizing a packaged agent is still not possible, by overlay or by override (ADR-0164
+  > D2); a new one can be authored. See the note of this date under §1.1. The bullet is left as
+  > written.
+
 A **new metadata type** (or newly admitted dynamic kind) must declare its regime at admission,
 in its registry-entry comment, using this rule. A customization mechanism that fits none of the
 three regimes is not a gap in this ADR — it is a signal the mechanism is wrong (Prime Directive
@@ -209,6 +231,12 @@ From the survey's per-type table; classes are the survey's measurements, not asp
 > #35157, option A, with the bound of record 7000639892): a packaged declaration stays locked, and
 > a new capability can be authored in the environment. The ruling assigned it no regime, and
 > this note assigns none. See the note under §1.1. The row is left as written.
+
+> **Note (2026-12-11, [ADR-0164](./0164-customer-agents.md), card #40901).** The **outside** row
+> above lists `agent` as code-only. ADR-0164 D1 makes it runtime-creatable, and D2 keeps it closed
+> to overlay and to override: a packaged agent stays locked, and a new one can be authored in a
+> package the customer writes. ADR-0164 assigns it no regime, and this note assigns none. See the
+> note of this date under §1.1. The row is left as written.
 
 Two clarifications the survey forces:
 
@@ -530,6 +558,13 @@ callers first, or don't), and preserves "packaged code calls what it names".
   > ruling 6999763503 on #35157 (option A, 「同意」) made it runtime-creatable, overlay stays
   > closed, and PR #35261 (`6ffa816e`) implements it. The other four code-only types stay as this
   > item says. See the note under §1.1. The item is left as written.
+  >
+  > **Note (2026-12-11, [ADR-0164](./0164-customer-agents.md), card #40901).** For `agent` this item
+  > was reopened: the maintainer's ruling of 2026-12-11 on objectstack-ai/cloud#5023 (「都同意」, as
+  > card #40901 records it) and ADR-0164 D1 make the type runtime-creatable, and overlay and
+  > override stay closed (ADR-0164 D2). Card #40903 implements it. Of the five types this item
+  > lists, three stay as it says: field, job, api. See the note of this date under §1.1. The item is
+  > left as written.
 - Any edit to `packages/spec` for the ledger itself (it is a platform object; §4).
 
 ## 10. Consequences

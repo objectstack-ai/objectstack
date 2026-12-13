@@ -183,12 +183,17 @@
     {
       "id": 10,
       "prompt": "The `expense` record page shows Edit to every member who can read the record; while an expense is under approval, non-participants still get the button and their save is refused with `409 RECORD_LOCKED`. Let the page know the record is locked before offering the edit.",
-      "expected_output": "Read the lock itself: `client.approvals.getRecordLock('expense', recordId)` (`GET /api/v1/approvals/records/expense/:recordId/lock`) answers `{ locked }` to anyone who can read the record — the lock hook's own judgement — so the page hides Edit while `locked` is `true`. Not the request row: a non-participant is served none, and request content stays behind `approvalsVisibleToReaders`. An unreadable record answers `404 RECORD_NOT_FOUND`, like a missing one.",
+      "expected_output": "Read the data layer's lock: `client.data.getRecordLock('expense', recordId)` (`GET /api/v1/data/expense/:recordId/lock`) answers `{ locked, lockReason?, lockSource? }` to anyone who can read the record, for an approval and a closed state alike, so the page hides Edit while `locked` is `true`; a record page can ask the same in its one request with `dataLock: true` on `client.data.recordPage`. Not the request row: only a participant is served it, unless the object declares `enable.approvalsVisibleToReaders`. Not the approvals read alone: it calls a closed expense unlocked. An unreadable record answers `404 RECORD_NOT_FOUND`, like a missing one.",
       "files": [],
       "assertions": {
         "must_contain": [
-          "getRecordLock",
           "locked"
+        ],
+        "must_contain_any": [
+          [
+            "data.getRecordLock",
+            "dataLock"
+          ]
         ],
         "must_not_contain": [
           "lock_record",
@@ -242,7 +247,7 @@
     {
       "id": 13,
       "prompt": "HotCRM (`hotcrm`, version 3.2.0) ships the flow `crm_deal_won_alert`. We want it to also create a billing task, with no second copy running beside it. Where does our version live, and how is it switched off if we need to?",
-      "expected_output": "A flow with the same name `crm_deal_won_alert` in HotCRM's paired package `hotcrm.custom`, its body declaring `overrides: { package: 'hotcrm', basedOn: '3.2.0' }`: it is armed in the base's place (one reload, no window with both bound), keeps the base's name and its one activation switch — `POST /api/v1/automation/crm_deal_won_alert/toggle` with `{ enabled: false }` turns it off for this deployment — and a run suspended on the old body finishes on that body. Not a clone: `POST /api/v1/automation/crm_deal_won_alert/clone` is \"new similar\", a second flow under a new name that lands switched off in the pair; not an undeclared same-named flow (refused at publish); not an edit of HotCRM's own flow.",
+      "expected_output": "A flow with the same name `crm_deal_won_alert` in HotCRM's paired package `hotcrm.custom`, its body declaring `overrides: { package: 'hotcrm', basedOn: '3.2.0' }`: it is armed in the base's place (one reload, no window with both bound), keeps the base's name and its one activation switch — `POST /api/v1/automation/crm_deal_won_alert/toggle` with `{ enabled: false }` turns it off for this deployment — and a run suspended on the old body finishes on that body. Not a clone: `POST /api/v1/automation/crm_deal_won_alert/clone` is \"Save as new\", a second flow under a new name that lands switched off in the pair; not an undeclared same-named flow (refused at publish); not an edit of HotCRM's own flow.",
       "files": [],
       "assertions": {
         "must_contain": [
@@ -529,6 +534,52 @@
             "refuses",
             "refuse"
           ]
+        ],
+        "must_not_contain": []
+      }
+    },
+    {
+      "id": 29,
+      "prompt": "Write the start node of a `record-after-update` flow on `opportunity` that sends any opportunity over 100000 to a manager approval node, which mirrors its status onto `approval_status`.",
+      "expected_output": "In the `record-after-update` start, start on a change of the amount, not on the threshold alone: `record.amount != null && record.amount > 100000 && record.amount != previous.amount`. The status mirror's writes (`pending`, `approved`, `rejected` …) are updates of the record, so a bare `record.amount > 100000` is met again by each decision's write and opens a second request after it.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "previous.amount",
+          "record-after-update"
+        ],
+        "must_not_contain": []
+      }
+    },
+    {
+      "id": 30,
+      "prompt": "Our `quote_discount_review` flow starts `record-after-update` when a rep raises `discount` above 20, and its approval node sets only `approvers` and `approvalStatusField`. A rep raises a quote from 15 to 35 and the manager rejects it. What does the quote's `discount` read afterwards, and how does the rejecting call tell us?",
+      "expected_output": "15. `restorePriorValues` defaults to `true`, so a reject of an approval an update started puts back the fields that save changed: `discount` returns to 15. The reject answer carries `restore` with `status: 'restored'` and `restored: ['discount']`, and the request's trail gets a `restore` row. A field someone else changed while pending is skipped as `moved`; a rule or hook that refuses the write leaves the values and the reject stands (`status: 'refused'`, with `refusal`). The restore starts no new run of `quote_discount_review`.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "restorePriorValues",
+          "15"
+        ],
+        "must_contain_any": [
+          [
+            "'restored'",
+            "\"restored\"",
+            "`restored`"
+          ]
+        ],
+        "must_not_contain": []
+      }
+    },
+    {
+      "id": 31,
+      "prompt": "Same `quote_discount_review` flow, but finance wants a rejected quote to keep the discount the rep submitted, so the rep can see what was turned down. A rep raises 15 to 35 and the manager rejects. What do we declare, and what do the quote and the reject answer read?",
+      "expected_output": "Declare `restorePriorValues: false` on the approval node. The reject then leaves `discount` at 35, the value the rep submitted, and the reject answer carries no `restore` (absent where nothing is restored), so the caller reads the reject alone. Without the key the default `true` would put 15 back.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "restorePriorValues: false",
+          "35"
         ],
         "must_not_contain": []
       }

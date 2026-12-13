@@ -49,20 +49,26 @@
  * `node_modules`) and its `dist/index.mjs` is imported to read `ALL_CONVERSIONS`
  * as that release built it. Any failure — offline, a 404, an integrity mismatch,
  * an unreadable export — exits non-zero, loudly: ⛔ never a partial census.
+ * Finding, verifying and unpacking a release is `scripts/lib/published-spec-releases.ts`,
+ * shared with `scripts/build-first-shipped-census.ts`.
  */
 
-import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+
+import {
+  NPM_REGISTRY,
+  SPEC_PACKAGE,
+  listStableReleases,
+  unpackRelease,
+  type PackumentVersion,
+} from './lib/published-spec-releases.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PKG_DIR = resolve(HERE, '..');
 const CENSUS_PATH = join(PKG_DIR, 'src/conversions/retired-after.census.json');
 const CACHE_DIR = join(PKG_DIR, 'node_modules/.cache/retired-after-census');
-const PACKAGE = '@objectstack/spec';
-const REGISTRY = 'https://registry.npmjs.org';
 
 interface CensusRelease {
   version: string;
@@ -86,85 +92,40 @@ const COMMENT = [
   'Pinned against the registry by src/conversions/retired-after.census.test.ts.',
 ];
 
-type Triple = [number, number, number];
-
-function parseStable(v: string): Triple | null {
-  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v);
-  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
-}
-
-function compare(a: Triple, b: Triple): number {
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! < b[i]! ? -1 : 1;
-  return 0;
-}
-
-async function fetchOk(url: string): Promise<Response> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`GET ${url} answered ${res.status} ${res.statusText}`);
-  return res;
-}
-
-interface PackumentVersion {
-  dist: { tarball: string; integrity: string };
-}
-
+/** The sorted ids the release's `ALL_CONVERSIONS` marks retired, or `null` when it exports none. */
 async function readRelease(version: string, meta: PackumentVersion): Promise<string[] | null> {
-  const tgz = Buffer.from(await (await fetchOk(meta.dist.tarball)).arrayBuffer());
-  const [algo, expected] = meta.dist.integrity.split('-', 2) as [string, string];
-  const actual = createHash(algo).update(tgz).digest('base64');
-  if (actual !== expected) {
-    throw new Error(`${PACKAGE}@${version}: tarball integrity mismatch (${algo} ${actual} != ${expected})`);
-  }
-  const dir = join(CACHE_DIR, version);
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true });
-  const tgzPath = join(dir, 'package.tgz');
-  writeFileSync(tgzPath, tgz);
-  const tar = spawnSync('tar', ['xzf', tgzPath, '-C', dir, 'package/package.json', 'package/dist'], {
-    encoding: 'utf8',
-  });
-  if (tar.status !== 0) throw new Error(`${PACKAGE}@${version}: tar failed: ${tar.stderr || tar.error}`);
-  const entry = join(dir, 'package/dist/index.mjs');
-  if (!existsSync(entry)) throw new Error(`${PACKAGE}@${version}: no dist/index.mjs in the tarball`);
-  const mod = (await import(pathToFileURL(entry).href)) as { ALL_CONVERSIONS?: unknown };
-  const all = mod.ALL_CONVERSIONS;
+  const release = await unpackRelease(version, meta, CACHE_DIR);
+  const all = (await release.importModule('dist/index.mjs')).ALL_CONVERSIONS;
   if (all === undefined) return null;
-  if (!Array.isArray(all)) throw new Error(`${PACKAGE}@${version}: ALL_CONVERSIONS is not an array`);
+  if (!Array.isArray(all)) throw new Error(`${SPEC_PACKAGE}@${version}: ALL_CONVERSIONS is not an array`);
   return all
     .filter((c: { retiredFromLoadPath?: unknown }) => c.retiredFromLoadPath === true)
     .map((c: { id: unknown }) => {
-      if (typeof c.id !== 'string') throw new Error(`${PACKAGE}@${version}: a conversion has no string id`);
+      if (typeof c.id !== 'string') throw new Error(`${SPEC_PACKAGE}@${version}: a conversion has no string id`);
       return c.id;
     })
     .sort();
 }
 
 async function deriveCensus(): Promise<RetiredAfterCensus> {
-  const packument = (await (await fetchOk(`${REGISTRY}/${PACKAGE.replace('/', '%2F')}`)).json()) as {
-    versions: Record<string, PackumentVersion>;
-  };
-  const stable = Object.keys(packument.versions)
-    .map((v) => ({ v, t: parseStable(v) }))
-    .filter((x): x is { v: string; t: Triple } => x.t !== null)
-    .sort((a, b) => compare(a.t, b.t))
-    .map((x) => x.v);
+  const stable = await listStableReleases();
 
   // Walk DOWN from the newest stable release until one exports no registry.
   const releases: CensusRelease[] = [];
   let precedingRelease: string | null = null;
   for (let i = stable.length - 1; i >= 0; i--) {
-    const version = stable[i]!;
-    const retired = await readRelease(version, packument.versions[version]!);
+    const { version, meta } = stable[i]!;
+    const retired = await readRelease(version, meta);
     if (retired === null) {
       precedingRelease = version;
       break;
     }
-    releases.unshift({ version, integrity: packument.versions[version]!.dist.integrity, retired });
+    releases.unshift({ version, integrity: meta.dist.integrity, retired });
     process.stdout.write(`  ${version}: ${retired.length} retired\n`);
   }
   if (precedingRelease === null) throw new Error('every stable release exports ALL_CONVERSIONS — no census floor');
   if (releases.length === 0) throw new Error('the newest stable release exports no ALL_CONVERSIONS');
-  return { $comment: COMMENT, package: PACKAGE, registry: REGISTRY, precedingRelease, releases };
+  return { $comment: COMMENT, package: SPEC_PACKAGE, registry: NPM_REGISTRY, precedingRelease, releases };
 }
 
 function serialize(census: RetiredAfterCensus): string {

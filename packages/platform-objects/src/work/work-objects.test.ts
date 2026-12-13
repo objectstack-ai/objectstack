@@ -2,7 +2,13 @@
 
 import { describe, it, expect } from 'vitest';
 import { ObjectSchema } from '@objectstack/spec/data';
+import {
+  customizationDependencyRange,
+  customizationNamespace,
+  validateObjectNamespacePrefix,
+} from '@objectstack/spec/kernel';
 import { SharingRuleSchema } from '@objectstack/spec/security';
+import { appOf, pairOf } from '@objectstack/metadata-core';
 import { PlatformObjectsPlugin, WORK_OBJECTS_MANIFEST } from '../plugin.js';
 import * as PlatformObjects from '../index.js';
 import {
@@ -19,6 +25,7 @@ import {
   TASK_ASSIGNED_NOTIFICATION_TOPIC_DESCRIPTOR,
 } from './index.js';
 import { taskAssigneeToNotify } from './hooks.js';
+import { userAssignedWorkFields } from '@objectstack/core';
 
 const NOW = '2026-11-24T12:00:00.000Z';
 const now = () => NOW;
@@ -39,7 +46,7 @@ describe('sys_task / sys_note — declarations', () => {
   it('sys_task carries exactly the card fields, plus the declared owner anchor', () => {
     expect(SysTask.name).toBe('sys_task');
     expect(Object.keys(SysTask.fields).sort()).toEqual(
-      ['assignee_id', 'completed_at', 'description', 'due_at', 'owner_id', 'status', 'title'],
+      ['assignee_id', 'completed_at', 'description', 'due_at', 'object_name', 'owner_id', 'record_id', 'status', 'title'],
     );
     expect(SysTask.fields.title).toMatchObject({ type: 'text', required: true });
     expect(SysTask.fields.description).toMatchObject({ type: 'richtext' });
@@ -55,14 +62,27 @@ describe('sys_task / sys_note — declarations', () => {
 
   it('sys_note carries an optional title, a rich-text body and the read-only heading a list shows', () => {
     expect(SysNote.name).toBe('sys_note');
-    expect(Object.keys(SysNote.fields).sort()).toEqual(['body', 'heading', 'owner_id', 'title']);
+    expect(Object.keys(SysNote.fields).sort()).toEqual(['body', 'heading', 'object_name', 'owner_id', 'record_id', 'title']);
     expect(SysNote.fields.title.required).not.toBe(true);
     expect(SysNote.fields.body).toMatchObject({ type: 'richtext' });
     expect(SysNote.fields.heading).toMatchObject({ type: 'text', readonly: true });
     expect(SysNote.nameField).toBe('heading');
   });
 
-  it('carries no link to another record: no lookup but the user anchors, no related list', () => {
+  it('each names at most one primary record: an optional, writable object_name + record_id pointer pair, indexed', () => {
+    for (const obj of [SysTask, SysNote]) {
+      const fields = obj.fields as Record<string, { type: string; required?: boolean; readonly?: boolean; referenceVia?: string; maxLength?: number }>;
+      expect(fields.object_name, obj.name).toMatchObject({ type: 'text', maxLength: 255 });
+      expect(fields.record_id, obj.name).toMatchObject({ type: 'text', maxLength: 255, referenceVia: 'object_name' });
+      for (const half of ['object_name', 'record_id']) {
+        expect(fields[half].required, `${obj.name}.${half}`).not.toBe(true);
+        expect(fields[half].readonly, `${obj.name}.${half}`).not.toBe(true);
+      }
+      expect(obj.indexes).toContainEqual(expect.objectContaining({ fields: ['object_name', 'record_id'] }));
+    }
+  });
+
+  it('carries no other link to a record: no lookup but the user anchors, no related list', () => {
     for (const obj of [SysTask, SysNote]) {
       for (const [name, field] of Object.entries(obj.fields as Record<string, { type: string; reference?: string }>)) {
         if (field.type === 'lookup' || field.type === 'master_detail' || field.type === 'user') {
@@ -84,7 +104,14 @@ describe('sys_task / sys_note — declarations', () => {
   });
 
   it('ships the default views the card names, in order', () => {
-    expect(Object.keys(SysTask.listViews ?? {})).toEqual(['assigned_to_me', 'created_by_me', 'all']);
+    expect(Object.keys(SysTask.listViews ?? {})).toEqual(['by_due_date', 'assigned_to_me', 'created_by_me', 'all']);
+    // objectstack#40888 (ruling 7662341675) — the FIRST declared view is the
+    // default list: no filter, the soonest due first, so a record page's
+    // Tasks tab lists every task it may read, done ones included, by due date.
+    const byDue = SysTask.listViews!.by_due_date as any;
+    expect(byDue).toMatchObject({ type: 'grid', name: 'by_due_date', data: { provider: 'object', object: 'sys_task' } });
+    expect(byDue.filter).toBeUndefined();
+    expect(byDue.sort).toEqual([{ field: 'due_at', order: 'asc' }]);
     const assigned = SysTask.listViews!.assigned_to_me as any;
     expect(assigned.filter).toEqual([
       { field: 'assignee_id', operator: 'equals', value: '{current_user_id}' },
@@ -219,13 +246,17 @@ describe('installWorkObjectHooks', () => {
     };
   }
 
-  it('registers a before-insert and a before-update hook on each object, under the package id', () => {
+  it('registers the stamp and the primary-record check, before insert and before update, on each object, under the package id', () => {
     const engine = fakeEngine();
     installWorkObjectHooks(engine, 'pkg.work');
     expect(engine.hooks.map((h) => `${h.event}:${h.options?.object}:${h.options?.packageId}`).sort()).toEqual([
       'beforeInsert:sys_note:pkg.work',
+      'beforeInsert:sys_note:pkg.work',
+      'beforeInsert:sys_task:pkg.work',
       'beforeInsert:sys_task:pkg.work',
       'beforeUpdate:sys_note:pkg.work',
+      'beforeUpdate:sys_note:pkg.work',
+      'beforeUpdate:sys_task:pkg.work',
       'beforeUpdate:sys_task:pkg.work',
     ]);
   });
@@ -264,7 +295,9 @@ describe('PlatformObjectsPlugin registers the work objects', () => {
     await new PlatformObjectsPlugin().init(ctx);
 
     const work = manifests.find((m) => m.id === WORK_OBJECTS_MANIFEST.id);
-    expect(work).toMatchObject({ scope: 'system', type: 'plugin' });
+    // [#40894, ADR-0146 D3's note of 2026-12-12] A platform-delivered business
+    // package: `project`, never the kernel's `system`, and its own namespace.
+    expect(work).toMatchObject({ scope: 'project', type: 'plugin', namespace: 'work' });
     expect(work.defaultDatasource).toBeUndefined();
     expect(work.objects).toEqual([SysTask, SysNote]);
     expect(work.sharingRules).toEqual(WORK_OBJECT_SHARING_RULES);
@@ -273,6 +306,61 @@ describe('PlatformObjectsPlugin registers the work objects', () => {
       expect(other.objects.map((o: { name: string }) => o.name)).not.toContain('sys_task');
       expect(other.objects.map((o: { name: string }) => o.name)).not.toContain('sys_note');
     }
+  });
+
+  /**
+   * [#40894, ADR-0146 D3's note of 2026-12-12; ruling record 7652307414] What an
+   * organization was promised — its own fields, field groups and views on a
+   * task and a note — rests on four readings of this one declaration. Each is
+   * asked of the predicate production asks, so a change of the declaration
+   * that would take the promise away fails here by name.
+   */
+  describe('the declaration is a customizable business package', () => {
+    const PLATFORM = { id: 'com.objectstack.platform-objects', type: 'plugin', scope: 'system' } as const;
+    const WORKBENCH = { id: 'com.objectstack.workbench', type: 'plugin', scope: 'project', namespace: 'workbench' } as const;
+    const CRM = { id: 'com.acme.crm', type: 'app', namespace: 'crm', version: '3.4.1' } as const;
+    const installed = (id: string) =>
+      [WORK_OBJECTS_MANIFEST, PLATFORM, WORKBENCH, CRM].find((m) => m.id === id) as Record<string, unknown> | undefined;
+
+    it('it is not a kernel package: neither `system` nor `cloud`, the two scopes that get no pair', () => {
+      // `READ_ONLY_PACKAGE_SCOPES` (metadata-protocol) and `KERNEL_PACKAGE_SCOPES`
+      // (metadata-core) are those two; this package cannot import the former.
+      expect(['system', 'cloud']).not.toContain(WORK_OBJECTS_MANIFEST.scope);
+    });
+
+    it('it is its own customization unit, and its pair is `<id>.custom`', () => {
+      // No declared App and no dependency: a `dependencies` entry naming an
+      // App would move every organization's customization into that App's pair.
+      expect('dependencies' in WORK_OBJECTS_MANIFEST).toBe(false);
+      expect(appOf(WORK_OBJECTS_MANIFEST.id, installed)).toBe(WORK_OBJECTS_MANIFEST.id);
+      expect(pairOf(WORK_OBJECTS_MANIFEST.id, installed)).toEqual({
+        ok: true,
+        value: 'com.objectstack.platform-objects.work.custom',
+      });
+    });
+
+    it('the pair\'s namespace is `work_custom` and its range `^1`: both are read off this manifest', () => {
+      // Changing either word orphans the pair every organization already holds.
+      expect(customizationNamespace(WORK_OBJECTS_MANIFEST.namespace)).toEqual({ ok: true, value: 'work_custom' });
+      expect(customizationDependencyRange(WORK_OBJECTS_MANIFEST.version)).toEqual({ ok: true, value: '^1' });
+    });
+
+    it('it ships exactly the two `sys_` names, the closed list the ADR note admits outside the `sys` namespace', async () => {
+      const manifests: any[] = [];
+      const { ctx } = makeCtx({ manifest: { register: (m: unknown) => manifests.push(m) } });
+      await new PlatformObjectsPlugin().init(ctx);
+      const shipped = manifests.find((m) => m.id === WORK_OBJECTS_MANIFEST.id).objects.map((o: { name: string }) => o.name);
+      // ⛔ A third name here is a new entry in the ADR's note first: the
+      // namespace rule lets every `sys_` name through whatever the namespace
+      // (asserted below), so this list is the only thing that keeps the
+      // exception from becoming a pattern.
+      expect(shipped).toEqual(['sys_task', 'sys_note']);
+      for (const name of shipped) {
+        expect(validateObjectNamespacePrefix(name, WORK_OBJECTS_MANIFEST.namespace)).toBeNull();
+      }
+      // An object the package would author under its own namespace is `work_<short>`.
+      expect(validateObjectNamespacePrefix('task', WORK_OBJECTS_MANIFEST.namespace)).toContain("'work_task'");
+    });
   });
 
   it('a refused registration is said, not swallowed', async () => {
@@ -292,14 +380,19 @@ describe('PlatformObjectsPlugin registers the work objects', () => {
     const engine = { registerHook: (event: string, _h: unknown, options?: any) => registered.push({ event, options }) };
     const { ctx } = makeCtx({ objectql: engine });
     await new PlatformObjectsPlugin().start(ctx);
-    // The four before-write stamps, and the assignee's notice on sys_task:
-    // start always hands the hooks a messaging getter, resolved per write.
+    // The four before-write stamps, the four primary-record checks, and the
+    // assignee's notice on sys_task: start always hands the hooks a messaging
+    // getter, resolved per write.
     expect(registered.filter((r) => r.options?.packageId === WORK_OBJECTS_MANIFEST.id).map((r) => `${r.event}:${r.options?.object}`).sort()).toEqual([
       'afterInsert:sys_task',
       'afterUpdate:sys_task',
       'beforeInsert:sys_note',
+      'beforeInsert:sys_note',
+      'beforeInsert:sys_task',
       'beforeInsert:sys_task',
       'beforeUpdate:sys_note',
+      'beforeUpdate:sys_note',
+      'beforeUpdate:sys_task',
       'beforeUpdate:sys_task',
     ]);
   });
@@ -360,8 +453,12 @@ describe('the task assignee notice (task.assigned)', () => {
       'afterInsert:sys_task:pkg.work',
       'afterUpdate:sys_task:pkg.work',
       'beforeInsert:sys_note:pkg.work',
+      'beforeInsert:sys_note:pkg.work',
+      'beforeInsert:sys_task:pkg.work',
       'beforeInsert:sys_task:pkg.work',
       'beforeUpdate:sys_note:pkg.work',
+      'beforeUpdate:sys_note:pkg.work',
+      'beforeUpdate:sys_task:pkg.work',
       'beforeUpdate:sys_task:pkg.work',
     ]);
   });
@@ -476,5 +573,35 @@ describe('the task assignee notice (task.assigned)', () => {
   it('taskAssigneeToNotify: with no pre-image, a write that names another assignee is a reassignment', () => {
     expect(taskAssigneeToNotify('afterUpdate', { assignee_id: 'u_b' }, undefined, undefined, 'u_owner')).toBe('u_b');
     expect(taskAssigneeToNotify('afterUpdate', { assignee_id: 'u_owner' }, undefined, undefined, 'u_owner')).toBeNull();
+  });
+});
+
+// [#40895] The offboarding hand-over (`@objectstack/core`'s
+// `userAssignedWorkFields`) reads each object's own declaration, not its name:
+// tasks and notes are work, every other platform table here declares
+// `managedBy` and is infrastructure.
+describe('the work hand-over counts tasks and notes, and no other platform table', () => {
+  /** Every `sys_` object this package exports, once each. */
+  const declared = [...new Map(
+    Object.values(PlatformObjects)
+      .filter((v: any) => v && typeof v === 'object' && typeof v.name === 'string' && v.name.startsWith('sys_') && v.fields && typeof v.fields === 'object')
+      .map((o: any) => [o.name, o]),
+  ).values()] as Array<{ name: string; managedBy?: unknown }>;
+  const roster = (objects: unknown[]) =>
+    userAssignedWorkFields(objects, Number.MAX_SAFE_INTEGER).fields.map((f) => `${f.object}.${f.field}${f.transferable ? '' : `:${f.reason}`}`).sort();
+
+  it('a task\'s owner and assignee and a note\'s owner are counted and handed over', () => {
+    expect(roster([SysTask, SysNote])).toEqual(['sys_note.owner_id', 'sys_task.assignee_id', 'sys_task.owner_id']);
+  });
+
+  it('CONTROL: across every platform object this package declares, nothing else is', () => {
+    expect(declared.map((o) => o.name)).toEqual(expect.arrayContaining(['sys_task', 'sys_note', 'sys_member', 'sys_session', 'sys_user_preference']));
+    expect(roster(declared)).toEqual(['sys_note.owner_id', 'sys_task.assignee_id', 'sys_task.owner_id']);
+  });
+
+  it('CONTROL: what keeps the rest out is each table\'s own managedBy — without it a membership, a session and a preference would count', () => {
+    const undeclared = declared.filter((o) => o.managedBy != null).map(({ managedBy: _m, ...rest }) => rest);
+    expect(roster(undeclared)).toEqual(expect.arrayContaining(['sys_member.user_id', 'sys_session.user_id', 'sys_user_preference.user_id']));
+    expect([SysTask.managedBy, SysNote.managedBy]).toEqual([undefined, undefined]);
   });
 });

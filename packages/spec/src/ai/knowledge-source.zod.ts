@@ -388,9 +388,20 @@ export const KNOWLEDGE_EXPAND_MAX_WINDOW = 9;
 const WINDOW_RULE = `\`window\` is a whole number from 1 to ${KNOWLEDGE_EXPAND_MAX_WINDOW}`;
 
 /**
+ * The most records one `multiple` lookup of `source.expand.follow` brings for
+ * one hit ({@link KnowledgeExpandSchema}`.follow`): the first ten ids the
+ * field holds, in the order it holds them, each brought only when the caller
+ * may read it. A hop brings a name, not content, so ten names keep one hit's
+ * answer short; a record past the tenth is read with the record tools from
+ * the hit's own record.
+ */
+export const KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS = 10;
+
+/**
  * What a hit of this source brings with it (ADR-0161, the dated note of
  * 2026-11-29 under K1): `window`, its neighbouring passages in the same
- * document. `expand: {}` declares nothing and reads as the key left out.
+ * document; `follow`, for each lookup it names, the record that lookup points
+ * at. `expand: {}` declares nothing and reads as the key left out.
  */
 export const KnowledgeExpandSchema = lazySchema(() => strictObject(
   {
@@ -418,6 +429,30 @@ export const KnowledgeExpandSchema = lazySchema(() => strictObject(
       })
       .optional()
       .describe(`Passages on each side of a hit, in the same document, that the hit brings with it, 1 to ${KNOWLEDGE_EXPAND_MAX_WINDOW}`),
+    /**
+     * Lookups to follow one hop: names of `lookup` or `master_detail` fields
+     * of the indexed object, each also listed in `source.metadataFields`. For
+     * each, a hit brings the record the field points at as `{ field, object,
+     * id, title? }`, the title being that object's display field. The id is
+     * read from the hit's record as it reads now, and the related record is
+     * read as the caller, under every gate a read through the record tools
+     * passes; nothing of it is stored in an index. A related record the
+     * caller may not read, one that no longer exists and an empty lookup all
+     * bring nothing, with no marker and no count. A `multiple` lookup brings
+     * the first {@link KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS} records it names
+     * (10). One hop only: the related record's own lookups are not followed.
+     * Saving a source also refuses a member that is not a `lookup` or
+     * `master_detail` field, or whose target the record tools serve to no
+     * caller (a system object without `enable.aiReadable`).
+     */
+    follow: z.array(z.string().min(1, {
+      message:
+        '`knowledge_source.source.expand.follow` lists field names: an empty string names no field, so no record is '
+        + 'followed for that member. Remove the member, or write the name of a lookup field listed in `metadataFields`, '
+        + 'for example `follow: [\'account\']`.',
+    }))
+      .optional()
+      .describe(`Lookup or master_detail fields listed in metadataFields: a hit brings the record each points at (object, id, display title), one hop; a multiple lookup brings its first ${KNOWLEDGE_EXPAND_MAX_FOLLOW_RECORDS}`),
   },
 ));
 
@@ -440,6 +475,46 @@ function refuseWindowOnWholeSplit(
   });
 }
 
+/**
+ * Each member of `source.expand.follow` is one of `source.metadataFields`
+ * (the hop reads the id from the hit's record, and source admission holds
+ * only the listed fields queryable by the caller), and names a field once.
+ */
+function refuseFollowOutsideMetadataFields(
+  value: { metadataFields?: string[]; expand?: { follow?: string[] } },
+  ctx: z.RefinementCtx,
+): void {
+  const follow = value.expand?.follow;
+  if (follow === undefined) return;
+  const listed = value.metadataFields ?? [];
+  const seen = new Map<string, number>();
+  follow.forEach((field, i) => {
+    if (typeof field !== 'string' || field === '') return;
+    const first = seen.get(field);
+    if (first !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['expand', 'follow', i],
+        message:
+          `\`knowledge_source.source.expand.follow\` names '${field}' twice (members ${first} and ${i}): a hit brings the `
+          + 'record a lookup points at once. Remove the second member.',
+      });
+      return;
+    }
+    seen.set(field, i);
+    if (listed.includes(field)) return;
+    ctx.addIssue({
+      code: 'custom',
+      path: ['expand', 'follow', i],
+      message:
+        `\`knowledge_source.source.expand.follow[${i}]\` names '${field}', which is not one of \`source.metadataFields\` `
+        + `(${listed.length === 0 ? 'the list is empty' : listed.map((f) => `'${f}'`).join(', ')}): a hit follows a lookup `
+        + 'of its own record, and a source serves only the fields it lists, so the hop would read a field the source '
+        + `does not serve. Add '${field}' to \`metadataFields\` (adding it rebuilds the index), or name a field listed there.`,
+    });
+  });
+}
+
 /** The cross-key rules of the object arm. */
 function refineObjectSource(
   value: {
@@ -447,13 +522,14 @@ function refineObjectSource(
     metadataFields?: string[];
     affinity?: Array<{ field?: string; mode?: string }>;
     split?: { strategy?: string };
-    expand?: { window?: number };
+    expand?: { window?: number; follow?: string[] };
   },
   ctx: z.RefinementCtx,
 ): void {
   refuseDocumentByOutsideMetadataFields(value, ctx);
   refuseAffinityOutsideMetadataFields(value, ctx);
   refuseWindowOnWholeSplit(value, ctx);
+  refuseFollowOutsideMetadataFields(value, ctx);
 }
 
 /**
@@ -613,9 +689,14 @@ export const ObjectKnowledgeSourceSchema = lazySchema(() => strictObject(
      * stands for the record or the group. A source without the key is answered
      * exactly as before. It enters neither the index fingerprint nor the recipe
      * hash, so adding it rebuilds nothing. Refused on a `whole` split.
+     * `follow`: lookups of the hit's record, each listed in
+     * {@link metadataFields}; a hit brings the record each points at, its
+     * object, id and display title, read as the caller, as its `related` on a
+     * `search_knowledge` answer. A record the caller may not read, one that
+     * no longer exists and an empty lookup bring nothing, alike.
      */
     expand: KnowledgeExpandSchema.optional()
-      .describe('What a hit brings with it: window, the passages on each side of its passage; adding it rebuilds nothing'),
+      .describe('What a hit brings with it: window, the passages on each side of its passage; follow, the record each listed lookup points at; adding it rebuilds nothing'),
   },
 ).superRefine(refineObjectSource));
 

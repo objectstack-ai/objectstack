@@ -103,6 +103,9 @@ interface BetterAuthErrorLike {
   dependents?: unknown;
   userMessage?: unknown;
   details?: unknown;
+  organizationId?: unknown;
+  organizationName?: unknown;
+  organizationSlug?: unknown;
   /** The ADR-0112 envelope's `error` object, when the body is `{ success: false, error }`. */
   error?: unknown;
 }
@@ -124,6 +127,15 @@ type AuthClientError = Error & {
   dependents?: AuthErrorDependent[];
   userMessage?: string;
   details?: Record<string, unknown>;
+  /**
+   * The organization a refusal names, from plugin-auth's flat body: the 409
+   * `INVITATION_ALREADY_ACCEPTED` of `get-invitation` names the organization
+   * the recipient already joined, so the console can welcome them by name and
+   * open it. Strings only; a non-string value is not carried.
+   */
+  organizationId?: string;
+  organizationName?: string;
+  organizationSlug?: string;
 };
 
 /**
@@ -143,6 +155,9 @@ function readDependents(raw: unknown): AuthErrorDependent[] | undefined {
   }
   return out.length > 0 ? out : undefined;
 }
+
+/** The organization fields a refusal's flat body may name, carried as sent. */
+const REFUSAL_ORGANIZATION_KEYS = ['organizationId', 'organizationName', 'organizationSlug'] as const;
 
 /**
  * Build an `Error` from a better-auth client error, preserving the machine
@@ -212,6 +227,14 @@ function readDependents(raw: unknown): AuthErrorDependent[] | undefined {
  * flat body has none, so a better-auth refusal answers exactly as before. Read
  * at the top level only, the envelope's code was dropped and the page drew
  * `Auth request failed with status 409` in every language.
+ *
+ * ## And the organization a refusal names (objectstack#40719)
+ *
+ * plugin-auth answers a signed-in recipient who reopens an invitation they
+ * already accepted with `409 INVITATION_ALREADY_ACCEPTED` and the joined
+ * organization's `organizationId`, `organizationName` and `organizationSlug`
+ * in the flat body. The console welcomes them to that organization by name
+ * and opens it, so the three are carried on the thrown error, strings only.
  */
 function toAuthError(
   error: BetterAuthErrorLike,
@@ -231,6 +254,10 @@ function toAuthError(
   if (dependents) err.dependents = dependents;
   if (typeof userMessage === 'string' && userMessage.trim()) err.userMessage = userMessage;
   if (isPlainObject(details)) err.details = details;
+  for (const key of REFUSAL_ORGANIZATION_KEYS) {
+    const value = error[key];
+    if (typeof value === 'string' && value) err[key] = value;
+  }
   return err;
 }
 

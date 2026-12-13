@@ -102,7 +102,10 @@ function callsOf(): Located[] {
     return calls;
 }
 
-type Disposition = 'no' | 'yes, view only: skips a name another package ships';
+type Disposition = 'no' | 'yes, view only: skips a name another package ships'
+    // [#37500] The uninstall heal: a view, or a dashboard / report / email-template row bound to the package
+    // that left, whose borrowed envelope the hydrator then declines (#29600).
+    | 'yes, view and the #29600 types bound to the package that left: skips a name another package ships';
 
 /**
  * The recorded disposition of every call. `path`: the callers that reach it
@@ -142,15 +145,32 @@ const SITES: ReadonlyArray<Site & {
     },
     {
         file: 'protocol-registry-hydration.ts', member: 'healSoleHolderEnvelopes', args: 'record.type, registered, \'name\'', disposition: 'no',
-        path: '[#32820] the registry\'s enable notice (onPackageEnabled), for an entry the read-side hydrator built under a sole holder\'s envelope that the slot still holds',
+        path: '[#32820] the registry\'s enable notice (onPackageEnabled) and [#38754] its install notice (onPackageInstalled), for an entry the read-side hydrator built under a sole holder\'s envelope that the slot still holds',
         why: 'the same package-less row the hydrator registered, built again for the holders served now: its body binds to no '
             + 'package (withRowBinding with none), and it wears the one served holder\'s envelope or, with two, none',
+    },
+    {
+        file: 'protocol-registry-hydration.ts', member: 'healSoleHolderEnvelopes', args: 'record.type, sitting, \'name\'', disposition: 'no',
+        path: '[#38754] the put-back the heal records for a registration run (recordRestoreOnRefusal), run only when a later member of an artifact run is refused after an install announcement built the entry again',
+        why: 'the same package-less row entry the hydrator (or an earlier heal) registered, put back as it was, only while the '
+            + 'slot no longer holds it; it binds to no package and wears the envelope it wore before the refused install',
     },
     {
         file: 'protocol-leftover-doc-heal.ts', member: 'healLeftoverDocRows', args: '\'doc\', sitting, \'name\'', disposition: 'no',
         path: '[#40387] the put-back the heal records for a registration run (recordRestoreOnRefusal), run only when a later member of an artifact run is refused after an install announcement took the entry down',
         why: 'the same package-less doc row entry the hydrator registered in the bare slot, put back as it was, only while the '
             + 'slot no longer holds it; a doc is no view, and the entry binds to no package',
+    },
+    {
+        file: 'protocol-lent-envelope-heal.ts', member: 'healLentEnvelopes',
+        args: 'row.type, stateTenantAuthorship(withRowBinding(row.data, row.options.packageId)), \'name\'',
+        disposition: 'yes, view and the #29600 types bound to the package that left: skips a name another package ships',
+        path: '[#37500] the registry\'s uninstall notice (onPackageUninstalled), for a bare-slot entry the hydrator built under the uninstalled package\'s envelope that the slot still holds, just before the row is handed back to hydrateOverlayIntoRegistry',
+        why: 'the same stored row the hydrator registered, stated with its own binding (withRowBinding) and no envelope: a view '
+            + 'row bound to a package is not registered where another package ships its name, as the hydrator skips it; '
+            + '[#29600, L1-a 7635151645 R1] nor a dashboard, report or email-template row bound to the package that left, '
+            + 'whose borrowed envelope the hydrator declines (the #4624 two-holder case cannot arise: one holder left)',
+        viewOnlyBy: 'const bound = row.canonicalType === \'view\' ? boundPackageOf(row.options.packageId) : undefined;',
     },
     {
         // [#23198] Moved from hydrateExpandedViewItems into the one reconcile, which that hydration calls.
@@ -216,7 +236,9 @@ describe('[#22057] every registerItem( in protocol.ts has a recorded disposition
         }
     });
 
-    it('each skip is kept to view, so every other type registers as #4624 rules', () => {
+    // [#37500] The uninstall heal's skip also covers the #29600 types bound to the package that left
+    // (its census row's `why`); its view arm is the text pinned here.
+    it('each skip is kept to view (the uninstall heal adds the #29600 decline), so every other type registers as #4624 rules', () => {
         for (const site of SITES.filter((s) => s.disposition !== 'no')) {
             expect(site.viewOnlyBy, `${site.member}: the text that keeps it to view`).toBeDefined();
             expect(SCANNED.reduce((n, scanned) => n + scanned.text.split(site.viewOnlyBy!).length - 1, 0), `${site.member}: ${site.viewOnlyBy}`).toBe(1);

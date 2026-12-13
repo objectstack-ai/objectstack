@@ -32,6 +32,7 @@ It lands by the maintainer's hand-merge of the PR cut from #30881.
 · **Amended in place** (2026-12-04, ruling **A** with its value-spelling rider on decision card [#39536](https://github.com/objectstack-ai/objectstack/issues/39536), ruling record [`7406020670`](https://github.com/objectstack-ai/objectstack/issues/39536#issuecomment-7406020670), maintainer, two decision cards tapped on 2026-12-04, verbatim as that record carries them: 「做成定制包里的正式条目」 at 08:21:42Z on 「要不要让客户给已装软件包的选项列表加值?」, and 「强制带专用后缀」 at 08:29:23Z on 「客户给已装软件包选项列表加的值,要不要强制带专用后缀?」): a customer adds values to an installed package's shared option list through a stored item of the pair, of type `picklist_extension`, the twin of `object_extension`; a shared list is extended, never replaced; and every value such an item adds ends in `__c`, its label free text ([D2](#d2), [D10](#d10)). The ruling of 2026-10-11, verbatim 「按组织追加 picklist 值，不考虑」, is reopened for that stored item only, and the per-organization axis stays as that ruling left it ([D6](#d6); the note under [D10](#d10)). It lands by the hand-merge or authorized approval of the PR cut from #39574.
 · **Amended in place** (2026-12-08, card [#40186](https://github.com/objectstack-ai/objectstack/issues/40186), on the maintainer's words of 2026-12-07, verbatim as that card records them: 「你叫复制流程或者另存为我能理解，为什么叫 新建相似」, 「对啊，为什么不用大家通用的名字」 and 「同意，每一种语言都考虑一下。」): the action this record names "new similar" is shown to the user as "Save as new", in place of the labels "New similar" and "新建类似". In Studio the action reads "Save as new" and its dialog "Save as new flow" or "Save as new permission set"; in Chinese both read "另存为新流程" for a flow and "另存为新权限集" for a permission set; and the server's sentences that name the action use each language's common name for it (PR [#40197](https://github.com/objectstack-ai/objectstack/pull/40197), merged 2026-12-07 as `c20f591998`). Only the name moves: no behaviour, door, route, key name or contract changes, and what [D4](#d4) decides about the copy stands as written. "New similar" stays this record's term and no sentence is rewritten; each place that carries it is read as that action under its new name: in [D3](#d3), the "It receives" bullet, the "On top, one surface" paragraph and that paragraph's amendment of 2026-11-24; in [D4](#d4), the heading, the clone bullet and the last sentence of the 2026-11-17 bullet; [D6](#d6)'s bullet on permission sets; [D9](#d9)'s `action` paragraph; the ADR-0126 §7.1 and ADR-0131 D6 rows of the [Supersede table](#supersede-table); Q6 of [the eight questions](#q1-q8); and N-20, N-21 and N-22 of the [Rollout](#rollout). It lands by the hand-merge or authorized approval of the PR cut from #40186.
 · **Amended in place** (2026-12-09, card [#40333](https://github.com/objectstack-ai/objectstack/issues/40333), maintainer, verbatim: on 2026-12-08, as the card's filing line records it, 「C 整个部署一个固定的「组织定制包」」; on two decision cards tapped on 2026-12-09, as ruling record [`7541385016`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7541385016) carries them, 「专用新包,只收岗位和权限集」 on 「组织定制包用哪个身份、收哪些类型?」 and 「「组织定制」」 on 「这个固定包在界面上叫什么名字?」; and twice on 2026-12-09 in the project chat of the card thread's project, as ruling record [`7549422592`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7549422592) carries them, at 10:38:24Z on the package's id, 「com.objectstack.organization-customization」, and at 10:44:04Z on the proposal that an install over the package add and update items and delete none, 「同意 只增改、不删」): the deployment has one fixed **organization customization package**, shown as 「组织定制」, with the id `com.objectstack.organization-customization`. It is a dedicated package, neither a pair nor the platform pair, and it takes positions and permission sets and no other type. Setup's create of a position or a permission set lands in it without the ask; an ensure door creates it on first use; it is never disabled or uninstalled; and it is exported and installed through the doors every package uses, an install over it adding and updating items and deleting none ([D3](#d3)'s paragraph *The organization customization package*, [D6](#d6)'s note of this date, [merge questions 16 to 23](#decided-here-where-the-rulings-were-silent-for-the-maintainers-merge)). For a position or a permission set created in Setup, and for nothing else, this reverses two things the maintainer's answer of 2026-11-28 approved, verbatim 「一、不开工作区定制包，「没地方放」的情形怎么处理，就按照你的方案」 ([comment 7234139193](https://github.com/objectstack-ai/objectstack/issues/37424#issuecomment-7234139193)): that no workspace customization package is built, and Q-a, that Setup's new permission sets and positions ask for a package. It supersedes in part ADR-0084's *Organization-level content* and ADR-0070 D3 and D4 for the same case, each clause quoted in a row added to the [Supersede table](#supersede-table), each record's Status line carrying a pointer of this date. Q-b and Q-d of that answer stand; ADR-0070 D1 stands, and the kernel defaults no create into this package; the platform pair `com.objectstack.kernel.custom` stays as [D3](#d3) has it, not created in this version. It lands by the hand-merge or authorized approval of the PR cut from #40333.
+· **Amended in place** (2026-12-11, [ADR-0164](./0164-customer-agents.md), card [#40901](https://github.com/objectstack-ai/objectstack/issues/40901), on the maintainer's ruling of that day on objectstack-ai/cloud#5023, verbatim as that card records it: 「都同意」; the card's scope item, verbatim: 「agent 不再只走代码，仍不可覆盖（`allowOrgOverride`/环境覆盖保持关）」): `agent` is no longer one of the types ADR-0126 places outside the regimes as code, since an administrator may build an agent in a package the customer writes; it stays off [D2](#d2)'s "Which types" list, no declared override applies to one, and what [D6](#d6) refuses for it stands (the note of this date under D2's "Which types"). It lands by the maintainer's merge of the PR cut from #40901.
 **Decided by**: the maintainer, 2026-10-30, in the desktop session that re-planned the epic, verbatim and
 untranslated as epic #28236 records them — the direction 「方向定为包级覆盖：代码和 Studio 用同一机制，定制都进 .custom。」; the suffix 「同意 后缀改成 .custom」; the eight questions 「等我拍板的 8 个问题，全部同意」; the extension
 fields 「扩展字段用 __c 后缀，只有 .custom 包能用。」; the item toolbar 「同意新增 2h「Studio 项工具栏」并放在 2a 之前」;
@@ -477,6 +478,19 @@ classifies its twin, in a row that lands with the type's registry row, so no dec
 it is written by the base's paired `.custom`, or by any writable package whose dependency closure holds the list.
 It takes draft, publish, history and export as any item of its package does.
 
+> **Note (2026-12-11, [ADR-0164](./0164-customer-agents.md), card #40901) — `agent` is authorable and still not
+> overridable.** "Which types" above says that the types ADR-0126 §3 assigns outside the regimes as code, `agent` among
+> them, stay outside, and that customization of those is a new version of the package. Since ADR-0164, `agent` is no
+> longer code: an administrator may build one in a package the customer writes (ADR-0164 D1 and D3; ADR-0126's notes of
+> this date). It is still not on the list. No declared override applies to an agent, in the paired `.custom` or anywhere
+> else, and its row in the override table
+> (`packages/spec/src/kernel/customization-package.ts#OVERRIDE_TYPE_CLASSIFICATION`) keeps the disposition `excluded`
+> (ADR-0164 D2). The basis that row names moves in the same change as the registry row, card #40903's. A customer who
+> wants a packaged agent to behave differently builds a new agent under a new name, and an agent in a package the
+> customer writes is edited where it is. [D6](#d6)'s bullet "No code-only type" names `agent` too. What it refuses, an
+> override channel, still holds for the type, on this ground and no longer because the type is code. Both passages are
+> left as written.
+
 **What this lifts from ADR-0126 §9 and ADR-0131 D6.** §9's first bullet deferred it: "The ServiceNow-style overlay layer
 (badge / customization list / diff-vs-base / revert / upgrade skip-report) — recorded as the mature direction **if**
 customer pull for in-place customization appears; deferred again here." The pull is on record (HotCRM's pass, the 2026-10-30 walkthrough), and this record charters
@@ -605,6 +619,37 @@ Studio's package list leaves out — form one suite, and the suite has one pair,
   heuristic over `sys_`, `cloud_` and `ai_`, which answers true for `sys_custom_<short>` and is one of the
   heuristics to retire; and `customizable` is judged at every write into the platform pair, by the package of the
   overridden object, not only at the ensure door.
+
+> **Note (2026-12-12, [#40894](https://github.com/objectstack-ai/objectstack/issues/40894), ruling record
+> [`7652307414`](https://github.com/objectstack-ai/objectstack/issues/40894#issuecomment-7652307414)).** Two objects the
+> platform ships are **not kernel objects: `sys_task` and `sys_note`**, tasks and notes. The list is closed at these
+> two names. They are business objects, the records an organization keeps of its own work, and they sit outside the
+> kernel suite: their package, `com.objectstack.platform-objects.work` (Tasks and Notes), is a business package the
+> platform delivers, as Workbench is a business app it delivers. Maintainer, verbatim, on the decision card that
+> record carries: 「改成平台自带业务包」; and before it, as topic card
+> [#35947](https://github.com/objectstack-ai/objectstack/issues/35947) records his words: 「Twenty 的 notes tasks
+> 我觉得就是两个内置对象，也都是可以自定义字段的」. So the package declares manifest `scope` `project`, never `system`,
+> and the namespace `work`, the word that record carries. It declares no App, so it is its own unit, and everything
+> this decision says of a pair holds for its pair, `com.objectstack.platform-objects.work.custom` in `work_custom`:
+> the ensure door creates it on an administrator's first customization of a task or a note, Studio lists the package,
+> and the bullet above does not read on these two objects. The platform still registers the package as code at boot.
+> It is read-only, no environment disables or uninstalls it, and nobody authors a new object into it.
+>
+> **Their `sys_` names are an exception to the namespace sentence** in the pair properties above ("A `sys_` object
+> name is admitted only from a package whose namespace is `sys`"). These two names, and no others, are admitted from
+> the namespace `work`. The names stay as shipped. This note does not rest on the pass-through that sentence closes:
+> `validateObjectNamespacePrefix` still admits every `sys_` name from every namespace on `origin/main` `63416b13`,
+> and when it is closed as ruling record 6691022506 asks, these two names are what it admits from `work`. Nor does the
+> exception reach the pair: an object an administrator authors into it is `work_custom_<short>`, and the rule that no
+> pair authors a bare `sys_<short>` reads on this pair as on every other. A third business object the platform ships
+> under a `sys_` name is a new entry in this note first, by the maintainer's ruling, never a reading of it.
+>
+> **What this note does not move.** No other platform object leaves the kernel suite. The kernel whitelist stays the
+> next version's, Users and Organizations only, and the platform pair is still not created. The heuristics that
+> test a `sys_` prefix still answer "system object" for these two names until the declared reading replaces them.
+> Whether another App's pair may put a `__c` field on a kernel object was ruled in the same record as a separate
+> narrowing card. It does not narrow these two: an App's pair may still extend a task or a note
+> ([D10](#d10)), and only the pair named here declares their whole arrangement.
 
 **The organization customization package** (amended 2026-12-09, card #40333, ruling record [`7541385016`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7541385016)). A position
 or a permission set holds one name per deployment ([D6](#d6); ADR-0048's 2026-10-08 addendum), and one that an

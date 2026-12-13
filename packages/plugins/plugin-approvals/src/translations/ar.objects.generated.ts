@@ -95,7 +95,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       payload_json: {
         label: "لقطة",
-        help: "لقطة السجل وقت الإرسال"
+        help: "لقطة السجل المأخوذة عند بدء التشغيل: نسخة التشغيل الخاصة، وهي نفسها في كل طلب من طلبات التشغيل"
+      },
+      prior_values_json: {
+        label: "القيم السابقة",
+        help: "القيم التي كانت للحقول المعنية بالموافقة قبل التحديث الذي بدأها، والسجل عند فتح هذا الطلب، والسجل عند إعادته"
       },
       flow_run_id: {
         label: "تشغيل التدفق",
@@ -310,7 +314,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           revise: "إعادة للمراجعة",
           resubmit: "إعادة إرسال",
           ooo_substitute: "استبدال بسبب الغياب",
-          cancel: "إلغاء"
+          cancel: "إلغاء",
+          restore: "استعادة"
         }
       },
       actor_id: {
@@ -339,6 +344,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       reassign_to: {
         label: "أُعيد إسناده إلى",
         help: "عنوان الموافِق المنتظَر الذي سُلِّمت إليه الخانة، بصيغته المخزّنة: معرّف مستخدم أو بريد إلكتروني أو عنوان منصب (لإجراءات إعادة الإسناد فقط)."
+      },
+      restore_outcome: {
+        label: "نتيجة الاستعادة",
+        help: "في صف استعادة: كل حقل احتفظ الطلب بقيمته السابقة للإرسال، وهل أُعيد أو لماذا تُخطّي (تغيّر، قيمة مغلقة، لم يُكتب)."
       },
       attachments: {
         label: "المرفقات",

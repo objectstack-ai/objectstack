@@ -11,7 +11,7 @@
  *
  * `ObjectNavItemSchema.runAction` (objectstack#7253, merged pre-GA and present
  * in the installed `@objectstack/spec@17.0.0` — see the PR body's Zone 0 probe)
- * declares which action an object nav entry auto-runs on arrival at its list
+ * declares which action an object nav entry opens on arrival at its list
  * surface. `resolveHref` is the only writer of that intent onto the URL, and
  * {@link NAV_RUN_ACTION_PARAM} is the only spelling of the param name.
  *

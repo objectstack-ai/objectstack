@@ -43,6 +43,7 @@ import {
 import { owdForAudience } from '@objectstack/core';
 import { MEMBERSHIP_ROLE_EXTERNAL } from '@objectstack/spec/identity';
 import { WRITE_ACCESS_LEVELS, normalizeAccessLevel } from './access-level.js';
+import { primaryRecordReadArms, type PrimaryRecordArmEngine } from './primary-record-read-arm.js';
 import { hasPhantomOwnerAnchor, isFederatedObject } from './federated-phantom-anchors.js';
 import {
   deleteRowsForDeletedRecords,
@@ -64,7 +65,7 @@ export type { OrphanShareSweepOptions, OrphanShareSweepResult };
  * unit tests can pass an in-memory fake without depending on the full
  * ObjectQL engine class.
  */
-export interface SharingEngine {
+export interface SharingEngine extends PrimaryRecordArmEngine {
   find(object: string, options?: any): Promise<any[]>;
   findOne?(object: string, options?: any): Promise<any>;
   /**
@@ -926,6 +927,12 @@ export class SharingService implements ISharingService {
     // these ids, and they are never share grants.
     const approvalIds = [...(await this.pendingApproverReadGrants(object, context)).keys()];
     if (approvalIds.length > 0) disjuncts.push({ id: { $in: approvalIds } });
+    // [ADR-0139 D7] …and, for `sys_task` and `sys_note`, the rows whose
+    // primary record the caller may read: one arm per parent object, the
+    // record's leaf inside it (`primary-record-read-arm.ts`). READ only. A
+    // failure to obtain the parents throws: the scope fails, ⛔ never served
+    // without its arms.
+    disjuncts.push(...(await primaryRecordReadArms(this.engine, object, context)));
     return disjuncts.length === 1 ? ownerMatch : { $or: disjuncts };
   }
 

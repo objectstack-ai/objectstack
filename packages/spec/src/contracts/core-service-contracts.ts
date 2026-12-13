@@ -45,6 +45,7 @@ import type { IWebhookService } from './webhook-service';
 import type { ITriggerApiService } from './trigger-api-service';
 import type { ICommentDoorsService } from './comment-doors-service';
 import type { IPersonalViewDoorsService } from './personal-view-doors-service';
+import type { ITaskNoteDoorsService } from './task-note-doors-service';
 import type { ISegmenterService } from './segmenter-service';
 
 /**
@@ -221,6 +222,16 @@ export interface ServiceSlotContracts extends CoreServiceContracts {
      * (`handlePersonalViewDoor`).
      */
     'personal-views': IPersonalViewDoorsService;
+    /**
+     * {@link ITaskNoteDoorsService}, registered by `@objectstack/plugin-auth`:
+     * `AuthPlugin` registers the task and note delete doors under
+     * `task-notes`, typed as this contract, so the runtime dispatcher's
+     * `/work` domain reaches them on a kernel with no `http.server` (#40893).
+     *
+     * Every member is optional, so a reader still probes for the one it calls
+     * (`handleTaskNoteDoor`).
+     */
+    'task-notes': ITaskNoteDoorsService;
     /**
      * {@link ISegmenterService}, registered by `@objectstack/service-segmenter`:
      * `SegmenterServicePlugin` registers it under `segmenter`

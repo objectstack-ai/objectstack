@@ -366,7 +366,8 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           "data.record.deleted": "تم حذف سجل",
           "data.record.restored": "تمت استعادة سجل",
           "data.records.updated": "تم تحديث سجلات بشكل جماعي",
-          "data.records.deleted": "تم حذف سجلات بشكل جماعي"
+          "data.records.deleted": "تم حذف سجلات بشكل جماعي",
+          "webhook.test": "إرسال اختباري"
         }
       },
       url: {

@@ -154,8 +154,9 @@ export const CONSOLE_ROUTE_LEDGER: readonly ConsoleRouteLedgerEntry[] = [
             + 'form page, `/_console/f/<slug>`, which `GET /_console/*` serves from the bundle. The same peer group as '
             + '`GET /` and `GET /_console`: navigation to a static bundle, which no client method builds. It answers '
             + 'only when the anonymous form door `GET /api/v1/forms/:slug` (REST ledger, `forms` family) serves the slug '
-            + 'to the same request, asked in-process, and otherwise falls through to the unmatched-request 404. So it '
-            + 'reveals nothing that door does not, and the decision stays in one place.',
+            + 'to the same request, asked in-process; when that door answers its per-form, per-address 429, the 429 is '
+            + 'answered as the door gave it; otherwise it falls through to the unmatched-request 404. So it reveals '
+            + 'nothing that door does not, and the decision stays in one place.',
     },
     {
         route: 'GET /robots.txt',

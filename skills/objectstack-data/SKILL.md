@@ -54,7 +54,7 @@ definition as code.
    `defineObjectExtension`, relabelling the owner's fields through
    `fieldPatches` (redeclared in `fields`, a field is taken over and cut off
    from the owner's upgrades). An installed package's object is extended from
-   its paired `.custom` package, each added field ending in `__c`
+   its paired `.custom` package, each added field and validation rule ending in `__c`
    ([Object Extension Model](./references/examples-objects.md#object-extension-model)).
 
 ## Where to go
@@ -65,7 +65,7 @@ definition as code.
 | A field's type and config, a default, exchange rates (`sys_exchange_rate`), a unit of measure or `uom` (`unitConfig`, never free text), changing a field that has data | [Field Types](./rules/field-types.md) |
 | Names; labels in the request's language | [Naming](./rules/naming.md) |
 | `lookup` or `master_detail`, junctions, delete behaviour, roll-ups, line items | [Relationships](./rules/relationships.md) |
-| Validation rules, state machines | [Validation](./rules/validation.md) |
+| Validation rules, state machines, closing a record (`closedStates`) | [Validation](./rules/validation.md) |
 | `indexes`, unique scope | [Indexing](./rules/indexing.md) |
 | Record hooks: the sandboxed `body`, `ctx.api`, refusals, transactions | [data-hooks.md](./references/data-hooks.md) |
 | Permission sets, RLS, field permissions, `secret`, tenancy, ownership queues | [Security](./rules/security.md) |
@@ -150,9 +150,8 @@ The rest, and a handler named apart from the owner:
 **⚠️ Script validation is inverted:** it **fails** when the expression is
 `true`.
 
-A `state_machine` rule that runs on insert declares `initialStates` (entry
-states only), or publish refuses it: a record could be created already
-`approved`. **There is NO `unique` validation type**:
+A `state_machine` rule that runs on insert declares `initialStates`, or
+publish refuses it. **There is NO `unique` validation type**:
 uniqueness is a unique index with its scope
 ([Validation](./rules/validation.md#uniqueness--use-unique-indexes)).
 

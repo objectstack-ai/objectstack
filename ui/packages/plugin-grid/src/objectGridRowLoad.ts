@@ -12,7 +12,7 @@ import React, { useEffect } from 'react';
 import type { ObjectGridSchema, DataSource, DependsOnInput, ViewData } from '@object-ui/types';
 import { useDataInvalidation, type OwnWrites } from '@object-ui/react';
 import { recordCurrencyReadField } from '@object-ui/i18n';
-import { resolveDependsOnFields, shownQuantityUnitReads, declaredNameField, buildExpandFields, columnIdentity, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, isProjectableField, convertSortToQueryParams, normalizeSortEntries, readWithheldFieldNames, refersToWithheldField, fieldLockPredicates, type FieldHandLockDef, type QuerySortEntry } from '@object-ui/core';
+import { resolveDependsOnFields, shownQuantityUnitReads, declaredNameField, buildExpandFields, columnIdentity, collectPredicateFieldRefs, collectGroupingFieldRefs, listViewPredicates, isProjectableField, convertSortToQueryParams, normalizeSortEntries, readWithheldFieldNames, refersToWithheldField, withoutWithheldFilterFields, fieldLockPredicates, type FieldHandLockDef, type QuerySortEntry } from '@object-ui/core';
 import type { usePermissions } from '@object-ui/permissions';
 import { findParamsSignature } from './objectGridQuery';
 import { normalizeColumns } from './objectGridColumns';
@@ -620,8 +620,14 @@ export function useObjectGridRowLoad({
           // this replaces predates the lowering and was itself a silent drop:
           // it read false for the MongoDB-style object shape, so such a filter
           // went missing and the grid answered with every record.
-          if (schemaFilter !== undefined) {
-            params.$filter = schemaFilter;
+          //
+          // objectstack#34989 — less its comparisons on a field a disabled
+          // package withholds (`withheld`, read above): the data door refuses
+          // the name (`400 INVALID_FIELD`) and with it every row, as it did
+          // the list view's grid before objectstack#34901.
+          const servedFilter = withoutWithheldFilterFields(schemaFilter, withheld);
+          if (servedFilter !== undefined) {
+            params.$filter = servedFilter;
           }
 
           // Sort. A column-header click (objectui#3106) replaces the view's

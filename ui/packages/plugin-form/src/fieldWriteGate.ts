@@ -83,6 +83,7 @@ import {
 } from '@object-ui/core';
 import { narrowStateMachineOptions } from './stateMachineOptions';
 import { stampRecordFormFields } from './recordFormStamp';
+import { foldRecordPointerPairs } from './recordPointerPair';
 
 /**
  * The permission surface this module consumes — structurally the subset of
@@ -398,10 +399,17 @@ export function gateFormFields<T extends Record<string, any>>(
     previousValues,
     openingValues,
   });
-  if (!managedModeLocked(objectSchema, options.perms, options.objectName, options.mode)) {
-    return narrowed;
-  }
-  return narrowed.map((f) => (f?.name ? { ...f, disabled: true } : f));
+  const locked = managedModeLocked(objectSchema, options.perms, options.objectName, options.mode)
+    ? narrowed.map((f) => (f?.name ? { ...f, disabled: true } : f))
+    : narrowed;
+  // A `referenceVia` pair is drawn as one control, last, so the control is
+  // locked whenever either half came out of the steps above locked
+  // (`recordPointerPair.ts`).
+  return foldRecordPointerPairs(
+    locked,
+    (objectSchema as { fields?: Record<string, unknown> } | null | undefined)?.fields,
+    openingValues ?? previousValues,
+  );
 }
 
 /**
