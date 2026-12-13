@@ -408,10 +408,10 @@ describe('[#23637] (f) composed: the plugin hands its service the registered sec
     const asked: string[] = [];
     const services: Record<string, unknown> = {
       objectql: engine,
-      // No field-level answer (pass-through), and the object-level admission.
+      // Every field served (no field-level narrowing), and the object-level admission.
       security: {
-        getReadableFields: async () => undefined,
-        getQueryableFields: async () => undefined,
+        getReadableFields: async (object: string) => Object.keys((engine!.registry.getObject(object) as any)?.fields ?? {}),
+        getQueryableFields: async (object: string) => Object.keys((engine!.registry.getObject(object) as any)?.fields ?? {}),
         async canReadObject(object: string, context?: any) {
           asked.push(object);
           return mayReadObject(object, context);

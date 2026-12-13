@@ -610,10 +610,11 @@ export async function restoredFieldsByRequest(
 /**
  * [ADR-0019 amendment R5, #40399] Serve, in place, the fields a `restore`
  * entry put back (`restored`, {@link restoredFieldsByRequest}) narrowed to
- * `readable` (the reader's answer for the governed object,
- * {@link resolveReadableSnapshotFields}), and answer the names kept. The
- * approvals door's rule for the same fields (`servedRestoreFields`): a
- * reader whose answer is `undefined` is named no field. Where none is kept,
+ * `readable` (the field list of the reader's answer for the governed object,
+ * {@link resolveReadableSnapshotFields} through `fieldListOf`), and answer the
+ * names kept. The approvals door's rule for the same fields
+ * (`servedRestoreFields`): a reader with no field list (`undefined`) is named
+ * no field. Where none is kept,
  * the served metadata has no `restored_fields` member; a member the row
  * arrived with is never served as it came. The metadata keeps its stored
  * form (a JSON string, or an object). Any other row is left as it is.

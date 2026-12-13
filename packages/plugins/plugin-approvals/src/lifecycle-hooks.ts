@@ -128,7 +128,7 @@
  * with no answer for the writer gives no title, as the snapshot is then
  * withheld.
  *
- * Two answers sit beside that one, both fail-closed:
+ * One answer sits beside that one, also fail-closed:
  *
  *   - a display field no caller is served on any read path — one declared
  *     `internal: true`, or of a credential type — never titles the refusal,
@@ -138,10 +138,11 @@
  *     `@objectstack/objectql`), asked here through the same predicates
  *     (`collectInternalWriteResponseFields`, `@objectstack/core`, restating the
  *     first; `isCredentialFieldType`, `@objectstack/spec/data`, deciding the
- *     second), see {@link recordTitleOf};
- *   - a served-fields source that THROWS gives no title (`failClosedOnThrow`),
- *     where the payload snapshot falls open: the refusal still answers, only
- *     without a title nobody vetted.
+ *     second), see {@link recordTitleOf}.
+ *
+ * An installed served-fields source with no answer for the writer (none for
+ * the object, or it THROWS) gives no title, as the payload snapshot is then
+ * withheld: the refusal still answers, only without a title nobody vetted.
  *
  * Registered under `packageId: 'plugin-approvals:lock'` so it can be cleanly
  * unbound on plugin stop.

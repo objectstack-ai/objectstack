@@ -8500,11 +8500,17 @@ describe('ApprovalDisplay — the service\'s one display module', () => {
 
   it('reads the field-visibility slot when it asks: a source attached after construction is the one read', async () => {
     const { svc, display } = build();
-    expect((await display.servedFields(['opportunity'], CTX)).get('opportunity')).toBeUndefined();
+    expect((await display.servedFields(['opportunity'], CTX)).get('opportunity')).toEqual({ kind: 'unnarrowed' });
     svc.attachFieldVisibility({ async getReadableFields() { return ['name']; }, async getQueryableFields() { return ['name']; } } as any);
-    expect((await display.servedFields(['opportunity'], CTX)).get('opportunity')).toEqual(['name']);
+    expect((await display.servedFields(['opportunity'], CTX)).get('opportunity')).toEqual({ kind: 'narrowed', fields: ['name'] });
     svc.attachFieldVisibility({ async getReadableFields() { return ['amount']; }, async getQueryableFields() { return ['amount']; } } as any);
-    expect((await display.servedFields(['opportunity'], CTX)).get('opportunity')).toEqual(['amount']);
+    expect((await display.servedFields(['opportunity'], CTX)).get('opportunity')).toEqual({ kind: 'narrowed', fields: ['amount'] });
+    // A resolver is asked on every read: `undefined` from it is no source installed.
+    let installed: any;
+    svc.attachFieldVisibility(() => installed);
+    expect((await display.servedFields(['opportunity'], CTX)).get('opportunity')).toEqual({ kind: 'unnarrowed' });
+    installed = { async getReadableFields() { return undefined; }, async getQueryableFields() { return undefined; } };
+    expect((await display.servedFields(['opportunity'], CTX)).get('opportunity')).toEqual({ kind: 'withheld' });
   });
 
   it('the slot-label source the backfill reads answers through the one instance', async () => {
