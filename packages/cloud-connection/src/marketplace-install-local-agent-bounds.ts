@@ -1,0 +1,204 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0164 D1, point 1 「三处都拦」] Step 1c-agent-bounds of
+ * `POST /api/v1/marketplace/install-local`
+ * (`MarketplaceInstallLocalPlugin.handleInstall`): every agent the install
+ * would register is judged against the customer-agent bounds, with the one
+ * judgement the package build and the publish gate run
+ * (`customerAgentBoundViolations`, `@objectstack/lint/runtime`).
+ *
+ * WHICH agents is the registration's answer, read off the code that registers
+ * them (the engine's `manifest` service, `@objectstack/objectql`), never a
+ * narrower walk of its own — an agent this step does not see is an agent the
+ * install registers unjudged:
+ *
+ *  - the flat body of a single-package artifact: its `agents`, and the
+ *    `agents` of each entry of its `plugins` (`registerApp` → step 7,
+ *    `registerPlugin`, which does not recurse into a plugin's own `plugins`);
+ *  - each `packages[]` entry's `manifest`: the same two collections, under
+ *    that entry's package id;
+ *  - the residual top level of a multi-package artifact — the top-level
+ *    agents no package body declares — as the residual rule answers it
+ *    (`unclaimedTopLevel`, `@objectstack/metadata`, the one copy both boot
+ *    doors and the engine read; ⛔ never re-derived here). The top level's
+ *    `plugins` are not a residual collection, so nothing of them registers.
+ *
+ * Each agent is judged under the name it registers under: the body
+ * collections take `name`, else `id` (`resolveMetadataItemName`); the residual
+ * keys on `name` alone. So an agent written with `id` and no `name` is judged
+ * under its `id`, platform names included, and its name row points at `id`.
+ *
+ * The skills an agent may name are every skill the install delivers (each
+ * body's and each of its plugins', and the residual's) and the deployment's,
+ * as the protocol's listing answers them. A listed skill stamped with the id
+ * of a package this install delivers is the installed version's: the
+ * delivered version replaces it, so it does not count. A skill in neither is
+ * refused only when that listing answered.
+ *
+ * Pure: it reads what it is handed and writes nothing.
+ */
+
+import { artifactPackageId } from '@objectstack/core';
+import { unclaimedTopLevel } from '@objectstack/metadata';
+import { AGENT_AUTHORING_WITHDRAWN, customerAgentBoundViolations } from '@objectstack/lint/runtime';
+
+type Rec = Record<string, any>;
+
+const isRec = (v: unknown): v is Rec => v !== null && typeof v === 'object' && !Array.isArray(v);
+const arrayOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+/** One agent the install would register, with where it sits in the posted artifact. */
+export interface DeliveredAgent {
+    /** The agent as the artifact carries it. */
+    readonly agent: unknown;
+    /** The name it registers under (`name`, else `id`); `undefined` when it has neither. */
+    readonly name: string | undefined;
+    /** Which key that name was read from — where a platform-name row points. */
+    readonly nameKey: 'name' | 'id';
+    /** Its path in the posted artifact, e.g. `packages[1].manifest.plugins[0].agents[2]`. */
+    readonly path: string;
+    /** The package it registers under — on a multi-package artifact only. */
+    readonly packageId?: string;
+}
+
+/** What the install delivers that the bounds read. */
+export interface DeliveredAgents {
+    readonly agents: readonly DeliveredAgent[];
+    /** Every skill the install delivers, to be registered beside the agents. */
+    readonly skills: readonly unknown[];
+    /** Every package id the install delivers (the residual's owner included). */
+    readonly packageIds: readonly string[];
+}
+
+/** One refusal row of step 1c-agent-bounds. */
+export interface AgentBoundsInstallRefusal {
+    readonly rule: typeof AGENT_AUTHORING_WITHDRAWN;
+    readonly agent: string;
+    readonly path: string;
+    readonly message: string;
+    readonly hint: string;
+    /** The delivered package the agent belongs to — on a multi-package artifact only. */
+    readonly packageId?: string;
+}
+
+/** The name a body collection registers an agent under — `resolveMetadataItemName`'s chain for a non-view item. */
+function registeredName(agent: unknown): { name: string | undefined; nameKey: 'name' | 'id' } {
+    if (!isRec(agent)) return { name: undefined, nameKey: 'name' };
+    if (agent.name) return { name: typeof agent.name === 'string' ? agent.name : undefined, nameKey: 'name' };
+    if (agent.id) return { name: typeof agent.id === 'string' ? agent.id : undefined, nameKey: 'id' };
+    return { name: undefined, nameKey: 'name' };
+}
+
+/**
+ * Where a collection of a single-package artifact sits: at the top level, or
+ * — when the body is wrapped (`{ manifest: { … } }`) and the top level does
+ * not carry it — under that `manifest`, which is where the flattened body
+ * read it from.
+ */
+function flatPrefix(artifact: Rec, key: string): string {
+    if (Array.isArray(artifact[key])) return '';
+    return isRec(artifact.manifest) && Array.isArray(artifact.manifest[key]) ? 'manifest.' : '';
+}
+
+/** A body flat — its manifest fields beside its collections, the collections winning — as the install reads one. */
+function flat(body: Rec): Rec {
+    if (!isRec(body.manifest)) return body;
+    const { manifest: meta, ...sections } = body;
+    return { ...meta, ...sections };
+}
+
+/**
+ * Every agent the install would register, every skill it delivers, and every
+ * package id it delivers — read the way the registration reads the artifact.
+ */
+export function deliveredAgents(artifact: Rec): DeliveredAgents {
+    const agents: DeliveredAgent[] = [];
+    const skills: unknown[] = [];
+    const packageIds: string[] = [];
+
+    const push = (agent: unknown, path: string, packageId: string | undefined): void => {
+        agents.push({ agent, ...registeredName(agent), path, ...(packageId !== undefined ? { packageId } : {}) });
+    };
+    // One body: its own agents and skills, then each nested plugin's.
+    const walkBody = (
+        body: Rec,
+        prefixOf: (key: string) => string,
+        packageId: string | undefined,
+    ): void => {
+        arrayOf(body.agents).forEach((agent, i) => push(agent, `${prefixOf('agents')}agents[${i}]`, packageId));
+        skills.push(...arrayOf(body.skills));
+        arrayOf(body.plugins).forEach((plugin, p) => {
+            // `registerApp` step 7 takes any non-null object entry.
+            if (plugin === null || typeof plugin !== 'object') return;
+            const at = `${prefixOf('plugins')}plugins[${p}]`;
+            arrayOf((plugin as Rec).agents).forEach((agent, i) => push(agent, `${at}.agents[${i}]`, packageId));
+            skills.push(...arrayOf((plugin as Rec).skills));
+        });
+    };
+
+    if (!Array.isArray(artifact.packages)) {
+        const body = flat(artifact);
+        const id = artifactPackageId(body);
+        if (id !== undefined) packageIds.push(id);
+        walkBody(body, (key) => flatPrefix(artifact, key), undefined);
+        return { agents, skills, packageIds };
+    }
+
+    artifact.packages.forEach((entry: unknown, n: number) => {
+        if (!isRec(entry) || !isRec(entry.manifest)) return;
+        const body = flat(entry.manifest);
+        const id = artifactPackageId(body);
+        if (id !== undefined) packageIds.push(id);
+        walkBody(body, () => `packages[${n}].manifest.`, id);
+    });
+
+    // The residual: the top-level items no body declares, as the residual rule
+    // answers. An artifact that rule cannot read (a malformed `packages[]`
+    // entry, which the registration refuses too) is judged on its whole top
+    // level, so the step never judges fewer agents than may register.
+    let residual: ReturnType<typeof unclaimedTopLevel>;
+    try { residual = unclaimedTopLevel(artifact); } catch { residual = undefined; }
+    const ownerId = residual !== undefined
+        ? (typeof residual.ownerId === 'string' ? residual.ownerId : undefined)
+        : artifactPackageId(isRec(artifact.manifest) ? artifact.manifest : artifact);
+    if (ownerId !== undefined && !packageIds.includes(ownerId)) packageIds.push(ownerId);
+    const residualAgents: Array<{ index: number; item: unknown }> = residual !== undefined
+        ? residual.items.filter((r) => r.type === 'agent').map((r) => ({ index: r.index, item: r.item }))
+        : arrayOf(artifact.agents).map((item, index) => ({ index, item }));
+    for (const { index, item } of residualAgents) push(item, `agents[${index}]`, ownerId);
+    skills.push(...(residual !== undefined
+        ? residual.items.filter((r) => r.type === 'skill').map((r) => r.item)
+        : arrayOf(artifact.skills)));
+    return { agents, skills, packageIds };
+}
+
+/**
+ * The refusal rows for the agents `delivered` carries, judged against the
+ * delivered skills and the deployment's `listed` skills (`undefined` when no
+ * listing answered: a skill named in no delivered package is then not judged).
+ */
+export function agentBoundsInstallRefusals(
+    delivered: DeliveredAgents,
+    listed: readonly unknown[] | undefined,
+): AgentBoundsInstallRefusal[] {
+    const delivering = new Set(delivered.packageIds);
+    const deployment = (listed ?? []).filter((skill) => {
+        if (!isRec(skill)) return true;
+        const owner = skill._packageId ?? skill.packageId;
+        return !(typeof owner === 'string' && delivering.has(owner));
+    });
+    const catalog = { skills: [...delivered.skills, ...deployment], complete: listed !== undefined };
+    return delivered.agents.flatMap((d) => {
+        const label = d.name ?? d.path;
+        const judged = isRec(d.agent) && d.name !== undefined && d.nameKey === 'id' ? { ...d.agent, name: d.name } : d.agent;
+        return customerAgentBoundViolations(judged, catalog).map((v) => ({
+            ...(d.packageId !== undefined ? { packageId: d.packageId } : {}),
+            rule: AGENT_AUTHORING_WITHDRAWN,
+            agent: label,
+            path: `${d.path}.${v.key === '' ? d.nameKey : v.key}`,
+            message: `agent "${label}": ${v.message}`,
+            hint: v.hint,
+        }));
+    });
+}

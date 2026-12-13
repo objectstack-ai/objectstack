@@ -278,9 +278,15 @@ Two prompt families are bridged — there is no per-item prompt registration cal
 
 1. **`agent_prompt`** — one dynamic prompt that loads a registered agent's
    system prompt by name, with optional UI context (`objectName`, `recordId`,
-   `viewName`). It is listed only when the boot registers at least one agent,
-   and its `agentName` argument names agents that boot holds; the open
-   framework registers none, so there it is not listed.
+   `viewName`). It serves only the platform's own enabled agents: an agent
+   the platform registers, naming no package and not declared `active: false`.
+   An agent an administrator builds in a package, one an installed package
+   ships, an environment's own agent record and a disabled platform agent are
+   never served, and a `prompts/get` naming one is refused with no instructions;
+   where a single holder has the name, the answer is the one an unknown name
+   gets. It is listed only when the boot registers at least one agent it
+   serves, and its `agentName` argument names only those; the open framework
+   registers none, so there it is not listed.
 2. **One prompt per authored skill** that carries `instructions` (#3905). Write
    a `*.skill.ts`, and its instructions become a prompt a connected MCP client
    can list and fetch.

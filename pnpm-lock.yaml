@@ -960,6 +960,12 @@ importers:
       '@objectstack/core':
         specifier: workspace:*
         version: link:../core
+      '@objectstack/lint':
+        specifier: workspace:*
+        version: link:../lint
+      '@objectstack/metadata':
+        specifier: workspace:*
+        version: link:../metadata
       '@objectstack/metadata-core':
         specifier: workspace:*
         version: link:../metadata-core
@@ -991,9 +997,6 @@ importers:
       '@objectstack/driver-sql':
         specifier: workspace:*
         version: link:../drivers/driver-sql
-      '@objectstack/lint':
-        specifier: workspace:*
-        version: link:../lint
       '@objectstack/platform-objects':
         specifier: workspace:*
         version: link:../platform-objects

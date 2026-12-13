@@ -427,6 +427,10 @@ import { unmanagedInstallPostureRefusal, isWritablePackage, READ_ONLY_PACKAGE_SC
 // install before the pair's ensure door.
 import { customizationPairManifestRefusal } from '@objectstack/metadata-protocol';
 import { platformReservedMarkerRefusal } from '@objectstack/metadata-core';
+// [ADR-0164 D1, point 1] Step 1c-agent-bounds: every agent the install would
+// register, judged by the customer-agent bounds the package build and the
+// publish gate run.
+import { agentBoundsInstallRefusals, deliveredAgents } from './marketplace-install-local-agent-bounds.js';
 // [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
 import { installArrangementRefusals, type ArrangementInstallRegistry, type DeliveredPackageBody } from './marketplace-install-local-arrangement.js';
 import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } from './marketplace-install-local-pair-validation-rules.js';
@@ -3445,6 +3449,62 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                         details: { refusals },
                     },
                 }, UNRUNNABLE_REFUSAL_STATUS);
+            }
+        }
+
+        // 1c-agent-bounds. [ADR-0164 D1, point 1 「三处都拦」] ⭐ EVERY AGENT
+        //     THE INSTALL WOULD REGISTER STAYS WITHIN THE CUSTOMER-AGENT
+        //     BOUNDS, judged where the three steps above are and for the same
+        //     reason: before the manifest service sees the artifact, so a
+        //     refused install registers, writes and ledgers nothing, on the
+        //     managed and the unmanaged branch alike. Which agents is the
+        //     registration's own answer — the flat body, each `packages[]`
+        //     body, each body's nested `plugins[]`, and the residual top level
+        //     of a multi-package artifact, each under the name it registers
+        //     under (`name`, else `id`) — and the judge is the one the package
+        //     build and the publish gate run: see
+        //     `marketplace-install-local-agent-bounds.ts`. Every delivered
+        //     package is judged whatever its manifest `scope` says: a platform
+        //     package loads in-process and never arrives here. The skills an
+        //     agent may name are the ones the install delivers and the
+        //     deployment's (the protocol's listing, registered and stored
+        //     alike); a name in neither is refused only when that listing
+        //     answered. The answer is this door's own body refusal,
+        //     `VALIDATION_ERROR` / 422, one row per broken bound in
+        //     `details.refusals`.
+        {
+            const delivered = deliveredAgents(manifest);
+            if (delivered.agents.length > 0) {
+                let listed: unknown[] | undefined;
+                let lister: OverrideGateLister | undefined;
+                try { lister = ctx.getService<OverrideGateLister>('protocol'); } catch { /* no protocol service: no listing */ }
+                if (typeof lister?.getMetaItems === 'function') {
+                    try {
+                        listed = listedItems(await lister.getMetaItems({ type: 'skill' }));
+                    } catch (err) {
+                        // Said, because the unknown-skill bound is skipped for
+                        // this install: a skill no delivered package holds is
+                        // then not judged.
+                        ctx.logger?.warn?.(
+                            `[MarketplaceInstallLocal] ${manifestId}: the deployment's skill listing failed, so an agent's skill `
+                            + `that no delivered package holds is not judged by this install: ${err instanceof Error ? err.message : String(err)}`,
+                        );
+                    }
+                }
+                const refusals = agentBoundsInstallRefusals(delivered, listed);
+                if (refusals.length > 0) {
+                    const n = refusals.length;
+                    return c.json({
+                        success: false,
+                        error: {
+                            code: UNRUNNABLE_REFUSAL_CODE,
+                            message: `Package '${manifestId}' cannot be installed: ${refusals[0].message}. ${refusals[0].hint}`
+                                + (n > 1 ? ` (${n - 1} more in \`details.refusals\`.)` : '')
+                                + ' Nothing was installed or written.',
+                            details: { refusals },
+                        },
+                    }, UNRUNNABLE_REFUSAL_STATUS);
+                }
             }
         }
 

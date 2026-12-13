@@ -279,7 +279,10 @@ describe('planUnmanagedImport — what the body alone answers', () => {
 
     const uncreatable = UNMANAGED_IMPORT_COLLECTIONS.filter(([, type]) => !registryCreatable(type));
     it('has runtime-uncreatable collections to refuse — the premise, read off the registry', () => {
-        expect(uncreatable.map(([key]) => key)).toEqual(expect.arrayContaining(['jobs', 'agents']));
+        expect(uncreatable.map(([key]) => key)).toEqual(expect.arrayContaining(['jobs']));
+        // [ADR-0164 D1] `agents` left the set: an agent is copied like any
+        // runtime-creatable item, through the save door that judges its bounds.
+        expect(uncreatable.map(([key]) => key)).not.toContain('agents');
     });
 
     for (const [key, type] of uncreatable) {
