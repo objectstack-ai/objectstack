@@ -158,8 +158,6 @@ in neither). So:
   object) — the engine refuses the batch whole, before any write, when two rows'
   key sets differ (`MULTI_UPDATE_HOOK_KEY_DIVERGENCE`, status 400; ADR-0058
   Amendment II.3).
-- **`after*` hooks dispatch once per matched row too**, so a transition condition on `afterUpdate` /
-  `afterDelete` means the same whether the write carried an id or a predicate.
 - **Guard optional values with `!= null`, never with `has(...)`.** A declared
   field holding `null` is *present*, so `has(record.spent)` is uniformly true and
   `has(record.spent) && record.spent > record.budget` still faults on
@@ -312,7 +310,7 @@ The body's VM is **not** Node:
   `Array`, `String`, `Number`, `RegExp`, `Map`, `Set`, `Promise`, `parseInt`,
   `encodeURIComponent`, … — plus `ctx.*` and `await`.
 - **Not available** (verified absent from the QuickJS heap): `console` (use
-  `ctx.log`), `fetch` (use Connectors), `setTimeout` / `setInterval`, `URL`,
+  `ctx.log`), `fetch`, `setTimeout` / `setInterval`, `URL`,
   `TextEncoder` / `TextDecoder`, `structuredClone`, `atob` / `btoa`, `require`,
   Node modules, the filesystem.
 - **Rejected by `objectstack build`:** `import` / `require` / dynamic `import()`,
@@ -340,6 +338,11 @@ On `afterUpdate`, both `ctx.result` and `ctx.input` carry only the fields this
 PATCH touched (`ctx.result` adds `id`). A field you did **not** write — a lookup FK, a status
 you want to branch on — is **absent**, not stale. To read the whole record,
 re-query it by `ctx.result.id`, as the example below does.
+
+An update whose every caller key a strip took (`readonly`, a TRUE `readonlyWhen`, computed,
+primary key) writes nothing and runs **no** `afterUpdate`, stamp, roll-up or realtime event: by
+id it answers the current record, by predicate 0, and still reports the drops. A key a
+`beforeUpdate` hook wrote keeps it a real update.
 
 ### ⚠️ Gotcha 2 — cross-object writes obey the *target's* sharing model
 
@@ -394,7 +397,7 @@ export default fillPositionOnHire;
 - **`[BodyRunner] sandboxed hook threw`** *(error)* — the body raised. The
   wrapped message names the hook; the usual causes are a missing capability, a
   `FORBIDDEN` cross-object write (gotcha 2), or a `ReferenceError` from a free
-  identifier or an unavailable global (e.g. `console`).
+  identifier or an unavailable global.
 - **`ctx.log.*` produced no output** — without the `log` capability the call
   **throws**; **with** it, it emits only when the runtime wired a logger into the
   hook context — otherwise it is a **silent no-op**. Treat `ctx.log` as best-effort diagnostics,
@@ -436,12 +439,12 @@ interface HookContext {
   api?: ScopedContext;
   notice?: (message: string) => void;
 
-  // User info shortcut (undefined for system / unauthenticated writes)
+  // User info shortcut
   user?: {
     id?: string;
     name?: string;
     email?: string;
-    organizationId?: string; // Same value as session.organizationId
+    organizationId?: string;
   };
 }
 ```
