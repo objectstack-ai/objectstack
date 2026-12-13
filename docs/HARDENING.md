@@ -248,7 +248,7 @@ per node:
 
 ```ts
 import { Hono } from 'hono';
-import { objectStackMiddleware } from '@objectstack/hono';
+import { createHonoApp } from '@objectstack/hono';
 import { RateLimiter, DEFAULT_RATE_LIMITS, resolveRateLimitKey } from '@objectstack/runtime';
 
 const TRUST_PROXY = false;   // the same value as `server.trustProxy`
@@ -277,8 +277,14 @@ app.use('/api/v1/*', async (c, next) => {
     }
     await next();
 });
-app.use('/api/v1/*', objectStackMiddleware(kernel));   // dispatcher last
+// Dispatcher last: the app `createHonoApp` builds serves the API; the
+// limiter above runs first because it was registered first.
+app.route('/', createHonoApp({ kernel, prefix: '/api/v1' }));
 ```
+
+The last line must be `createHonoApp`, not `objectStackMiddleware`: that
+middleware only puts the kernel on the request context (`c.get('objectStack')`)
+and answers nothing, so an app that ends on it answers 404 to every API request.
 
 This recipe has no session in hand, so it keys anonymous-style (by address)
 unless you pass `principalId` yourself. `DEFAULT_RATE_LIMITS` is reference
