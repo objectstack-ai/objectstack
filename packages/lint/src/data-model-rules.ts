@@ -1518,11 +1518,15 @@ export function lintDataModel(objects: any[]): LintIssue[] {
       // sources as ALTERNATIVES: `FieldSchema` refuses `options` declared
       // beside `picklist`, so a fix that said "add options" to a
       // picklist-bound field would prescribe the schema's own refusal.
+      //
+      // Those two are the only sources. `optionsFrom` and `dataSource` are
+      // keys `FieldSchema` does not declare, and a `reference` on an option
+      // type supplies no options (it is `field/reference-on-non-reference-type`'s
+      // finding), so none of the three silences this one.
       if (OPTION_FIELD_TYPES.has(type)) {
         const hasOptions =
           (Array.isArray(def.options) && def.options.length > 0) ||
-          (typeof def.picklist === 'string' && def.picklist !== '') ||
-          !!def.optionsFrom || !!def.dataSource || !!refOf(def);
+          (typeof def.picklist === 'string' && def.picklist !== '');
         if (!hasOptions) {
           issues.push({
             severity: 'warning',
