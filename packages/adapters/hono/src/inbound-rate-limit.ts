@@ -57,8 +57,8 @@ function limiterLogger(kernel: ObjectKernel): RateLimitLogger {
 
 /**
  * Validate the option and build the limiter, or `null` when the option is
- * absent or its budget is not armed. Runs when the app is created, so a bad
- * value refuses the app instead of serving it unmetered.
+ * absent or its budget is not armed. It runs inside `createHonoApp`, so a bad
+ * value refuses the app when it is created.
  */
 function buildLimiter(kernel: ObjectKernel, option: unknown) {
   if (option === undefined) return null;

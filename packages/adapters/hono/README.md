@@ -160,7 +160,7 @@ const app = createHonoApp({
 - **Where the count lives.** The kernel `cache` service when one is registered, else per
   process — per isolate on a serverless runtime.
 - **Refused at creation.** `maxRequests` or `windowMs` not greater than 0, a missing
-  `budget`, or a malformed `trustProxy` makes `createHonoApp` throw.
+  `budget`, or a malformed trusted-network form of `trustProxy` makes `createHonoApp` throw.
 - **One limiter per request.** Mounted as a sub-app on a kernel whose own `http.server`
   is metered too, each request passes both limiters, and with a shared `cache` it is
   charged twice. Give the budget to one of them.

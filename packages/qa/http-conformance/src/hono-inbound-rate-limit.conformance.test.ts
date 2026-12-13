@@ -122,7 +122,7 @@ describe.each([
         expect(over.body).toMatchObject({ success: false, error: { code: 'RATE_LIMIT_EXCEEDED' } });
     });
 
-    it('a budget given only to the dispatcher plugin leaves this door unmetered', async () => {
+    it('a budget given to the dispatcher plugin meters that kernel\'s http.server, not this app', async () => {
         const { send, used, warnings } = await boot({ httpServer, dispatcherBudget: true });
         for (let i = 0; i < MAX_REQUESTS + 2; i += 1) {
             const answer = await send();
@@ -151,8 +151,10 @@ describe('createHonoApp({ rateLimit }) — the lane', () => {
         for (let i = 0; i < MAX_REQUESTS + 2; i += 1) {
             expect((await send('/discovery', { method: 'OPTIONS' })).status).not.toBe(429);
         }
-        // …and the budget is still whole for the first real request.
-        expect((await send()).status).not.toBe(429);
+        // The budget is still whole after the OPTIONS requests, and the limiter is armed:
+        // exactly MAX_REQUESTS GETs pass and the next one is answered 429.
+        for (let i = 0; i < MAX_REQUESTS; i += 1) expect((await send()).status).not.toBe(429);
+        expect((await send()).status).toBe(429);
     });
 
     it('answers its 429 after CORS, so the answer carries the CORS headers', async () => {
@@ -224,6 +226,7 @@ describe('createHonoApp({ rateLimit }) — the lane', () => {
         ['a window of 0 ms', { budget: { ...BUDGET, windowMs: 0 } }, /windowMs must be greater than 0/],
         ['no budget', {}, /rateLimit\.budget` is required/],
         ['a value that is not an object', 'on', /must be an object/],
+        ['a trusted-network form with no networks', { budget: BUDGET, trustProxy: { networks: [] } }, /`networks` must be a non-empty list/],
     ])('refuses to create the app with %s', (_label, rateLimit, message) => {
         const kernel = new LiteKernel();
         expect(() => createHonoApp({ kernel: kernel as any, prefix: PREFIX, cors: false, rateLimit: rateLimit as any }))
