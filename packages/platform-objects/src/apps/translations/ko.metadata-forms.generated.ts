@@ -3311,8 +3311,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Where a run writes its answer on the record it ran against."
       },
       access: {
-        label: "액세스 및 보안",
-        description: "이 에이전트를 사용할 수 있는 사람과 적용되는 보호 장치."
+        label: "안전",
+        description: "에이전트가 실행할 때마다 적용하는 보호 장치와 콘텐츠 정책."
       }
     },
     fields: {

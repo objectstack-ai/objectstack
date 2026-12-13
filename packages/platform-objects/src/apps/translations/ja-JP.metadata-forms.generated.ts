@@ -3311,8 +3311,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "実行結果を、実行対象のレコードのどこに書き込むか。"
       },
       access: {
-        label: "アクセスとセキュリティ",
-        description: "このエージェントを使用できるユーザーと適用する安全対策。"
+        label: "安全性",
+        description: "エージェントが実行のたびに適用する安全対策とコンテンツポリシー。"
       }
     },
     fields: {

@@ -3311,8 +3311,8 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "Where a run writes its answer on the record it ran against."
       },
       access: {
-        label: "Acesso e segurança",
-        description: "Quem pode usar este agente e quais salvaguardas se aplicam."
+        label: "Segurança",
+        description: "Salvaguardas e políticas de conteúdo que o agente aplica em cada execução."
       }
     },
     fields: {

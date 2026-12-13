@@ -3311,8 +3311,8 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "Dónde escribe una ejecución su respuesta en el registro sobre el que se ejecutó."
       },
       access: {
-        label: "Acceso y seguridad",
-        description: "Quién puede usar este agente y qué salvaguardas se aplican."
+        label: "Seguridad",
+        description: "Salvaguardas y políticas de contenido que el agente aplica en cada ejecución."
       }
     },
     fields: {

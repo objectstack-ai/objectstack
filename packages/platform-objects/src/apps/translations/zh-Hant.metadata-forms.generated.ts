@@ -3311,8 +3311,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         description: "Where a run writes its answer on the record it ran against."
       },
       access: {
-        label: "存取與安全",
-        description: "誰能使用此代理以及防護措施"
+        label: "安全",
+        description: "代理每次執行時套用的防護措施與內容策略。"
       }
     },
     fields: {

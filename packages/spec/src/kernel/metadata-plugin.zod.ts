@@ -1399,8 +1399,9 @@ export const DEFAULT_METADATA_TYPE_REGISTRY: MetadataTypeRegistryEntryParsed[] =
   // (`@objectstack/metadata-protocol`), at package build (`@objectstack/lint`,
   // `agent-authoring-withdrawn`) and at install (the install-local door,
   // `@objectstack/cloud-connection`): no platform-reserved name, no
-  // `surface: 'build'`, no `access` / `permissions`, and every skill an
-  // `ask`-surface skill that exists.
+  // `surface: 'build'`, and every skill an `ask`-surface skill that exists.
+  // `access` / `permissions` are not bounds: both are retired keys the agent
+  // schema's own parse refuses.
   //
   // OPENING THE TYPE AND GIVING IT A HISTORY ARE ONE PIECE OF WORK (#4507).
   // Until ADR-0164 this note said the code is the record for agents: the type
