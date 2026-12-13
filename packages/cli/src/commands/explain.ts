@@ -201,8 +201,6 @@ export const SCHEMAS: Record<string, SchemaInfo> = {
       { name: 'model', type: 'AIModelConfig', description: 'LLM configuration OBJECT — { model, temperature, maxTokens, topP }; `model` is optional (absent = the deployment\'s default model). A bare model string is rejected, model settings such as `temperature` live in HERE, never at the agent top level, and there is no `provider` (removed: the deployment\'s AI settings choose it).' },
       { name: 'surface', type: '"ask" | "build"', description: 'Product surface this agent is for (default "ask")' },
       { name: 'avatar', type: 'string', description: 'Avatar image reference' },
-      { name: 'access', type: 'string[]', description: 'Who can chat with this agent — enforced at the chat route' },
-      { name: 'permissions', type: 'string[]', description: 'Required permission-set capabilities' },
       { name: 'active', type: 'boolean', description: 'Whether the agent is enabled (default true)' },
     ],
     example: `{

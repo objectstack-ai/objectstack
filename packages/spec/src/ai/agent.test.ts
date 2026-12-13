@@ -269,19 +269,10 @@ describe('AgentSchema', () => {
       ).toThrow();
     });
 
-    it('should accept agent with permissions', () => {
-      const agent: Agent = {
-        name: 'restricted_agent',
-        label: 'Restricted Agent',
-        role: 'Limited Assistant',
-        instructions: 'Operate with limited permissions.',
-        skills: ['read_only_search'],
-        permissions: ['agent.basic', 'data.read'],
-      };
-
-      const result = AgentSchema.parse(agent);
-      expect(result.permissions).toEqual(['agent.basic', 'data.read']);
-    });
+    // The `permissions` case that stood here pinned a key the platform no
+    // longer keeps. It is REFUSED now (#40906) — the tombstone, the conversion
+    // and the tree-scoped absence are pinned in
+    // `agent-access-permissions-retirement.test.ts`.
 
     it('should enforce snake_case for skill name references', () => {
       expect(() => AgentSchema.parse({
@@ -311,17 +302,9 @@ describe('AgentSchema', () => {
   });
 
   describe('Access Control', () => {
-    it('should accept agent with access restrictions', () => {
-      const agent: Agent = {
-        name: 'admin_agent',
-        label: 'Admin Agent',
-        role: 'System Administrator',
-        instructions: 'Perform admin tasks.',
-        access: ['admin', 'super_admin'],
-      };
-
-      expect(() => AgentSchema.parse(agent)).not.toThrow();
-    });
+    // The `access` allow-list case that stood here is REFUSED now (#40906):
+    // an agent carries no gate of its own. Pinned in
+    // `agent-access-permissions-retirement.test.ts`.
 
     it('should accept inactive agent', () => {
       const agent: Agent = {
@@ -359,7 +342,6 @@ Always be polite, empathetic, and solution-oriented.`,
           maxTokens: 2048,
         },
         skills: ['record_management', 'reporting'],
-        access: ['support_team', 'customers'],
         active: true,
       };
 
@@ -387,7 +369,6 @@ Be persuasive but honest. Focus on value creation.`,
           temperature: 0.8,
         },
         skills: ['record_management', 'reporting'],
-        access: ['sales_team'],
         active: true,
       };
 
@@ -414,7 +395,6 @@ Be precise, data-driven, and clear in your explanations.`,
           maxTokens: 4096,
         },
         skills: ['record_management', 'reporting'],
-        access: ['analysts', 'executives'],
         active: true,
       };
 

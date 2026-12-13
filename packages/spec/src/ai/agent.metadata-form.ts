@@ -66,8 +66,8 @@ export const agentForm = defineMetadataForm({
       collapsible: true,
       collapsed: true,
       fields: [
-        // `access` / `permissions` are no longer offered (cloud#5023 slice 1);
-        // the keys themselves are retired by a separate card.
+        // `access` / `permissions` are not offered: both keys are retired
+        // (#40906, ADR-0049) — an agent acts as the person who runs it.
         { field: 'guardrails', type: 'composite', helpText: 'Safety rules and content policies' },
       ],
     },
