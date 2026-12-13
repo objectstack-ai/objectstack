@@ -1200,20 +1200,32 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
    *
    * Three-tier composition (Agent → Skill → Tool) aligned with Salesforce
    * Agentforce Topics, Microsoft Copilot Studio Topics, and ServiceNow Now
-   * Assist Skills. Per ADR-0063, **skills (+ tools / MCP) are the only
-   * third-party extension primitive**:
+   * Assist Skills. Per ADR-0063, **skills (+ tools / MCP) are how a third
+   * party extends the two chat agents**; ADR-0164 D1 (amending ADR-0063 §2)
+   * adds a package's own agents, for a different job:
    *
-   * - **agents**: PLATFORM-INTERNAL (ADR-0063 §2). The kernel ships exactly
-   *   two agents — `ask` (data product) and `build` (authoring product) —
-   *   bound by surface, never picked from a roster. Tenant/app-package custom
-   *   agents were withdrawn (ADR-0040 §3 reversed): an agent declared here
-   *   parses, but the runtime catalog filters non-platform agent records, so
-   *   it is not a supported extension surface. Author skills instead.
+   * - **agents**: a package may declare its own agents (ADR-0164 D1). The
+   *   kernel's two chat agents — `ask` (data product) and `build` (authoring
+   *   product) — stay platform-owned, bound by surface, never picked from a
+   *   roster (ADR-0063 §1). A package's agent is not a chat agent: it is run
+   *   on one record and writes its answer to its `writeBack` field. The
+   *   bounds are judged at build (`os build` / `os validate` / `os lint`), at
+   *   publish and at install (`customerAgentBoundViolations` in
+   *   `@objectstack/lint`); a package's agent is refused when it
+   *   - takes a platform agent name (`ask`, `build`, or their retired
+   *     aliases `data_chat`, `metadata_assistant`);
+   *   - declares `surface: 'build'` (omit it, or write `'ask'`);
+   *   - sets `access` or `permissions` (a run acts as the person who
+   *     started it, so they grant nothing);
+   *   - names a skill whose `surface` is `'build'`, or, where the judge
+   *     holds every skill the deployment has, a skill that does not exist.
+   *   At build, a platform package's own stack (manifest `scope` `system`
+   *   or `cloud`) is not judged; the install door judges every package.
    * - **skills**: Reusable capability bundles ("topics" in Salesforce
-   *   parlance) — THE extension primitive. Each skill groups related tools,
-   *   declares its agent surface affinity (`'ask' | 'build' | 'both'`,
-   *   ADR-0063 §3 — checked by lint, enforced at load) and `triggerConditions`
-   *   (an AND of context field/operator/value) for context-aware activation.
+   *   parlance) — how a third party extends `ask` and `build`. Each skill
+   *   groups related tools, declares its agent surface affinity
+   *   (`'ask' | 'build' | 'both'`, ADR-0063 §3 — checked by lint, enforced at
+   *   load) and `triggerConditions` (an AND of context field/operator/value) for context-aware activation.
    *   Activation is that intersected with the agent's own skill allowlist —
    *   there is no phrase list: `triggerPhrases` was retired in #3896 because
    *   phrases were never matched against the user's message, and the key is now
@@ -1229,7 +1241,7 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
    *   for AI-presentation refinement (Phase 2: LLM description, parameter
    *   narrowing, flow exposure) and has no runtime reader until that lands.
    */
-  agents: z.array(AgentSchema).optional().describe('AI Agents — platform-internal (ADR-0063 §2): the kernel ships exactly two (ask/build); third parties extend via skills, not agents'),
+  agents: z.array(AgentSchema).optional().describe("AI Agents a package declares (ADR-0164 D1): run on one record, answer written to writeBack. Refused at build, publish and install when the agent takes a platform agent name (ask, build, data_chat, metadata_assistant), declares surface 'build', sets access or permissions, or names a 'build'-surface skill or one that does not exist; the chat agents ask/build stay platform-owned and are extended via skills"),
   tools: z.array(ToolSchema).optional().describe('AI Tool metadata records — optional refinement layer, never required: the default path is skills referencing platform tools or materialised action tools, action_<object>__<action> or action_<action> for a top-level action (ADR-0109)'),
   skills: z.array(SkillSchema).optional().describe('AI Skills (reusable capability bundles — the third-party AI extension primitive, ADR-0063)'),
   /**
