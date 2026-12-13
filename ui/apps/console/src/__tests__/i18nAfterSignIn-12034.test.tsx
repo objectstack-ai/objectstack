@@ -213,10 +213,16 @@ async function framework(input: RequestInfo | URL, init?: RequestInit): Promise<
 
 /** Nobody signed in; `signIn` answers as the server does, and the page load after it holds the session. */
 function signedOutClient(): AuthClient {
+  // A typed sign-in reads its session once before the form lets the page go
+  // on (objectstack#40898): from the sign-in on, the read holds the session.
+  let signedIn = false;
   return {
-    getSession: vi.fn().mockResolvedValue(null),
+    getSession: vi.fn(async () => (signedIn ? { user: USER, session: SESSION } : null)),
     getConfig: vi.fn().mockResolvedValue(OPEN),
-    signIn: vi.fn(async () => ({ user: USER, session: SESSION })),
+    signIn: vi.fn(async () => {
+      signedIn = true;
+      return { user: USER, session: SESSION };
+    }),
     ...memberOfOrg(),
   } as unknown as AuthClient;
 }
