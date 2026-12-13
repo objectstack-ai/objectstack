@@ -135,6 +135,7 @@
 
 import { isPlatformAdminUser, judgeHeldSession } from './platform-admin-gate.js';
 import { IMPERSONATE_USER_PATH, ADMIN_SESSION_COOKIE_KEY } from './impersonation-bearer-rotation.js';
+import { IMPERSONATION_SESSION_TOKEN_PREFIX } from './principal-session-mint.js';
 
 /**
  * Answers ADR-0068 D2's "is this user id a platform admin?" — a
@@ -321,11 +322,17 @@ export async function applyPlatformAdminImpersonation(
         isPlatformAdminUser(targetUser) || (await isPlatformAdmin(targetId));
       if (targetProtected) throw APIError.from('FORBIDDEN', cannotImpersonateAdmins);
 
-      // ── everything below is the vendor handler, unchanged ────────────────
+      // ── everything below is the vendor handler, but for the token ────────
+      // A session opened as another user keeps the expiry it is minted with,
+      // on every lane (`principal-session-mint.ts`, the hold and 3b). The
+      // row's `impersonatedBy` is what the hold judges; the token's brand is
+      // what lets a request skip the refresh before the row is read.
+      const { generateRandomString } = await import('better-auth/crypto');
       const session = await ctx.context.internalAdapter.createSession(
         targetUser.id,
         true,
         {
+          token: `${IMPERSONATION_SESSION_TOKEN_PREFIX}${generateRandomString(32, 'a-z', 'A-Z', '0-9')}`,
           impersonatedBy: callerId,
           expiresAt: new Date(Date.now() + IMPERSONATION_SESSION_SECONDS * 1000),
         },
