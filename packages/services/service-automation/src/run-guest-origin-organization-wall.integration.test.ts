@@ -27,6 +27,15 @@
  *  - the guest's own organization's rows are read, and a write naming it lands;
  *  - CONTROL: a run that began for no caller is not judged by the wall;
  *  - CONTROL: a member's run is judged by the member's wall.
+ *
+ * After a human decision the run stays judged at the guest's organization
+ * boundary: the decider is the run's attribution user, and the decider's
+ * organizations never widen what the run reads or writes. The decider here
+ * is a member of the other organization, so a boundary judged as the decider
+ * would admit what the guest's does not. Each post-decision rule is asked of
+ * the run and of the guest's elevated hook, and the two answers must agree;
+ * the controls: a member's run and a run that began for no caller are judged
+ * after a decision as before it.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -37,6 +46,8 @@ import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
 import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { PermissionSetSchema } from '@objectstack/spec/security';
+import { defineActionDescriptor } from '@objectstack/spec/automation';
+import { RESUME_AUTHORITY_SERVICE, type ResumeSignal } from '@objectstack/spec/contracts';
 import { AutomationServicePlugin } from './plugin.js';
 import type { AutomationEngine } from './engine.js';
 
@@ -87,6 +98,20 @@ const isolatedTenancy: Plugin = {
   },
 } as Plugin;
 
+/** The approval node's stand-in: a pause only its owning service may continue. */
+const GATED = defineActionDescriptor({
+  type: 'grw_decision_gate', version: '1.0.0', name: 'Decision Gate',
+  supportsPause: true, resumeAuthority: 'service',
+});
+
+/** What `ApprovalService.decide` hands the engine for a human decision. */
+const decidedBy = (resumedBy: string): ResumeSignal => ({
+  branchLabel: 'approve',
+  output: { decision: 'approve' },
+  resumedBy,
+  [RESUME_AUTHORITY_SERVICE]: true,
+});
+
 type Node = Record<string, unknown>;
 /** start → nodes… → end, declared `runAs: 'system'`. */
 function systemFlow(name: string, nodes: Node[]) {
@@ -108,6 +133,7 @@ describe("a guest-origin run is judged at the organization wall as the guest's e
   let automation: AutomationEngine;
   let orgA = '';
   let orgB = '';
+  const reportContexts = new Map<string, Record<string, unknown>>();
 
   beforeAll(async () => {
     kernel = new ObjectKernel({ logger: { level: 'fatal' } });
@@ -129,6 +155,7 @@ describe("a guest-origin run is judged at the organization wall as the guest's e
 
     ql = kernel.getService<ObjectQL>('objectql');
     automation = kernel.getService<AutomationEngine>('automation');
+    automation.registerNodeExecutor({ type: 'grw_decision_gate', descriptor: GATED, async execute() { return { success: true, suspend: true }; } });
     for (const o of [taskObject, noteObject, requestObject]) ql.registry.registerObject(o as any, 'guest-wall-test', 'guest-wall-test');
     await ql.syncSchemas();
 
@@ -139,6 +166,21 @@ describe("a guest-origin run is judged at the organization wall as the guest's e
     }
     await ql.insert('sys_user', { id: 'usr_member', name: 'member', email: 'member@example.test' }, { context: SYS });
     await ql.insert('sys_member', { id: 'mem_member', user_id: 'usr_member', organization_id: orgA, role: 'member' }, { context: SYS });
+    // The decider: a member of the other organization.
+    await ql.insert('sys_user', { id: 'usr_decider', name: 'decider', email: 'decider@example.test' }, { context: SYS });
+    await ql.insert('sys_member', { id: 'mem_decider', user_id: 'usr_decider', organization_id: orgB, role: 'member' }, { context: SYS });
+    // The context each report the runs write was handed: the data context of
+    // the segment that wrote it.
+    ql.registerMiddleware(
+      async (op: any, next: () => Promise<void>) => {
+        if (op.operation === 'insert') {
+          const row = (Array.isArray(op.data) ? op.data[0] : op.data) ?? {};
+          reportContexts.set(String(row.name), op.context ?? {});
+        }
+        await next();
+      },
+      { object: NOTE },
+    );
   }, 60_000);
 
   afterAll(async () => {
@@ -269,5 +311,106 @@ describe("a guest-origin run is judged at the organization wall as the guest's e
     expect(await noteSeen('member-read')).toEqual([String((await tasksOf(orgA)).length)]);
     const other = await runFlow(createTask('member-other', orgB), member);
     expect(other.innerRefusal?.code).toBe('PERMISSION_DENIED');
+  });
+
+  /** Run `nodes` behind a decision: the run pauses at the gate, and `decider` decides it. */
+  async function runDecided(nodes: Node[], context: Record<string, unknown>, decider = 'usr_decider') {
+    const gate: Node = { id: 'gate', type: 'grw_decision_gate', label: 'Review' };
+    const name = `grw_flow_${++seq}`;
+    automation.registerFlow(name, systemFlow(name, [gate, ...nodes]) as never);
+    const paused = (await automation.execute(name, context as never)) as any;
+    expect(paused.status, JSON.stringify(paused)).toBe('paused');
+    return (await automation.resume(paused.runId, decidedBy(decider))) as any;
+  }
+  const orglessGuestRun = (subject: string) => ({
+    event: 'record-after-create',
+    object: REQUEST,
+    record: { id: `req_${subject}`, subject },
+    beganForGuest: true,
+    accessible_org_ids: [],
+  });
+  const DENIED = { code: 'PERMISSION_DENIED', status: 403 };
+  const refusalOf = (p: Promise<unknown>) =>
+    p.then(
+      () => undefined,
+      (e: any) => ({ code: e?.code, status: e?.status }),
+    );
+
+  describe('after a human decision, the run stays at the guest\'s organization boundary', () => {
+    it("reads: the decided run and the guest's elevated hook read the guest's organization's rows and no other's", async () => {
+      const hookRows = (await guestHookApi().object(TASK).find({})) as any[];
+      expect(hookRows.length).toBe((await tasksOf(orgA)).length);
+      expect(hookRows.every((r) => r.organization_id === orgA)).toBe(true);
+
+      const res = await runDecided(readAndReport('decided-guest-read'), guestRun('decided-read'));
+      expect(res.success, JSON.stringify(res)).toBe(true);
+      expect(await noteSeen('decided-guest-read')).toEqual([String(hookRows.length)]);
+      // The decider is the segment's attribution user.
+      expect(reportContexts.get('decided-guest-read')?.userId).toBe('usr_decider');
+    });
+
+    it("reads: for a guest with no organization, the decided run and the guest's elevated hook read no organization's rows", async () => {
+      expect((await tasksOf()).length).toBeGreaterThan(0);
+      const hookRows = (await guestHookApi(orglessGuestEnvelope()).object(TASK).find({})) as any[];
+      expect(hookRows).toEqual([]);
+
+      const res = await runDecided(readAndReport('decided-orgless-read'), orglessGuestRun('decided-orgless'));
+      expect(res.success, JSON.stringify(res)).toBe(true);
+      expect(await noteSeen('decided-orgless-read')).toEqual([String(hookRows.length)]);
+    });
+
+    it('writes: naming another organization is refused for both, and nothing is written', async () => {
+      expect(await refusalOf(guestHookApi().object(TASK).insert({ name: 'hook-decided-other', organization_id: orgB }))).toEqual(DENIED);
+
+      const res = await runDecided(createTask('run-decided-other', orgB), guestRun('decided-other'));
+      expect(res.success, JSON.stringify(res)).toBe(false);
+      expect(res.innerRefusal?.code).toBe('PERMISSION_DENIED');
+
+      // The decided segment's own data context, asked directly: the same refusal, with its status.
+      const marked = await runDecided(readAndReport('decided-context'), guestRun('decided-context'));
+      expect(marked.success, JSON.stringify(marked)).toBe(true);
+      const decidedContext = reportContexts.get('decided-context');
+      expect(decidedContext).toBeDefined();
+      expect(
+        await refusalOf(ql.insert(TASK, { name: 'ctx-decided-other', organization_id: orgB }, { context: decidedContext as any })),
+      ).toEqual(DENIED);
+
+      expect(await taskNamed('hook-decided-other')).toEqual([]);
+      expect(await taskNamed('run-decided-other')).toEqual([]);
+      expect(await taskNamed('ctx-decided-other')).toEqual([]);
+    });
+
+    it("writes: for a guest with no organization, a write naming an organization is refused, and nothing is written", async () => {
+      const res = await runDecided(createTask('run-decided-orgless', orgB), orglessGuestRun('decided-orgless-write'));
+      expect(res.success, JSON.stringify(res)).toBe(false);
+      expect(res.innerRefusal?.code).toBe('PERMISSION_DENIED');
+      expect(await taskNamed('run-decided-orgless')).toEqual([]);
+    });
+
+    it("writes: naming the guest's own organization lands for both", async () => {
+      await guestHookApi().object(TASK).insert({ name: 'hook-decided-own', organization_id: orgA });
+      const res = await runDecided(createTask('run-decided-own', orgA), guestRun('decided-own'));
+      expect(res.success, JSON.stringify(res)).toBe(true);
+      expect(await taskNamed('hook-decided-own')).toEqual([orgA]);
+      expect(await taskNamed('run-decided-own')).toEqual([orgA]);
+    });
+
+    it("control: a member's decided run is judged by the member's wall, as before the decision", async () => {
+      const member = { userId: 'usr_member', tenantId: orgA };
+      const read = await runDecided(readAndReport('member-decided-read'), member);
+      expect(read.success, JSON.stringify(read)).toBe(true);
+      expect(await noteSeen('member-decided-read')).toEqual([String((await tasksOf(orgA)).length)]);
+      const other = await runDecided(createTask('member-decided-other', orgB), member);
+      expect(other.innerRefusal?.code).toBe('PERMISSION_DENIED');
+      expect(await taskNamed('member-decided-other')).toEqual([]);
+    });
+
+    it('control: a decided system run that began for no caller is not judged by the wall', async () => {
+      const every = (await tasksOf()).length;
+      const res = await runDecided([...readAndReport('no-caller-decided-read'), ...createTask('no-caller-decided-other', orgB)], { event: 'schedule' });
+      expect(res.success, JSON.stringify(res)).toBe(true);
+      expect(await noteSeen('no-caller-decided-read')).toEqual([String(every)]);
+      expect(await taskNamed('no-caller-decided-other')).toEqual([orgB]);
+    });
   });
 });
