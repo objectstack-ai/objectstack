@@ -5044,6 +5044,13 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
+      by_due_date: {
+        label: "按到期日",
+        emptyState: {
+          title: "还没有任务",
+          message: "你能看到的任务会显示在这里，最先到期的排在前面。"
+        }
+      },
       assigned_to_me: {
         label: "分配给我的",
         emptyState: {

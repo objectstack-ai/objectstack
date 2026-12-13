@@ -36,7 +36,8 @@
  *     (objectstack#7118) — the parent condition is never negotiable, so the
  *     declared filter may only NARROW this parent's children.
  *   - ROW ORDER is inherited from the child object's DEFAULT LIST VIEW `sort`
- *     (objectui#5795). There is deliberately no field-level `relatedListSort`
+ *     (objectui#5795): the view item flagged `isDefault`, else the first
+ *     declared `listViews` entry (objectstack#40888). There is deliberately no field-level `relatedListSort`
  *     to pair with the keys above: the contract question was ruled on
  *     objectstack#11345 (maintainer, 2026-08-23) as direction 1 — inherit the
  *     child's list-view sort, and add NO new spec key. A related list is just
@@ -325,6 +326,17 @@ interface MergedObjectLike {
    */
   list?: { sort?: Array<{ field?: string; order?: 'asc' | 'desc' }> };
   /**
+   * The object's named list views (its own inline `listViews`, with any merged
+   * view items). Read only when no default `list` is merged: the first
+   * declared one is then the default list a derived related list inherits its
+   * `sort` from (objectstack#40888), as `@objectstack/spec`'s
+   * `relatedList` describe states ("the isDefault view, or the first
+   * declared list item when none is marked default"). An object's inline
+   * `listViews` can carry no `isDefault`, so this is the only way one of them
+   * orders a related list.
+   */
+  listViews?: Record<string, { sort?: unknown } | null | undefined>;
+  /**
    * The spec's `enable` block, read for `apiEnabled` only: an object declared
    * `apiEnabled: false` is not exposed through the data API, so a list of its
    * records can never be read on any record page.
@@ -373,12 +385,24 @@ function isOtherPackageChild(child: MergedObjectLike, parent: MergedObjectLike):
  * Returns `undefined` — never `[]` — when nothing orderable was declared.
  */
 function inheritedListViewSort(
-  list: MergedObjectLike['list'],
+  list: { sort?: unknown } | null | undefined,
 ): Array<{ field: string; order: 'asc' | 'desc' }> | undefined {
   const map = convertSortToQueryParams(list?.sort as any);
   if (!map) return undefined;
   const entries = Object.entries(map).map(([field, order]) => ({ field, order }));
   return entries.length > 0 ? entries : undefined;
+}
+
+/**
+ * objectstack#40888 — the child's default list view: the merged `list` (the
+ * view item flagged `isDefault`), else the first declared `listViews` entry.
+ */
+function defaultListViewOf(child: MergedObjectLike): { sort?: unknown } | null | undefined {
+  if (child.list) return child.list;
+  const views = child.listViews;
+  if (!views || typeof views !== 'object') return undefined;
+  const first = Object.values(views)[0];
+  return first && typeof first === 'object' ? first : undefined;
 }
 
 /**
@@ -572,8 +596,9 @@ export function deriveRelatedLists(
     if (canRead && !canRead(child.name)) continue;
     // objectui#5795: every related list derived from this child inherits the
     // child's own default list-view order, so compute it once per child
-    // rather than once per FK.
-    const inheritedSort = inheritedListViewSort(child.list);
+    // rather than once per FK. objectstack#40888 — with no view item flagged
+    // default, the first declared list view is the default.
+    const inheritedSort = inheritedListViewSort(defaultListViewOf(child));
     const childLabel = child.label || child.name;
     // objectstack#35901 — a list another package brings is not the parent's to hide.
     const otherPackage = isOtherPackageChild(child, objectDef);

@@ -200,7 +200,11 @@ describe('pricing — the hand-written text is ratcheted, shrink-only', () => {
   //   6939 bytes -> ceil(6939 / 4) = 1735 (the PR that adds the `knowledge` token: its one
   //   CAPABILITY_ROWS line, 37 bytes, at zero headroom; raised by that row's measured delta
   //   and by no more, nothing else cut, under the same standing enumeration-row case)
-  const HAND_WRITTEN_CEILING_TOKENS = 1735;
+  //   6964 bytes -> ceil(6964 / 4) = 1741 (objectstack#40888: the `sys_task` row names its new
+  //   default view, "`by_due_date` (default), ", 24 bytes, at zero headroom (6940 before);
+  //   raised by that row's measured delta and by no more, nothing else cut, under the same
+  //   standing enumeration-row case)
+  const HAND_WRITTEN_CEILING_TOKENS = 1741;
 
   it('measures every hand-written string the page carries and nothing derived', () => {
     const page = renderPlatformCatalog();

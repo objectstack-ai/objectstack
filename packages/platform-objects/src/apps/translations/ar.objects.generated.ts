@@ -5044,6 +5044,13 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
+      by_due_date: {
+        label: "حسب تاريخ الاستحقاق",
+        emptyState: {
+          title: "لا توجد مهام بعد",
+          message: "تظهر هنا المهام التي يمكنك رؤيتها، الأقرب استحقاقًا أولًا."
+        }
+      },
       assigned_to_me: {
         label: "المسندة إليّ",
         emptyState: {
