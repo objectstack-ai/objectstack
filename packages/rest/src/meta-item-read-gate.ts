@@ -65,7 +65,7 @@
  * several permission sets.
  */
 
-import type { AudienceCaller, Book, DocAudienceReader, ResolvedBook, ResolverDoc } from '@objectstack/spec/system';
+import type { AudienceCaller, Book, DocAudienceReader, ResolvedBook, ResolverDoc, UnreachedBookDoc } from '@objectstack/spec/system';
 import { preferredLocaleFromHeader, renderOperationMessage, resolveBundleLocale } from '@objectstack/spec/system';
 import { apiExposureDenialReason } from '@objectstack/spec/data';
 import { resolveObjectSortability } from '@objectstack/spec/api';
@@ -91,6 +91,7 @@ import { deriveViewContainerObject } from '@objectstack/metadata/view-container'
 import type { ExpandedViewItem } from '@objectstack/spec/ui';
 import { isEndpointMatchAuthority, selectServedEndpoints } from './served-endpoints.js';
 import { logError, logWarn } from './log.js';
+import { warnUnreachedBookDocs } from './book-unreached-docs.js';
 import { metaRepresentationCaching } from './meta-representation-validator.js';
 // [#23072] The recognition sentence and the arity rule's portable halves, for
 // the by-name doors' query decision ({@link metaItemQueryRefusal}).
@@ -460,12 +461,15 @@ export interface DocsAudience {
      * audience has admitted the caller. Its *Uncategorized* group holds only
      * the docs NO book of this audience claims (#27091), so a sibling book's
      * pages never land there. `canRead` is a {@link docReader} over
-     * the same `docs` when the caller already holds one.
+     * the same `docs` when the caller already holds one. `tellUnreached`, when
+     * given, is handed the docs a `'public'` book names but does not reach
+     * (`BookPlacement.unreached`, listed only when asked).
      */
     readableTree(
         book: Book & { _packageId?: string },
         docs: ResolverDoc[],
         canRead?: DocAudienceReader,
+        tellUnreached?: (unreached: readonly UnreachedBookDoc[]) => void,
     ): ResolvedBook;
     /**
      * The book's PAGES this caller may read: the names `book` claims over
@@ -838,11 +842,12 @@ export async function resolveDocsAudience(
             books.find((b: any) => b && b.name === name) ?? deriveImplicitPackageBook(name, name),
         admitsBook: (book: Book) => audienceAllows(book?.audience, caller),
         docReader,
-        readableTree: (book, docs, canRead) => {
+        readableTree: (book, docs, canRead, tellUnreached) => {
             // [#27091] Every book this audience was built over judges the
             // *Uncategorized* catch-all, so a doc a sibling book places is not
             // this book's orphan (ADR-0046 §6.4).
             const placement = resolveBookPlacement(book, docs, book._packageId, books);
+            tellUnreached?.(placement.unreached);
             const tree = placement.tree;
             // The fast path serves the tree whole — no entry can fail an
             // audience every doc passes, and the empty-group drop below is
@@ -5837,6 +5842,13 @@ export interface MetaBookTreeSources
     listTreeInput(type: 'book' | 'doc', packageId: string | undefined): Promise<unknown>;
     /** This request's locale, as {@link MetaItemAnswerSources.requestLocale} reads it. */
     requestLocale(i18n?: unknown): string | undefined;
+    /**
+     * The environment this request resolved to, asked only when the book
+     * names a doc it does not reach, so the diagnostic names it and each
+     * environment is told ({@link warnUnreachedBookDocs}). Absent, or an
+     * answer that is not a string: the line names no environment.
+     */
+    resolveEnvironmentId?(): Promise<unknown>;
 }
 
 /**
@@ -5921,5 +5933,11 @@ export async function createMetaBookTreeAnswer(
         'book',
         book,
     );
-    return { ok: true, tree: audience.readableTree(served as typeof book, docs) };
+    let unreached: readonly UnreachedBookDoc[] = [];
+    const tree = audience.readableTree(served as typeof book, docs, undefined, (u) => { unreached = u; });
+    if (unreached.length > 0) {
+        const environmentId = await sources.resolveEnvironmentId?.().catch(() => undefined);
+        warnUnreachedBookDocs(typeof environmentId === 'string' ? environmentId : undefined, book.name, unreached);
+    }
+    return { ok: true, tree };
 }

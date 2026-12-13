@@ -5044,6 +5044,13 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       }
     },
     _views: {
+      by_due_date: {
+        label: "Por fecha de vencimiento",
+        emptyState: {
+          title: "Aún no hay tareas",
+          message: "Aquí aparecen las tareas que puedes ver, primero las que vencen antes."
+        }
+      },
       assigned_to_me: {
         label: "Asignadas a mí",
         emptyState: {
