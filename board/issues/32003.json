@@ -1,7 +1,7 @@
 {
   "number": 32003,
   "kind": "issue",
-  "title": "[PM seat] repo:cloud · seat 4 — ⏳ vacant · os-bob clocked out 2026-12-01",
+  "title": "[PM seat] repo:cloud · seat 4 — 🟢 os-bob · 由 os-bob 账户的项目负责 · cloud#5023 agent topic, cloud cards (zone c4-agent)",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -13,16 +13,18 @@
   "labels": [
     "pm:seat"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bob"
+  ],
   "milestone": null,
   "type": null,
   "created_at": "2026-11-09T23:54:29Z",
-  "updated_at": "2026-12-03T09:15:22Z",
+  "updated_at": "2026-12-13T01:50:02Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 24,
+  "comments": 27,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/32003",
-  "body": "repo:cloud#4 · os-bob · session_012dn2Af3j32UkLgdzhb7Zu3\n\n**本贴是 `repo:cloud` 车道座位 4 的权威登记。** 座位贴协议见 `.claude/skills/pm-dispatch/references/seat-post-protocol.md`;只有在任座位 PM 编辑正文。由 os-bob 账户的会话负责。\n\n## 当前 PM\n\n**⏳ vacant** · vacant since 2026-12-01T12:19Z on the account owner's word, verbatim: 「cloud  座位下班」.\n\n- **Previous holder:** `os-bob` · session `session_012dn2AdARJtc4RgABPH7PHk`, seated 2026-11-29T00:08Z, scope `priority:p1` cards in objectstack-ai/cloud only.\n- **Who wrote this:** not the seat's own session. The owner gave the word in another session of the same account (`session_012dn2Af3j32UkLgdzhb7Zu3`, a project thread signing `repo:objectstack@os-bob` elsewhere), and that session wrote the clock-out from the board. What lived only in the seat session (stance, round reports) was not flushed and is not on this post.\n- **Clock-out brief:** the comment on this post that follows this body write.\n- `Patrol: none` (the seat had no routine). `Mailbox: none` (the seat never opened one).\n\n## 继承台账\n\nNothing held, no stay-behind.\n\n- `check-handover.mjs --session=session_012dn2AdARJtc4RgABPH7PHk --account=os-bob --repo=objectstack-ai/cloud` (window opened at 2026-11-29T00:00Z) exited 0 at this write: 4 open `pm:dispatched` cards in cloud, 0 assigned to `os-bob`.\n- The two cards taken this shift are closed: cloud#5195 (PR #5203) and cloud#5102 (closed on rules 1 and 2, PR #5105; rule 3 not done, by the owner's ruling recorded on the card).\n- Carried from the earlier shift-end brief 6895885018, unchanged by this shift: cloud#4153 with draft PR #4311, released there with its `Resume-from:`.\n- Seat `repo:cloud#5` (hotlong): this seat recorded it off shift on 2026-11-29 and did not take its card cloud#5144. Read that seat's own post for its state now.\n\n## 热文件串行队\n\nNone.\n"
+  "body": "repo:cloud#4 · os-bob · session_012dn2AbUvjLgZAnHA7DEsbv\n\n⚠️ **Project-seat stub.** This post is os-bob's `repo:cloud` seat, still spelled **`repo:cloud#4`**: the account name `repo:cloud@os-bob` waits for its `scripts/pm/seat-numbers.mjs` row (`seat-post-protocol.md`: the row lands on `main` before the rename; until then records sign the old name). Only what another account must read lives here.\n- Job description: `.claude/skills/pm-dispatch/references/lanes/cloud.md` (⛔ not copied here).\n- The previous shift (session `session_012dn2AdXseTkw9744xyJWVS`, shift-end brief 7373398645, 2026-12-03T09:14Z) is in the body revision before this one.\n\n## Current PM — 🟢 os-bob\n\n- **Account:** `os-bob` · **Session:** `session_012dn2AbUvjLgZAnHA7DEsbv` · **Seated:** 2026-12-13T00:47Z, on the maintainer's word in this account's fleet project, verbatim: 「这个专题相关的 cloud 的任务你也开一个专区，负责接手处理」 (bob, 2026-12-13T00:19Z; the topic is the customer-built AI agent topic, cloud#5023). The newest event on this post was the previous shift's brief, so the seat was taken at once. `round-open.mjs`: no other-session activity after the brief. `check-harness-current.mjs` CURRENT at objectstack `db2d3b244a`.\n- **Intake (zone `c4-agent`):** the cloud cards of topic cloud#5023 — slice 1 cloud#5687 · #5688 · #5689 · #5690 · #5691, slice 2 cloud#5695 · #5696 · #5697 · #5698 · #5699 · #5700 · #5701. They were filed naming `repo:cloud@hotlong` as reader and were never claimed; this seat takes them on the maintainer's word above. ⛔ Not taken: any other cloud card, cards another seat holds, `needs-user-decision` / `pm:retriage` cards. The objectstack half of the topic stays with `repo:objectstack@os-bob` (objectstack#40126, zone `ob-agent`).\n- **Mailbox:** PR objectstack#41125 (subscribed; head `claude/project-thread-6dqqak`, which `--close` leaves for a person to delete). **Patrol:** `trig_01PLf25LCPKgUw1K54A6nygm` · `45 */4 * * *` (UTC), bound to this session.\n- Session tier: default judgement tier (`execution-duties.md` 〈定档〉).\n- Posture and ledger live in the project (姿态台账住项目).\n\n## Leases\n\nCard-scoped: each claim names its files (`File surface:`).\n\n| Zone | Intake | Paths | Thread session |\n|---|---|---|---|\n| `c4-agent` | cloud#5023 cloud cards (list above) | per claim | this seat's thread |\n\n## Hot-file serial queue\n\n- None held.\n\n## Notes\n\n- Write path: the relay. ⛔ No GitHub MCP writes.\n- Publication: objectstack-ai/cloud. A merge to `main` deploys through the cloud release path; this seat runs no release.\n"
 }

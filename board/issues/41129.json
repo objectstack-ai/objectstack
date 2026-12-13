@@ -1,0 +1,32 @@
+{
+  "number": 41129,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the package dialog's app step does not toast its new app as empty",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T01:04:27Z",
+  "updated_at": "2026-12-13T01:05:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41129",
+  "body": "Part of #41094\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:管理员在控制台新建软件包并勾选「同时创建应用」后,进入应用搭建首页只看到绿色的创建成功提示,不再弹出关于「应用没有导航项」的英文警告。\n- 为什么做:属于界面体验收口,解决首次在界面上搭应用的管理员一进门就被一条看不懂、且针对刚建好的空应用的警告吓到的问题。\n- 出错会怎样:只影响这一步创建时是否弹出该条提醒,服务端检查不变,之后经接口、命令行或 AI 再发布仍为空的应用照常提醒;可直接撤回。\n- 要你做什么:裁定卡里第二项(其余提醒在中文界面里怎么显示)走哪条路,选项见报告。\n\n## What changes\n\n- `PackageFormDialog`: with 「同时创建应用」 / \"Also create an app\" ticked, the app step's create (draft + publish) now runs inside `withExpectedAdvisory({ door: 'publish', type: 'app', name, rule: 'app-navigation-empty' }, ...)`, the same declaration the design mode's new dashboard uses for `dashboard-without-widgets`. The new package has no object yet, so its app has no navigation entry by construction; the package's first object adds one.\n- The declaration covers exactly that one publish and that one finding: any other finding on the same publish is still toasted, and a later publish of the app while it is still empty (API, CLI, AI, any later Studio write) still reports it. The server-side rule and the door's response are unchanged.\n- Not in this PR: the card's second fix (an advisory shown in a zh-Hans Console reads in Chinese, without code). See Acceptance notes; it is why this PR says `Part of`.\n\nRead first, by risk:\n1. `ui/packages/app-shell/src/views/metadata-admin/PackageFormDialog.tsx`, the `withExpectedAdvisory` call in the app-step branch of submit.\n2. `ui/packages/app-shell/src/views/metadata-admin/PackageFormDialog.newAppStep-36748.test.tsx`, the describe named for objectstack#41094.\n\n## Tests\n\nFinal head of the code change: `44a13e8411`.\n\n- New: \"the publish answers app-navigation-empty: only the success toast shows\" and \"CONTROL: any other finding on that publish is still toasted, without the expected one\", driving the REAL dialog, `newAppStep` and metadata client over a fetch stub whose publish answers `advisories`.\n- Ablation: the declared rule changed on disk to a non-matching id turns both new cases red (2 failed, 18 passed); restored, 20 passed.\n\n<details><summary>Local runs</summary>\n\n- `pnpm --dir ui exec vitest run packages/app-shell/src/providers/saveAdvisoryToast.test.ts packages/app-shell/src/views/metadata-admin/PackageFormDialog packages/app-shell/src/views/metadata-admin/PackagesPage`: Test Files 32 passed, Tests 360 passed.\n- `pnpm --filter @object-ui/app-shell run type-check` (source and test programs): exit 0.\n- `eslint` on the two changed files: 0 errors (3 pre-existing warnings).\n- `node scripts/pm/dispatch-gates.mjs --commands`: 39 derived families, all run, all exit 0 (`pnpm --dir ui exec vitest run scripts/`: 172 files passed, 2 skipped). `--ran` reconciliation: 39 derived, 39 run, 0 NOT-MEASURED, 0 UNRUN.\n- `pnpm check:new-line-citations` (ui): 0 new citations.\n\n</details>\n\n<details><summary>Live check, showcase backend + Console from this branch, zh-CN browser</summary>\n\n- On `origin/main` code (dialog file checked out from main), 工作台 · 开始向导 · 新建空白应用 · 设备报修 · 创建软件包 lands on the Studio overview with two toasts: 「已创建软件包「设备报修」及其应用。」 and 「已发布 — 编辑检查提出了 1 条建议」 followed by the raw English `[app-navigation-empty]` message with its code example. Reproduced.\n- On this branch, the same flow shows only 「已创建软件包「访客登记」及其应用。」 (desktop) and 「已创建软件包「车辆管理」及其应用。」 (390 px).\n- Then a draft + `POST /api/v1/meta/app/fangke_dengji/publish` of that still-empty app over the API still answers `advisories: [{ rule: \"app-navigation-empty\", ... }]`: the server keeps reporting it.\n\n</details>\n\n## Screenshots\n\nLight theme, zh-CN, showcase backend, Console from this branch. Files are on the project mount, `/mnt/project-files/card-41094/screenshots/`:\n\n- 1440 · light · before (main): success toast plus the amber English `app-navigation-empty` toast: `before-1440.png`\n- 1440 · light · after: success toast only: `after-1440.png`\n- 390 · light · before (main): the amber toast covers the overview card: `before-390.png`\n- 390 · light · after: success toast only: `after-390.png`\n- The dialog this flow submits, 「同时创建应用」 ticked: `before-1440-1.png`\n\nOnly a toast is removed; no layout changes, so the six quality lines are not judged here.\n\n## Acceptance notes\n\n- Acceptance 1 (create with 「同时创建应用」 shows the green success toast only): met, pinned and measured live above.\n- Acceptance 2 (an advisory toast in a zh-Hans Console reads in Chinese, without code): NOT in this PR. The toast already shows a finding's `userMessage` alone when the producer sends one; `app-navigation-empty` has no user-text catalog in `@objectstack/lint`, so the toast falls back to the rule's English developer message. Two routes were out of this change's bounds: a sentence for this rule in the producer's catalog (`packages/lint`, outside the claimed file surface), or a generic UI sentence when `userMessage` is absent (new keys must land in every locale pack, `all-locales-key-parity.test.ts`). A per-rule translation table in the UI is the route ruling record 6819749037 and the ADR-0038 amendment refuse (\"No consumer keeps a per-code translation table\"). The choice is on the card for a decision.\n- Scope: the test file is outside the claimed file surface; the pins live in the dialog's existing new-app-step suite.\n\n## Verification\n\nTwo minutes: in a zh-CN Console, 工作台 · 开始向导 · 新建空白应用, type any name, keep 「同时创建应用」 ticked, 创建软件包. Expect only the green 「已创建软件包「NAME」及其应用。」 toast on the Studio overview.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcW8mPa7aTSoYenvLNp\n"
+}

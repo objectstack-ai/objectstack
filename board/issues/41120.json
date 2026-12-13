@@ -1,0 +1,37 @@
+{
+  "number": 41120,
+  "kind": "pull_request",
+  "title": "fix(service-messaging): a recipient read with no result set is a failed read, never \"no rows\" (#41102)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T00:29:04Z",
+  "updated_at": "2026-12-13T01:23:32Z",
+  "closed_at": "2026-12-13T01:23:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-13T01:23:30Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41120",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs7inVDkJvZ4xzy6AE9w6zrE)_\nFixes #41102\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：正常情况下没有变化。只有当系统查「收件人是不是本组织成员」这一步读库失败、却没报错只返回了空结果时，行为才不同：以前会把真成员当成「外人」，消息被丢掉，日志还写着「不是本组织成员」，看起来像是正常判断；现在会明确记录「成员关系读不出来」，并写出是哪张表。消息仍然不会发给没确认过的人，不会因此多发给外人。\n- 为什么做：一次 CI 里成员的站内消息被丢掉了（#41102）。我查了卡片上的两个线索：「sqlite-wasm 返回无结果集」这一条不成立。那 4 条错误来自安装包注册表的原始 SQL 读取，发生在丢消息 5 秒之后、另一个驱动的启动里；而收件人查询走的普通 SELECT 在 sqlite-wasm 上总是返回数组。「启动后竞态」与日志时间线吻合：那个内核的启动后任务一直跑到丢消息前约 0.5 秒，和测试插入成员关系的时间重叠。但我没找到哪个任务会删掉或改掉那条成员记录，所以根因仍未证实。\n- 出错会怎样：改动只把「读不出来」和「读到了零行」分开处理，读库失败时照旧是 0 个收件人、照旧不抛错。最坏情况是某个驱动以非数组形式返回了实际可用的结果，这时消息会被拦下并记日志，而不会悄悄送达。\n- 要你做什么：批准并合并本 PR。\n\n## What changes\n\n`packages/services/service-messaging/src/recipient-resolver.ts`:\n\n- New `rowsOf(rows, object)`: returns a `find` answer when it is an array and throws otherwise (`the '<object>' read returned no result set (…); a read that did not answer is not a read of no rows`). Every list read in the resolver goes through it, so a non-array answer lands in that read's existing failed-read branch:\n  - the organization filter's `sys_member` read. Before, it read as \"no rows\" and turned a member into an outsider, logged as `are not members of the emitting organization`. Now the log says `could not be read`, names the object, and reaches nobody it has not confirmed.\n  - the organization filter's `sys_user` read. Before, it read as \"no users\", so every unconfirmed id passed through as an address no user holds. That is fail-open. Now it is a failed read.\n  - `org:members` / `role:` pages (`memberUserIds`), and the `team:` team read and its membership pages. Before, these read as an empty expansion. Now they read as a failed lookup.\n- `userIds()` now takes an array only.\n\n`emit()` still never throws on a failed lookup. That posture is unchanged and documented on the class.\n\n## Why: which lead holds\n\nEvidence is CI job 150216552450 (the run the card cites), `schedule-sweep-organization-scope` on the sqlite-wasm leg.\n\n- **Lead 2 (sqlite-wasm \"no result set\" read as \"no rows\") does not explain this miss.** The four `storage seam accepted the query but returned no result set` lines come from `service-package`'s raw-SQL `list()` (sys_packages hydration). The first is at 18:57:38.95, five seconds after the miss (18:57:33.399), and its stack ends at this suite's `bootStack` for the next driver leg (`schedule-sweep-organization-scope.dogfood.test.ts:145`). The resolver reads through `IDataEngine.find`, and on sqlite-wasm a SELECT takes the dialect's row-returning branch (`knex-wasm-dialect.ts` `_query`), which always sets an array. The resolver's lenient `Array.isArray(rows) ? rows : []` was still a real hole for any driver or layer that answers otherwise. This PR closes it whatever the cause.\n- **Lead 1 (post-bootstrap race) fits the timeline but is not proven.** The admin id in the warning (`du7JB2…`) ties it to the kernel whose `Bootstrap complete` is at 18:57:32.098. That kernel's post-bootstrap passes ran after it: dev admin seeded at 32.676, then the default-org owner promotion, org-admin grant, `platform bootstrap complete` and the org-admin grant backfill, from 32.818 to 32.847. The fixture's `beforeAll` needs the seeded admin, so its `sys_member` inserts ran in that same window. I read every platform write to `sys_member` (`ensure-default-organization.ts` owner promotion by row id, `member-role-canonical.ts` role rewrite, `service-account-lifecycle.ts` delete of service accounts). None of them removes or re-points a membership of a non-default organization, so I found no mechanism. PR #41101's delivery case now prints the recipient's memberships on a miss. The next occurrence names the state the resolver saw.\n\n## Verification\n\n- `recipient-resolver.test.ts`: new `[#41102]` block, 7 cases. The membership read answers `undefined`, `null` and a `{ records }` envelope: no \"not members\" line, one \"could not be read\" line naming `sys_member`, and the user read is not asked. A control: the same member on an answering read is reached. The user read answers no result set: the non-member is not let through. `org:members` / `role:` / `team:` each answer as a failed lookup.\n- Mutation check: with the resolver change reverted (tests kept), 6 of the new cases fail; the control passes.\n- `@objectstack/service-messaging`: `vitest run` 95 files / 1295 tests pass; `tsc --noEmit` clean.\n- `dispatch-gates.mjs --commands` (72 commands): 69 exit 0. `pnpm check:i18n` exits 0 after building its declared prerequisite. Two exit 3 (prerequisite not met) in this container and do not read this diff: `check-plugin-teardown-shape --self-test` needs an unshallow clone, `check:dual-build-cjs-loads` a full `pnpm build`. ESLint clean on both files.\n\n## Acceptance notes\n\n- The CI miss's mechanism stays unproven (see *Why*). If it recurs, #41101's delivery case prints the memberships; a miss with `A:member` present would point at the read, a miss without it at a post-bootstrap writer.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (n/a, no spec change)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: n/a.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English (the 维护者速读 section aside, as the board asks).\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTFe3uCUnBPSEomCdd\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 41137,
+  "kind": "pull_request",
+  "title": "docs(skills): objectstack-ui pages rules name onSuccess on a page button",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T02:12:34Z",
+  "updated_at": "2026-12-13T02:13:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41137",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsJSZkdtTMChWFRuQTxHHsiE)_\n\nFixes #40221\n\nClause-②: no\nMetadata-protocol: none\nRuling-ref: 「A:先削重复,余额按实测提高」 — standing maintainer ruling 2026-10-27, record 6513306068 letter B (2026-10-30), quoted for the token-ratchet raise below\n\n## 维护者速读\n\n- 用户能看到什么变化:让 AI 搭页面的客户,AI 现在知道页面上的按钮执行完创建后可以直接跳到新建的那条记录;此前技能包只在注册动作里教了这一点。\n- 为什么做:页面按钮带「成功后跳转」的能力已经上线,技能包欠这一行教学(属于「技能包跟进已上线功能」这条线)。\n- 出错会怎样:只是一行教学文字,写错最多让 AI 给出不准确的建议,可直接撤回。\n- 要你做什么:批准合并。这个 PR 只改技能文字,但把技能字数上限脚本里的一个数字从 5661 调到 5678(同一文件先删重复说法,再按实测抬高),因此需要人工批准。\n\n## What changes\n\n`skills/objectstack-ui/rules/pages.md`, component catalogue: the `element:button` row now says an `api` / `script` / `flow` action may add `onSuccess: { navigate }` reading `${result.*}`, and links to `rules/actions.md#examples`, which carries the rules (the flow hop follows a completed run only, the `isOutput` read). Taught from `packages/spec/src/ui/action-on-success-executor.ts` on `main` (`ON_SUCCESS_EXECUTORS`, read by `InlineActionSchema`, the `action` an `element:button` carries, objectstack#40210) and its tests in `packages/spec/src/ui/inline-action.test.ts`.\n\nA `patch` changeset for `@objectstack/skills`. No eval case added (optional on the card; kept to the one row).\n\n### Size readings (published skills)\n\n| | before | after |\n|:--|:--|:--|\n| `rules/pages.md` | 433 lines, 22644 bytes, 5661 tokens | 432 lines, 22712 bytes, 5678 tokens |\n| every `SKILL.md`, summed | 2122 lines | 2122 lines |\n| authored bundle `.md` (evals excluded) | 16946 lines | 16945 lines |\n\nNet added lines under `skills/**`: -1 (+3 / -4).\n\n### Token ratchet: paid down first, then the measured remainder\n\nThe row had zero headroom. Under the standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B):\n\n- Paid down first, two restatements in the same file: the intro's \"Salesforce-Lightning-style … composed of\" (the heading already says Lightning-Style), and \"Salesforce highlights panel —\" on the `record:highlights` row.\n- The row moves 5661 to 5678 (+17), the measured remainder only, pinned at the measurement (22712 bytes), with its note in `scripts/check-skills-token-ratchet.mjs`.\n\n## Tests\n\nNo package source changed, so no package test or typecheck is owed.\n\n<details><summary>Local gates on 8977e0b2</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands` derived 69 families; 64 run, each exit captured before any pipe, all exit 0 (among them `check-skills-token-ratchet` and `--self-test` (111 cases), `check:skill-identifier-liveness`, `check:skill-links`, `check:nul-bytes`, `check-comment-mask-corpus`, `check:doc-formula-expressions` after building formula + lint).\n- 5 NOT MEASURED, left to CI: `check:dts-closure` and `check:sourcemap-no-sources-content` (exit 3, need every package built), `check:dual-build-cjs-loads`, `check:lean-entry-closure` (need every package built), `check:pm-dispatch-gates` (self-test about 340 s).\n- `--ran` reconciliation: `69 derived famil(ies) accounted for — 64 run, 5 NOT-MEASURED`.\n- Skills live check (an agent asked for a page button that lands on what it creates): NOT MEASURED, the claude CLI is not signed in in this container; the eval seat runs it.\n\n</details>\n\n## Acceptance notes\n\n- Read first: the `element:button` row in `skills/objectstack-ui/rules/pages.md`; then the ratchet row note.\n- Two-minute check: `node scripts/check-skills-token-ratchet.mjs` prints `61 authored bundle file(s) within their ceilings`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcVJew31qzxctN9o2n1\n"
+}

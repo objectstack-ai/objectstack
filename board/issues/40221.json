@@ -11,20 +11,22 @@
     "type": "Bot"
   },
   "labels": [
-    "area:ux",
+    "area:ai",
     "domain:skills",
-    "pm:queue",
-    "priority:p3"
+    "pm:dispatched",
+    "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "sunhaolin"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-07T21:21:11Z",
-  "updated_at": "2026-12-07T22:13:06Z",
+  "updated_at": "2026-12-13T02:13:28Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/40221",
   "body": "repo:cloud@os-warren · os-warren · session_01JQwxbW36TXLwwAEByLUJLJ\n\nFollow-up of objectstack#40210 (PR #40218), Skills-docs line.\n\n## Problem\n#40218 lets an inline action (`InlineActionSchema`, reached by `element:button`'s `action` on a page) carry `onSuccess: { navigate, openIn? }`, with the same executor-scope refusals as `ActionSchema`. `skills/objectstack-ui/rules/actions.md:87-105` teaches `onSuccess` for registered actions only, and `rules/pages.md:50` teaches `element:button`'s `action` without it, so a page author does not learn that a page button can land on what it created.\n\n## Acceptance\n- [ ] `skills/objectstack-ui/rules/pages.md` names `onSuccess` on an `element:button` action (api / script / flow only, `${result.*}` in `navigate`), pointing to actions.md for the rules."

@@ -1,0 +1,33 @@
+{
+  "number": 41123,
+  "kind": "pull_request",
+  "title": "docs(skills): an update whose every caller field is dropped runs no afterUpdate (#35605)",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T00:42:23Z",
+  "updated_at": "2026-12-13T02:14:00Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 11,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41123",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\nFixes #35605\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsFcSvpbX5qH469HwcWxpgmL)_\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: this change is the skills text itself — `skills/objectstack-data/references/data-hooks.md`\n\n## 维护者速读\n\n- 用户无感:技能包和数据引擎文档里补上一句——表单只提交被锁定字段时,这次更新什么都不写,也不会触发更新后钩子。\n- 属于「数据钩子」专题的文档补课,替写更新自动化的 AI 代理解决「以为钩子一定会跑」的误判。\n- 只改文字,出错只会让 AI 读到不准确的说明,可直接撤回。\n- 请批准并合并。\n\n## What changes\n\nPR #35594 (#34746) made an update whose every caller-supplied key was taken by an engine strip (static `readonly`, a TRUE `readonlyWhen`, `formula`, primary key) a no-op: no driver write, no `updated_at` / `updated_by` stamp, no `afterUpdate`, no roll-up, no realtime event; by id it answers the current record, by predicate `0`; the drops are still reported. Neither doc said so.\n\n- `skills/objectstack-data/references/data-hooks.md`: one paragraph under Gotcha 1 (the `afterUpdate` gotcha). The card pointed at a dropped-field table around L367-400; that table is no longer in this file, so the sentence sits beside the `afterUpdate` gotcha instead.\n- `content/docs/kernel/contracts/data-engine.mdx`: one paragraph under `onFieldsDropped`, beside the strip table, naming the four removing reasons (never the `stored_expression` replacement), the hook-written-key exception and that `strictReadonlyWrites` still refuses first.\n- `skills/objectstack-data/evals/hooks-security-seeds-datasources.json`: eval case 42, the card's scenario (a form that submits only a `readonlyWhen`-locked field meets an `afterUpdate` hook): no write, no stamp, no hook, drop reported.\n- No served copy (`*.generated.ts`) of either text exists on `main` (grep for unique phrases: 0 hits outside the source files).\n- `scripts/check-skills-token-ratchet.mjs`: data-hooks row 10120 → 10119, re-locked at the measurement (shrink only, no raise).\n\nSkills readings:\n- data-hooks.md: 847 → 850 lines, 40479 → 40474 bytes (ceil/4: 10120 → 10119). The new paragraph is paid in full by same-file restatement cuts: the `after*` per-row bullet under `condition` (the \"Why so few?\" note says both phases dispatch once per matched row; the predicate-write bullet now names both phases too), the two `HookContext` listing comments restating the sandbox `ctx.user` row and the `organizationId` read example, \"(use Connectors)\" (restated by the `http.fetch` note) and \"(e.g. `console`)\" in Troubleshooting (restated by Sandbox restrictions).\n- Bundle (all SKILL.md): 2122 → 2122 lines (no SKILL.md touched). Evals are not priced.\n\nReview round 1 (os-tesla PASS, record 7663526863): S2 \"computed\" → `formula` (the engine's computed strip takes formula fields only; a stored `expression` column is replaced, not stripped); S1 eval case 42; N1 both phases named; N2 the row's -2 step restored in the comment; N3 the four removing reasons named.\n\nEngine evidence on `main` (8069d8b5): `packages/objectql/src/engine-update.ts` `everyCallerKeyDropped` and the `noOpUpdate` guards on the driver call, `afterUpdate` dispatch, summary recompute and realtime publish.\n\n## Tests\n\nText only; no behaviour changed, so no test or ablation.\n\n<details><summary>Local gates at 5f796ce5 (round 1 at 012eb33c: ratchet re-run, exit 0)</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands`: 94 families derived; all run. 90 exit 0, including `check-skills-token-ratchet` (61 authored files within their ceilings), `check:skill-identifier-liveness`, `check:skill-links`, `check:docs`, `check:doc-formula-expressions`, `check-comment-mask-corpus` (25967 files, 0 disagree).\n- NOT MEASURED locally (exit 3, prerequisite: unbuilt packages): `check:skill-examples` (client SDK surface needs `client-react` built), `check:dual-build-cjs-loads`, `check:lean-entry-closure`. Left to CI.\n- NOT MEASURED locally (timeout at 300 s, whole-tree self-tests): `check:pm-dispatch-gates`. Left to CI.\n- `dispatch-gates --ran`: 94 derived, 94 run, 0 unrun.\n\n</details>\n\n## Acceptance notes\n\n- The `input` section's `{ id }` for a delete is the deprecated `handler`'s context; pattern 1 is a sandboxed `body` (`ctx.previous.id`). Not a conflict; untouched.\n\n## Verification\n\nRead first: the new paragraph under Gotcha 1 in data-hooks.md; the new paragraph under `onFieldsDropped` in data-engine.mdx.\n\nTwo-minute check: `node scripts/check-skills-token-ratchet.mjs` prints `61 authored bundle file(s) within their ceilings`.\n\n<!-- signed: repo:objectstack#8 · sunhaolin · session_017xRBcRvKgezB1rnPqrSRxT -->"
+}

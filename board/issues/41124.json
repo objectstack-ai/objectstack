@@ -1,0 +1,37 @@
+{
+  "number": 41124,
+  "kind": "pull_request",
+  "title": "fix(skills): objectstack-data says a losing queue claim gets 409, 404 or 403",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T00:42:58Z",
+  "updated_at": "2026-12-13T01:52:56Z",
+  "closed_at": "2026-12-13T01:52:54Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-13T01:52:54Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41124",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs9DERKuoAD7sTruBcgbvu8M)_\nFixes #39242\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: updated here — `skills/objectstack-data/rules/security.md` (Ownership queues, the Claim paragraph); eval 8 in `skills/objectstack-data/evals/hooks-security-seeds-datasources.json`\n\n## 维护者速读\n\n- 用户能看到什么变化:用 AI 搭建「工单池/线索池,谁先领谁拿」的应用时,数据技能不再说「抢输的人一定收到冲突提示」,而是说清只有一个人能领到,抢输的人可能收到三种回答之一,都按「刷新后换下一条」处理;平台行为不变。\n- 为什么做:补上「同一条记录两人同时认领」那次裁决之后欠下的技能文字,并顺带改掉排队文档里审核提出的两处措辞。\n- 出错会怎样:只改技能文字、一条评测用例、一页文档和一份变更说明;若有偏差,影响的是之后 AI 写出的认领代码怎么处理失败,可直接撤回这次合并。\n- 要你做什么:无新的裁决(技能文件超出篇幅上限 3 个计量单位,已按既有裁决「先削重复,余额按实测提高」调到实测值;这是受管改动,照常走你的审批)。\n\n## What changes\n\n**`skills/objectstack-data/rules/security.md` § Ownership queues, the Claim paragraph**, was \"open to a member while unowned; the loser gets a `409 CONCURRENT_UPDATE`\" and now reads:\n\n> open to a member while unowned. One claimant wins; a loser gets `409 CONCURRENT_UPDATE`, `404` or `403` by timing, each meaning reload. **Release**: … **Move**: writing another `queue`, or an owner once set, is a transfer (`allowTransfer` or `modifyAllRecords`; last writer wins).\n\nThis is ruling B on #39065 (record 7363773549): exactly one owner is the promise; a loser judged while the record was unowned answers 409, one judged after the winner's commit answers 404 (`private`, the queue was its only access) or 403 (still readable). A transfer-grant holder skips the conditional write and the last writer wins (measured on #39238). The docs page `content/docs/automation/queues-and-assignment-rules.mdx` § How a claim is spelled already teaches all of this; the skill now agrees with it.\n\n**Eval 8 in `skills/objectstack-data/evals/hooks-security-seeds-datasources.json`**: the expected output states the one-owner promise and the {409, 404, 403} set; `must_contain` adds `404` and `403` beside `CONCURRENT_UPDATE`.\n\n**Contract-review nits from #39233, carried on the card (comment 7366076399), on `content/docs/automation/queues-and-assignment-rules.mdx`:**\n- N7: \"the sharing model gives you no edit on it\" → \"the sharing model does not positively admit you\".\n- N8: \"Read the status, not the code.\" gains \": here `404` and `403` are one refusal, so this does not contradict branching on `error.code` elsewhere.\"\n\n**Changeset** `.changeset/39242-queue-claim-loser-answers.md`: `@objectstack/skills` patch.\n\n### Token ratchet\n\nRaise path: the standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068 on #27847, letter B). Paid down first in `security.md`: the boot-log parenthetical in § Renaming a position, \"(sharing, queue and share recipients, pending approvers, invitations)\", which restates the re-point list in the sentence before it, and \"and sharing recipients\" in the `defineQueue` example comment (§ Sharing rules teaches the queue recipient). The row moved by the measured remainder only, pinned AT the measurement.\n\n| File | Before | After | Delta | Lines |\n|:--|:--|:--|:--|:--|\n| `skills/objectstack-data/rules/security.md` | 21634 bytes, 5409 tokens | 21647 bytes, 5412 tokens | +13 bytes, +3 tokens | 424 to 424 |\n| Every `SKILL.md` together | 2122 lines | 2122 lines | 0 | unchanged |\n| Repository-tree bundle total (the gate's line, eval fixtures included) | 303354 | 303386 | +32 tokens | +29 of it is the eval fixture, measured and not ratcheted |\n\n## Tests\n\nNo package source changes, so no package test or typecheck is owed. Gates on head `4a85b29b`, exit codes captured before any pipe:\n\n<details>\n<summary>Gate readings</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 93 commands; all were run and reconciled with `--ran`: \"93 derived famil(ies) accounted for — 91 run, 2 NOT-MEASURED (2 DERIVED from a recorded exit 3)\".\n\n| Command | Exit |\n|:--|:--|\n| `node scripts/check-skills-token-ratchet.mjs` and `--self-test` | 0 |\n| `node ui/scripts/check-skill-eval-tokens.mjs` and `--self-test` | 0 (the new `404` / `403` tokens are taught by the bundle) |\n| `pnpm --filter @objectstack/spec run check:skill-examples` | 0: \"346 prose examples type-check across 3 surface(s)\" (after building `@objectstack/client-react...`) |\n| `pnpm check:skill-identifier-liveness`, `check:skill-links`, `check:skill-compatibility`, `check:skill-frame-sync` | 0 each |\n| `pnpm check:role-word`, `check:doc-authoring`, `check:doc-anchors`, `check:nul-bytes`, `check:closed-ceremony-text` | 0 each |\n| `pnpm --filter @objectstack/lint run check:doc-formula-expressions`, `check:doc-security-posture`; `pnpm --filter @objectstack/spec run check:docs` | 0 each (after building lint, formula and spec) |\n| `node scripts/check-comment-mask-corpus.mjs`, `pnpm check:pm-dispatch-gates` | 0 each |\n| `pnpm check:lean-entry-closure`, `pnpm check:dual-build-cjs-loads` | NOT MEASURED (exit 3, prerequisite not met: they read built output of packages this diff does not touch); CI's |\n\n</details>\n\n## Live check\n\nNOT MEASURED: this container has no subscription login and no API-billed key is used. The seat or the eval seat can measure it with a logged-in CLI:\n\n`pnpm --filter @objectstack/scenarios skill-evals --skills objectstack-data --case objectstack-data/hooks-security-seeds-datasources#8`\n\n## Acceptance notes\n\n- The card asks the Claim paragraph to match ADR-0142's D4 note (amended for ruling 7363773549, on main); the skill's sentence is its summary, and the docs page is the fuller statement.\n- Two-minute check: `git grep -n \"409\" skills/objectstack-data/rules/security.md` shows the Claim paragraph naming 409, 404 and 403 together.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcRqPGVJe69fCPE48JT\n"
+}

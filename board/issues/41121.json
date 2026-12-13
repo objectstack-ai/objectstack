@@ -1,0 +1,33 @@
+{
+  "number": 41121,
+  "kind": "pull_request",
+  "title": "docs(skills): objectstack-ai teaches knowledge source affinity and expand (window, follow)",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T00:39:12Z",
+  "updated_at": "2026-12-13T02:22:33Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 11,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41121",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsDfJ7RKjc6vtgTgMoyV2sco)_\n\nFixes #38610\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：按 AI 技能写知识源的作者，现在能学到\"按提问者所在部门优先排序\"和\"命中后顺带相邻段落与关联记录\"这两类配置；运行时行为不变。\n- 为什么做：知识检索专题里这三个配置已上线，但技能文档还没教，作者无从知道。\n- 出错会怎样：只是文档与评测用例，写错只会误导作者写出被保存拒收的配置，可直接撤回本改动。\n- 要你做的：请确认同意把一份新的约 490 token 参考页计入对外发布的技能包（同样的内容官网知识检索文档页已有），同意即批准合并。\n\n## What changes\n\nNew `skills/objectstack-ai/references/knowledge-sources.md`, routed from § Knowledge Sources of the entry by one pointer bullet:\n\n- A checked example over `policy`: `affinity: [{ field: 'business_unit', caller: 'business_unit', mode: 'nearest' }]` and `expand: { window: 1, follow: ['product'] }` on a `markdown` split.\n- `affinity` orders, never narrows: `nearest` (own unit, then each parent, then the rest; one per source), `boost` by `places`; an asker matching nothing gets the store's order, no hit dropped; the asker comes from the search's identity, never a tool argument; the save refuses a `field` not pointing at what its `caller` names.\n- `expand.window`: neighbouring passages as `neighbours`, refused on a `whole` split.\n- `expand.follow`: only the listed lookups, one hop, each related record's object, id and display title in `related` (not its fields), read as the asker; both ride outside `topK` and rebuild nothing.\n- The entry's `documentBy` sentence (an app cutting its own passages) moves here word for word (under a bold lead, re-wrapped).\n\n`skills/objectstack-ai/SKILL.md`: the split bullet keeps \"Passages never overlap: no key adds one.\" (eval case 9 grades it); the `documentBy` sentence is replaced by the pointer bullet. 8991 -> 8940 bytes, inside the 9 KB router target (decision record 6943107981, S3 = A).\n\n`skills/objectstack-ai/evals/skills-tools-knowledge.json`: case 17, a group policy source that must order the asker's own company first without filtering out the group's, bring the rest of a cut clause, and name the covered product. It asserts `affinity` and `nearest`, the key spellings `window:` and `follow:` (or their JSON spelling), and forbids a `filter` mode and a `whole` split.\n\n`scripts/check-skills-token-ratchet.mjs`:\n\n- `objectstack-ai/SKILL.md` row 2243 -> 2230, at the measurement (falls; no ruling needed).\n- New row `objectstack-ai/references/knowledge-sources.md` 490, at the measurement. It rests on the card's Ask item 1 route (\"the reference file it routes knowledge sources to\") and claim 7662677894's file surface. About 206 bytes are the `documentBy` sentence moved in from the entry; about 1750 are new. No ratchet ruling covers a new file, so the sum of ceilings rises by 477 (+490, entry -13) and the pricing act is the maintainer's approval of this PR.\n\n**Maintainer ask:** please accept pricing this new reference page (about 490 tokens) into the published `@objectstack/skills` bundle. The published `knowledge-rag` docs page already carries the same teaching; this page puts it where an agent using the skill reads it. Approving this PR is that acceptance.\n\nReadings (skills/**):\n\n- `skills/objectstack-ai/SKILL.md`: 186 -> 186 lines, 8991 -> 8940 bytes, 2243 -> 2230 tokens.\n- `skills/objectstack-ai/references/knowledge-sources.md`: new, 41 lines, 1959 bytes, 490 tokens.\n- Bundle (all 14 `SKILL.md`): lines and bytes fall by this entry's change only (-51 bytes).\n\n## Tests\n\n- Example parse: the policy example run through the built `KnowledgeSourceSchema` (`packages/spec/dist`) parses; `mode: 'filter'` is refused. `check:skill-examples` runs in CI.\n- `ui/scripts/check-skill-eval-tokens.mjs`: exit 0, every `must_contain` / `must_contain_any` token of case 17 is taught by the bundle.\n\n## Acceptance notes\n\n- Contract review FAIL at 5e00a54d (record 7663319390): M1 the overlap sentence is back; S1 the entry is under 9 KB, detail in a reference page with its own row; S2 the `whole` refusal is taught; S3 the eval asserts key spellings; N1 byte figures re-measured; N2 `follow` wording tightened. Round 2 (delta 7663951065, S4): the new row's comment states its real basis and the maintainer ask is above; L1-a nits taken: \"(one per source)\" sits on `nearest`, and a field newly listed in `metadataFields` is said to rebuild.\n- Line budget: the reference-page route the rework ordered puts the diff at +84/-4 across 5 files, over the card's 40 net lines; the bundle's priced text rises only by the new page.\n\n## Verification\n\n<details><summary>Local gates at 87844c2d (round 2 head 7c962a14: ratchet and its self-test, skill-links, skill-eval-tokens, nul-bytes, skill-identifier-liveness, skill-docs, comment-mask corpus all exit 0)</summary>\n\n70 derived families run: 68 exit 0; `check:dual-build-cjs-loads` and `check:lean-entry-closure` exit 3 (PREREQUISITE NOT MET, need a full build; no package source in the diff). `check-comment-mask-corpus` exit 0 (25969 files). `check-skills-token-ratchet` exit 0. `check:skill-links` exit 0. `check:doc-formula-expressions` not run (no formula in the diff).\n\n</details>\n\nRead first: `skills/objectstack-ai/references/knowledge-sources.md` against `knowledge-source.zod.ts`, then the two ratchet rows. Two-minute check: `node scripts/check-skills-token-ratchet.mjs` prints both objectstack-ai rows at headroom 0.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTvGWiGwyvYtJDtMoo\n\n<!-- signed: repo:objectstack#8 · sunhaolin · session_017xRBcTvGWiGwyvYtJDtMoo -->\n"
+}

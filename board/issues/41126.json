@@ -1,0 +1,37 @@
+{
+  "number": 41126,
+  "kind": "pull_request",
+  "title": "docs(skills): objectstack-ui actions rule teaches the datetime answer format and the rest of the selection bar",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-13T00:47:43Z",
+  "updated_at": "2026-12-13T01:51:24Z",
+  "closed_at": "2026-12-13T01:51:22Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-13T01:51:22Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41126",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsYFNgQdcEALBnh3NJhXrrKQ)_\nFixes #39632\nFixes #38892\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:AI 写应用时读的界面技能,在「动作按钮」一章补上结果弹窗的日期时间格式,以及批量勾选栏的三条规则。\n- 属于 39760 专题(AI 技能与评测)的低优先级尾单,两张同文件的文档卡合成一个改动。\n- 出错只会让 AI 写出的动作被校验拒收或显示不理想,纯文档,可直接撤回。\n- 要你做的:批准并合并。\n\n## What changes\n\nOne PR, one commit per card, all in the objectstack-ui actions rule and its neighbours.\n\n**#39632 (commit f0c8b0d5): the `datetime` answer-field format.**\n- `skills/objectstack-ui/rules/actions.md`, the `resultDialog` bullet: `datetime` is listed beside the other formats, with its contract (an ISO 8601 instant with `Z` or an offset, drawn in the workspace time zone and display language; any other value draws as `json`), and among the cells drawn without a copy control.\n- `content/docs/protocol/objectui/actions.mdx`: the format list gains `datetime` and the full contract as `packages/spec/src/ui/action.zod.ts` states it on `main`, including the fallback when the workspace has no zone (the deployment's default, never the viewer's own).\n- `skills/objectstack-ui/evals/views-apps-actions-pages.json`: case 33 asks for an expiry timestamp in a result dialog; the expected output declares `format: 'datetime'`, not `text`.\n\n**#38892 (commit f4a01b68): the rest of the selection bar.**\n- The `actionLayout` paragraph: once the `selection` arm is set, a view's `bulkActionDefs` and the built-in Delete go to the bar's menu too (`planPinnedEntries` in `ui/packages/plugin-grid/src/components/SelectionBar.tsx`).\n- The selection bullet: on a list page the bar draws `selection` actions from two ticked rows, one ticked row offering that record's own actions (`singleRowMenu`, set only for `listPageGrid && selectedRows.length === 1` in `ObjectGrid.tsx`); `execution: 'aggregate'` on an action placed at `selection` is refused by `action-dispatch-contract-mismatch` (`packages/lint/src/validate-action-dispatch-contract.ts`); the `bulkActionDefs` sentence names the action it runs (L2 N2).\n\n**Skills readings (lines, then tokens as the ratchet counts them):**\n- `skills/objectstack-ui/rules/actions.md`: 273 -> 274 lines; 16688 -> 17050 bytes, 4172 -> 4263 tokens.\n- Whole bundle, every SKILL.md: 2122 -> 2122 lines (no SKILL.md touched). Ratchet bundle total (repository tree, eval fixtures included): 303354 -> 303689 tokens.\n\n**Token ratchet.** The actions.md row sat at headroom 0. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). Paid down first in this file: restating words in the `resultDialog` bullet (\"that shows\", \"one row\" / \"one cell\", \"every format but\", \"draws the value with\", \"keeps its own\") and the `selection` table row's \"once per ticked row\" (the selection bullet says it). The row moves 4172 -> 4200 -> 4263, the measured remainder only, pinned at the measurement each commit.\n\n## Tests\n\nDocs and skills text only; no package code changes. Gates on head f4a01b68 (local subset; `node scripts/pm/dispatch-gates.mjs --ran` reconciles 93 derived, 93 run):\n\n<details><summary>Local gate readings</summary>\n\n- `node scripts/check-skills-token-ratchet.mjs`: exit 0, \"61 authored bundle file(s) within their ceilings\".\n- `pnpm --filter @objectstack/spec run check:skill-examples`: exit 0, \"346 prose examples type-check across 3 surface(s)\" (after building `@objectstack/client` and `@objectstack/client-react`).\n- `pnpm check:skill-links`, `pnpm check:doc-anchors`, `pnpm check:skill-identifier-liveness`, `node ui/scripts/check-skill-eval-tokens.mjs`, `pnpm check:nul-bytes` and the rest of the derived list: exit 0.\n- `node scripts/check-comment-mask-corpus.mjs`: exit 0, 25963 files, 0 disagree.\n- `pnpm check:pm-dispatch-gates`: exit 0 (fast tier, 3087 cases).\n- NOT MEASURED: `pnpm check:dual-build-cjs-loads` and `pnpm check:lean-entry-closure` refused with exit 3 (PREREQUISITE NOT MET: they read built output of every package; this diff builds nothing). CI runs them.\n\n</details>\n\n## Acceptance notes\n\n- #38892 item 3 (eval case 24 naming its own `must_not_contain` token) is already fixed on `main`: the token is now `definePage(` and the expected output says `definePage` without the parenthesis. A scan of the fixture finds no case whose `expected_output` carries one of its own `must_not_contain` tokens, case 33 included.\n- #39632 asked for \"the workspace time zone (else the viewer's)\". The merged contract says otherwise: with no workspace zone, the deployment's default, never the viewer's own. The protocol page follows the spec; the skill line names the workspace zone only.\n\n## Verification\n\nRead first, by risk: `skills/objectstack-ui/rules/actions.md` (the selection bullet), then the `resultDialog` bullet, then eval case 33.\n\nTwo-minute check: `node scripts/check-skills-token-ratchet.mjs` prints \"61 authored bundle file(s) within their ceilings\".\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_017xRBcSsUJJMPJbXgj8pGpr)_\n"
+}

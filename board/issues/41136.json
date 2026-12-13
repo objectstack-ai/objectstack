@@ -1,0 +1,30 @@
+{
+  "number": 41136,
+  "kind": "issue",
+  "title": "Object extensions docs do not say a customization pair cannot extend kernel objects",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-13T01:57:25Z",
+  "updated_at": "2026-12-13T02:16:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41136",
+  "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibzZT4Xb1x3zW1iywjg\n\nFiling gate: ③ maintainer direct order · Source: topic #35947 — the `Skills-docs: follow-up owed` line of PR #41132 (card #41096, a child of topic #35947), which the seat files before ACCEPT. Ruling 7652307414 Q2 「另开卡收紧内核对象」; topic owner word: Tesla 2026-12-12T13:59Z 「这个专题你继续负责开发完。」\n\nDedupe: `object-extensions.mdx kernel` (8 hits, 1 open: #41096 = the source card); `kernel object extension docs` (290 hits; open: #41096, #38172 paused kernel-whitelist topic, #40627, #39472, #24145 — none about this page). No card covers it.\nGrading: `area:build` · p2 (the source card's grade) · evidence: PR #41132 body line `Skills-docs: follow-up owed — content/docs/data-modeling/object-extensions.mdx`.\nParent: #35947.\n\n## Today\nAfter PR #41132, an `object_extension` saved into a customization pair (Studio, the draft door, MCP) is refused `400 VALIDATION_ERROR` at `extend` when the target object's owning package is a kernel package (manifest `scope` `system` or `cloud`): `sys_user`, `sys_session`, `sys_secret` and the other kernel objects. Platform business packages (`sys_task`, `sys_note`, scope `project`) stay extendable, and a package shipped as code keeps extending kernel objects through `objectExtensions`. `content/docs/data-modeling/object-extensions.mdx` names `sys_user` as an example target (line 20, line 131) and does not say which door may extend it.\n\n## Asked\n- In `content/docs/data-modeling/object-extensions.mdx`, say which door extends a kernel object (code package `objectExtensions`: yes; customization pair / draft door: refused, with the refusal's meaning and the way out), and that platform business package objects are not kernel objects. Words follow the refusal sentence and the migration entry `object-extension-kernel-object-refused` on main after #41132, not this card.\n- Check the objectstack-data skill for the same claim and teach it there if it is taught.\n\n## Business reason\nAn AI author or administrator who reads \"extend `sys_user`\" and tries it in Studio gets a refusal the docs never mention; the page should name the door before they hit it.\n\nReader: the seat holding topic #35947 (os-tesla, zone ot-handover), after PR #41132 merges.\nBlocked-by: #41132"
+}
