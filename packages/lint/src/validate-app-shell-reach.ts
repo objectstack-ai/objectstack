@@ -54,6 +54,7 @@
  */
 
 import { packagesOf, recordsOf } from './object-graph.js';
+import type { UserTextParams } from './finding-user-text.js';
 
 type AnyRec = Record<string, unknown>;
 
@@ -68,10 +69,25 @@ export interface AppShellReachFinding {
   path: string;
   message: string;
   hint: string;
+  /**
+   * The names the finding's user sentence interpolates
+   * (`validate-app-shell-reach.user-text.ts`); set on `app-navigation-empty`
+   * only, the one id of this file the publish door returns.
+   */
+  userTextParams?: UserTextParams;
 }
 
 const isRec = (v: unknown): v is AnyRec => !!v && typeof v === 'object' && !Array.isArray(v);
 const strName = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
+
+/**
+ * The name a user sentence shows for an app: its stored label, else its API
+ * name (a blank label, or an inline locale map, falls back too), as
+ * `UserTextParams` states for every catalogue.
+ */
+function userTextName(doc: AnyRec, fallback: string): string {
+  return typeof doc.label === 'string' && doc.label.trim() !== '' ? doc.label : fallback;
+}
 
 /**
  * Whether a navigation tree holds an entry the shell draws: anything but a
@@ -216,6 +232,7 @@ export function validateAppNavigationPresent(stack: AnyRec): AppShellReachFindin
       hint:
         "Add an entry that opens something, e.g. `navigation: [{ id: 'nav_home', type: 'object', label: '…', " +
         "objectName: '<object>' }]`, or remove the app",
+      userTextParams: { app: userTextName(app, name) },
     });
   }
   return findings;
