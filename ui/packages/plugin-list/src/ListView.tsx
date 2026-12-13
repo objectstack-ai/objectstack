@@ -3930,6 +3930,21 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     for (const read of shownRecordCurrencyReads(schema.columns, objectDef?.fields)) {
       if (read.expand) collected.add(read.field);
     }
+    // objectstack#41073 — the fields a phone card draws whether or not a
+    // column shows them: the object's `highlightFields` (its body lines,
+    // objectstack#37891) and its declared name field (its title,
+    // objectstack#40742). The `$select` twin below already asks for both; a
+    // reference among them arrived as its bare id, so the card's lookup line
+    // read `4lB0r8Ys…` with the unresolved marker where the table, showing
+    // the field as a column, read the name. Only a list that already narrows
+    // the expansion is augmented: with nothing collected every relation is
+    // expanded, and adding these would narrow it to them.
+    if (collected.size > 0) {
+      const highlights = (objectDef as { highlightFields?: unknown } | undefined)?.highlightFields;
+      for (const f of [declaredNameField(objectDef), ...(Array.isArray(highlights) ? highlights : [])]) {
+        if (typeof f === 'string' && f) collected.add(f);
+      }
+    }
     const augmented = collected.size > 0 ? Array.from(collected) : undefined;
     // objectstack#34807 — a draft-only lookup is not expanded: the data door
     // refuses a relation the published object does not declare.
@@ -3969,6 +3984,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     if (!perms?.isLoaded || !schema.objectName) return expandable;
     return expandable.filter((f) => perms.checkField(schema.objectName!, f, 'read'));
   }, [
+    objectDef,
     objectDef?.fields,
     groupingConfig,
     schema.columns,

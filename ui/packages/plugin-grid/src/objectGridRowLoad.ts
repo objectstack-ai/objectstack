@@ -781,9 +781,20 @@ export function useObjectGridRowLoad({
             : [];
           // objectstack#34898: a draft-only relation is not expanded either —
           // the door judges `$expand` names against the published object too.
+          // objectstack#41073 — the fields a phone card draws whether or not a
+          // column shows them, its `highlightFields` body lines and its
+          // declared name-field title, are expanded as `$select` asks for them
+          // above: a reference among them otherwise arrived as its bare id and
+          // the card's lookup line read the id where the table read the name.
+          // `ListView`'s `expandFields` carries the same arm.
+          const declaredCardHighlights = (resolvedSchema as { highlightFields?: unknown } | undefined)?.highlightFields;
+          const cardReadRoots = [
+            declaredNameField(resolvedSchema),
+            ...(Array.isArray(declaredCardHighlights) ? declaredCardHighlights : []),
+          ].filter((f): f is string => typeof f === 'string' && f !== '');
           const expand = buildExpandFields(
             resolvedSchema?.fields,
-            expandColumns ? [...(expandColumns as any[]), ...groupingFieldRefs, ...parentCurrencyRoots] : undefined,
+            expandColumns ? [...(expandColumns as any[]), ...groupingFieldRefs, ...parentCurrencyRoots, ...cardReadRoots] : undefined,
           ).filter(expandReadable).filter((f) => !refersToDraftOnly(f, draftOnly));
           if (expand.length > 0) {
             params.$expand = expand;
