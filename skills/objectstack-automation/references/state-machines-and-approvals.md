@@ -81,6 +81,9 @@ the same literal goes inside `defineFlow(...)`, and `` cel`…` `` builds each
   it, every pass, or never if that branch parks the run (refused at save).
   Guard every branch with a condition — `e4` / `e5`.
 - Entry criteria re-home onto the edge entering the approval node — `e1`.
+- Start on a change (`record.amount != previous.amount`): the status
+  mirror's writes are updates, and a bare threshold opens a request on each
+  decision.
 
 ```json
 {
@@ -90,7 +93,7 @@ the same literal goes inside `defineFlow(...)`, and `` cel`…` `` builds each
   "nodes": [
     { "id": "start", "type": "start", "label": "On Opportunity Update", "config": {
         "objectName": "opportunity", "triggerType": "record-after-update",
-        "condition": { "dialect": "cel", "source": "record.amount != null && record.amount > 100000" } } },
+        "condition": { "dialect": "cel", "source": "record.amount != null && record.amount > 100000 && record.amount != previous.amount" } } },
     { "id": "manager_review", "type": "approval", "label": "Sales Manager Review", "config": {
         "approvers": [{ "type": "position", "value": "crm_sales_manager" }],
         "behavior": "first_response", "lockRecord": true, "approvalStatusField": "approval_status" } },
@@ -197,19 +200,22 @@ kind, bare keys included); without it, one value. Any other non-blank value is
 
 ### Reading the lock
 
-A page over a record under approval must not offer an edit the server then
-refuses with `409 RECORD_LOCKED`. The request row tells only a participant,
-or any reader once the object declares `enable.approvalsVisibleToReaders`.
-Ask the lock itself —
-`GET /api/v1/approvals/records/:object/:recordId/lock`, in the SDK
-`client.approvals.getRecordLock(object, recordId)` — answered to anyone who
-can read the record as `{ success: true, data: { locked, lockSource? } }`:
-`locked`, on a locked row `lockSource` (`'record'`: its own approval holds
-it; `'master'`: its master's, so hide Delete) and nothing else (request,
-approvers and history stay behind that switch), the same judgement the lock
-hook applies to an edit. The record is read as the caller: one they cannot
-read answers `404 RECORD_NOT_FOUND`, the same body an id that does not
-exist gets.
+A page must not offer an edit the server then refuses with
+`409 RECORD_LOCKED`, nor read the request row, served only to a participant,
+or to any reader once the object declares `enable.approvalsVisibleToReaders`.
+Ask the data layer's lock read, which answers both locks to anyone
+who can read the record:
+`client.data.getRecordLock(object, id)` (`GET /api/v1/data/:object/:id/lock`)
+answers `{ locked, lockReason?, lockSource? }`. `lockReason` is `closed_state`
+or `approval` (`closed_state` when both hold);
+`lockSource` is `record` or `master` (a `master_detail` master holds it).
+Hide Edit while `locked`; hide Delete under `closed_state`, or under
+`approval` from `master`. A list asks `client.data.getRecordLocks(object,
+ids)` (≤ 200 ids; an unreadable one answers `locked: null`); a record page
+sets `dataLock: true` on `client.data.recordPage` and reads its `dataLock`
+part. An unreadable record answers `404 RECORD_NOT_FOUND`, as a missing one
+does. The approvals read (`client.approvals.getRecordLock`) answers for a
+pending request only and calls a closed record unlocked.
 
 ### Approver Types
 
@@ -366,19 +372,22 @@ Mostly wired on the **graph**, not in node config:
   save changed, and those first changed in a revise window, unless the node
   sets `restorePriorValues: false`. A field changed since the request opened
   (`moved`) or a closed value (`closed_value`) is skipped, one that did not
-  take is `not_landed`; the `restore` trail row and the answer's `restore` name
-  each. A rule or hook may refuse it: nothing goes back, the transition
-  stands. It starts no run of the approval's own flow; other flows and hooks
-  see an update. Approve and send-back restore nothing; a create-started or
-  manual approval has nothing to restore: undo with an `update_record` on
-  `reject`. ⛔ To let the submitter revise, send back (§ Send-back), never route
+  take is `not_landed`; the `restore` trail row and the answer's `restored`
+  and `skipped` name each field. The reject or recall answer's
+  `restore.status` reads `restored` (a field holds its value from before the
+  triggering save), `unchanged`, `not_recorded` or `refused` (a rule or hook
+  refused it: nothing goes back, the transition stands, `refusal` says why);
+  `restore` is absent where nothing is restored, the key off included. It
+  starts no run of the approval's own flow; other flows and hooks see an
+  update. Approve and send-back restore nothing; a create-started or manual
+  approval has nothing to restore: undo with an `update_record` on `reject`.
+  ⛔ To let the submitter revise, send back (§ Send-back), never route
   `reject` into the approval.
 - **A value reports must not count while pending** — the submitter edits
   `requested_discount`. Start on a change,
   `record.requested_discount != null && record.requested_discount !=
   previous.requested_discount`, and a mirrored status `!= 'returned'` (the
-  field must declare it), or the mirror's writes and revise-window edits open
-  more requests. On
+  field must declare it), or revise-window edits open more requests. On
   `approve`, a `get_record` reads the live value (`record` is the run's start
   copy) and an `update_record` copies it to `discount` and clears it; a
   reject's restore clears it. Deny submitters edit on `discount`: the approve
