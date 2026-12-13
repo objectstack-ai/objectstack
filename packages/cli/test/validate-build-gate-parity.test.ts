@@ -473,8 +473,10 @@ const NOT_A_GATE: Readonly<Record<string, readonly string[]>> = {
   'Artifact assembly — puts already-collected, already-linted content into the bundle `os build` writes; judges nothing':
     ['placeCollectedDocs', 'placeSeedFiles', 'placeConnectorSpecFiles'],
   // `os build`'s local-customization notice (`utils/local-customizations.ts`):
-  // it reads the local dev DATABASE, never the stack, and says how many
-  // Studio customizations (`<base>.custom` rows) the artifact leaves behind.
+  // it reads the local dev DATABASE and says which stored packages the
+  // artifact leaves behind (Studio customizations in `<base>.custom` and
+  // packages built in Studio alike), reading the stack only for the ids of
+  // the packages the artifact carries, which it leaves out.
   // It refuses nothing and the exit status never depends on it, so it is no
   // gate in either direction; `os validate` writes no artifact to leave
   // anything behind.

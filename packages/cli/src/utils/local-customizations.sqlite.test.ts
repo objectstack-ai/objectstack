@@ -36,54 +36,83 @@ function devDatabase(root: string, rows: Array<[type: string, name: string, pack
   return file;
 }
 
-describe('reading the stored `.custom` items of the dev database', () => {
-  it('counts the items of each `.custom` package, and nothing else', async () => {
+/** The artifact `os build` wrote for a project whose `src/` registers `com.example.app`. */
+const ARTIFACT = { manifest: { id: 'com.example.app', name: 'app', version: '1.0.0' } };
+
+describe('reading the stored packages of the dev database the build does not carry', () => {
+  it('counts a package built in Studio beside the `.custom` pairs, per package', async () => {
     const root = tempProject();
+    // The shape Studio's "new package" door leaves: an app and an object under
+    // a package id of its own, with no `.custom` suffix.
     const file = devDatabase(root, [
-      ['view', 'asset_list', 'com.example.asset-repair.custom'],
-      ['dashboard', 'ops', 'com.example.asset-repair.custom'],
+      ['app', 'shebei_bao_xiu', 'com.default.shebei-bao-xiu'],
+      ['object', 'shebei_bao_xiu_bao_xiu_gong_dan', 'com.default.shebei-bao-xiu'],
+      ['view', 'asset_list', 'com.example.app.custom'],
+      ['dashboard', 'ops', 'com.example.app.custom'],
       ['view', 'lead_list', 'com.vendor.crm.custom'],
-      ['view', 'authored', 'com.example.studio-app'],
-      ['view', 'packageless', null],
-      // A package whose id merely contains the suffix is not a pair.
-      ['view', 'decoy', 'com.custom.tools'],
-      // The suffix ends the id; `.customs` is another package.
-      ['view', 'decoy2', 'com.example.customs'],
     ]);
 
-    const reading = await readLocalCustomizations({ projectRoot: root, env: {} });
+    const reading = await readLocalCustomizations({ projectRoot: root, artifact: ARTIFACT, env: {} });
     expect(reading).toEqual({
       status: 'found',
       filename: file,
       packages: [
-        { id: 'com.example.asset-repair.custom', items: 2 },
+        { id: 'com.default.shebei-bao-xiu', items: 2 },
+        { id: 'com.example.app.custom', items: 2 },
         { id: 'com.vendor.crm.custom', items: 1 },
       ],
     });
   });
 
-  it('answers none for a database with no `.custom` item, or not yet booted into tables', async () => {
+  it('leaves out every package the artifact carries, and rows bound to no package', async () => {
     const root = tempProject();
-    const file = devDatabase(root, [['view', 'authored', 'com.example.studio-app']]);
-    expect(await readCustomizationsFromSqlite(file)).toEqual({ status: 'none', filename: file });
+    const file = devDatabase(root, [
+      ['view', 'carried', 'com.example.app'],
+      ['view', 'carried_too', 'com.example.second'],
+      ['view', 'packageless', null],
+      ['view', 'blank', ''],
+      ['view', 'left_behind', 'com.example.app.custom'],
+    ]);
+    const artifact = {
+      manifest: { id: 'com.example.app', name: 'app', version: '1.0.0' },
+      packages: [
+        { manifest: { id: 'com.example.app', name: 'app', version: '1.0.0', type: 'app' } },
+        { manifest: { id: 'com.example.second', name: 'second', version: '1.0.0', type: 'app' } },
+      ],
+    };
+    const reading = await readLocalCustomizations({ projectRoot: root, artifact, env: {} });
+    expect(reading).toEqual({ status: 'found', filename: file, packages: [{ id: 'com.example.app.custom', items: 1 }] });
+  });
+
+  it('answers unknown, never a list holding the build\'s own packages, when the artifact\'s packages cannot be read', async () => {
+    const root = tempProject();
+    const file = devDatabase(root, [['view', 'own', 'com.example.app']]);
+    const reading = await readLocalCustomizations({ projectRoot: root, artifact: { packages: null }, env: {} });
+    expect(reading).toMatchObject({ status: 'unknown', filename: file });
+  });
+
+  it('answers none for a database holding only what the artifact carries, or not yet booted into tables', async () => {
+    const root = tempProject();
+    const file = devDatabase(root, [['view', 'own', 'com.example.app'], ['view', 'packageless', null]]);
+    expect(await readCustomizationsFromSqlite(file, ['com.example.app'])).toEqual({ status: 'none', filename: file });
 
     const empty = path.join(tempProject(), 'empty.db');
     new Database(empty).close();
-    expect(await readCustomizationsFromSqlite(empty)).toEqual({ status: 'none', filename: empty });
+    expect(await readCustomizationsFromSqlite(empty, [])).toEqual({ status: 'none', filename: empty });
   });
 
   it('opens the file read-only: it is byte-identical after the read', async () => {
     const root = tempProject();
     const file = devDatabase(root, [['view', 'asset_list', 'com.example.app.custom']]);
     const before = fs.readFileSync(file);
-    await readCustomizationsFromSqlite(file);
+    await readCustomizationsFromSqlite(file, []);
     expect(fs.readFileSync(file).equals(before)).toBe(true);
   });
 
   it('answers unknown, with the reason, for a file that is not a database', async () => {
     const file = path.join(tempProject(), 'objectstack.db');
     fs.writeFileSync(file, 'not a sqlite database, just text that is long enough to have a header'.repeat(10));
-    const reading = await readCustomizationsFromSqlite(file);
+    const reading = await readCustomizationsFromSqlite(file, []);
     expect(reading.status).toBe('unknown');
     expect(reading).toMatchObject({ filename: file });
   });
@@ -91,7 +120,11 @@ describe('reading the stored `.custom` items of the dev database', () => {
   it('follows OS_DATABASE_URL to the file `os dev` would open', async () => {
     const root = tempProject();
     const elsewhere = devDatabase(tempProject(), [['view', 'v', 'com.example.app.custom']]);
-    const reading = await readLocalCustomizations({ projectRoot: root, env: { OS_DATABASE_URL: `file:${elsewhere}` } });
+    const reading = await readLocalCustomizations({
+      projectRoot: root,
+      artifact: ARTIFACT,
+      env: { OS_DATABASE_URL: `file:${elsewhere}` },
+    });
     expect(reading).toMatchObject({ status: 'found', filename: elsewhere });
   });
 });
