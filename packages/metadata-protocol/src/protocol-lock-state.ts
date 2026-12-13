@@ -57,6 +57,7 @@ import type { ItemLock } from './item-lock.js';
 import { isOriginGatedType } from './packaged-base-regime.js';
 import { isServedOverrideRowOf, type ServedOverrideRow } from './served-override.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
+import { isOwnPackageItemRow } from './protocol-own-package-item.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import { servesSealedOverrideRow } from './protocol-package-bindings.js';
 import { isCodeArtifactBody } from '@objectstack/metadata-core';
@@ -150,6 +151,14 @@ export function isStoredFlowEntryOfShippedName(
 export function declinesStoredRow(
     this: Pick<LockStateHost, 'engine' | 'isDeclaredCodeDatasource' | 'isShippedFlowName' | 'isUnservedSealedOverlay' | 'packagedArtifactOwner' | 'shippedArtifactsOf'>,
     type: string, name: unknown, row?: ServedOverrideRow): boolean {
+    // [#34402 ruling A, ADR-0150 D2, ADR-0146 D2] A stored row that is its
+    // package's OWN item of the name (`isOwnPackageItemRow`: a package that
+    // is no shipper, no shipper's pair, meets no shipper, is no dependent
+    // taking an overridable base item's name, and whose row declares no
+    // `overrides`) overrides nothing a package ships: it is served at its
+    // package's address, as a permission set's is (#34224), never declined
+    // as an overlay of the shipped item.
+    if (row !== undefined && row !== null && isOwnPackageItemRow(this.engine, type, name, row)) return false;
     const installed = installedManifestsOfEngine(this.engine);
     // [ADR-0150 D4, #31696, #32613] Whether `row` is the declared override of
     // a package that ships `(type, name)`, judged against EVERY such package:

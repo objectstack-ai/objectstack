@@ -44,6 +44,7 @@ import { isMissingTableError } from '@objectstack/metadata/errors';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { isServedOverrideRowOf } from './served-override.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
+import { isOwnPackageItemRow } from './protocol-own-package-item.js';
 import { someShipperOf } from './protocol-environment-rows.js';
 import type { ServedOverrideRow } from './served-override.js';
 import { REFERENCE_SITES } from './reference-sites.js';
@@ -1472,9 +1473,14 @@ export class ProtocolDiffDeleteLoadFacet {
                         // metadata service keeps beside the shipping package's
                         // item in a slot of its own. It overlays nothing, so a
                         // line prescribing its deletion would name the wrong row.
+                        // [#34402 ruling A, ADR-0150 D2] …nor a package's OWN
+                        // item of the name ({@link isOwnPackageItemRow}): it
+                        // overlays nothing a package ships, and the reads serve
+                        // it at its own package's address.
                         if (
                             !host.isHostCodeDatasource(normalizedType, recordName)
                             && !isPlatformRecordRow(record)
+                            && !isOwnPackageItemRow(host.engine, normalizedType, recordName, record)
                             && !(perShipperType
                                 ? someShipperOf(host, normalizedType, recordName, servedOverrideOf)
                                 : servedOverrideOf(host.packagedArtifactOwner({ type: normalizedType, name: recordName })))

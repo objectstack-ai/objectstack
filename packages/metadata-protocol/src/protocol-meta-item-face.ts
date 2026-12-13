@@ -53,6 +53,7 @@ import type { MetadataReadDecoration } from '@objectstack/spec/kernel';
 import { overlayMemberValue, overlayMemberWhere } from './migrations/overlay-index.js';
 import { isServedOverrideRowOf } from './served-override.js';
 import { servesEnvironmentRowBesideShippers } from './protocol-environment-row-beside-shippers.js';
+import { isOwnPackageItemRow } from './protocol-own-package-item.js';
 import {
     isActionWithheldByDisabledPackage,
     isItemOfDisabledPackage,
@@ -547,6 +548,68 @@ async function storedRowHoldersRefusal(
     const error = new PackageScopedNameRefusedError({ ...base, message: packageScopedRefusalMessage(base) });
     Object.defineProperty(error, STORED_ROW_HOLDERS_REFUSAL, { value: true });
     return { kind: 'refused', error };
+}
+
+/**
+ * [#34402 ruling A 7666203447, ADR-0150 D3/D10, ADR-0146 D2] The read naming
+ * no package of a name an enabled package ships, beside a stored row that is
+ * ANOTHER package's own item of the name ({@link isOwnPackageItemRow}: bound to
+ * a package that is no shipper, no shipper's pair, meets no shipper, depends on
+ * no shipper of an overridable type, and declares no `overrides`): the name
+ * has two holders, so the read is refused naming each
+ * (`409 RESOURCE_CONFLICT`, `ambiguous-in-environment`), as a name two
+ * packages ship is. It served the shipper's item, or the registry's one bare
+ * slot's entry, whichever was registered last: a different package's item by
+ * load order.
+ *
+ * The holders are the enabled shippers and the enabled packages such rows are
+ * bound to. A disabled package holds nothing here. `undefined` when no such
+ * row is stored, leaving the read as it was: a shipper's own row, its pair's
+ * row and a package-less row are judged by the reads as before. The plain
+ * read throws it ({@link readMetaItemFace}); the layered door answers it as its
+ * step 1c (`packagelessLayeredReadRefusal`).
+ */
+export async function ownItemHoldersRefusal(
+    host: Pick<ServedRowHost, 'engine' | 'shippedArtifactsOf' | 'readItemActiveRows' | 'declinesStoredRow' | 'rethrowUnlessMetadataStoreUnprovisioned'>,
+    type: string, name: string, member?: string,
+): Promise<PackageScopedNameRefusedError | undefined> {
+    const registry: any = host.engine?.registry;
+    const disabled = (id: string): boolean => typeof registry?.isPackageDisabled === 'function' && registry.isPackageDisabled(id) === true;
+    const shippers = [...shippingPackageIds(host.shippedArtifactsOf(type, name, undefined, member))].filter((id) => !disabled(id));
+    if (shippers.length === 0) return undefined;
+    let activeRows: Awaited<ReturnType<ServedRowHost['readItemActiveRows']>>;
+    try {
+        activeRows = await host.readItemActiveRows(type, name);
+    } catch (error) {
+        host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
+        return undefined;
+    }
+    const singular = pluralToSingular(type);
+    const memberWhere = { type: singular, name, state: 'active', ...overlayMemberWhere(singular, member) };
+    const owners = new Set<string>();
+    for (const row of activeRows) {
+        if (!rowMatchesOverlayWhere(row, memberWhere)) continue;
+        if (!isOwnPackageItemRow(host.engine, type, name, row)) continue;
+        const packageId = (row as { package_id?: unknown }).package_id as string;
+        if (!disabled(packageId)) owners.add(packageId);
+    }
+    if (owners.size === 0) return undefined;
+    const holders = [...new Set([...shippers, ...owners])].sort();
+    if (holders.length < 2) return undefined;
+    const base = {
+        status: 'refused' as const,
+        reason: 'ambiguous-in-environment' as const,
+        type: type as PackageScopedResolvableType,
+        name,
+        callerPackageId: null,
+        candidates: holders.map((packageId) => ({ kind: 'package' as const, packageId })),
+    };
+    const error = new PackageScopedNameRefusedError({ ...base, message: packageScopedRefusalMessage(base) });
+    // The layered chains' step 1c answers it too ({@link packagelessLayeredReadRefusal}
+    // asks this judgment first), so the chains hand it over as they hand over
+    // {@link storedRowHoldersRefusal}'s.
+    Object.defineProperty(error, STORED_ROW_HOLDERS_REFUSAL, { value: true });
+    return error;
 }
 
 /**
@@ -1051,6 +1114,13 @@ export async function readMetaItemFace(
     // ({@link servesEnvironmentRowBesideShippers}): no holder's address.
     const environmentRow = !request.packageId && request.state !== 'draft'
         && await servesEnvironmentRowBesideShippers(judgeHost, request.type, request.name, member);
+    // [#34402 ruling A] …and a name a package ships beside another package's
+    // own stored item of it has two holders: refused naming each
+    // ({@link ownItemHoldersRefusal}), never one of them by load order.
+    if (!request.packageId && !environmentRow) {
+        const refused = await ownItemHoldersRefusal(judgeHost, request.type, request.name, member);
+        if (refused !== undefined) throw refused;
+    }
     const servedAddress = request.packageId || environmentRow
         ? undefined
         : await servedAddressOf(judgeHost, request.type, request.name, member, { refuseWithoutDisabled: true })

@@ -375,8 +375,18 @@ describe('#32183 — a disabled package holds no name: the by-name read judges t
         for (const id of unnamed) expect(JSON.stringify(answer.body)).not.toContain(id);
     };
 
-    /** [#33385] The types whose by-name read serves the minimal stored row of the row-holder CONTROL below. */
-    const ROW_SERVED_TYPES: readonly string[] = ['dashboard', 'email_template', 'permission', 'report'];
+    /**
+     * [#33385] The types whose by-name read serves the minimal stored row of the row-holder CONTROL below.
+     * [#34402 ruling A 7666203447] FROM the overlay types and `permission` TO also every sealed type an item of
+     * which is authored at runtime: gamma, which ships none of the name and has no claim on beta, stores its OWN
+     * item, served at its own address beside the (disabled) shipper, as a permission set's is. The code-only
+     * types (`agent`, `api`, `picklist`, …) keep declining the row.
+     */
+    const ROW_SERVED_TYPES: readonly string[] = [
+        'dashboard', 'email_template', 'permission', 'report',
+        'flow', 'action', 'hook', 'webhook', 'mapping', 'connector', 'app', 'page', 'dataset', 'analytics_cube', 'book',
+        'tool', 'skill', 'ai_context', 'knowledge_source',
+    ];
     for (const type of PACKAGE_SCOPED_READ_TYPES) {
         // [contract review M1, S2] Both registration orders: a reader that takes
         // the first registered holder serves the disabled one's body when it

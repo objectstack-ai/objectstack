@@ -1,0 +1,212 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0150 D1/D2/D10, ADR-0146 D2, ADR-0048 §3.3, ADR-0131 D6, #34226,
+ * #34402 ruling A 7666203447] A package's OWN item of a sealed package-scoped
+ * type, beside an item of the same name that a package it has no claim on
+ * ships.
+ *
+ * A behavioural or presentation item is `(package, name)` (ADR-0150 D1, the
+ * types {@link PACKAGE_SCOPED_TYPES} lists). Two packages with no dependency
+ * relation each keep their item of a name "under its own package id"
+ * (ADR-0146 D2, "Outside the closure nothing changes"; ADR-0048 §3.3), and
+ * installing the second "does not change what any stored reference, overlay,
+ * run or URL of the first one means" (ADR-0150 D10). Every item authored at
+ * runtime is a stored row bound to a writable package (ADR-0070 D1), so a
+ * stored row is the normal form of such an item, not residue.
+ *
+ * The managed seal (ADR-0131 D6) is about the SHIPPED item: a write that
+ * would replace it, or a stored row that would stand in its place, is refused
+ * and declined. A package's own item of the name replaces nothing a package
+ * ships. So every door that judges "does this write, or this stored row,
+ * override a shipped item?" asks {@link isOwnPackageItem}, never the name
+ * alone, so that the save, the reads, the lists, the boot report and the
+ * registry slot answer one verdict per row:
+ *
+ *  - a write is its package's own item when it is addressed to a package
+ *    that is no shipper of the name, no shipper's customization pair, does
+ *    not MEET a shipper under the type's holders-meet predicate
+ *    ({@link packageHoldersMeet}: a co-owner of its namespace, a package with
+ *    no namespace, a name the platform requests by its bare spelling), and is
+ *    not a dependent of a shipper taking an overridable base item's name
+ *    (ADR-0146 D2: that is refused with the rename sentence, and never kept
+ *    as "that package's own item");
+ *  - a stored row is, in addition, one whose body declares no `overrides`:
+ *    a row that declares it customizes a package's item is a customization,
+ *    judged by the served-override rule, never an item of its own.
+ *
+ * Every package that ships the name is judged, never the first found, so the
+ * answer is the same in every registration order. `permission` keeps its own
+ * holders-meet predicate (#34226). A type that opens an environment overlay
+ * (`dashboard`, `report`, `email_template`) is never sealed, so never judged.
+ */
+
+import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { getOverrideTypeClassification, namespacedHoldersMeet } from '@objectstack/spec/kernel';
+import {
+    PACKAGE_SCOPED_TYPES,
+    bareNameHoldersMeet,
+    isBareNameOneHolderType,
+    isPairOf,
+    isPlatformRequestedBareName,
+    packageDependencyClosure,
+    type PackageClosureRegistry,
+    type PackageScopedType,
+} from '@objectstack/metadata-core';
+import { permissionSetHoldersMeet } from '@objectstack/core';
+import { installedManifestsOfEngine } from './installed-manifests.js';
+import { lookupArtifactItem, shippedArtifactsOf, shippingPackagesOf, type ArtifactLookupHost } from './protocol-artifact-lookup.js';
+import { ProtocolWriteGatesTables } from './protocol-write-gates-tables.js';
+
+/**
+ * The types a package's own item is judged for: every package-scoped type
+ * ({@link PACKAGE_SCOPED_TYPES}) the registry does not open to an environment
+ * overlay (`allowEnvironmentOverlay`: `dashboard`, `report`,
+ * `email_template`, which the seal never judges) and an item of which can be
+ * authored at runtime (`allowRuntimeCreate`). A code-only type (`job`,
+ * `sharing_rule`, `queue`, `assignment_rule`, `picklist`, `api`, `agent`) is
+ * left out: no item of it is authored as a stored row, so a stored row of one
+ * is never a package's own item, and the reads keep declining it. Derived, so
+ * a type that joins the package-scoped list, or a sealed type the static
+ * registry does not list (`webhook`, `connector`, `analytics_cube`: the seal
+ * reads them as sealed, and the create door admits them), is judged without a
+ * code edit.
+ */
+export const OWN_PACKAGE_ITEM_TYPES: readonly PackageScopedType[] = Object.freeze(
+    PACKAGE_SCOPED_TYPES.filter((type) => !ProtocolWriteGatesTables.OVERLAY_ALLOWED_TYPES.has(type)
+        && (ProtocolWriteGatesTables.RUNTIME_CREATE_ALLOWED_TYPES.has(type)
+            || !ProtocolWriteGatesTables.STATIC_REGISTRY_TYPES.has(type))),
+);
+
+/** Is `type` (singular or plural) one {@link OWN_PACKAGE_ITEM_TYPES} lists? */
+function ownPackageItemType(type: string): PackageScopedType | undefined {
+    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    return (OWN_PACKAGE_ITEM_TYPES as readonly string[]).includes(singular) ? singular as PackageScopedType : undefined;
+}
+
+/** Does a stored row's body (a parsed object or its JSON text) declare `overrides`? */
+export function declaresOverride(body: unknown): boolean {
+    let value = body;
+    if (typeof value === 'string') {
+        try {
+            value = JSON.parse(value);
+        } catch {
+            return false;
+        }
+    }
+    if (value === null || typeof value !== 'object') return false;
+    const overrides = (value as { overrides?: unknown }).overrides;
+    return overrides !== undefined && overrides !== null;
+}
+
+/**
+ * Is `(type, name)` addressed to `packageId` that package's OWN item, beside
+ * items other packages ship: one that overrides no shipped item
+ * ({@link overridesShippedItem})? `false` for a type not in
+ * {@link OWN_PACKAGE_ITEM_TYPES}, for no package, and, when `body` is given
+ * (a stored row's), for a body that declares `overrides`.
+ *
+ * The write doors ask it with the address alone: a write that carries
+ * `overrides` is judged by the override write gate, which answers for it
+ * before any door that asks this. The read doors pass the row's body.
+ */
+export function isOwnPackageItem(
+    engine: unknown,
+    type: string,
+    name: string,
+    packageId: string | null | undefined,
+    body?: unknown,
+): boolean {
+    const singular = ownPackageItemType(type);
+    if (singular === undefined) return false;
+    if (typeof packageId !== 'string' || packageId === '') return false;
+    if (body !== undefined && declaresOverride(body)) return false;
+    return !overridesShippedItem(engine, singular, packageId, name);
+}
+
+/** {@link isOwnPackageItem} for a stored `sys_metadata` row: its `package_id` column and its body. */
+export function isOwnPackageItemRow(
+    engine: unknown,
+    type: string,
+    name: unknown,
+    row: { package_id?: unknown; metadata?: unknown } | null | undefined,
+): boolean {
+    if (row === null || row === undefined || typeof name !== 'string' || name === '') return false;
+    const packageId = typeof row.package_id === 'string' ? row.package_id : undefined;
+    return isOwnPackageItem(engine, type, name, packageId, row.metadata ?? {});
+}
+
+/**
+ * Do a writing package and a package that ships `(type, name)` MEET, so that
+ * the writer's item of the name IS the shipper's item, by the type's own
+ * holders-meet predicate, the one its install gate asks:
+ * - `permission`: `permissionSetHoldersMeet` (`@objectstack/core`);
+ * - a bare-name type (`BARE_NAME_ONE_HOLDER_TYPES`): `bareNameHoldersMeet`
+ *   (`@objectstack/metadata-core`, the copy objectql's install gate re-exports);
+ * - every other package-scoped type: ADR-0150 D2, co-owners of a namespace
+ *   keep a name unique, so two holders meet unless both declare a namespace
+ *   and the two differ (`namespacedHoldersMeet`, `@objectstack/spec`), and a
+ *   name the platform requests by its bare spelling keeps one holder.
+ */
+export function packageHoldersMeet(
+    type: PackageScopedType,
+    writerNamespace: string | undefined,
+    shipperNamespace: string | undefined,
+    name: string,
+): boolean {
+    if (type === 'permission') return permissionSetHoldersMeet(writerNamespace, shipperNamespace, name);
+    if (isBareNameOneHolderType(type)) return bareNameHoldersMeet(type, writerNamespace, shipperNamespace, name);
+    if (isPlatformRequestedBareName(type, name)) return true;
+    return namespacedHoldersMeet(writerNamespace, shipperNamespace);
+}
+
+/**
+ * Does an item of `(type, name)` addressed to the package `writer` override
+ * an item a package ships? It does when `writer`:
+ * - is a shipper's customization pair (ADR-0146: the pair customizes its
+ *   base's own items, whatever namespace it declares);
+ * - meets a shipper under {@link packageHoldersMeet} (a package meets itself,
+ *   so the shipper's own row is judged by that clause);
+ * - [ADR-0146 D2] depends on a shipper, and the type is one a declared
+ *   override applies to: inside a base's dependency closure, an item bearing
+ *   a base item's name is never "that package's own item".
+ * An `action` is judged against every package that ships an action of the
+ * name, on any object: the seal reads the name, and an override of any of
+ * them is sealed. `true` when no shipping package can be read: the seal then
+ * judges the name as it always did.
+ */
+function overridesShippedItem(engine: unknown, type: PackageScopedType, writer: string, name: string): boolean {
+    const lookup: Pick<ArtifactLookupHost, 'engine' | 'lookupArtifactItem' | 'shippingPackagesOf'> = {
+        engine: engine as ArtifactLookupHost['engine'],
+        lookupArtifactItem: (...a) => lookupArtifactItem.call(lookup, ...a),
+        shippingPackagesOf: (...a) => shippingPackagesOf.call(lookup, ...a),
+    };
+    const shippers = new Set<string>();
+    for (const artifact of shippedArtifactsOf.call(lookup, type, name)) {
+        const packageId = (artifact as { _packageId?: unknown } | null)?._packageId;
+        if (typeof packageId === 'string' && packageId !== '') shippers.add(packageId);
+    }
+    if (shippers.size === 0) return true;
+    const registry = (engine as { registry?: PackageClosureRegistry } | null)?.registry;
+    const namespaceOf = (packageId: string): string | undefined => {
+        const manifest = registry?.getPackage?.(packageId)?.manifest as { namespace?: unknown } | undefined;
+        const namespace = manifest?.namespace;
+        return typeof namespace === 'string' && namespace !== '' ? namespace : undefined;
+    };
+    const installed = installedManifestsOfEngine(engine);
+    const dependents = getOverrideTypeClassification(type)?.disposition === 'overridable'
+        ? dependenciesOf(writer, registry)
+        : [];
+    return [...shippers].some((shipper) => isPairOf(writer, shipper, installed)
+        || packageHoldersMeet(type, namespaceOf(writer), namespaceOf(shipper), name)
+        || dependents.includes(shipper));
+}
+
+/** The dependency closure of `packageId` (`packageDependencyClosure`), or none when the registry cannot answer. */
+function dependenciesOf(packageId: string, registry: PackageClosureRegistry | undefined): readonly string[] {
+    try {
+        return (packageDependencyClosure(packageId, registry)?.dependencies ?? []).filter((id) => id !== packageId);
+    } catch {
+        return [];
+    }
+}

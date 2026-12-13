@@ -84,7 +84,7 @@ import { boundPackageOf, withRowBinding } from './protocol-package-bindings.js';
 import type { RowlessExpandedView } from './protocol-stored-overlay-types.js';
 import { type ServedOverrideRow, isServedOverrideRowOf } from './served-override.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
-import { declaredMemberOverrideAddressOf, isAnotherHoldersCopy, rowHeldBaseAddressOf, servedAddressJudgment } from './protocol-meta-item-face.js';
+import { declaredMemberOverrideAddressOf, isAnotherHoldersCopy, ownItemHoldersRefusal, rowHeldBaseAddressOf, servedAddressJudgment } from './protocol-meta-item-face.js';
 import { servesEnvironmentRowBesideShippers } from './protocol-environment-row-beside-shippers.js';
 import { packagelessAddressAmbiguityRefusal } from './sys-metadata-repository.js';
 
@@ -105,6 +105,13 @@ export async function packagelessLayeredReadRefusal(host: Pick<ProtocolHost, 'de
     // two or more of them are this door's refusal, naming only those, never
     // the disabled one. Answered, not thrown (contract review S1).
     const member = resolveBundleMemberSelector(type, request.member);
+    // [#34402 ruling A] …and a name a package ships beside another package's
+    // own stored item of it is two holders, refused naming each, as the plain
+    // read refuses it ({@link ownItemHoldersRefusal}).
+    if (!await servesEnvironmentRowBesideShippers(host, pluralToSingular(type), name, member)) {
+        const ownItems = await ownItemHoldersRefusal(host, pluralToSingular(type), name, member);
+        if (ownItems !== undefined) return ownItems as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
+    }
     const judged = await servedAddressJudgment(host, pluralToSingular(type), name, member);
     if (judged?.kind === 'refused') return judged.error;
     if (judged !== undefined) return undefined;
