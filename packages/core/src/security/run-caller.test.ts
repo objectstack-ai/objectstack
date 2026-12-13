@@ -31,8 +31,15 @@ describe('the run-caller mark', () => {
     expect(runCallerGuest()).toEqual({ guest: true });
   });
 
-  it('reads any other value under the key as no caller', () => {
-    expect(runCallerOf({ [RUN_CALLER]: { guest: 'yes' } })).toBeNull();
-    expect(runCallerOf({ [RUN_CALLER]: '' })).toBeNull();
+  it('reads only an explicit null under the key as no caller', () => {
+    expect(runCallerOf({ [RUN_CALLER]: null })).toBeNull();
+  });
+
+  it('reads any other value under the key as the guest with no organization facts: an unreadable mark fails closed', () => {
+    for (const malformed of [{ guest: 'yes' }, '', undefined, 0, false, ['u_alice'], { userId: 'u_alice' }]) {
+      const caller = runCallerOf({ [RUN_CALLER]: malformed });
+      expect(caller, JSON.stringify(malformed)).toEqual({ guest: true });
+      expect(isRunCallerGuest(caller)).toBe(true);
+    }
   });
 });

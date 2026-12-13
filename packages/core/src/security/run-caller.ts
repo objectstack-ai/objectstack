@@ -102,11 +102,17 @@ export function markRunCaller<T extends object>(context: T, caller: RunCaller): 
  * The run's caller the context is marked with: a user id, the guest
  * ({@link RunCallerGuest}), `null` when the run began for no caller, or
  * `undefined` when the context carries no mark.
+ *
+ * Only an explicit `null` under the mark reads as no caller. Any other value
+ * that is neither a user id (a non-empty string) nor the guest reads as the
+ * guest with no organization facts: a mark that cannot be read fails closed,
+ * judged at the narrowest boundary, never left unjudged.
  */
 export function runCallerOf(context: unknown): RunCaller | undefined {
   if (context === null || typeof context !== 'object') return undefined;
   if (!Object.prototype.hasOwnProperty.call(context, RUN_CALLER)) return undefined;
   const caller = (context as { [RUN_CALLER]?: unknown })[RUN_CALLER];
+  if (caller === null) return null;
   if (isRunCallerGuest(caller)) return caller;
-  return typeof caller === 'string' && caller !== '' ? caller : null;
+  return typeof caller === 'string' && caller !== '' ? caller : runCallerGuest();
 }

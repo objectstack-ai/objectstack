@@ -135,6 +135,24 @@ describe('a system run that began for the guest runs for the guest', () => {
     expect(runCallerOf(ctx)).toEqual({ guest: true });
   });
 
+  it('a paused run whose decision kept no guest organization facts is marked as the guest with none, whatever the segment carries', () => {
+    const ctx = resolveRunDataContext(
+      system({
+        beganForGuest: true,
+        userId: 'u_decider',
+        triggerUserId: null,
+        tenantId: 'org_b',
+        accessible_org_ids: ['org_b'],
+        posture: 'MEMBER',
+      }),
+    ) as unknown as Record<string, unknown>;
+    expect(Object.prototype.hasOwnProperty.call(ctx, 'guestOrganization')).toBe(false);
+    expect(ctx.userId).toBe('u_decider');
+    expect(ctx.accessible_org_ids).toBeUndefined();
+    expect(ctx.posture).toBeUndefined();
+    expect(runCallerOf(ctx)).toEqual({ guest: true });
+  });
+
   it('a run a write of a decided segment started is marked with the guest, whoever wrote', () => {
     const ctx = resolveRunDataContext(
       system({ beganForGuest: true, userId: 'u_writer', tenantId: 'org_a', guestOrganization: { tenantId: 'org_a' } }),

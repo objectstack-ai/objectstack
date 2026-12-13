@@ -39,7 +39,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
+import { ObjectKernel, runCallerOf, type Plugin, type PluginContext } from '@objectstack/core';
 import { ObjectQLPlugin, ScopedContext, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { createIdentityObjectsPlugin } from '@objectstack/plugin-auth';
@@ -49,6 +49,7 @@ import { PermissionSetSchema } from '@objectstack/spec/security';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
 import { RESUME_AUTHORITY_SERVICE, type ResumeSignal } from '@objectstack/spec/contracts';
 import { AutomationServicePlugin } from './plugin.js';
+import { resolveRunDataContext } from './runtime-identity.js';
 import type { AutomationEngine } from './engine.js';
 
 const SYS = { isSystem: true } as const;
@@ -393,6 +394,34 @@ describe("a guest-origin run is judged at the organization wall as the guest's e
       expect(res.success, JSON.stringify(res)).toBe(true);
       expect(await taskNamed('hook-decided-own')).toEqual([orgA]);
       expect(await taskNamed('run-decided-own')).toEqual([orgA]);
+    });
+
+    it('a paused run whose decision kept no guest organization facts is judged as the guest with none: it reads nothing walled, and its writes are refused', async () => {
+      // A segment decided before the guest's organization facts were kept with
+      // the run: the decider (a member of the other organization) as its user,
+      // the trigger user recorded as none, and no guestOrganization key at all.
+      const decidedContext = resolveRunDataContext({
+        runAs: 'system',
+        flowName: 'grw_paused_before',
+        flowRunId: 'run_paused_before',
+        beganForGuest: true,
+        userId: 'usr_decider',
+        triggerUserId: null,
+        tenantId: orgB,
+      } as never) as unknown as Record<string, unknown>;
+      expect(Object.prototype.hasOwnProperty.call(decidedContext, 'guestOrganization')).toBe(false);
+      expect(runCallerOf(decidedContext)).toEqual({ guest: true });
+
+      expect((await tasksOf()).length).toBeGreaterThan(0);
+      expect(await ql.find(TASK, { where: {}, context: decidedContext as any })).toEqual([]);
+      expect(
+        await refusalOf(ql.insert(TASK, { name: 'ctx-paused-before-decider', organization_id: orgB }, { context: decidedContext as any })),
+      ).toEqual(DENIED);
+      expect(
+        await refusalOf(ql.insert(TASK, { name: 'ctx-paused-before-guest', organization_id: orgA }, { context: decidedContext as any })),
+      ).toEqual(DENIED);
+      expect(await taskNamed('ctx-paused-before-decider')).toEqual([]);
+      expect(await taskNamed('ctx-paused-before-guest')).toEqual([]);
     });
 
     it("control: a member's decided run is judged by the member's wall, as before the decision", async () => {
