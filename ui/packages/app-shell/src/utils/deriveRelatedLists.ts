@@ -335,7 +335,7 @@ interface MergedObjectLike {
    * `listViews` can carry no `isDefault`, so this is the only way one of them
    * orders a related list.
    */
-  listViews?: Record<string, { sort?: unknown } | null | undefined>;
+  listViews?: Record<string, unknown>;
   /**
    * The spec's `enable` block, read for `apiEnabled` only: an object declared
    * `apiEnabled: false` is not exposed through the data API, so a list of its
@@ -402,7 +402,7 @@ function defaultListViewOf(child: MergedObjectLike): { sort?: unknown } | null |
   const views = child.listViews;
   if (!views || typeof views !== 'object') return undefined;
   const first = Object.values(views)[0];
-  return first && typeof first === 'object' ? first : undefined;
+  return first && typeof first === 'object' ? (first as { sort?: unknown }) : undefined;
 }
 
 /**

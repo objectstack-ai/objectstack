@@ -35,9 +35,9 @@ const sysTask = (extra: Record<string, unknown> = {}) => ({
     record_id: { type: 'text', referenceVia: 'object_name' },
   },
   listViews: {
-    by_due_date: { type: 'grid', sort: [{ field: 'due_at', order: 'asc' }] },
-    assigned_to_me: { type: 'grid', sort: [{ field: 'due_at', order: 'asc' }] },
-    created_by_me: { type: 'grid', sort: [{ field: 'created_at', order: 'desc' }] },
+    by_due_date: { type: 'grid', sort: [{ field: 'due_at', order: 'asc' as const }] },
+    assigned_to_me: { type: 'grid', sort: [{ field: 'due_at', order: 'asc' as const }] },
+    created_by_me: { type: 'grid', sort: [{ field: 'created_at', order: 'desc' as const }] },
     all: { type: 'kanban' },
   },
   ...extra,
@@ -56,32 +56,32 @@ describe('deriveRelatedLists — the first declared list view is the default (ob
     const parent = { ...project, relatedLists: ['sys_task'] };
     const [tasks] = deriveRelatedLists(parent, [parent, sysTask()]);
     expect(tasks.childObject).toBe('sys_task');
-    expect(tasks.sort).toEqual([{ field: 'due_at', order: 'asc' }]);
+    expect(tasks.sort).toEqual([{ field: 'due_at', order: 'asc' as const }]);
   });
 
   it('reads the FIRST view, not a later one: reordering the views changes the order', () => {
     const reordered = sysTask({
       listViews: {
-        created_by_me: { type: 'grid', sort: [{ field: 'created_at', order: 'desc' }] },
-        by_due_date: { type: 'grid', sort: [{ field: 'due_at', order: 'asc' }] },
+        created_by_me: { type: 'grid', sort: [{ field: 'created_at', order: 'desc' as const }] },
+        by_due_date: { type: 'grid', sort: [{ field: 'due_at', order: 'asc' as const }] },
       },
     });
     const parent = { ...project, relatedLists: ['sys_task'] };
-    expect(deriveRelatedLists(parent, [parent, reordered])[0].sort).toEqual([{ field: 'created_at', order: 'desc' }]);
+    expect(deriveRelatedLists(parent, [parent, reordered])[0].sort).toEqual([{ field: 'created_at', order: 'desc' as const }]);
   });
 
   it('applies to an ordinary FK child too (the behaviour change for every child with inline views)', () => {
-    const out = deriveRelatedLists(project, [project, line({ by_seq: { sort: [{ field: 'seq', order: 'asc' }] } })]);
-    expect(out[0].sort).toEqual([{ field: 'seq', order: 'asc' }]);
+    const out = deriveRelatedLists(project, [project, line({ by_seq: { sort: [{ field: 'seq', order: 'asc' as const }] } })]);
+    expect(out[0].sort).toEqual([{ field: 'seq', order: 'asc' as const }]);
   });
 
   it('a merged default view item (list) still wins over the first declared view', () => {
-    const child = line({ by_seq: { sort: [{ field: 'seq', order: 'asc' }] } }, { sort: [{ field: 'seq', order: 'desc' }] });
-    expect(deriveRelatedLists(project, [project, child])[0].sort).toEqual([{ field: 'seq', order: 'desc' }]);
+    const child = line({ by_seq: { sort: [{ field: 'seq', order: 'asc' as const }] } }, { sort: [{ field: 'seq', order: 'desc' as const }] });
+    expect(deriveRelatedLists(project, [project, child])[0].sort).toEqual([{ field: 'seq', order: 'desc' as const }]);
   });
 
   it('COUNTER-PROBE — a first view with no sort gives no sort; a later view is never read', () => {
-    const child = line({ plain: { type: 'grid' }, by_seq: { sort: [{ field: 'seq', order: 'asc' }] } });
+    const child = line({ plain: { type: 'grid' }, by_seq: { sort: [{ field: 'seq', order: 'asc' as const }] } });
     expect('sort' in deriveRelatedLists(project, [project, child])[0]).toBe(false);
     for (const listViews of [undefined, {}]) {
       expect('sort' in deriveRelatedLists(project, [project, line(listViews)])[0]).toBe(false);
