@@ -45,20 +45,28 @@ credentials off to serve it to callers that send no cookies.
 
 ### Embed into an existing Hono app
 
+Mount the app `createHonoApp` builds into yours with `app.route`. Middleware you
+register on the outer app before that line runs before the dispatcher:
+
 ```typescript
 import { Hono } from 'hono';
-import { objectStackMiddleware } from '@objectstack/hono';
+import { createHonoApp } from '@objectstack/hono';
 
 const app = new Hono();
-app.use('/api/*', objectStackMiddleware(kernel));
+app.use('/api/*', myMiddleware);                // runs first
+app.route('/', createHonoApp({ kernel, prefix: '/api' }));
 ```
+
+`objectStackMiddleware(kernel)` is not a way to serve the API: it only puts the
+kernel on the request context, for your own handlers to read with
+`c.get('objectStack')`, and answers no request itself.
 
 ## Key Exports
 
 | Export | Kind | Description |
 |:---|:---|:---|
 | `createHonoApp(options)` | function | New `Hono` instance with dispatcher + CORS installed. |
-| `objectStackMiddleware(kernel)` | function | Reusable middleware for existing Hono apps. |
+| `objectStackMiddleware(kernel)` | function | Sets the kernel on the request context (`c.get('objectStack')`) for your own handlers; serves no request. |
 | `ObjectStackHonoOptions` | interface | Root options with `kernel`, `prefix`, `cors`. |
 | `ObjectStackHonoCorsOptions` | interface | CORS configuration. |
 | `TransportPeerAddressReader` | type | The host-supplied reader of the connecting peer's address. |
