@@ -2,6 +2,8 @@
 '@objectstack/lint': patch
 ---
 
+fix(lint): an app published with an empty menu is told so in the publisher's language
+
 Clause-②: no
 Metadata-protocol: none
 
