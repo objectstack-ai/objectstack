@@ -169,6 +169,10 @@ const DECLARATIVE_UPDATE_REFUSED_KEYS: ReadonlyArray<
     "`outcomeMessages` picks success copy by the `outcome` a handler returns — an `operation: 'update'` "
     + 'action has no handler: the platform performs the write and reports no outcome, so no entry could '
     + 'ever be chosen. Drop it; a fixed confirmation for the write is `successMessage`.'],
+  // [#40960] The tone of the outcome copy above, refused for the same reason.
+  ['outcomeSeverity', () =>
+    "`outcomeSeverity` sets the toast tone per `outcome` a handler returns — an `operation: 'update'` "
+    + 'action has no handler and reports no outcome, so no tone could ever be chosen. Drop it.'],
   ['opensInNewTab', () =>
     "`opensInNewTab` pre-opens a tab for a handler-returned `{ redirectUrl }` — an `operation: 'update'` "
     + 'action has no handler and returns no redirect. Drop it.'],

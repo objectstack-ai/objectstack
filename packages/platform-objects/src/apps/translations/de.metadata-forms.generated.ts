@@ -2434,6 +2434,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Ergebnismeldungen",
         helpText: "Erfolgsmeldung pro Handler-Ergebnis, als JSON: Jeder Schlüssel ist ein `outcome`-Wert in snake_case, den der Handler in seiner Erfolgsantwort zurückgibt, und jeder Wert ist die für dieses Ergebnis angezeigte Bezeichnung, z. B. {\"archived\": \"Archiviert\", \"already_archived\": \"Bereits archiviert\"}. Eine Bezeichnung kann Platzhalter {{ result.* }} enthalten. Ein Ergebnis ohne Eintrag zeigt die Erfolgsmeldung; ein Schlüssel, den der Handler nie zurückgibt, wird nie angezeigt. Neben einem Ergebnisdialog oder `operation: 'update'` nicht zulässig."
       },
+      outcomeSeverity: {
+        label: "Hinweis-Ton je Ergebnis",
+        helpText: "Ton der Benachrichtigung je Handler-Ergebnis, als JSON: jeder Schlüssel ist ein Ergebnis, das die Zuordnung oben deklariert, jeder Wert einer von info, success, warning, error. Ein nicht aufgeführtes Ergebnis wird als success angezeigt. Nur die Darstellung: Die Aktion war trotzdem erfolgreich."
+      },
       onSuccess: {
         label: "Bei Erfolg",
         helpText: "Navigation nach erfolgreicher Aktion: die zu öffnende Route und wo sie geöffnet wird."

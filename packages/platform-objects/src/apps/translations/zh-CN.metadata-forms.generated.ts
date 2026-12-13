@@ -2434,6 +2434,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "按结果的成功消息",
         helpText: "按处理程序结果显示的成功消息，以 JSON 填写：每个键是处理程序在成功返回中给出的 snake_case `outcome` 值，每个值是该结果显示的文字，例如 {\"archived\": \"已归档\", \"already_archived\": \"此前已归档\"}。文字中可插入 {{ result.* }}。没有对应条目的结果显示成功消息；处理程序从不返回的键永远不会显示。不能与结果对话框或 `operation: 'update'` 同时使用。"
       },
+      outcomeSeverity: {
+        label: "按结果的提示语气",
+        helpText: "按处理程序结果设置提示的语气，以 JSON 填写：每个键是上面映射中声明的结果，每个值是 info、success、warning、error 之一。未列出的结果按成功显示。只改变样式：动作本身仍然成功。"
+      },
       onSuccess: {
         label: "成功后跳转",
         helpText: "动作成功后的跳转：要打开的路由，以及在哪里打开。"

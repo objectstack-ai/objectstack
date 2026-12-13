@@ -2434,6 +2434,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Outcome Messages",
         helpText: "Success message per handler outcome, as JSON: each key is a snake_case `outcome` value the handler returns in its success payload, and each value is the label shown for that outcome, e.g. {\"archived\": \"Archived\", \"already_archived\": \"Already archived\"}. A label may hold {{ result.* }} holes. An outcome with no entry shows the success message; a key the handler never returns is never shown. Not allowed beside a result dialog or `operation: 'update'`."
       },
+      outcomeSeverity: {
+        label: "Outcome Severity",
+        helpText: "Toast tone per handler outcome, as JSON: each key is an outcome the map above declares, each value one of info, success, warning, error. An outcome left out is shown as success. Style only: the action still succeeded."
+      },
       onSuccess: {
         label: "On Success",
         helpText: "Navigation after the action succeeds: the route to open, and where to open it."
