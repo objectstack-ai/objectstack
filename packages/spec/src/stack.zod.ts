@@ -1208,7 +1208,9 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
    *   kernel's two chat agents — `ask` (data product) and `build` (authoring
    *   product) — stay platform-owned, bound by surface, never picked from a
    *   roster (ADR-0063 §1). A package's agent is not a chat agent: it is run
-   *   on one record and writes its answer to its `writeBack` field. The
+   *   on one record, and the platform writes its answer to the record's
+   *   `writeBack` field when one is declared (that target has refusals of its
+   *   own, `validate-agent-write-back.ts`; see `AgentSchema.writeBack`). The
    *   bounds are judged at build (`os build` / `os validate` / `os lint`), at
    *   publish and at install (`customerAgentBoundViolations` in
    *   `@objectstack/lint`); a package's agent is refused when it
@@ -1217,8 +1219,11 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
    *   - declares `surface: 'build'` (omit it, or write `'ask'`);
    *   - sets `access` or `permissions` (a run acts as the person who
    *     started it, so they grant nothing);
-   *   - names a skill whose `surface` is `'build'`, or, where the judge
-   *     holds every skill the deployment has, a skill that does not exist.
+   *   - names a skill whose `surface` is `'build'` (at build, only a skill
+   *     the stack itself declares can be judged), or, at publish and install
+   *     where every skill the deployment has is known, a skill that does not
+   *     exist; a build never refuses an unknown skill name, which may be a
+   *     platform skill.
    *   At build, a platform package's own stack (manifest `scope` `system`
    *   or `cloud`) is not judged; the install door judges every package.
    * - **skills**: Reusable capability bundles ("topics" in Salesforce
@@ -1241,9 +1246,9 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
    *   for AI-presentation refinement (Phase 2: LLM description, parameter
    *   narrowing, flow exposure) and has no runtime reader until that lands.
    */
-  agents: z.array(AgentSchema).optional().describe("AI Agents a package declares (ADR-0164 D1): run on one record, answer written to writeBack. Refused at build, publish and install when the agent takes a platform agent name (ask, build, data_chat, metadata_assistant), declares surface 'build', sets access or permissions, or names a 'build'-surface skill or one that does not exist; the chat agents ask/build stay platform-owned and are extended via skills"),
+  agents: z.array(AgentSchema).optional().describe("AI Agents a package declares (ADR-0164 D1): run on one record; the platform writes the answer to writeBack when declared (a target with refusals of its own). Refused at build, publish and install when the agent takes a platform agent name (ask, build, data_chat, metadata_assistant), declares surface 'build', sets access or permissions, or names a 'build'-surface skill (at build, only one the stack declares); at publish and install where every skill is known, also when it names a skill that does not exist. The chat agents ask/build stay platform-owned and are extended via skills"),
   tools: z.array(ToolSchema).optional().describe('AI Tool metadata records — optional refinement layer, never required: the default path is skills referencing platform tools or materialised action tools, action_<object>__<action> or action_<action> for a top-level action (ADR-0109)'),
-  skills: z.array(SkillSchema).optional().describe('AI Skills (reusable capability bundles — the third-party AI extension primitive, ADR-0063)'),
+  skills: z.array(SkillSchema).optional().describe('AI Skills (reusable capability bundles — how a third party extends the ask/build chat agents, ADR-0063)'),
   /**
    * [ADR-0160 D1] Context packs: which of one record's fields, related lists
    * and body text are handed to a model, read as the caller by
