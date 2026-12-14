@@ -578,6 +578,27 @@ export interface ApprovalRequestRow {
    */
   lock_record?: boolean;
   /**
+   * `true` while this request waits only on the organization's administrators
+   * because its step's approvers named no one (`onEmptyApprovers:
+   * 'admin_rescue'`, the default, or a `'fallback'` whose `fallbackApprovers`
+   * named no one either): the request is pending, and every slot still pending
+   * is one of the administrators it opened on. A client says so where it says
+   * which step the request waits on, so the submitter and the administrators
+   * learn at the time that the step's own approvers were not found (a position
+   * nobody holds, for one), and the administrators can hand the request on.
+   * Why the slate named no one is the request's timeline note, in the reader's
+   * language.
+   *
+   * Absent everywhere else: on a request whose step named someone, on a
+   * decided request, once a slot still pending is not one of those
+   * administrators (the request was reassigned or escalated to someone else),
+   * and on a request opened before requests recorded the administrators they
+   * opened on, which is never judged by guesswork. The same for every reader:
+   * it says only that the step named no one, which the timeline note already
+   * says to every reader of the request.
+   */
+  admin_rescue?: true;
+  /**
    * Server-computed decision aggregation progress (#3266, single-request reads
    * of PENDING requests only). Present when the node's behavior aggregates
    * multiple approvals: `unanimous` (got/need = approvals of total),
