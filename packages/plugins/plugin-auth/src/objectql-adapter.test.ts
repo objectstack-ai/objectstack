@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectQL, assertEngineDeleteDispatch, assertEngineFindOnePredicate } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { authIdentityObjects } from './manifest.js';
 import {
@@ -1111,13 +1111,17 @@ describe('a credential write through the factory adapter ends reset tokens in a 
     ]);
     const order: string[] = [];
     const engine = {
-      findOne: vi.fn(async (object: string) => (object === 'sys_user' ? { id: 'u1' } : null)),
+      findOne: vi.fn(async (object: string, query: any) => {
+        assertEngineFindOnePredicate(object, query);
+        return object === 'sys_user' ? { id: 'u1' } : null;
+      }),
       find: vi.fn(async (object: string, query: any) =>
         object === 'sys_verification'
           ? [...rows.values()].filter((r) => r.value === query.where.value).map((r) => ({ id: r.id }))
           : [],
       ),
       delete: vi.fn(async (_object: string, query: any) => {
+        assertEngineDeleteDispatch(query);
         order.push(`row:${query.where.id}`);
         return rows.delete(query.where.id);
       }),

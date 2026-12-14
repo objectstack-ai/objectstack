@@ -36,7 +36,7 @@
 
 import { describe, it, expect, afterAll, afterEach, vi } from 'vitest';
 import { Hono } from 'hono';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectQL, assertEngineDeleteDispatch, assertEngineFindOnePredicate } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AuthManager } from './auth-manager.js';
 import { AuthPlugin } from './auth-plugin.js';
@@ -429,13 +429,16 @@ describe('a password change ends the texted reset code outstanding before it', (
 function fakeTokenStore(userId: string, phone: string) {
   const rows = new Map<string, { id: string; identifier: string; value: string }>();
   const engine = {
-    findOne: async (object: string, query: any) =>
-      object === 'sys_user' && query.where.id === userId ? { id: userId, phone_number: phone } : null,
+    findOne: async (object: string, query: any) => {
+      assertEngineFindOnePredicate(object, query);
+      return object === 'sys_user' && query.where.id === userId ? { id: userId, phone_number: phone } : null;
+    },
     find: async (_object: string, query: any) =>
       [...rows.values()]
         .filter((r) => r.value === query.where.value && r.identifier.startsWith('reset-password:'))
         .map((r) => ({ id: r.id })),
     delete: async (_object: string, query: any) => {
+      assertEngineDeleteDispatch(query);
       for (const r of [...rows.values()]) {
         if (r.id === query.where.id || r.identifier === query.where.identifier) rows.delete(r.id);
       }
