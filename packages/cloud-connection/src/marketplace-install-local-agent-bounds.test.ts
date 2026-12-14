@@ -494,6 +494,8 @@ async function mountReal(storageDir: string) {
             const call = register.mock.calls.find(([b]) => b?.id === 'com.example.helpdesk');
             return call?.[0]?.agents?.[0];
         },
+        /** The whole body the managed registration handed the engine. */
+        registerCall: (): Bag | undefined => register.mock.calls.find(([b]) => b?.id === 'com.example.helpdesk')?.[0],
         registerCalls: () => register.mock.calls.filter(([b]) => b?.id === 'com.example.helpdesk').length,
         /** The stored agent rows the unmanaged copy wrote. */
         storedAgents: (): Bag[] => Array.from(stores.get('sys_metadata')?.values() ?? [])
@@ -606,12 +608,12 @@ describe('[#40906] the retired agent `access` / `permissions` at install-local: 
         expect(h.storedAgents()).toEqual([]);
     });
 
-    // The two shapes an older floor does NOT convert to an install. These pin
-    // the door as it stands; neither is a behaviour this retirement chose.
     for (const range of ['>=18.0.0', '^19.0.0']) {
-        // A composed artifact's `packages[i].manifest` is read raw and strictly
-        // before any conversion (step 1d), so the entry is refused as a whole.
-        it(`floor ${range}, the agent inside a composed artifact's \`packages[]\` entry: refused 422 INVALID_ARTIFACT_PACKAGE_ENTRY, nothing registered`, async () => {
+        // [#41203] A composed artifact's `packages[i].manifest` is converted
+        // with the rest of the artifact (ADR-0087 D2, ADR-0130 D4), and every
+        // step that reads the entries through the artifact resolver (1d, 2a,
+        // 2b) reads that converted body, so the entry installs like a flat one.
+        it(`floor ${range}, the agent inside a composed artifact's \`packages[]\` entry: installs, and the agent registers with neither key`, async () => {
             const h = await boot();
             const entry = retiredKeysPackage(range).manifest;
             const res = await h.install({
@@ -620,10 +622,13 @@ describe('[#40906] the retired agent `access` / `permissions` at install-local: 
                     packages: [{ manifest: entry }],
                 },
             });
-            expect(res.status, JSON.stringify(res.payload)).toBe(422);
-            expect(envelopeViolations(res.payload)).toEqual([]);
-            expect(res.payload.error.code).toBe('INVALID_ARTIFACT_PACKAGE_ENTRY');
-            expect(h.registerCalls()).toBe(0);
+            expect(res.status, JSON.stringify(res.payload)).toBe(200);
+            expect(h.registerCalls()).toBe(1);
+            const call = h.registerCall();
+            const [registered, ...rest] = call?.packages?.[0]?.manifest?.agents ?? [];
+            expect(rest).toEqual([]);
+            expect(registered).toMatchObject({ name: 'ticket_triage', instructions: 'Classify the ticket.' });
+            for (const key of RETIRED_KEYS) expect(registered).not.toHaveProperty(key);
         });
 
         // The forward conversion reaches a body's `agents`, not the agents of

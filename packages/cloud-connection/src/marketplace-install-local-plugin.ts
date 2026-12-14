@@ -3613,7 +3613,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     undeclared throw stays a throw.
         let unrunnable: UnrunnableCode;
         try {
-            unrunnable = await this.unrunnableCode(ctx, manifest, manifestId);
+            unrunnable = await this.unrunnableCode(ctx, converted, manifestId);
         } catch (err: unknown) {
             const refused = declaredRefusalAnswer(manifestId, err);
             if (!refused) throw err;
@@ -3779,7 +3779,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     undeclared throw stays a throw.
         let heldDatasource: Awaited<ReturnType<MarketplaceInstallLocalPlugin['findHeldDatasourceName']>>;
         try {
-            heldDatasource = await this.findHeldDatasourceName(ctx, manifest, manifestId);
+            heldDatasource = await this.findHeldDatasourceName(ctx, converted, manifestId);
         } catch (err: unknown) {
             const refused = declaredRefusalAnswer(manifestId, err);
             if (!refused) throw err;
@@ -3850,7 +3850,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     undeclared throw stays a throw.
         let gate: ReturnType<MarketplaceInstallLocalPlugin['evaluateGlobalUniqueGate']>;
         try {
-            gate = this.evaluateGlobalUniqueGate(manifest, previousEntry, body, userId);
+            gate = this.evaluateGlobalUniqueGate(converted, previousEntry, body, userId);
         } catch (err: unknown) {
             const refused = declaredRefusalAnswer(manifestId, err);
             if (!refused) throw err;
