@@ -167,10 +167,14 @@ function viewOf(row: MemberRow, data: MembersData, nowMs: number, zone: string, 
     parts.push(<span key="long">{c('validity.longTerm')}</span>);
   } else {
     const left = daysLeft(row, nowMs, zone);
-    parts.push(<span key="until">{c('validity.until', { date: endDayOf(row.validUntil, zone) })}</span>);
+    parts.push(
+      <span key="until" className="whitespace-nowrap">
+        {c('validity.until', { date: endDayOf(row.validUntil, zone) })}
+      </span>,
+    );
     if (left !== null && left <= ENDING_SOON_DAYS) {
       parts.push(
-        <span key="left" className="text-amber-700 dark:text-amber-400">
+        <span key="left" className="whitespace-nowrap text-amber-700 dark:text-amber-400">
           {' '}
           {c('validity.left', { n: left })}
         </span>,
@@ -413,89 +417,88 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
             {c('retry')}
           </Button>
         </div>
-      ) : (
-        <div className="overflow-x-auto rounded-md border">
-          <Table data-testid="position-members-table">
-            <TableHeader>
-              <TableRow>
-                <TableHead>{c('col.member')}</TableHead>
-                <TableHead>{c('col.department')}</TableHead>
-                <TableHead>{c('col.validity')}</TableHead>
-                <TableHead>{c('col.note')}</TableHead>
-                <TableHead>{c('col.addedBy')}</TableHead>
-                <TableHead className="w-0" />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {views.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={6} className="text-sm text-muted-foreground" data-testid="position-members-empty">
-                    {filter === 'current' && !query.trim()
-                      ? canAdd
-                        ? c('empty.start')
-                        : c('empty.none')
-                      : c('empty.noMatch')}
-                  </TableCell>
-                </TableRow>
-              ) : (
-                views.map((v) => {
-                  const ended = statusOf(v.row, nowMs) === 'ended';
-                  return (
-                    <TableRow key={v.row.id} data-testid="position-members-row" data-user={v.row.userId}>
-                      <TableCell className="align-top">
-                        <div className="font-medium">{v.personLabel}</div>
-                        {v.person?.email && v.person.email !== v.personLabel && (
-                          <div className="text-xs text-muted-foreground">{v.person.email}</div>
-                        )}
-                      </TableCell>
-                      <TableCell
-                        className={cn('align-top text-xs', !v.row.businessUnitId && 'text-muted-foreground')}
-                        data-testid="position-members-department"
-                      >
-                        {v.department}
-                      </TableCell>
-                      <TableCell className="align-top text-sm" data-testid="position-members-validity">
-                        {v.validity}
-                      </TableCell>
-                      <TableCell className="max-w-[16rem] align-top text-sm" data-testid="position-members-note">
-                        {v.delegator !== null ? (
-                          <span>
-                            <Badge variant="secondary" className="mr-1 px-1.5 py-0 text-[11px] font-normal">
-                              {c('delegation.tag')}
-                            </Badge>{' '}
-                            {c('delegation.for', { name: v.delegator })}
-                            {v.row.reason ? `${c('delegation.joiner')}${v.row.reason}` : ''}
-                          </span>
-                        ) : v.row.reason ? (
-                          v.row.reason
-                        ) : (
-                          <span className="text-muted-foreground">{c('none')}</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="align-top text-xs text-muted-foreground">
-                        <div>{v.grantedBy ?? c('none')}</div>
-                        {v.addedOn && <div>{v.addedOn}</div>}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap align-top text-right">
-                        {canRemove && !ended && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-7"
-                            onClick={() => setPendingRemove(v)}
-                            data-testid={v.row.delegatedFrom ? 'position-members-end-early' : 'position-members-remove'}
-                          >
-                            {v.row.delegatedFrom ? c('endEarly') : c('remove')}
-                          </Button>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
+      ) : views.length === 0 ? (
+        <div className="rounded-md border px-4 py-6 text-sm text-muted-foreground" data-testid="position-members-empty">
+          {filter === 'current' && !query.trim() ? (canAdd ? c('empty.start') : c('empty.none')) : c('empty.noMatch')}
         </div>
+      ) : (
+        <>
+          <div className="hidden overflow-x-auto rounded-md border sm:block">
+            <Table data-testid="position-members-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{c('col.member')}</TableHead>
+                  <TableHead>{c('col.department')}</TableHead>
+                  <TableHead>{c('col.validity')}</TableHead>
+                  <TableHead>{c('col.note')}</TableHead>
+                  <TableHead>{c('col.addedBy')}</TableHead>
+                  <TableHead className="w-0" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {views.map((v) => (
+                  <TableRow key={v.row.id} data-testid="position-members-row" data-user={v.row.userId}>
+                    <TableCell className="align-top">
+                      <div className="font-medium">{v.personLabel}</div>
+                      {v.person?.email && v.person.email !== v.personLabel && (
+                        <div className="text-xs text-muted-foreground">{v.person.email}</div>
+                      )}
+                    </TableCell>
+                    <TableCell
+                      className={cn('align-top text-xs', !v.row.businessUnitId && 'text-muted-foreground')}
+                      data-testid="position-members-department"
+                    >
+                      {v.department}
+                    </TableCell>
+                    <TableCell className="align-top text-sm" data-testid="position-members-validity">
+                      {v.validity}
+                    </TableCell>
+                    <TableCell className="max-w-[16rem] align-top text-sm" data-testid="position-members-note">
+                      <MemberNote view={v} c={c} />
+                    </TableCell>
+                    <TableCell className="align-top text-xs text-muted-foreground">
+                      <div>{v.grantedBy ?? c('none')}</div>
+                      {v.addedOn && <div className="whitespace-nowrap">{v.addedOn}</div>}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap align-top text-right">
+                      {canRemove && statusOf(v.row, nowMs) !== 'ended' && (
+                        <RemoveButton view={v} c={c} onClick={() => setPendingRemove(v)} />
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          <ul className="divide-y rounded-md border sm:hidden" data-testid="position-members-cards">
+            {views.map((v) => (
+              <li key={v.row.id} className="space-y-1.5 px-3 py-3" data-testid="position-members-card" data-user={v.row.userId}>
+                <div className="flex items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium">{v.personLabel}</div>
+                    {v.person?.email && v.person.email !== v.personLabel && (
+                      <div className="truncate text-xs text-muted-foreground">{v.person.email}</div>
+                    )}
+                  </div>
+                  {canRemove && statusOf(v.row, nowMs) !== 'ended' && (
+                    <RemoveButton view={v} c={c} onClick={() => setPendingRemove(v)} />
+                  )}
+                </div>
+                <div className="text-sm">{v.validity}</div>
+                <div className={cn('text-xs', !v.row.businessUnitId && 'text-muted-foreground')}>
+                  {c('col.department')}: {v.department}
+                </div>
+                <div className="text-sm">
+                  <MemberNote view={v} c={c} />
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  {c('col.addedBy')}: {v.grantedBy ?? c('none')}
+                  {v.addedOn ? ` · ${v.addedOn}` : ''}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
       {data?.truncated && (
@@ -529,6 +532,39 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
         />
       )}
     </div>
+  );
+}
+
+/** A row's note: a delegation is labelled and names whom it stands in for. */
+function MemberNote({ view, c }: { view: RowView; c: MembersCopy }): React.ReactElement {
+  if (view.delegator !== null) {
+    return (
+      <span>
+        <Badge variant="secondary" className="mr-1 px-1.5 py-0 text-[11px] font-normal">
+          {c('delegation.tag')}
+        </Badge>{' '}
+        {c('delegation.for', { name: view.delegator })}
+        {view.row.reason ? `${c('delegation.joiner')}${view.row.reason}` : ''}
+      </span>
+    );
+  }
+  if (view.row.reason) return <span>{view.row.reason}</span>;
+  return <span className="text-muted-foreground">{c('none')}</span>;
+}
+
+/** Remove, or End early on a delegation row: the only write a member row offers in phase 1. */
+function RemoveButton({ view, c, onClick }: { view: RowView; c: MembersCopy; onClick: () => void }): React.ReactElement {
+  const delegation = view.row.delegatedFrom !== null;
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      className="h-7 shrink-0"
+      onClick={onClick}
+      data-testid={delegation ? 'position-members-end-early' : 'position-members-remove'}
+    >
+      {delegation ? c('endEarly') : c('remove')}
+    </Button>
   );
 }
 

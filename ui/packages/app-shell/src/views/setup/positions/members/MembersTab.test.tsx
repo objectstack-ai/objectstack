@@ -156,7 +156,7 @@ function seed() {
 
 async function mount(position = { name: 'sales_mgr', label: 'Sales manager', delegatable: true }) {
   const view = render(<MembersTab position={position} />);
-  await screen.findByTestId('position-members-table');
+  await waitFor(() => expect(screen.queryByTestId('position-members-loading')).toBeNull());
   return view;
 }
 
@@ -210,6 +210,17 @@ describe('the rows', () => {
     expect(within(rowOf('u_1')).getByTestId('position-members-remove')).toHaveTextContent('Remove');
     expect(screen.queryByRole('button', { name: /edit|re-add/i })).toBeNull();
     expect(screen.getByTestId('position-members-footer')).toHaveTextContent('This position allows delegation');
+  });
+});
+
+describe('a narrow screen', () => {
+  it('draws the same rows as cards, each with its own Remove or End early', async () => {
+    await mount();
+    const cards = screen.getAllByTestId('position-members-card');
+    expect(cards.map((c) => c.getAttribute('data-user'))).toEqual(['u_3', 'u_2', 'u_1']);
+    expect(within(cards[0]).getByTestId('position-members-end-early')).toBeInTheDocument();
+    expect(cards[0]).toHaveTextContent('Delegate for Zhang Wei, Leave cover');
+    expect(within(cards[2]).getByTestId('position-members-remove')).toBeInTheDocument();
   });
 });
 
@@ -424,6 +435,7 @@ describe('reading', () => {
     readRefusal = null;
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByTestId('position-members-table');
+    expect(screen.queryByTestId('position-members-read-failed')).toBeNull();
   });
 
   it('invites the first add on an empty position', async () => {
