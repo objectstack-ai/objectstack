@@ -52,6 +52,7 @@
  */
 
 import {
+  RECORD_PAGE_BUILTIN_TABS,
   isPointerRelatedListChild,
   isRecordPageBuiltinTab,
   isRecordPointerRelationship,
@@ -235,10 +236,33 @@ export type RecordTabsEdit =
   | { kind: 'attachments'; hidden: boolean };
 
 /**
+ * Where the record page draws a tab by default, before or after another: the
+ * related tabs, then 附件, 审批 and 动态 (`RECORD_PAGE_BUILTIN_TABS`'s order).
+ */
+function defaultTabRank(id: RecordTabId): number {
+  return isRecordPageBuiltinTab(id) ? 1 + RECORD_PAGE_BUILTIN_TABS.indexOf(id) : 0;
+}
+
+/**
+ * Where a restored tab joins the shown `order`: right after the last shown
+ * tab the page draws before it by default (a related tab after the last
+ * related tab, the attachments tab after the related tabs), so it sits ahead
+ * of the 审批 / 动态 tabs that close the strip, where the record page draws it
+ * (objectstack#41266). With no such tab, first.
+ */
+function restoredTabIndex(order: readonly RecordTabId[], id: RecordTabId): number {
+  const rank = defaultTabRank(id);
+  for (let at = order.length - 1; at >= 0; at -= 1) {
+    if (defaultTabRank(order[at]) <= rank) return at + 1;
+  }
+  return 0;
+}
+
+/**
  * The draft after `edit`. A move takes a shown tab to index `to` of the shown
- * order; a hide takes it to the hidden area; a restore puts it back at the end
- * of the shown order; a rename with no (or a blank) label gives the tab its
- * derived name again.
+ * order; a hide takes it to the hidden area; a restore puts it back among the
+ * shown tabs where the page draws it ({@link restoredTabIndex}); a rename
+ * with no (or a blank) label gives the tab its derived name again.
  */
 export function editRecordTabsDraft(draft: RecordTabsDraft, edit: RecordTabsEdit): RecordTabsDraft {
   switch (edit.kind) {
@@ -252,9 +276,12 @@ export function editRecordTabsDraft(draft: RecordTabsDraft, edit: RecordTabsEdit
     case 'hide':
       if (!draft.order.includes(edit.id)) return draft;
       return { ...draft, order: draft.order.filter((id) => id !== edit.id), hidden: [...draft.hidden, edit.id] };
-    case 'restore':
+    case 'restore': {
       if (!draft.hidden.includes(edit.id)) return draft;
-      return { ...draft, order: [...draft.order, edit.id], hidden: draft.hidden.filter((id) => id !== edit.id) };
+      const order = [...draft.order];
+      order.splice(restoredTabIndex(order, edit.id), 0, edit.id);
+      return { ...draft, order, hidden: draft.hidden.filter((id) => id !== edit.id) };
+    }
     case 'rename': {
       const labels = { ...draft.labels };
       const label = edit.label?.trim();
