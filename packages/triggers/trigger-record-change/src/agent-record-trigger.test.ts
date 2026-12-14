@@ -177,16 +177,17 @@ describe('[ADR-0165 D3] a save hands the dispatcher one message, after it commit
 
   it('a rolled-back unit hands nothing over; a committed unit hands over only once it commits', async () => {
     const r = await rig();
-    await expect(r.engine.transaction(async (tx: any) => {
-      await tx.object('ticket').insert({ id: 't1', title: 'A' });
+    // The engine's ambient unit (ADR-0034): a write inside the callback joins it.
+    await expect(r.engine.transaction(async () => {
+      await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any);
       throw new Error('undo');
     })).rejects.toThrow('undo');
     await settle();
     expect(r.sent).toEqual([]);
 
     let seenInsideUnit = -1;
-    await r.engine.transaction(async (tx: any) => {
-      await tx.object('ticket').insert({ id: 't2', title: 'B' });
+    await r.engine.transaction(async () => {
+      await r.engine.insert('ticket', { id: 't2', title: 'B' }, { context: r.ctx } as any);
       await settle();
       seenInsideUnit = r.sent.length;
     });
