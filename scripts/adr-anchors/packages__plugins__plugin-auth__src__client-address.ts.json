@@ -1,0 +1,7 @@
+{
+  "file": "packages/plugins/plugin-auth/src/client-address.ts",
+  "adrs": [
+    "ADR-0069"
+  ],
+  "invariant": "This is the one client-address rule the ADR-0069 D5 allow-list, the D7 login audit and the inbound rate limiter share. `server.trustProxy` names the trusted proxy networks: `readTrustProxy` refuses the bare `true` (maintainer decision of 2026-12-13, refused within the 19 line) and any trusted range wider than /8 (IPv4) or /7 (IPv6) (maintainer decision of 2026-12-14), and a forwarded header is believed only from a transport peer inside `networks`, read from the right. Do not re-admit `true`, widen the floor, or read the leftmost entry: each reverses a recorded decision and needs a new ADR or an amended status line on ADR-0069."
+}
