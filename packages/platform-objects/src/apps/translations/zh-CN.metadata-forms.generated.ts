@@ -3311,8 +3311,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         description: "运行结果写回到所运行记录的哪个位置。"
       },
       access: {
-        label: "访问与安全",
-        description: "谁能使用此代理以及防护措施"
+        label: "安全",
+        description: "代理每次运行时应用的防护措施与内容策略。"
       }
     },
     fields: {

@@ -26,11 +26,17 @@
  *
  *  - a platform-reserved name (`ask`, `build`, or a retired alias of one);
  *  - `surface: 'build'` — the authoring product is the platform's;
- *  - `access` or `permissions` set — keys that look like permissions and
- *    decide nothing on a run (ADR-0164 D1, card #40906);
  *  - a skill that is not an `ask`-surface skill (`surface: 'build'`), or,
  *    where the judge holds every skill the deployment has, one that does not
  *    exist.
+ *
+ * `access` and `permissions` are not judged here. They were bounds of this
+ * rule until the keys themselves were retired (#40906, ADR-0049; ruled void on
+ * objectstack-ai/cloud#5023): the strict agent parse refuses both with the
+ * tombstone's prescription before this rule reads the agent, at build and at
+ * publish, and an older package's agent that carries them is converted forward
+ * (the keys deleted) before it registers. A second refusal of the same keys
+ * here would be a second prescription for one retired key.
  *
  * ## Telling a platform package from a customer package
  *
@@ -206,10 +212,6 @@ function skillSurfaceOf(skill: AnyRec): string {
   return strName(skill.surface) ?? 'ask';
 }
 
-function present(v: unknown): boolean {
-  return v !== undefined && v !== null;
-}
-
 /**
  * The bounds of ADR-0164 D1 a customer agent breaks, in declaration order —
  * the one judgement the build, the publish gate and the install door share.
@@ -235,14 +237,6 @@ export function customerAgentBoundViolations(
       key: 'surface',
       message: "`surface: 'build'` is the platform's authoring product; a package's agent is an `ask` agent",
       hint: "Remove `surface` (it defaults to 'ask') or write `surface: 'ask'`.",
-    });
-  }
-  for (const key of ['access', 'permissions'] as const) {
-    if (!present(a[key])) continue;
-    out.push({
-      key,
-      message: `\`${key}\` grants nothing on a package's agent: a run acts as the person who started it`,
-      hint: `Remove \`${key}\`; who may author and run the agent is decided by the metadata authoring capability.`,
     });
   }
   const bySkillName = new Map<string, AnyRec>();

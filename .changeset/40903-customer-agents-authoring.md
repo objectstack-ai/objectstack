@@ -20,22 +20,22 @@ A package's agent is refused when it:
 
 - takes a platform agent name (`ask`, `build`, `data_chat`, `metadata_assistant`);
 - sets `surface: 'build'` (a package's agent is an `ask` agent);
-- sets `access` or `permissions` (a run acts as the person who started it, so these grant nothing);
 - names a skill that does not exist, or a `build`-surface skill (a skill with `surface: 'ask'`, `'both'` or no surface is accepted).
+
+An agent that sets `access` or `permissions` is refused too, by the agent schema rather than by this rule: both keys are retired from the agent in the same release (see the `@objectstack/spec` entry on their retirement), because a run acts as the person who started it, so they grant nothing. The install-local door refuses an agent that carries either key when its package declares a floor of 19.1.0 or later, or declares no `engines.protocol` range, `422 VALIDATION_ERROR` with the retirement's own message.
 
 Migration, FROM → TO, one line each:
 
 - an agent named `ask` / `build` / `data_chat` / `metadata_assistant` → rename it, for example `name: 'case_triage'`, and update whatever names it;
 - `surface: 'build'` → remove `surface` (it defaults to `'ask'`) or write `surface: 'ask'`;
-- `access: [...]` → remove the key; who may run the agent is decided by the person's own permissions;
-- `permissions: [...]` → remove the key, for the same reason;
+- `access: [...]` and `permissions: [...]` → remove both keys, as their retirement prescribes; who may run the agent is decided by the person's own permissions;
 - `skills: ['some_build_skill']` → name an `ask`-surface skill, or set that skill's `surface` to `'ask'` or `'both'`.
 
 Where each refusal is made, as one rule, `agent-authoring-withdrawn`, now at `error`:
 
 - **`os validate`, `os lint` and `os build`.** A package whose manifest `scope` is `system` or `cloud` is the platform's own and is exempt. The build cannot see skills the platform registers at runtime, so it refuses a `build`-surface skill the stack itself declares but does not refuse a skill name it cannot find.
 - **The publish door** (`saveMetaItem`, `publishMetaItem` and `publishPackageDrafts`). Skill existence is judged against every skill the environment holds, registered and stored, plus the skills drafted in the same batch. A host whose registry cannot list skills does not judge skill existence.
-- **The install-local door** (`POST /api/v1/marketplace/install-local`, managed and unmanaged, dry run included). Every agent the install would register is judged before anything is registered or written, whatever the manifest's `scope` (a platform package loads in-process and never arrives at this door): each package body's agents, the agents of each entry of a body's `plugins[]`, and the top-level agents of a multi-package artifact that no package body declares, each under the name it registers under (`name`, else `id`). The answer is `422 VALIDATION_ERROR` with one row per broken bound in `details.refusals` (`rule`, `agent`, `path` — where the agent sits in the posted artifact, e.g. `packages[1].manifest.agents[0].access` — `message`, `hint`, and `packageId` on a multi-package artifact). Skill existence is judged against the environment's skills (the protocol's listing) plus the skills the install delivers; on an upgrade, a listed skill of the version being replaced does not count. With no listing, or a listing that fails (logged at `warn`), a name the install does not deliver is not judged.
+- **The install-local door** (`POST /api/v1/marketplace/install-local`, managed and unmanaged, dry run included). Every agent the install would register is judged before anything is registered or written, whatever the manifest's `scope` (a platform package loads in-process and never arrives at this door): each package body's agents, the agents of each entry of a body's `plugins[]`, and the top-level agents of a multi-package artifact that no package body declares, each under the name it registers under (`name`, else `id`). The answer is `422 VALIDATION_ERROR` with one row per broken bound in `details.refusals` (`rule`, `agent`, `path` — where the agent sits in the posted artifact, e.g. `packages[1].manifest.agents[0].surface` — `message`, `hint`, and `packageId` on a multi-package artifact). Skill existence is judged against the environment's skills (the protocol's listing) plus the skills the install delivers; on an upgrade, a listed skill of the version being replaced does not count. With no listing, or a listing that fails (logged at `warn`), a name the install does not deliver is not judged.
 
 `app.defaultAgent` naming an agent outside the platform roster stays a warning (`default-agent-outside-roster`).
 

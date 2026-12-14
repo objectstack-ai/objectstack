@@ -56,7 +56,6 @@ import {
   Eye,
   EyeOff,
   Gauge,
-  Lock,
   ScrollText,
   Shield,
   Sparkles,
@@ -151,7 +150,6 @@ export function AgentPreview({ name, draft, locale }: MetadataPreviewProps) {
   const planning = d.planning as Record<string, unknown> | undefined;
   const memory = d.memory as Record<string, unknown> | undefined;
   const guardrails = d.guardrails as Record<string, unknown> | undefined;
-  const permissions = Array.isArray(d.permissions) ? (d.permissions as string[]) : [];
   const writeBack = readWriteBack(d.writeBack);
   const platform = isPlatformAgent(agentName);
   // The run surface needs a saved agent (`name` is empty in create mode), a
@@ -299,7 +297,7 @@ export function AgentPreview({ name, draft, locale }: MetadataPreviewProps) {
             </Section>
           </div>
 
-          {/* Side rail: planning / memory / guardrails / permissions */}
+          {/* Side rail: planning / memory / guardrails */}
           <div className="border-l bg-muted/20 p-3 text-xs space-y-3">
             {planning && Object.keys(planning).length > 0 && (
               <RailBlock icon={BrainCircuit} title={tr('engine.agentPreview.planning', locale)}>
@@ -328,14 +326,7 @@ export function AgentPreview({ name, draft, locale }: MetadataPreviewProps) {
                 />
               </RailBlock>
             )}
-            {permissions.length > 0 && (
-              <RailBlock icon={Lock} title={tr('engine.agentPreview.permissions', locale)}>
-                <ul className="space-y-0.5">
-                  {permissions.map((p) => <li key={p} className="font-mono">{p}</li>)}
-                </ul>
-              </RailBlock>
-            )}
-            {!planning && !memory && !guardrails && permissions.length === 0 && (
+            {!planning && !memory && !guardrails && (
               <EmptyDescription className="text-xs italic">{tr('engine.agentPreview.defaults', locale)}</EmptyDescription>
             )}
           </div>

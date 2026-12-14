@@ -430,7 +430,7 @@ import { platformReservedMarkerRefusal } from '@objectstack/metadata-core';
 // [ADR-0164 D1, point 1] Step 1c-agent-bounds: every agent the install would
 // register, judged by the customer-agent bounds the package build and the
 // publish gate run.
-import { agentBoundsInstallRefusals, deliveredAgents } from './marketplace-install-local-agent-bounds.js';
+import { agentBoundsInstallRefusals, deliveredAgents, retiredAgentKeyInstallRefusals } from './marketplace-install-local-agent-bounds.js';
 // [ADR-0146 D10] The arrangement keys' install step (1c-arrangement), judged by role.
 import { installArrangementRefusals, type ArrangementInstallRegistry, type DeliveredPackageBody } from './marketplace-install-local-arrangement.js';
 import { installPairValidationRuleNameRefusals, type PairRuleInstallRegistry } from './marketplace-install-local-pair-validation-rules.js';
@@ -3472,8 +3472,29 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     answered. The answer is this door's own body refusal,
         //     `VALIDATION_ERROR` / 422, one row per broken bound in
         //     `details.refusals`.
+        //
+        //     [#40906] The body judged is the CONVERTED one — the body that
+        //     registers — so this step reads what the registration reads. An
+        //     older package's agent that still carries the retired `access` /
+        //     `permissions` arrives with both keys deleted by the forward
+        //     conversion and installs; read raw, the residual rule's at-rest
+        //     package read refused that body, and the fallback judged the
+        //     whole top level, a body's agent twice. An agent that keeps a key
+        //     after the conversion (a floor past the retirement, or no declared
+        //     range, which the registration does not convert) is refused here,
+        //     on both branches, in the agent schema's own tombstone words: the
+        //     registration does not parse an agent body, and the unmanaged
+        //     copy converts each item whatever the floor, so neither branch
+        //     would refuse it later.
+        //     ADR-0087 D2 — converted forward ONCE here
+        //     ({@link convertPackageBodyForward}): the converted body is also
+        //     what the access check compares (2c), what registers (3), what
+        //     the binder binds (4c) and what the side effects replay (5). The
+        //     ledger entry (4) keeps the body as installed, and rehydrate
+        //     converts it again at every boot.
+        const converted = this.convertPackageBodyForward(ctx, manifest);
         {
-            const delivered = deliveredAgents(manifest);
+            const delivered = deliveredAgents(converted);
             if (delivered.agents.length > 0) {
                 let listed: unknown[] | undefined;
                 let lister: OverrideGateLister | undefined;
@@ -3491,14 +3512,22 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                         );
                     }
                 }
-                const refusals = agentBoundsInstallRefusals(delivered, listed);
+                // [#40906] A retired key the conversion left (a floor past the
+                // retirement, or no declared range) is refused first, in the
+                // agent schema's own tombstone words; its row carries no hint.
+                const refusals: Array<{ message: string; hint?: string }> = [
+                    ...retiredAgentKeyInstallRefusals(delivered),
+                    ...agentBoundsInstallRefusals(delivered, listed),
+                ];
                 if (refusals.length > 0) {
                     const n = refusals.length;
+                    const first = refusals[0]!;
                     return c.json({
                         success: false,
                         error: {
                             code: UNRUNNABLE_REFUSAL_CODE,
-                            message: `Package '${manifestId}' cannot be installed: ${refusals[0].message}. ${refusals[0].hint}`
+                            message: `Package '${manifestId}' cannot be installed: `
+                                + (first.hint !== undefined ? `${first.message}. ${first.hint}` : first.message)
                                 + (n > 1 ? ` (${n - 1} more in \`details.refusals\`.)` : '')
                                 + ' Nothing was installed or written.',
                             details: { refusals },
@@ -3859,13 +3888,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }, 409);
         }
 
-        // ADR-0087 D2 — the fetched bundle is a published artifact, so it is
-        // converted forward ONCE here ({@link convertPackageBodyForward}); the
-        // converted body is what the access check compares (2c), what
-        // registers (3), what the binder binds (4c) and what the side effects
-        // replay (5). The ledger entry (4) keeps the body as installed, and
-        // rehydrate converts it again at every boot.
-        const converted = this.convertPackageBodyForward(ctx, manifest);
+        // ADR-0087 D2 — the fetched bundle is a published artifact, so it was
+        // converted forward ONCE, at step 1c-agent-bounds above (`converted`);
+        // that body is what the access check compares (2c), what registers
+        // (3), what the binder binds (4c) and what the side effects replay (5).
 
         // 2c. [ADR-0126 §6 wall 3] ⭐ AN UPGRADE NEVER UN-MAKES AN ACCESS
         //     CHOICE UNCONFIRMED. On a re-install over an installed package —

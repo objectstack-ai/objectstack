@@ -352,14 +352,15 @@ function refuseUnboundAnswerSources(
  * All three are still validated — a skill naming a tool that does not exist is
  * an authoring error in both distributions.
  *
- * NOTE — there is deliberately NO per-skill `permissions` field. Access to AI
- * capability is gated at the AGENT level (`agent.access` / `agent.permissions`,
- * both enforced at the chat route), and each tool enforces its own authz when
- * invoked. A `permissions` key authored on a skill is unknown to this schema
- * and is REJECTED outright at parse time, with a located message keyed on
- * `permissions` (see `guidance.permissions` below) pointing the author at the
- * agent-level gate instead (ADR-0049: no unenforced security-shaped fields).
- * Do not author one.
+ * NOTE — there is deliberately NO per-skill `permissions` field. An agent and
+ * its skills act as the person who runs them, and each tool enforces that
+ * person's own authz when invoked; whether a person may use AI at all is the
+ * deployment's setting. (The agent-level `access` / `permissions` gates this
+ * note used to point at are retired too, #40906.) A `permissions` key authored
+ * on a skill is unknown to this schema and is REJECTED outright at parse time,
+ * with a located message keyed on `permissions` (see `guidance.permissions`
+ * below) saying where the gate really is (ADR-0049: no unenforced
+ * security-shaped fields). Do not author one.
  *
  * @example
  * <!-- os:check -->
@@ -406,9 +407,9 @@ export const SkillSchema = lazySchema(() => strictObject({
       + '`description` / `instructions`, which are the strings actually put in front of the model.',
     permissions:
       '`permissions` is not a skill key — skill invocation was never permission-gated, '
-      + 'so this was stripped in silence and the author believed they had a gate. Gate at '
-      + 'the AGENT instead, '
-      + "or on the underlying tools' actions.",
+      + 'so this was stripped in silence and the author believed they had a gate. Delete it: '
+      + 'a skill and its tools act as the person who runs the agent, so each tool reaches only '
+      + "what that person's permission sets grant; gate the underlying tools' actions to narrow it.",
   },
 }, {
   /** Machine name (snake_case, globally unique) */

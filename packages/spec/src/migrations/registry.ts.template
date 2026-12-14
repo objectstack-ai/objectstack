@@ -3752,7 +3752,12 @@ const step19: MigrationStep = {
     + '`enabled`, `allowAnonymous` and `expiresAt`, and a form closes at its `expiresAt`. The D2 conversion '
     + '`form-sharing-password-domains-removed` deletes both keys and keeps the rest of the sharing block; '
     + 'a record that should sit behind a password is shared through a share link. Its D3 record is the '
-    + 'semantic entry `ui-form-sharing-password-domains-retired`.',
+    + 'semantic entry `ui-form-sharing-password-domains-retired`. '
+    + 'An agent\'s `access` and `permissions` leave the shape (ADR-0049 enforce-or-remove): an agent '
+    + 'carries no gate of its own, it acts as the person who runs it under that person\'s permission sets, '
+    + 'and whether a person may use AI at all is the deployment\'s setting. The D2 conversion '
+    + '`agent-access-permissions-removed` deletes both keys and keeps every other agent key. Its D3 record '
+    + 'is the semantic entry `agent-access-permissions-retired`.',
   // Derived, not listed, as step 18's are: every major-19 conversion graduates
   // into this step in the order `CONVERSIONS_BY_MAJOR[19]` applies them. Add a
   // conversion there, never here.

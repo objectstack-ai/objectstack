@@ -3311,8 +3311,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Where a run writes its answer on the record it ran against."
       },
       access: {
-        label: "Доступ и безопасность",
-        description: "Кто может использовать этого агента и какие меры защиты действуют."
+        label: "Безопасность",
+        description: "Меры защиты и политики содержимого, которые агент применяет при каждом запуске."
       }
     },
     fields: {

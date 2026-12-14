@@ -36,12 +36,32 @@
  * delivered version replaces it, so it does not count. A skill in neither is
  * refused only when that listing answered.
  *
+ * [#40906] The body judged is the one the registration reads: the door hands
+ * this step the artifact CONVERTED forward (ADR-0087 D2), never the body as
+ * posted. An older package's agent that carries the retired `access` /
+ * `permissions` arrives with both keys deleted and is judged like any other,
+ * except in two shapes the door refuses at an older floor too: an agent inside
+ * a composed artifact's `packages[i].manifest` (step 1d reads those entries
+ * raw and strictly, before any conversion, and answers 422
+ * `INVALID_ARTIFACT_PACKAGE_ENTRY`), and an agent under a body's
+ * `plugins[].agents` (the conversion does not reach `plugins[]`, so the keys
+ * survive to the rows below, 422 `VALIDATION_ERROR`).
+ * An agent that still carries one after the conversion (a body whose declared
+ * floor postdates the retirement, or one that declares no range, which the
+ * registration does not convert) is refused here with the agent schema's own
+ * tombstone prescription ({@link retiredAgentKeyInstallRefusals}): the
+ * registration does not parse an agent body, and the unmanaged copy converts
+ * each item floor-blind, so neither branch would otherwise refuse it. The
+ * keys are not bounds of `agent-authoring-withdrawn` any more; the row carries
+ * no rule, only the tombstone's words, so each key keeps one prescription.
+ *
  * Pure: it reads what it is handed and writes nothing.
  */
 
 import { artifactPackageId } from '@objectstack/core';
 import { unclaimedTopLevel } from '@objectstack/metadata';
 import { AGENT_AUTHORING_WITHDRAWN, customerAgentBoundViolations } from '@objectstack/lint/runtime';
+import { AgentSchema } from '@objectstack/spec/ai';
 
 type Rec = Record<string, any>;
 
@@ -81,6 +101,26 @@ export interface AgentBoundsInstallRefusal {
     /** The delivered package the agent belongs to — on a multi-package artifact only. */
     readonly packageId?: string;
 }
+
+/**
+ * [#40906] One retired agent key a delivered agent still carries after the
+ * forward conversion. No `rule` and no `hint`: `message` is the agent
+ * schema's own tombstone prescription, which says what to do.
+ */
+export interface RetiredAgentKeyInstallRefusal {
+    readonly agent: string;
+    readonly path: string;
+    readonly message: string;
+    /** The delivered package the agent belongs to — on a multi-package artifact only. */
+    readonly packageId?: string;
+}
+
+/**
+ * The agent keys retired by tombstone that this step reads (#40906, ADR-0049).
+ * The forward conversion `agent-access-permissions-removed` deletes both from
+ * a body whose floor predates the retirement.
+ */
+const RETIRED_AGENT_KEYS = ['access', 'permissions'] as const;
 
 /** The name a body collection registers an agent under — `resolveMetadataItemName`'s chain for a non-view item. */
 function registeredName(agent: unknown): { name: string | undefined; nameKey: 'name' | 'id' } {
@@ -200,5 +240,32 @@ export function agentBoundsInstallRefusals(
             message: `agent "${label}": ${v.message}`,
             hint: v.hint,
         }));
+    });
+}
+
+/**
+ * [#40906] A row for each retired agent key ({@link RETIRED_AGENT_KEYS}) an
+ * agent of `delivered` — the CONVERTED artifact's — still carries, worded by
+ * the agent schema's own tombstone for that key (read off the parse, never
+ * restated here). Empty when no agent carries one.
+ */
+export function retiredAgentKeyInstallRefusals(delivered: DeliveredAgents): RetiredAgentKeyInstallRefusal[] {
+    return delivered.agents.flatMap((d) => {
+        if (!isRec(d.agent)) return [];
+        const agent = d.agent;
+        if (!RETIRED_AGENT_KEYS.some((key) => agent[key] !== undefined)) return [];
+        const parsed = AgentSchema.safeParse(agent);
+        if (parsed.success) return [];
+        const label = d.name ?? d.path;
+        return RETIRED_AGENT_KEYS.flatMap((key) => {
+            const issue = parsed.error.issues.find((i) => i.path.length === 1 && i.path[0] === key);
+            if (issue === undefined) return [];
+            return [{
+                ...(d.packageId !== undefined ? { packageId: d.packageId } : {}),
+                agent: label,
+                path: `${d.path}.${key}`,
+                message: `agent "${label}": ${issue.message}`,
+            }];
+        });
     });
 }

@@ -211,10 +211,9 @@ D1). The `agent` type is `allowRuntimeCreate: true` and
 `allowEnvironmentOverlay: false`: an admin creates a new agent and publishes or
 rolls it back like other metadata, but no package's agent overrides a platform
 agent. A package's agent may not take a platform agent name (`ask`, `build`,
-`data_chat`, `metadata_assistant`), may not set `surface: 'build'`, and may not
-set `access` or `permissions`, since a run acts as the person who started it.
-Every skill it names must exist and be an `ask`-surface skill (`surface: 'ask'`
-or `'both'`). These bounds are refused (`agent-authoring-withdrawn`, an error)
+`data_chat`, `metadata_assistant`) and may not set `surface: 'build'`. Every
+skill it names must exist and be an `ask`-surface skill (`surface: 'ask'` or
+`'both'`). These bounds are refused (`agent-authoring-withdrawn`, an error)
 by `os validate` and the package build, by the publish door, and by the install
 door (`422 VALIDATION_ERROR`, nothing installed). The build cannot see skills
 the platform registers at runtime, so skill existence is judged at publish and

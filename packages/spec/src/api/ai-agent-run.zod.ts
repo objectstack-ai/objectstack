@@ -239,9 +239,10 @@ export const AiAgentRunErrorCodeSchema = lazySchema(() => z.union([StandardError
  *   with a partial skill set (ADR-0078).
  * - `draft_outside_bounds` (422 VALIDATION_ERROR): the draft declares what
  *   publish refuses on a customer agent (ADR-0164 D1: a reserved name,
- *   `surface: 'build'`, `access` or `permissions`, a skill that is not an
- *   `ask`-surface skill); `details.violations` says which, in the publish
- *   door's words. A draft run is held to every bound a published agent is
+ *   `surface: 'build'`, a skill that is not an `ask`-surface skill);
+ *   `details.violations` says which, in the publish door's words. The retired
+ *   `access` / `permissions` are no bounds: the agent schema refuses them.
+ *   A draft run is held to every bound a published agent is
  *   (F3 of reading 7643814747: by the purpose of ruling 7637148428, not its
  *   letter, since a draft run is none of the three doors it names).
  * - `agent_has_no_write_back` (409 RESOURCE_CONFLICT): the definition the run

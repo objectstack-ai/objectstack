@@ -3,8 +3,8 @@
 /**
  * [ADR-0164 D1, point 1 「三处都拦」] The install-local door refuses a package
  * whose agent breaks the customer-agent bounds — a platform agent name,
- * `surface: 'build'`, `access` or `permissions` set, a `build`-surface skill,
- * or a skill that does not exist — with the judgement the package build and
+ * `surface: 'build'`, a `build`-surface skill, or a skill that does not
+ * exist — with the judgement the package build and
  * the publish gate run, before anything is registered or written:
  * `422 VALIDATION_ERROR`, one row per broken bound in `details.refusals`.
  * Every agent the registration would take is judged — the flat body's, each
@@ -14,6 +14,13 @@
  * within the bounds installs. The harness is
  * `marketplace-install-local-platform-reserved-markers.test.ts`'s, with the
  * protocol's skill listing added.
+ *
+ * [#40906] The retired `access` / `permissions` are no bounds: the step judges
+ * the body CONVERTED forward, so an older package's agent installs with both
+ * keys deleted, on the managed and the unmanaged branch; an agent that keeps
+ * one past the conversion is refused in the agent schema's own tombstone
+ * words, a row with no rule. The last describe pins that over a real engine
+ * (its converter, `manifest` service and protocol, with an in-memory driver).
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -24,6 +31,9 @@ import { BaseResponseSchema, ApiErrorSchema, envelopeViolations } from '@objects
 // The plugin reaches `@objectstack/runtime` through a lazy `import()`; its first
 // load is paid here, at module top, never inside a clocked `it`.
 import '@objectstack/runtime';
+import { randomUUID } from 'node:crypto';
+import { ObjectKernel } from '@objectstack/core';
+import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 
@@ -175,10 +185,10 @@ describe('[ADR-0164 D1] install-local refuses an agent outside the customer-agen
         });
     }
 
-    it("`surface: 'build'`, `access` and `permissions`: one row each, refused 422, nothing written", async () => {
+    it("`surface: 'build'`: one row, refused 422, nothing written", async () => {
         const h = await mount(dir);
-        const res = await h.install(body([agent({ surface: 'build', access: ['admin'], permissions: ['read'] })]));
-        expectBoundsRefusal(res, ['agents[0].surface', 'agents[0].access', 'agents[0].permissions']);
+        const res = await h.install(body([agent({ surface: 'build' })]));
+        expectBoundsRefusal(res, ['agents[0].surface']);
         expect(res.payload.error.message).toContain("Package 'com.example.helpdesk' cannot be installed");
         expect(res.payload.error.message).toContain('Nothing was installed or written.');
         expectNothingWritten(h);
@@ -224,11 +234,11 @@ describe('[ADR-0164 D1] install-local refuses an agent outside the customer-agen
                 objects: OBJECTS,
                 packages: [
                     { manifest: { ...meta(), objects: OBJECTS } },
-                    { manifest: { id: 'com.example.helper', namespace: 'helper', version: '1.0.0', type: 'module', name: 'Helper', agents: [agent({ access: ['x'] })] } },
+                    { manifest: { id: 'com.example.helper', namespace: 'helper', version: '1.0.0', type: 'module', name: 'Helper', agents: [agent({ surface: 'build' })] } },
                 ],
             },
         });
-        expectBoundsRefusal(res, ['packages[1].manifest.agents[0].access']);
+        expectBoundsRefusal(res, ['packages[1].manifest.agents[0].surface']);
         expect(res.payload.error.details.refusals[0].packageId).toBe('com.example.helper');
         expectNothingWritten(h);
     });
@@ -249,7 +259,7 @@ describe('[ADR-0164 D1] install-local refuses an agent outside the customer-agen
 
     it('a top level that repeats a body\'s agent is that body\'s, judged once: one row, at the body', async () => {
         const h = await mount(dir);
-        const broken = agent({ permissions: ['read'] });
+        const broken = agent({ surface: 'build' });
         const res = await h.install({
             manifest: {
                 ...meta(),
@@ -257,7 +267,7 @@ describe('[ADR-0164 D1] install-local refuses an agent outside the customer-agen
                 agents: [broken],
             },
         });
-        expectBoundsRefusal(res, ['packages[0].manifest.agents[0].permissions']);
+        expectBoundsRefusal(res, ['packages[0].manifest.agents[0].surface']);
         expectNothingWritten(h);
     });
 
@@ -349,4 +359,285 @@ describe('[ADR-0164 D1] install-local installs an agent within the bounds', () =
         expectInstalled(await h.install({ manifest: { ...meta(), objects: OBJECTS } }), h);
         expect(h.getMetaItems).not.toHaveBeenCalledWith({ type: 'skill' });
     });
+});
+
+// ─── [#40906] The retired `access` / `permissions` at install, over a real engine ──
+
+type Stores = Map<string, Map<string, Record<string, unknown>>>;
+
+/** In-memory driver, copied from `@objectstack/objectql`'s `protocol-unmanaged-import-rename-battery.test.ts`; equality-only WHERE. */
+function makeMemoryDriver(stores: Stores) {
+    const storeFor = (obj: string) => {
+        let s = stores.get(obj);
+        if (!s) { s = new Map(); stores.set(obj, s); }
+        return s;
+    };
+    // `$and` / `$or` are conjoined WITH their sibling keys, the way a real
+    // driver ANDs them.
+    const matchesWhere = (row: Record<string, unknown>, where: any): boolean => {
+        if (!where || typeof where !== 'object') return true;
+        for (const [k, v] of Object.entries(where)) {
+            if (k === '$and' && Array.isArray(v)) {
+                if (!v.every((w: any) => matchesWhere(row, w))) return false;
+                continue;
+            }
+            if (k === '$or' && Array.isArray(v)) {
+                if (!v.some((w: any) => matchesWhere(row, w))) return false;
+                continue;
+            }
+            if (k.startsWith('$')) continue;
+            const rowVal = row[k];
+            const expected = (v && typeof v === 'object' && '$eq' in (v as any)) ? (v as any).$eq : v;
+            const a = rowVal === undefined ? null : rowVal;
+            const b = expected === undefined ? null : expected;
+            if (a !== b) return false;
+        }
+        return true;
+    };
+    const driver: any = {
+        name: 'memory', version: '0.0.0', supports: {} as any,
+        async connect() {}, async disconnect() {}, async checkHealth() { return true; },
+        async execute() { return null; },
+        async find(object: string, ast: any) {
+            const rows = Array.from(storeFor(object).values()).filter((r) => matchesWhere(r, ast?.where));
+            // The caller's bound, after the filter, by presence (`check:objectql-double-limit`).
+            return typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows;
+        },
+        async findOne(object: string, ast: any) {
+            for (const r of storeFor(object).values()) if (matchesWhere(r, ast?.where)) return r;
+            return null;
+        },
+        async create(object: string, data: Record<string, unknown>) {
+            const id = (data.id as string) ?? `r_${randomUUID()}`;
+            const row = { ...data, id };
+            storeFor(object).set(id, row);
+            return row;
+        },
+        async update(object: string, id: string, data: Record<string, unknown>) {
+            const s = storeFor(object);
+            const cur = s.get(id);
+            if (!cur) throw new Error(`not found: ${object}/${id}`);
+            const updated = { ...cur, ...data, id };
+            s.set(id, updated);
+            return updated;
+        },
+        async upsert(object: string, data: Record<string, unknown>) {
+            const id = data.id as string | undefined;
+            if (id && storeFor(object).has(id)) return this.update(object, id, data);
+            return this.create(object, data);
+        },
+        async delete(object: string, id: string) { return storeFor(object).delete(id); },
+        async count(object: string, ast: any) { return (await this.find(object, ast)).length; },
+        async bulkCreate(object: string, rows: Record<string, unknown>[]) {
+            return Promise.all(rows.map((r) => this.create(object, r)));
+        },
+        async bulkUpdate() { return []; }, async bulkDelete() {},
+        async beginTransaction() { return { commit: async () => {}, rollback: async () => {} }; },
+        async commit() {}, async rollback() {},
+    };
+    return driver;
+}
+
+const RETIRED_KEYS = ['access', 'permissions'] as const;
+
+/**
+ * The plugin over a REAL engine: its converter (`convertPackageBodyForward`),
+ * its `manifest` service and its protocol (the unmanaged copy's import and
+ * save door) over an in-memory driver, booted to `kernel:ready`.
+ */
+async function mountReal(storageDir: string) {
+    const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false } as never);
+    const stores: Stores = new Map();
+    const engine = new ObjectQL();
+    engine.registerDriver(makeMemoryDriver(stores), true);
+    await kernel.use(new ObjectQLPlugin({ ql: engine }));
+    await kernel.bootstrap();
+    engine.registry.logLevel = 'silent';
+    (engine as unknown as { logger: { warn: (line: unknown) => void } }).logger.warn = () => undefined;
+    const realManifest = kernel.getService<{ register(m: unknown, options?: unknown): unknown }>('manifest');
+    const register = vi.fn(async (b: Bag, options?: unknown) => realManifest.register(b, options));
+    const rawApp = makeRawApp();
+    const hooks = new Map<string, any>();
+    const services: Record<string, unknown> = {
+        manifest: { register },
+        auth: installerAuthService(),
+        objectql: withInstallerGrants({
+            convertPackageBodyForward: (b: unknown) => engine.convertPackageBodyForward(b),
+            registry: engine.registry,
+            syncSchemas: async () => undefined,
+        }),
+        protocol: kernel.getService('protocol'),
+    };
+    const ctx = {
+        hook: (e: string, h: any) => hooks.set(e, h),
+        getService: (name: string) => {
+            if (name === 'http-server') return { getRawApp: () => rawApp };
+            if (!(name in services)) throw new Error(`no ${name}`);
+            return services[name];
+        },
+        registerService: (name: string, svc: unknown) => { services[name] = svc; },
+        logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+    };
+    const plugin = new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir });
+    const p = plugin as unknown as Record<string, unknown>;
+    p.bindArtifactHandlers = async () => undefined;
+    p.applySideEffects = async () => ({ seeded: { mode: 'none' } });
+    await plugin.init(ctx as never);
+    await plugin.start(ctx as never);
+    await hooks.get('kernel:ready')?.();
+    register.mockClear();
+    return {
+        kernel,
+        install: (b: unknown) => rawApp.routes.get(`POST ${ROUTE}`)!(makeC(b)),
+        /** The helpdesk agent the managed registration handed the engine. */
+        registeredAgent: (): Bag | undefined => {
+            const call = register.mock.calls.find(([b]) => b?.id === 'com.example.helpdesk');
+            return call?.[0]?.agents?.[0];
+        },
+        registerCalls: () => register.mock.calls.filter(([b]) => b?.id === 'com.example.helpdesk').length,
+        /** The stored agent rows the unmanaged copy wrote. */
+        storedAgents: (): Bag[] => Array.from(stores.get('sys_metadata')?.values() ?? [])
+            .filter((r) => r.type === 'agent')
+            .map((r) => (typeof r.metadata === 'string' ? JSON.parse(r.metadata) : r.metadata) as Bag),
+    };
+}
+
+/** The agent carrying both retired keys. */
+const RETIRED_AGENT = (): Bag => agent({ access: ['hr_team', 'user_42'], permissions: ['hr_reader'] });
+
+/**
+ * A package declaring `range` (no `engines` at all when `undefined`),
+ * permitting both install modes, whose one agent carries both retired keys.
+ */
+function retiredKeysPackage(range: string | undefined): Bag {
+    return {
+        manifest: {
+            ...meta({ ...(range !== undefined ? { engines: { protocol: range } } : {}), installModes: ['managed', 'unmanaged'] }),
+            objects: [{ ...OBJECTS[0], sharingModel: 'private' }],
+            agents: [RETIRED_AGENT()],
+        },
+    };
+}
+
+/** The door's refusal of a retired key: 422, one row per key at the key, the tombstone's words, no rule. */
+function expectRetiredKeyRefusal(res: { payload: any; status: number }, at = 'agents[0]') {
+    expect(res.status, JSON.stringify(res.payload)).toBe(422);
+    expect(envelopeViolations(res.payload)).toEqual([]);
+    expect(res.payload.error.code).toBe('VALIDATION_ERROR');
+    const refusals: Bag[] = res.payload.error.details?.refusals ?? [];
+    expect(refusals.map((r) => r.path)).toEqual(RETIRED_KEYS.map((k) => `${at}.${k}`));
+    RETIRED_KEYS.forEach((key, i) => {
+        expect(refusals[i]!.message).toContain(`\`agent.${key}\` was removed in @objectstack/spec`);
+        expect(refusals[i]).not.toHaveProperty('rule');
+    });
+    expect(res.payload.error.message).toContain('Nothing was installed or written.');
+}
+
+describe('[#40906] the retired agent `access` / `permissions` at install-local: converted when older, refused when not', () => {
+    const kernels: ObjectKernel[] = [];
+    afterEach(async () => {
+        while (kernels.length) {
+            const k = kernels.pop()!;
+            if (k.getState() === 'running') await k.shutdown();
+        }
+    });
+    const boot = async () => {
+        const h = await mountReal(dir);
+        kernels.push(h.kernel);
+        return h;
+    };
+
+    // A floor below 19.1.0, where the retirement first applies: the body is
+    // converted forward and the keys are deleted. `>=18.0.0` predates the
+    // runtime; `^19.0.0` is the last release whose shape accepted the keys.
+    for (const range of ['>=18.0.0', '^19.0.0']) {
+        it(`managed, floor ${range}: installs, and the agent registers with neither key`, async () => {
+            const h = await boot();
+            const res = await h.install(retiredKeysPackage(range));
+            expect(res.status, JSON.stringify(res.payload)).toBe(200);
+            expect(h.registerCalls()).toBe(1);
+            const registered = h.registeredAgent();
+            expect(registered).toMatchObject({ name: 'ticket_triage', instructions: 'Classify the ticket.' });
+            for (const key of RETIRED_KEYS) expect(registered).not.toHaveProperty(key);
+        });
+
+        it(`unmanaged, floor ${range}: installs, and the stored agent carries neither key`, async () => {
+            const h = await boot();
+            const res = await h.install({ ...retiredKeysPackage(range), installMode: 'unmanaged' });
+            expect(res.status, JSON.stringify(res.payload)).toBe(200);
+            const [stored, ...rest] = h.storedAgents();
+            expect(rest).toEqual([]);
+            expect(stored).toMatchObject({ name: 'ticket_triage', instructions: 'Classify the ticket.' });
+            for (const key of RETIRED_KEYS) expect(stored).not.toHaveProperty(key);
+        });
+    }
+
+    // A floor past the retirement: nothing converts the keys, so the door
+    // refuses them in the tombstone's words — before the registration (which
+    // does not parse an agent body) and before the unmanaged copy (which
+    // would delete them whatever the floor).
+    it('managed, floor ^19.1.0: refused 422 with the tombstone prescriptions, nothing registered', async () => {
+        const h = await boot();
+        const res = await h.install(retiredKeysPackage('^19.1.0'));
+        expectRetiredKeyRefusal(res);
+        expect(h.registerCalls()).toBe(0);
+    });
+
+    it('unmanaged, floor ^19.1.0: refused 422 with the tombstone prescriptions, nothing copied', async () => {
+        const h = await boot();
+        const res = await h.install({ ...retiredKeysPackage('^19.1.0'), installMode: 'unmanaged' });
+        expectRetiredKeyRefusal(res);
+        expect(h.storedAgents()).toEqual([]);
+    });
+
+    // No declared range: the registration does not convert the body, so the
+    // keys survive to this step and are refused like a current floor's.
+    it('managed, no declared `engines.protocol`: refused 422 with the tombstone prescriptions, nothing registered', async () => {
+        const h = await boot();
+        const res = await h.install(retiredKeysPackage(undefined));
+        expectRetiredKeyRefusal(res);
+        expect(h.registerCalls()).toBe(0);
+    });
+
+    it('unmanaged, no declared `engines.protocol`: refused 422 with the tombstone prescriptions, nothing copied', async () => {
+        const h = await boot();
+        const res = await h.install({ ...retiredKeysPackage(undefined), installMode: 'unmanaged' });
+        expectRetiredKeyRefusal(res);
+        expect(h.storedAgents()).toEqual([]);
+    });
+
+    // The two shapes an older floor does NOT convert to an install. These pin
+    // the door as it stands; neither is a behaviour this retirement chose.
+    for (const range of ['>=18.0.0', '^19.0.0']) {
+        // A composed artifact's `packages[i].manifest` is read raw and strictly
+        // before any conversion (step 1d), so the entry is refused as a whole.
+        it(`floor ${range}, the agent inside a composed artifact's \`packages[]\` entry: refused 422 INVALID_ARTIFACT_PACKAGE_ENTRY, nothing registered`, async () => {
+            const h = await boot();
+            const entry = retiredKeysPackage(range).manifest;
+            const res = await h.install({
+                manifest: {
+                    ...meta({ engines: { protocol: range }, installModes: ['managed', 'unmanaged'] }),
+                    packages: [{ manifest: entry }],
+                },
+            });
+            expect(res.status, JSON.stringify(res.payload)).toBe(422);
+            expect(envelopeViolations(res.payload)).toEqual([]);
+            expect(res.payload.error.code).toBe('INVALID_ARTIFACT_PACKAGE_ENTRY');
+            expect(h.registerCalls()).toBe(0);
+        });
+
+        // The forward conversion reaches a body's `agents`, not the agents of
+        // its `plugins[]` entries, so the keys survive and this step refuses
+        // them in the tombstone's words.
+        it(`floor ${range}, the agent inside a body's \`plugins[]\` entry: refused 422 with the tombstone prescriptions at that agent, nothing registered`, async () => {
+            const h = await boot();
+            const pkg = retiredKeysPackage(range);
+            const { agents: _agents, ...rest } = pkg.manifest;
+            const res = await h.install({
+                manifest: { ...rest, plugins: [{ name: 'helpdesk_extras', label: 'Extras', agents: [RETIRED_AGENT()] }] },
+            });
+            expectRetiredKeyRefusal(res, 'plugins[0].agents[0]');
+            expect(h.registerCalls()).toBe(0);
+        });
+    }
 });

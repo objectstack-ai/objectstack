@@ -56,16 +56,12 @@ describe('[ADR-0164 point 1] the declaration limb — a customer agent within it
       agents: [{
         name: 'build',
         surface: 'build',
-        access: ['everyone'],
-        permissions: ['crm_admin'],
         skills: ['designer'],
       }],
     });
     expect(findings.map((f) => [f.severity, f.rule, f.path])).toEqual([
       ['error', AGENT_AUTHORING_WITHDRAWN, 'agents[0].name'],
       ['error', AGENT_AUTHORING_WITHDRAWN, 'agents[0].surface'],
-      ['error', AGENT_AUTHORING_WITHDRAWN, 'agents[0].access'],
-      ['error', AGENT_AUTHORING_WITHDRAWN, 'agents[0].permissions'],
       ['error', AGENT_AUTHORING_WITHDRAWN, 'agents[0].skills[0]'],
     ]);
     for (const f of findings) expect(f.where).toBe('agent "build"');
@@ -80,10 +76,12 @@ describe('[ADR-0164 point 1] the declaration limb — a customer agent within it
     }
   });
 
-  it('refuses an empty `access` list too: the key is declared, and it decides nothing', () => {
-    expect(validateAgentDeclarations({ agents: [{ name: 'a', access: [] }] }).map((f) => f.path)).toEqual([
-      'agents[0].access',
-    ]);
+  it('does not judge `access` or `permissions`: the retired keys are the strict parse\'s, one prescription each (#40906)', () => {
+    // The tombstones on `AgentSchema` refuse both keys before this rule reads
+    // the agent, and an older package's agent is converted (the keys deleted)
+    // before it registers; this rule adds no second refusal of its own.
+    expect(validateAgentDeclarations({ agents: [{ name: 'a', access: ['hr_team'], permissions: ['hr_reader'] }] })).toEqual([]);
+    expect(customerAgentBoundViolations({ name: 'a', access: [], permissions: [] }, { skills: [], complete: true })).toEqual([]);
   });
 
   it("a build judges only the skills the stack declares: an unknown name may be the platform's", () => {
@@ -113,20 +111,20 @@ describe('[ADR-0164 point 1] the declaration limb — a customer agent within it
   });
 
   it("does not judge a platform package's stack (manifest scope `system` / `cloud`)", () => {
-    const bad = { name: 'build', surface: 'build', access: ['x'] };
+    const bad = { name: 'build', surface: 'build', skills: ['designer'] };
     for (const scope of ['system', 'cloud']) {
       expect(validateAgentDeclarations({ manifest: { id: 'com.objectstack.ai', scope }, agents: [bad] }), scope)
         .toEqual([]);
     }
     // A customer package's manifest — `project`, or no scope at all — is judged.
     for (const manifest of [{ id: 'com.acme.crm', scope: 'project' }, { id: 'com.acme.crm' }]) {
-      expect(validateAgentDeclarations({ manifest, agents: [bad] })).toHaveLength(3);
+      expect(validateAgentDeclarations({ manifest, skills: [{ name: 'designer', surface: 'build' }], agents: [bad] })).toHaveLength(3);
     }
   });
 
   it('reports every agent with stable paths and tolerates junk shapes', () => {
-    const stack = { agents: [{ name: 'a', surface: 'build' }, { name: 'b' }, { name: 'c', access: ['x'] }] };
-    expect(validateAgentDeclarations(stack).map((f) => f.path)).toEqual(['agents[0].surface', 'agents[2].access']);
+    const stack = { agents: [{ name: 'a', surface: 'build' }, { name: 'b' }, { name: 'ask' }] };
+    expect(validateAgentDeclarations(stack).map((f) => f.path)).toEqual(['agents[0].surface', 'agents[2].name']);
     expect(validateAgentDeclarations({ agents: 'nope' } as never)).toEqual([]);
     expect(validateAgentDeclarations({ agents: [null, 7] } as never)).toEqual([]);
     expect(validateAgentDeclarations({ agents: [{ skills: 'nope' }] } as never)).toEqual([]);
@@ -276,7 +274,7 @@ describe('[#22161] one-line verdicts — the three agent-authoring ids', () => {
     // declaration id, so the shape assertion cannot pass over a partial record.
     expect([...new Set(fired.map((f) => f.rule))].sort()).toEqual([...IDS].sort());
     const declared = fired.filter((f) => f.rule === AGENT_AUTHORING_WITHDRAWN);
-    for (const key of ['.name', '.surface', '.access', '.permissions', '.skills[']) {
+    for (const key of ['.name', '.surface', '.skills[']) {
       expect(declared.some((f) => f.path.includes(key)), key).toBe(true);
     }
     expect(declared.some((f) => f.message.includes('does not exist'))).toBe(true);
@@ -292,13 +290,11 @@ describe('[#22161] one-line verdicts — the three agent-authoring ids', () => {
   it('reads as one sentence per arm', () => {
     const declared = validateAgentDeclarations({
       skills: [{ name: 'designer', surface: 'build' }],
-      agents: [{ name: 'build', surface: 'build', access: ['x'], permissions: ['y'], skills: ['designer', 'gone'] }],
+      agents: [{ name: 'build', surface: 'build', skills: ['designer', 'gone'] }],
     }, { agentSkills: { skills: [{ name: 'designer', surface: 'build' }], complete: true } });
     expect(declared.map((f) => f.message)).toEqual([
       'agent "build": "build" is a platform agent name, which no package\'s agent may take',
       'agent "build": `surface: \'build\'` is the platform\'s authoring product; a package\'s agent is an `ask` agent',
-      'agent "build": `access` grants nothing on a package\'s agent: a run acts as the person who started it',
-      'agent "build": `permissions` grants nothing on a package\'s agent: a run acts as the person who started it',
       'agent "build": skill "designer" is a `build`-surface skill; a package\'s agent takes `ask`-surface skills only',
       'agent "build": skill "gone" does not exist here, so the agent would run without it',
     ]);
@@ -319,7 +315,7 @@ describe('[#22161] one-line verdicts — the three agent-authoring ids', () => {
   it('`os explain` carries what the verdicts no longer say', () => {
     const facts: Record<string, string[]> = {
       [AGENT_AUTHORING_WITHDRAWN]: ['ADR-0164 D1', 'at publish, at package build and at install', 'kept this rule a warning',
-        "`scope: 'system'`", 'ADR-0164 D5', 'leaves an unknown name to publish and install',
+        "`scope: 'system'`", 'leaves an unknown name to publish and install',
         'all three refuse them', 'The install door judges every package'],
       [DEFAULT_AGENT_OUTSIDE_ROSTER]: ['ADR-0063 §1', 'snake_case identifier', 'walked back once',
         'by `surface` affinity', 'not through a custom agent or a custom `defaultAgent` value'],
@@ -354,7 +350,7 @@ describe('[#22161] one-line verdicts — the three agent-authoring ids', () => {
 // [ADR-0164 point 1 「三处都拦」] The same judgement at the build commands and
 // at the runtime publish door — one registry entry, gating on both.
 describe('[ADR-0164 point 1] the build and the publish door refuse the same agent', () => {
-  const refused = { name: 'ticket_triage', label: 'Triage', surface: 'build', permissions: ['crm_admin'] };
+  const refused = { name: 'ask', label: 'Triage', surface: 'build' };
   const within = { name: 'ticket_triage', label: 'Triage', skills: ['triage_rules'] };
 
   it.each(['validate', 'build', 'lint'] as const)('`os %s` fails on a refused agent and passes one within the bounds', (command) => {
@@ -363,8 +359,8 @@ describe('[ADR-0164 point 1] the build and the publish door refuse the same agen
         .filter((f) => f.rule === AGENT_AUTHORING_WITHDRAWN)
         .map((f) => [f.severity, f.path]);
     expect(ids({ agents: [refused] })).toEqual([
+      ['error', 'agents[0].name'],
       ['error', 'agents[0].surface'],
-      ['error', 'agents[0].permissions'],
     ]);
     expect(ids({ agents: [within] })).toEqual([]);
     expect(ids({ manifest: { id: 'com.objectstack.ai', scope: 'system' }, agents: [refused] })).toEqual([]);
@@ -375,7 +371,7 @@ describe('[ADR-0164 point 1] the build and the publish door refuse the same agen
     const atPublish = (item: Record<string, unknown>, agentSkills?: { skills: unknown[]; complete: boolean }) =>
       runRuntimeAuthoringRules({ type: 'agent', item, context: {}, ...(agentSkills ? { agentSkills } : {}) })
         .errors.filter((f) => f.rule === AGENT_AUTHORING_WITHDRAWN).map((f) => f.path);
-    expect(atPublish(refused)).toEqual(['agents[0].surface', 'agents[0].permissions']);
+    expect(atPublish(refused)).toEqual(['agents[0].name', 'agents[0].surface']);
     expect(atPublish(within)).toEqual([]);
     // With the environment's skills stated, a name none of them carries is refused…
     expect(atPublish(within, { skills: [{ name: 'other' }], complete: true })).toEqual(['agents[0].skills[0]']);

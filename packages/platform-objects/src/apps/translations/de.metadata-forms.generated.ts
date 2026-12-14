@@ -3311,8 +3311,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Where a run writes its answer on the record it ran against."
       },
       access: {
-        label: "Zugriff und Sicherheit",
-        description: "Wer diesen Agenten nutzen kann und welche Schutzmaßnahmen gelten."
+        label: "Sicherheit",
+        description: "Schutzmaßnahmen und Inhaltsrichtlinien, die der Agent bei jedem Lauf anwendet."
       }
     },
     fields: {

@@ -3311,8 +3311,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         description: "Where a run writes its answer on the record it ran against."
       },
       access: {
-        label: "الوصول والأمان",
-        description: "من يستطيع استخدام هذا الوكيل وما الضمانات التي تنطبق."
+        label: "السلامة",
+        description: "الضمانات وسياسات المحتوى التي يطبقها الوكيل في كل تشغيل."
       }
     },
     fields: {
