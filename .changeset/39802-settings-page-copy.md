@@ -6,7 +6,7 @@
 
 fix(settings): plain phone help, full-width punctuation in the Chinese settings pages, and a translated page for a settings address that does not exist
 
-Clause-②: yes (widening)
+Clause-②: yes
 Metadata-protocol: none
 
 Three things a Chinese administrator met on the settings pages of a fresh instance:
