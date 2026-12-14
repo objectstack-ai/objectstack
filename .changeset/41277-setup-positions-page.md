@@ -15,4 +15,4 @@ Setup → Positions and permissions → Positions used to show the generic metad
 - **全体成员.** An app's suggestion to give a set to everyone is accepted or declined right on 全体成员's page, and the decision is stored on the suggestion record. An accepted set can be removed again. Declined suggestions sit in a folded section where each can be reconsidered.
 - **Without the authoring capability.** An admin can see the same pages, with every write control absent and one line saying they can view but not change.
 
-A save the server refuses shows the server's reason, and an edit that loses a race with another person's says so and reads the position again. Studio's position pages are unchanged. The words are in Chinese and English.
+A save the server refuses shows the server's reason, and an edit that loses a race with another person's says so and reads the position again. Studio's position pages are unchanged. One address changes: a position's history address under Setup (`…/position/NAME/history`) used to open Studio's history of that position, and now opens the position's page on Setup (its first tab), so a bookmark to it lands there. The words are in Chinese and English.

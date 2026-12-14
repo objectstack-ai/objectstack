@@ -351,6 +351,33 @@ describe('the read-only admin', () => {
     }
   });
 
+  it('on 全体成员 an app set is never called declared in project code: no suggestion read was made', () => {
+    // An accepted app suggestion, as the writer would read it; the reader's hook made no read.
+    data = served({
+      positions: POSITIONS.map((p) => (p.name === 'everyone' ? { ...p, permissionSets: ['member_default', 'crm_export'] } : p)),
+      suggestions: { state: 'idle' },
+    });
+    mount('/everyone/sets');
+    const card = screen.getAllByTestId('position-set-card').find((el) => el.getAttribute('data-set') === 'crm_export')!;
+    expect(card).toBeDefined();
+    expect(card).not.toHaveTextContent(ZH['sets.state.declared']);
+    expect(within(card).queryByTestId('position-set-state')).toBeNull();
+    // The platform baseline set keeps its own line.
+    const baseline = screen.getAllByTestId('position-set-card').find((el) => el.getAttribute('data-set') === 'member_default')!;
+    expect(within(baseline).getByTestId('position-set-state')).toHaveTextContent(ZH['sets.state.platformEveryone']);
+  });
+
+  it.each([
+    ['zh-CN', positionsCopy('zh-CN')],
+    ['en', positionsCopy('en')],
+  ])('an own position is not said to be changeable (%s)', (locale, copy) => {
+    held.locale = locale;
+    mount('/region_mgr/sets');
+    const intro = screen.getByTestId('position-page-intro');
+    expect(intro).toHaveTextContent(copy['page.intro.ownReadOnly']);
+    expect(intro).not.toHaveTextContent(copy['page.intro.own']);
+  });
+
   it('the create address shows the list, no form', () => {
     mount('/new');
     expect(screen.getByTestId('setup-positions-list')).toBeInTheDocument();
