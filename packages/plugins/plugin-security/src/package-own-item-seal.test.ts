@@ -45,7 +45,7 @@ import {
   assertEngineFindOnePredicate,
   assertEngineUpdateDispatch,
   PACKAGE_SCOPED_TYPES,
-  PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE,
+  PLATFORM_REQUESTED_READ_NAMES_BY_TYPE,
 } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation, resetEnvWritableMetadataTypes } from '@objectstack/metadata-protocol';
 import { SchemaRegistry } from '@objectstack/objectql';
@@ -203,10 +203,11 @@ type Proto = {
   loadMetaFromDb(): Promise<unknown>;
   promoteDraftForPublish(req: { name: string; judgeOnly?: boolean }): Promise<unknown>;
   publishPackageDrafts(req: { packageId: string }): Promise<{ outcome: string; failed: Array<{ name: string; code?: string }> }>;
+  revertCommit(req: { commitId: string; packageId?: string }): Promise<{ reverted: Array<{ type: string; name: string; action: string }>; failed: Array<{ type: string; name: string; code?: string }> }>;
 };
 
-/** The composition: `shippers` ship X of `type`, every package of {@link NS} installed, in `order`, on an environment kernel. */
-function composition(type: string, order: Order, shippers: readonly string[] = [CRM]) {
+/** The composition: `shippers` ship X of `type` (its body carrying `shipExtra`), every package of {@link NS} installed, in `order`, on an environment kernel. */
+function composition(type: string, order: Order, shippers: readonly string[] = [CRM], shipExtra: Row = {}) {
   const registry = new SchemaRegistry();
   registry.logLevel = 'silent';
   const install = (id: string) => registry.installPackage(
@@ -218,7 +219,7 @@ function composition(type: string, order: Order, shippers: readonly string[] = [
     'authored',
   );
   const ship = () => {
-    for (const id of shippers) registry.registerItem(type as never, bodyOf(type, X, `Shipped by ${NS[id]}`) as never, 'name' as never, id);
+    for (const id of shippers) registry.registerItem(type as never, { ...bodyOf(type, X, `Shipped by ${NS[id]}`), ...shipExtra } as never, 'name' as never, id);
   };
   // What hr's own bodies refer to: an object of hr's (a knowledge source's
   // root) and a flow of hr's (a tool's binding).
@@ -357,6 +358,8 @@ describe('[#34402] a package saves, publishes and deletes its own item X of a se
         for (const mode of ['active', 'draft'] as const) {
           const err = await settle(protocol.saveMetaItem({ type, name: X, item: bodyOf(type, X, 'x'), ...(packageId ? { packageId } : {}), ...(mode === 'draft' ? { mode } : {}) }));
           expect(envelope(err), mode).toEqual(['NOT_OVERRIDABLE', 403]);
+          // [ADR-0146 D2] A dependent's one fix is a new name: the sentence says so, and names crm's pair.
+          if (packageId === DEP) expect((err as Error).message, mode).toContain(`only '${CRM_PAIR}' may declare an override of '${CRM}'`);
         }
         expect(metaRows(engine)).toEqual([]);
         // The removal seal at this address answers the name-wide verdict, `main`'s.
@@ -380,6 +383,17 @@ describe('[#34402] a package saves, publishes and deletes its own item X of a se
         const err = await settle(protocol.deleteMetaItem({ type, name: X, packageId: STR }));
         expect(envelope(err)).toEqual(mergesOverlay(type) ? null : ['NOT_OVERRIDABLE', 403]);
         expect(stored(engine).map((r) => r.package_id)).toEqual(mergesOverlay(type) ? [] : [STR]);
+        expect(crmShipped(registry, type)).toBe('Shipped by crm');
+      }, 30_000);
+
+      // A package-less ROW of X is no package's own item: its removal naming
+      // no package is judged by name, as on `main`.
+      it(`${order} · ${type}: CONTROL — a stored package-less row of X is removed as before: ${mergesOverlay(type) ? 'removed, the #6960 repair' : 'refused NOT_OVERRIDABLE'}`, async () => {
+        const { engine, registry, protocol } = composition(type, order);
+        await storeRow(engine, type, null, bodyOf(type, X, 'env'));
+        const err = await settle(protocol.deleteMetaItem({ type, name: X }));
+        expect(envelope(err)).toEqual(mergesOverlay(type) ? null : ['NOT_OVERRIDABLE', 403]);
+        expect(stored(engine).map((r) => r.caption)).toEqual(mergesOverlay(type) ? [] : ['env']);
         expect(crmShipped(registry, type)).toBe('Shipped by crm');
       }, 30_000);
     }
@@ -538,14 +552,101 @@ describe('[#34402, #41308] uninstalling a package removes its own X beside anoth
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// The item's own lock, and the shipper's, at the own item's doors (seat M1, N3)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * [ADR-0010, #34402 seat M1] The removal door lets a delete of hr's own X
+ * through, so the `_lock` gate behind it judges that delete at hr's address,
+ * as it judges every allowed removal. On the review head the gate was asked
+ * only when the NAME-WIDE seal let the delete through, so hr's own X stored
+ * with `_lock: 'no-delete'` was removed on a type with no overlay channel
+ * while its face said not deletable. [N3] A lock crm ships on its X binds
+ * hr's own X as well (measured, pinned below): the lock resolution reads
+ * every shipper's layer.
+ */
+describe('[#34402] the item\'s own lock binds its delete beside another namespace\'s shipped X, and so does the shipper\'s', () => {
+  for (const order of ORDERS) {
+    for (const type of OWN_ITEM_TYPES) {
+      it(`${order} · ${type}: hr's own X stored with _lock no-delete: a delete addressed to hr answers ITEM_LOCKED, the row stays, the face says not deletable`, async () => {
+        const { engine, registry, protocol } = composition(type, order);
+        await storeRow(engine, type, HR, { ...bodyOf(type, X, 'hr'), _lock: 'no-delete' });
+        expect((await faceAt(protocol, type, HR))[1], 'the face at hr\'s address').toBe(false);
+        expect(envelope(await settle(protocol.deleteMetaItem({ type, name: X, packageId: HR })))).toEqual(['ITEM_LOCKED', 403]);
+        expect(stored(engine).map((r) => `${String(r.package_id)}:${String(r.caption)}`)).toEqual([`${HR}:hr`]);
+        expect(crmShipped(registry, type)).toBe('Shipped by crm');
+      }, 30_000);
+
+      // [N3] Measured: the item-lock resolution reads every shipper's
+      // artifact layer from hr's address, so a lock crm ships on its X binds
+      // hr's own X at every door, and the face agrees. Fail-closed: on `main`
+      // each of these writes was refused NOT_OVERRIDABLE.
+      it(`${order} · ${type}: crm's X shipped with _lock full binds hr's own X too: save, edit and delete answer ITEM_LOCKED, the face says neither editable nor deletable`, async () => {
+        const { engine, registry, protocol } = composition(type, order, [CRM], { _lock: 'full', _lockReason: 'crm keeps it' });
+        const save = await settle(protocol.saveMetaItem({ type, name: X, item: bodyOf(type, X, 'hr'), packageId: HR }));
+        expect(envelope(save)).toEqual(['ITEM_LOCKED', 403]);
+        expect((save as { lockReason?: string }).lockReason).toBe('crm keeps it');
+        expect(metaRows(engine)).toEqual([]);
+        await storeRow(engine, type, HR, bodyOf(type, X, 'hr-row'));
+        expect(await faceAt(protocol, type, HR)).toEqual([false, false]);
+        expect(envelope(await settle(protocol.saveMetaItem({ type, name: X, item: bodyOf(type, X, 'hr v2'), packageId: HR })))).toEqual(['ITEM_LOCKED', 403]);
+        expect(envelope(await settle(protocol.deleteMetaItem({ type, name: X, packageId: HR })))).toEqual(['ITEM_LOCKED', 403]);
+        expect(stored(engine).map((r) => r.caption)).toEqual(['hr-row']);
+        expect(crmShipped(registry, type)).toBe('Shipped by crm');
+      }, 30_000);
+
+      // [N1] The face is read at an address that holds the item: before hr
+      // holds X, a read at hr's address is refused, never crm's X with a face.
+      it(`${order} · ${type}: a read at hr's address before hr holds X is refused as not held by hr, never crm's X with a face`, async () => {
+        const { protocol } = composition(type, order);
+        const err = await protocol.getMetaItem({ type, name: X, packageId: HR }).then(() => null, (e: unknown) => e);
+        expect((err as Error | null)?.name).toBe('PackageScopedNameRefusedError');
+        expect((err as Error).message).toContain(`not held by package "${HR}"`);
+      }, 30_000);
+    }
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Reverting the commit that created the own item (seat S1)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * [#34402 seat S1, #6620] A package commit that created hr's own X can now
+ * exist (its publish lands), so its revert removes it: the removal limb
+ * judges the row it removes with the own-item verdict, as the delete door
+ * does. On the review head the limb asked the name alone, stated the override
+ * intent, and the store refused the removal into `failed[]`.
+ */
+describe('[#34402] reverting the commit that created a package\'s own X beside another namespace\'s shipped X', () => {
+  for (const order of ORDERS) {
+    for (const type of OWN_ITEM_TYPES) {
+      it(`${order} · ${type}: the revert removes hr's X, nothing fails, crm's X unchanged`, async () => {
+        const { engine, registry, protocol } = composition(type, order);
+        expect(await settle(protocol.saveMetaItem({ type, name: X, item: bodyOf(type, X, 'hr'), packageId: HR, mode: 'draft' }))).toBeNull();
+        const commit = await protocol.publishPackageDrafts({ packageId: HR }) as { outcome: string; commitId?: string };
+        expect(commit.commitId, commit.outcome).toBeDefined();
+        expect(stored(engine)).toEqual([{ name: X, package_id: HR, state: 'active', caption: 'hr' }]);
+        const reverted = await protocol.revertCommit({ commitId: commit.commitId!, packageId: HR });
+        expect(reverted.failed).toEqual([]);
+        expect(reverted.reverted).toEqual([{ type, name: X, action: 'removed' }]);
+        expect(stored(engine).filter((r) => r.state === 'active')).toEqual([]);
+        expect(crmShipped(registry, type)).toBe('Shipped by crm');
+      }, 30_000);
+    }
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // The platform's agents keep one holder (seat note (c) on #41212)
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * [ADR-0063 §1/§2, ADR-0164 D1, ADR-0150 D3 Exceptions] The platform's own
  * agents are requested by name with no package, so their names keep one
- * holder (`PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE.agent`, the table
- * `packageHoldersMeet` reads). FROM (that entry ablated, measured): once a
+ * holder on the reads (`PLATFORM_REQUESTED_READ_NAMES_BY_TYPE.agent`, the
+ * table `packageHoldersMeet` and the resolver read; objectql's install gate
+ * does not, `registry-platform-agent-names.test.ts`). FROM (that entry ablated, measured): once a
  * package's stored row of `ask` existed it was that package's own item, a
  * second holder, and the read naming no package refused `409` naming both.
  * TO: the row meets the platform's holder, is declined as an overlay of the
@@ -554,7 +655,7 @@ describe('[#34402, #41308] uninstalling a package removes its own X beside anoth
 describe('[#34402] the platform agents\' names keep one holder beside a stored row of the name', () => {
   const PLATFORM = 'com.qa.platform_ai';
   it('the restated roster is the platform agents\' roster', () => {
-    expect([...(PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE.agent ?? [])].sort()).toEqual([...PLATFORM_AGENT_NAMES].sort());
+    expect([...(PLATFORM_REQUESTED_READ_NAMES_BY_TYPE.agent ?? [])].sort()).toEqual([...PLATFORM_AGENT_NAMES].sort());
   });
   for (const name of [...PLATFORM_AGENT_NAMES].sort()) {
     it(`${name}: a bare read of the platform agent with no caller package serves it after hr's stored row of ${name} exists (FROM 409 naming both)`, async () => {

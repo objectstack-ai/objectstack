@@ -52,7 +52,7 @@ import {
     bareNameHoldersMeet,
     isBareNameOneHolderType,
     isPairOf,
-    isPlatformRequestedBareName,
+    isPlatformRequestedReadName,
     packageDependencyClosure,
     type PackageClosureRegistry,
     type PackageScopedType,
@@ -179,8 +179,10 @@ export function ownItemShippersOf(engine: unknown, type: string, name: string): 
  *   (`@objectstack/metadata-core`, the copy objectql's install gate re-exports);
  * - every other package-scoped type: ADR-0150 D2, co-owners of a namespace
  *   keep a name unique, so two holders meet unless both declare a namespace
- *   and the two differ (`namespacedHoldersMeet`, `@objectstack/spec`), and a
- *   name the platform requests by its bare spelling keeps one holder.
+ *   and the two differ (`namespacedHoldersMeet`, `@objectstack/spec`).
+ * Before any of them: a name the platform requests by its bare spelling
+ * (`isPlatformRequestedReadName`, both tables, the platform agents' names
+ * included) keeps one holder.
  */
 export function packageHoldersMeet(
     type: PackageScopedType,
@@ -189,8 +191,8 @@ export function packageHoldersMeet(
     name: string,
 ): boolean {
     if (type === 'permission') return permissionSetHoldersMeet(writerNamespace, shipperNamespace, name);
+    if (isPlatformRequestedReadName(type, name)) return true;
     if (isBareNameOneHolderType(type)) return bareNameHoldersMeet(type, writerNamespace, shipperNamespace, name);
-    if (isPlatformRequestedBareName(type, name)) return true;
     return namespacedHoldersMeet(writerNamespace, shipperNamespace);
 }
 

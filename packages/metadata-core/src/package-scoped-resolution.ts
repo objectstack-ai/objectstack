@@ -332,20 +332,9 @@ export function isPackageScopedResolvableType(type: unknown): type is PackageSco
  *    namespace (ADR-0150 D9, #31699): two would leave every password reset
  *    refused as ambiguous. The CLI's prefix rule judges no email template, so
  *    its list carries none.
- *  - `agent` — the platform's own agents (ADR-0063 §1: `ask`, `build`) and the
- *    retired spellings that resolve to them (§2: `data_chat`,
- *    `metadata_assistant`), which the shell and the AI service request by name
- *    with no package. ADR-0164 D1 reserves the four names, so a customer
- *    package ships none of them; a stored row of one is never a second holder
- *    (ADR-0150 D2, #34402 ruling A), or a bare read of the platform agent
- *    would be refused as ambiguous. Restated, not imported: the same roster is
- *    `PLATFORM_AGENT_NAMES` in `@objectstack/core` (`ai/agent-activation.ts`),
- *    a package this one must not depend on. The CLI's prefix rule carries none
- *    of them: no customer authors one.
  */
 export const PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE: Readonly<Partial<Record<PackageScopedType, readonly string[]>>> = Object.freeze({
   permission: Object.freeze(['guest_portal']),
-  agent: Object.freeze(['ask', 'build', 'data_chat', 'metadata_assistant']),
   email_template: Object.freeze([
     'auth.password_reset',
     'auth.verify_email',
@@ -364,6 +353,42 @@ export const PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE: Readonly<Partial<Record<Pack
 /** Is `(type, name)` one the platform requests by spelling? */
 export function isPlatformRequestedBareName(type: PackageScopedType, name: string): boolean {
   return PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE[type]?.includes(name) ?? false;
+}
+
+/**
+ * Names the platform requests by their bare spelling, with no package, that
+ * the READS keep to one holder but the registry's install gate does not
+ * judge: unlike {@link PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE}, no reader of
+ * {@link bareNameHoldersMeet} (objectql's package door, item seam and
+ * cold-boot census) sees them, so two namespaces' packages that ship one
+ * register as before. Read by the resolver ({@link resolvePackageScoped}:
+ * resolved environment-wide whatever the caller package) and by the
+ * metadata protocol's own-item verdict (a stored row of one is never an
+ * item of its own).
+ *
+ *  - `agent` — the platform's own agents (ADR-0063 §1: `ask`, `build`) and
+ *    the retired spellings that resolve to them (§2: `data_chat`,
+ *    `metadata_assistant`), which the shell and the AI service request by
+ *    name with no package. A package's stored row of one of them is never a
+ *    second holder (ADR-0150 D2, #34402 ruling A), or a bare read of the
+ *    platform agent would be refused as ambiguous. Restated, not imported:
+ *    the same roster is `PLATFORM_AGENT_NAMES` in `@objectstack/core`
+ *    (`ai/agent-activation.ts`), a package this one must not depend on.
+ *    ADR-0164 D1 reserves the four names; refusing them at the registry's
+ *    install door is not this table's job.
+ */
+export const PLATFORM_REQUESTED_READ_NAMES_BY_TYPE: Readonly<Partial<Record<PackageScopedType, readonly string[]>>> = Object.freeze({
+  agent: Object.freeze(['ask', 'build', 'data_chat', 'metadata_assistant']),
+});
+
+/**
+ * Is `(type, name)` one the platform requests by spelling, for a reader of
+ * holders: either table ({@link PLATFORM_REQUESTED_BARE_NAMES_BY_TYPE},
+ * {@link PLATFORM_REQUESTED_READ_NAMES_BY_TYPE}).
+ */
+export function isPlatformRequestedReadName(type: PackageScopedType, name: string): boolean {
+  return isPlatformRequestedBareName(type, name)
+    || (PLATFORM_REQUESTED_READ_NAMES_BY_TYPE[type]?.includes(name) ?? false);
 }
 
 /**
@@ -815,7 +840,7 @@ export function resolvePackageScopedHolders<T = unknown>(
     : null;
   const holders = source.packageHolders;
 
-  if (callerPackageId === null || (query.type !== ENGINE_FUNCTION_TYPE && isPlatformRequestedBareName(query.type, query.name))) {
+  if (callerPackageId === null || (query.type !== ENGINE_FUNCTION_TYPE && isPlatformRequestedReadName(query.type, query.name))) {
     return resolveEnvironmentWide<T>(query, callerPackageId, source);
   }
 

@@ -284,8 +284,6 @@ describe('ADR-0150 D3 exceptions', () => {
         'auth.account_invitation', 'auth.two_factor_otp', 'auth.email_change_notice', 'auth.existing_account_sign_up',
         'auth.password_changed_notice', 'auth.password_reset_notice',
       ],
-      // [#34402] The platform's own agents (ADR-0063 §1/§2), requested by name with no package.
-      agent: ['ask', 'build', 'data_chat', 'metadata_assistant'],
     });
     install(A);
     install(P); // declares nothing: A is outside its closure

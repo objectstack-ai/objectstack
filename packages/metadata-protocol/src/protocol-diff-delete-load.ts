@@ -646,7 +646,10 @@ export class ProtocolDiffDeleteLoadFacet {
         if (
             originGatedRefusal !== null
             || pairRowRemoval
-            || host.packagedBaseRefusal({ type: request.type, name: request.name, operation: 'delete' }) === null
+            // [#34402] Asked at the delete's address, as the removal door
+            // above is: a package's own item beside another namespace's
+            // shipped item passes that door, so its `_lock` is judged here.
+            || host.packagedBaseRefusal({ type: request.type, name: request.name, operation: 'delete', packageId: request.packageId }) === null
         ) {
             const lockErr = await host.assertLockAllowsDelete({
                 type: request.type,
