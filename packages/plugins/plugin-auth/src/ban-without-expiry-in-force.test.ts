@@ -182,6 +182,12 @@ async function bannedPersonDeployment() {
     expect(res.status, `ban: ${await res.clone().text()}`).toBe(200);
   };
 
+  /** `POST /admin/update-user` by the administrator, through the route mount. */
+  const updateUser = async (data: Record<string, unknown>) => {
+    const res = await fire('/admin/update-user', { userId, data }, { authorization: `Bearer ${admin.bearer}` });
+    expect(res.status, `update-user: ${await res.clone().text()}`).toBe(200);
+  };
+
   /** Mint a key the way `POST /api/v1/keys` writes the row (system context, hash only); answers the raw key. */
   const raw = `osk_ban_no_expiry_${'x'.repeat(24)}`;
   await engine.insert(
@@ -208,7 +214,7 @@ async function bannedPersonDeployment() {
   passTime(PAST_EXPIRY_MS);
   expect(await keyDoor(), 'CONTROL: the key admits after the clock step').toBe('admitted');
 
-  return { manager, userId, ban, keyDoor, row, signIn };
+  return { manager, userId, ban, updateUser, keyDoor, row, signIn };
 }
 
 describe('a ban with no expiry is in force until it is lifted', () => {
@@ -248,6 +254,52 @@ describe('a ban with no expiry is in force until it is lifted', () => {
   it('CONTROL: a ban that names an expiry still lapses when it passes', async () => {
     const s = await bannedPersonDeployment();
     await s.ban(TIMED_BAN_SECONDS);
+    expect(await s.keyDoor()).toBe('refused:owner_banned');
+    passTime(PAST_EXPIRY_MS);
+    expect(await s.keyDoor()).toBe('admitted');
+  }, 60_000);
+});
+
+describe('a ban the administrator\'s user update writes is in force for exactly the expiry it names', () => {
+  it('a ban that names no expiry is written with none, and the API key is refused', async () => {
+    const s = await bannedPersonDeployment();
+    await s.updateUser({ banned: true, banReason: 'Policy violation' });
+    const row = await s.row();
+    expect(row?.banned === true || row?.banned === 1).toBe(true);
+    expect(row?.ban_expires ?? null).toBeNull();
+    expect(await s.keyDoor()).toBe('refused:owner_banned');
+  }, 60_000);
+
+  it('password sign-in is refused as BANNED_USER, and the ban stays on the row', async () => {
+    const s = await bannedPersonDeployment();
+    await s.updateUser({ banned: true });
+    const refused = await s.signIn(EMAIL);
+    expect({ status: refused.status, code: refused.code }).toEqual({ status: 403, code: 'BANNED_USER' });
+    expect(refused.bearer).toBeUndefined();
+    const row = await s.row();
+    expect(row?.banned === true || row?.banned === 1, 'no door lifted it').toBe(true);
+  }, 60_000);
+
+  it('a timed ban made one with no expiry stays in force past the old expiry', async () => {
+    const s = await bannedPersonDeployment();
+    await s.ban(TIMED_BAN_SECONDS);
+    await s.updateUser({ banned: true });
+    passTime(PAST_EXPIRY_MS);
+    expect(await s.keyDoor()).toBe('refused:owner_banned');
+  }, 60_000);
+
+  it('CONTROL: a ban that names an expiry still lapses when it passes', async () => {
+    const s = await bannedPersonDeployment();
+    await s.updateUser({ banned: true, banExpires: new Date(Date.now() + TIMED_BAN_SECONDS * 1000).toISOString() });
+    expect(await s.keyDoor()).toBe('refused:owner_banned');
+    passTime(PAST_EXPIRY_MS);
+    expect(await s.keyDoor()).toBe('admitted');
+  }, 60_000);
+
+  it('CONTROL: an update that names no ban field leaves a running ban\'s expiry as it was', async () => {
+    const s = await bannedPersonDeployment();
+    await s.ban(TIMED_BAN_SECONDS);
+    await s.updateUser({ name: 'Renamed' });
     expect(await s.keyDoor()).toBe('refused:owner_banned');
     passTime(PAST_EXPIRY_MS);
     expect(await s.keyDoor()).toBe('admitted');
