@@ -976,10 +976,28 @@ export class ProtocolRegistryHydrationFacet {
         // (#23198), so the registry answers the package's item whichever came
         // first. The walk re-hydrates the stored rows, and this row then meets
         // the package's item, not a tenant-authored one, so it stops there.
-        if (leftoverDocRow || (scoped && canonicalType !== 'flow' && !options.packageId && host.declinesStoredRow(type, rowName, { type, package_id: null, metadata: data }))
-            || (scoped && canonicalType !== 'flow' && declinedStrangerRow(host, type, rowName, options.packageId, data))) {
+        if (leftoverDocRow || (scoped && canonicalType !== 'flow' && !options.packageId && host.declinesStoredRow(type, rowName, { type, package_id: null, metadata: data }))) {
             if (isTenantAuthored(registry.getItem?.(type, rowName))) {
                 await host.restoreArtifactRegistryView(type, rowName, null, null, bundleMemberOf(type, data));
+            }
+            return false;
+        }
+        // [#34402 R2, L1-a 7699249129 R1] The stranger arm retires the row's
+        // OWN package's overlay slot, and only it. A copy registered there
+        // before the row became a stranger (its package's own item, until
+        // that package was uninstalled and so meets every holder) is what
+        // `getItem` answers first, so the package-less arm's walk above,
+        // which names no package, left it in place and re-hydrated the same
+        // row without end. Named, the walk retires the slot
+        // (`removePackageOverlaySlots`) and the next pass finds no
+        // tenant-authored entry, as a restart registers none.
+        if (scoped && canonicalType !== 'flow' && declinedStrangerRow(host, type, rowName, options.packageId, data)) {
+            const strayPackage = boundPackageOf(options.packageId)!;
+            const slotted = typeof registry.getPackageScopedItem === 'function'
+                ? registry.getPackageScopedItem(canonicalType, rowName, strayPackage, bundleMemberOf(type, data))
+                : undefined;
+            if (isTenantAuthored(slotted) && (slotted as { _packageId?: unknown })._packageId === strayPackage) {
+                await host.restoreArtifactRegistryView(type, rowName, null, strayPackage, bundleMemberOf(type, data));
             }
             return false;
         }

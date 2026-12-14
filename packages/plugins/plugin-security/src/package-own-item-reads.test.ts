@@ -323,6 +323,48 @@ describe("a package's own item of a name an unrelated package ships is read at i
 });
 
 /**
+ * [#34402 R2, L1-a 7699249129 R1, #37500 ruling 7626610023] Uninstalling
+ * either package keeps the stored row ("保留为散落内容") and the same process
+ * answers what a restart answers. FROM (R2 at 6d0f2c3f): with hr uninstalled,
+ * hr's row is no package's own item any more (an unlisted package meets every
+ * holder), so the hydrator declined it, found hr's copy still in hr's overlay
+ * slot, and re-hydrated the same row without end: the type's next read never
+ * returned. TO: the stranger arm retires the row's own package's slot, and
+ * the next read returns the restart's readings.
+ */
+describe("uninstalling either package answers what a restart answers (#34402 R2)", () => {
+  async function snapshot(protocol: Protocol, type: string) {
+    const registry = registryAt(protocol);
+    return {
+      atCrm: await read(protocol, { type, name: X, packageId: CRM }),
+      atHr: await read(protocol, { type, name: X, packageId: HR }),
+      bare: await read(protocol, { type, name: X }),
+      slotAtCrm: answerOf(registry.getPackageScopedItem(type, X, CRM)),
+      slotAtHr: answerOf(registry.getPackageScopedItem(type, X, HR)),
+      holders: [...registry.packageScopedHoldersOf(type, X)].sort().join(','),
+    };
+  }
+  for (const type of READ_TYPES) {
+    for (const gone of [HR, CRM]) {
+      it(`${type}: ${gone === HR ? 'hr, the own item\'s package' : 'crm, the shipper'}, uninstalled`, async () => {
+        const row = {
+          type, name: X, organization_id: null, package_id: HR, metadata: JSON.stringify(bodyOf(type, X, 'HR-OWN')), state: 'active', version: 1,
+        };
+        const engine = makeFakeEngine(registryOf(type, ['crm', 'ship', 'hr']));
+        await engine.insert('sys_metadata', row);
+        const live = protocolOf(engine);
+        await live.loadMetaFromDb();
+        registryAt(live).uninstallPackage(gone);
+        // The type's next read: FROM never returned (gone = hr).
+        await live.getMetaItems({ type });
+        const restarted = await reboot(type, gone === HR ? ['crm', 'ship'] : ['hr'], engine);
+        expect(await snapshot(live, type)).toEqual(await snapshot(restarted.protocol, type));
+      }, 60_000);
+    }
+  }
+});
+
+/**
  * The types whose declined stored row neither the registry nor a package
  * slot serves: their reads answer from the shipped item alone, so a declined
  * row's address, crm's address and the bare read are pinned exactly. A
