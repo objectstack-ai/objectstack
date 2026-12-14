@@ -144,12 +144,12 @@
     {
       "id": 15,
       "prompt": "On `task`, `due_date` is a date field with no `required`. Write the validation rule predicate that is true when the due date is more than 30 days from today.",
-      "expected_output": "`P`record.due_date != null && record.due_date > daysFromNow(30)``, or `daysBetween(today(), record.due_date) > 30` behind the same null test. A date is ordered against a date, or the span is counted in whole days: the build refuses a date ordered against a number (`record.due_date > 30`) and date arithmetic (`record.due_date - today() > 30`, `today() + 30`).",
+      "expected_output": "`P`record.due_date != null && record.due_date > daysFromNow(30)``, or `daysBetween(today(), record.due_date) > 30` behind the same null test. A date is ordered against a date, or the span is counted in whole days: the build refuses a date ordered against a number (`record.due_date > 30`) and date arithmetic (`record.due_date - today() > 30`).",
       "files": [],
       "assertions": {
         "must_contain": ["record.due_date != null"],
         "must_contain_any": [["record.due_date > daysFromNow(30)", "daysBetween(today(), record.due_date) > 30"]],
-        "must_not_contain": ["P`record.due_date > 30", "today() + 30", "{record."]
+        "must_not_contain": ["P`record.due_date > 30", "P`record.due_date - today()", "{record."]
       }
     },
     {
