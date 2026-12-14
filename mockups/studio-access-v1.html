@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Studio · 访问（软件包内）v1</title>
+<style>
+  :root{
+    --primary:hsl(243 75% 59%);--border:hsl(240 16% 90%);--muted:hsl(240 18% 94%);--muted-fg:hsl(215.4 16.3% 46.9%);
+    --fg:rgb(2,8,23);--green:hsl(152 60% 36%);--green-bg:hsl(150 60% 95%);
+    --amber-fg:hsl(28 85% 30%);--amber-bg:hsl(48 100% 96%);--amber-border:hsl(43 90% 76%);
+    --red:hsl(0 72% 45%);--note-bg:#fff8d6;--note-border:#ecd77a;--note-fg:#5c4a00;--pin:#e8590c;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,"SF Pro Text","PingFang SC",system-ui,sans-serif;color:var(--fg);background:#ececf0;font-size:13px}
+  button{font:inherit;cursor:pointer}
+  a{color:var(--primary);text-decoration:none;cursor:pointer}
+  .legend{display:flex;gap:14px;align-items:center;padding:10px 16px;font-size:12px;color:#444;flex-wrap:wrap}
+  .seg{display:inline-flex;border:1px solid #c9ccd4;border-radius:8px;overflow:hidden;background:#fff}
+  .seg button{border:none;background:#fff;padding:5px 14px;font-size:12.5px}
+  .seg button.on{background:var(--fg);color:#fff}
+  .legend .r{margin-left:auto;display:flex;gap:14px}
+  .stage{display:grid;grid-template-columns:1fr 330px;gap:14px;padding:0 16px 24px;align-items:start}
+  body.hide-notes .stage{grid-template-columns:1fr}
+  body.hide-notes .notes,body.hide-notes .pin{display:none}
+  .app{background:#fff;border:1px solid var(--border);border-radius:12px;overflow:hidden;min-height:720px;position:relative;display:flex}
+  .side{width:190px;background:hsl(240 10% 98%);border-right:1px solid var(--border);padding:10px 8px;flex-shrink:0;font-size:12.5px}
+  .side .grp{color:var(--muted-fg);font-size:11px;padding:10px 8px 4px}
+  .side .item{padding:6px 8px;border-radius:8px;color:#333;display:flex;justify-content:space-between}
+  .side .item.on{background:var(--muted);font-weight:600}
+  .side .item small{color:var(--muted-fg)}
+  .main{flex:1;min-width:0}
+  .head{display:flex;align-items:center;gap:8px;padding:12px 16px 2px;font-size:12px;color:var(--muted-fg);flex-wrap:wrap}
+  .head h1{font-size:16px;margin:0;color:var(--fg)}
+  .chip{border-radius:6px;padding:1px 7px;background:var(--muted);font-size:11px}
+  .lockb{background:var(--amber-bg);color:var(--amber-fg);border:1px solid var(--amber-border);border-radius:7px;padding:2px 8px;font-size:11.5px}
+  .btn{border:1px solid var(--border);border-radius:8px;padding:4px 10px;background:#fff;font-size:12px;color:var(--fg)}
+  .btn.sm{padding:2px 7px;font-size:11.5px}
+  .btn:disabled{opacity:.45;cursor:default}
+  .subl{padding:0 16px 0 16px;font-size:11px;color:var(--muted-fg)}
+  .tabs{display:flex;gap:16px;padding:8px 16px 0;border-bottom:1px solid var(--border);font-size:12.5px}
+  .tabs span{padding:7px 0;color:#555;border-bottom:2px solid transparent;cursor:pointer}
+  .tabs span.on{color:var(--fg);font-weight:600;border-bottom-color:var(--fg)}
+  .tabs .sep{width:1px;background:var(--border);margin:6px 0;padding:0;cursor:default}
+  .body{padding:12px 16px}
+  .ronly{font-size:12px;color:var(--muted-fg);background:hsl(240 10% 98%);border:1px solid var(--border);border-radius:8px;padding:7px 10px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .tools{display:flex;gap:10px;align-items:center;margin-bottom:8px;font-size:12px;color:var(--muted-fg)}
+  .tools input{border:1px solid var(--border);border-radius:8px;padding:5px 9px;font-size:12px;width:170px}
+  .sw{position:relative;width:28px;height:16px;border-radius:999px;background:#d4d6dd;display:inline-block;cursor:pointer}
+  .sw.on{background:var(--primary)}
+  .sw::after{content:"";position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:999px;background:#fff}
+  .sw.on::after{left:14px}
+  table.m{width:100%;border-collapse:collapse;font-size:12.5px}
+  .m th{color:var(--muted-fg);font-weight:500;padding:7px 6px;text-align:center;border-bottom:1px solid var(--border);border-top:1px solid var(--border);white-space:nowrap;position:relative}
+  .m td{padding:7px 6px;border-bottom:1px solid var(--border);text-align:center;vertical-align:middle;position:relative}
+  .m .l{text-align:left}
+  .owd{display:inline-block;background:var(--green-bg);color:var(--green);border-radius:6px;padding:1px 7px;font-size:11.5px;white-space:nowrap}
+  .cb{width:16px;height:16px;border-radius:4px;border:1.5px solid #b8bcc6;display:inline-grid;place-items:center;font-size:11px;color:#fff;cursor:pointer;background:#fff;vertical-align:middle}
+  .cb.on{background:var(--primary);border-color:var(--primary)}
+  .cb.ro{cursor:default}
+  .cb.ro.on{background:#9aa0ab;border-color:#9aa0ab}
+  .cb.inh-now{background:#e4e5ea;border-color:#e4e5ea;color:#8a8f99}
+  .cb.inh-new{background:#fff;border:1.5px dashed #9aa0ab;color:#6b7080}
+  .chev{cursor:pointer;color:var(--muted-fg);display:inline-block;width:14px;transition:transform .15s}
+  .chev.open{transform:rotate(90deg)}
+  .more{font-size:12px;color:var(--muted-fg);white-space:nowrap}
+  .more.btnish{cursor:pointer;border:1px solid transparent;border-radius:6px;padding:1px 6px}
+  .more.btnish:hover{border-color:var(--border)}
+  .menu{position:absolute;background:#fff;border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:4px;z-index:20;font-size:12.5px;min-width:150px;text-align:left;right:6px;top:30px}
+  .menu .mi{padding:6px 10px;border-radius:6px;cursor:pointer;white-space:nowrap}
+  .menu .mi:hover{background:var(--muted)}
+  .menu .mi small{display:block;color:var(--muted-fg);font-size:11px}
+  .xp td{background:hsl(240 10% 98.5%);text-align:left;padding:10px 14px}
+  .xrow{display:flex;gap:16px;align-items:center;flex-wrap:wrap;font-size:12.5px;margin-bottom:10px;position:relative}
+  .xrow label{display:flex;gap:6px;align-items:center}
+  select{font:inherit;font-size:12px;border:1px solid var(--border);border-radius:7px;padding:3px 6px;background:#fff;max-width:240px}
+  select:disabled{background:var(--muted);color:var(--muted-fg)}
+  .hint{font-size:11.5px;color:var(--muted-fg);line-height:1.6}
+  .hint.warn{color:var(--amber-fg)}
+  .ftools{display:flex;gap:8px;align-items:center;margin-bottom:6px;font-size:12px;position:relative}
+  .ftools input{border:1px solid var(--border);border-radius:7px;padding:3px 8px;font-size:12px}
+  .ft{width:100%;border-collapse:collapse;font-size:12.5px;background:#fff}
+  .ft th{color:var(--muted-fg);font-weight:500;text-align:center;padding:5px;border-bottom:1px solid var(--border);position:relative}
+  .ft td{padding:5px;border-bottom:1px solid var(--border);text-align:center}
+  .ft th:first-child,.ft td:first-child{text-align:left}
+  .ft td.w{text-align:left}
+  .api{color:var(--muted-fg)}
+  .addc{color:#b0b4bd;font-size:12px}
+  .cond{width:100%;border:1px solid var(--border);border-radius:6px;padding:3px 6px;font-family:ui-monospace,Menlo,monospace;font-size:11.5px}
+  .warnline{color:var(--amber-fg);font-size:11px;display:block}
+  .pin{position:absolute;min-width:18px;height:18px;border-radius:999px;background:var(--pin);color:#fff;font-size:10.5px;font-weight:700;display:inline-grid;place-items:center;padding:0 4px;box-shadow:0 0 0 2px rgba(232,89,12,.25);z-index:5;font-style:normal}
+  .pin.inl{position:static;margin-left:4px;vertical-align:1px}
+  .notes{position:sticky;top:10px;display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 20px);overflow:auto}
+  .sticky{background:var(--note-bg);border:1px solid var(--note-border);border-radius:8px;padding:9px 11px;font-size:12px;line-height:1.6;color:var(--note-fg)}
+  .sticky b{color:#3d3100}
+  .chg{display:grid;grid-template-columns:22px 1fr;gap:6px;padding:6px 0;border-top:1px dashed var(--note-border)}
+  .chg:first-of-type{border-top:none}
+  .chg .k{width:18px;height:18px;border-radius:999px;background:var(--pin);color:#fff;font-size:10.5px;font-weight:700;display:grid;place-items:center}
+  .chg s{color:#8c7a2e}
+  .toast{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);background:var(--fg);color:#fff;border-radius:8px;padding:7px 14px;font-size:12px;z-index:40}
+  .sp{position:relative;border:1px solid var(--border);border-radius:10px}
+  .sp::after{content:"";position:absolute;top:0;right:0;bottom:0;width:36px;pointer-events:none;background:linear-gradient(to right,rgba(255,255,255,0),rgba(2,8,23,.10));border-radius:0 10px 10px 0;opacity:0;transition:.15s}
+  .sp.cut::after{opacity:1}
+  .scroll{overflow-x:auto;border-radius:10px}
+  table.v4{min-width:1060px}
+  .v4 tr.grp th{font-size:11px;padding:4px 6px;color:#9aa0ab;font-weight:500;text-align:left}
+  .v4 th{border-top:none;background:hsl(240 10% 98%)}
+  .v4 .stick{position:sticky;left:0;background:#fff;z-index:3;min-width:190px;box-shadow:none}
+  .v4 th.stick{background:hsl(240 10% 98%)}
+  .sp.scrolled .v4 .stick{box-shadow:4px 0 6px -4px rgba(0,0,0,.18)}
+  .v4 .gs{border-left:1px solid var(--border)}
+  .v4 th.danger{color:hsl(28 85% 38%);background:hsl(40 100% 97%)}
+  .v4 th.colb{cursor:pointer}
+  .v4 th.colb:hover{color:var(--primary)}
+  .v4 tr.wild td{background:hsl(243 75% 98.5%)}
+  .v4 tr.wild td.stick{background:hsl(243 75% 98.5%)}
+  .v4 .scc{position:relative;white-space:nowrap;min-width:86px}
+  .g{color:var(--muted-fg)}
+  .scbtn{cursor:pointer;border:1px solid transparent;border-radius:6px;padding:1px 5px}
+  .scbtn:hover{border-color:var(--border)}
+  .dim{color:var(--muted-fg)}
+  .xin{position:sticky;left:0;max-width:860px}
+  .v4 tr.xp td{background:hsl(240 10% 98.5%)}
+  .legend.ctrl{background:#2b2f3a;color:#d7dae0;border-radius:0 0 10px 10px;margin:0 16px}
+  .legend.ctrl .seg{border-color:#4a4f5c}
+  .legend.ctrl .tag{font-size:11px;background:#4a4f5c;color:#fff;border-radius:5px;padding:2px 7px}
+  .legend.ctrl label{color:#d7dae0}
+  .key{display:flex;gap:18px;flex-wrap:wrap;padding:8px 16px 10px;font-size:12px;color:#333}
+  .key .k1{display:inline-block;width:14px;height:14px;border:1px solid var(--border);background:#fff;border-radius:3px;vertical-align:-2px;margin-right:6px}
+  .key .k2{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:999px;background:var(--pin);color:#fff;font-size:10px;font-weight:700;margin-right:6px;vertical-align:-2px}
+  .key .k3{display:inline-block;width:14px;height:14px;border:1px solid var(--note-border);background:var(--note-bg);border-radius:3px;vertical-align:-2px;margin-right:6px}
+  .key .k4{display:inline-block;width:14px;height:14px;background:#2b2f3a;border-radius:3px;vertical-align:-2px;margin-right:6px}
+  .app{outline:2px solid hsl(243 75% 59% / .25);outline-offset:3px}
+  .copy li{margin-bottom:3px}
+  .copy q{quotes:"「" "」";color:#1d2433;background:#fff;border:1px solid var(--note-border);border-radius:4px;padding:0 4px}
+</style>
+</head>
+<body>
+<style>
+  .lst{width:100%;border-collapse:collapse;font-size:12.5px}
+  .lst th{color:var(--muted-fg);font-weight:500;text-align:left;padding:8px;border-bottom:1px solid var(--border);background:hsl(240 10% 98%)}
+  .lst td{padding:9px 8px;border-bottom:1px solid var(--border);vertical-align:top;position:relative}
+  .lst tr.click:hover td{background:hsl(240 10% 98.5%);cursor:pointer}
+  .src{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11px;white-space:nowrap}
+  .src.s-app{background:hsl(210 80% 95%);color:hsl(210 70% 35%)}
+  .src.s-own{background:var(--green-bg);color:var(--green)}
+  .src.s-builtin{background:var(--muted);color:#555}
+  .src.s-platform{background:var(--muted);color:#555}
+  .setchip{display:inline-block;border:1px solid var(--border);border-radius:6px;padding:1px 7px;margin:0 4px 4px 0;font-size:11.5px;background:#fff}
+  .setchip.copy{border-style:dashed}
+  .card{border:1px solid var(--border);border-radius:10px;margin-bottom:8px;padding:10px 12px;display:flex;gap:12px;align-items:flex-start;position:relative;background:#fff}
+  .card .nm{font-weight:600;font-size:13px}
+  .card .sm{font-size:12px;color:var(--muted-fg);margin-top:3px}
+  .card .st{font-size:11.5px;color:var(--muted-fg);margin-top:4px}
+  .card .acts{margin-left:auto;display:flex;gap:6px;align-items:center;white-space:nowrap}
+  .card.pend{background:hsl(48 100% 98%);border-color:var(--amber-border)}
+  .sec{font-size:12px;color:var(--muted-fg);margin:14px 0 6px;font-weight:600;position:relative}
+  .banner{border-radius:8px;padding:8px 11px;font-size:12px;margin-bottom:10px;display:flex;gap:10px;align-items:center;position:relative}
+  .banner.ok{background:var(--green-bg);color:hsl(152 60% 24%);border:1px solid hsl(150 45% 80%)}
+  .banner.up{background:var(--amber-bg);color:var(--amber-fg);border:1px solid var(--amber-border)}
+  .banner .r{margin-left:auto;display:flex;gap:6px}
+  .modal-bg{position:absolute;inset:0;background:rgba(2,8,23,.35);display:grid;place-items:center;z-index:30}
+  .modal{background:#fff;border-radius:12px;width:520px;padding:16px 18px;box-shadow:0 20px 50px rgba(0,0,0,.25);position:relative}
+  .modal h3{margin:0 0 10px;font-size:15px}
+  .modal .row{margin:8px 0;font-size:12.5px;line-height:1.65}
+  .modal input[type=text]{width:100%;border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12.5px}
+  .modal ol{margin:4px 0;padding-left:20px}
+  .modal .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+  .btn.pri{background:var(--fg);color:#fff;border-color:var(--fg)}
+  .pick{border:1px solid var(--border);border-radius:8px;margin:6px 0;padding:8px 10px;display:flex;gap:10px;align-items:flex-start}
+  .pick.dis{opacity:.55}
+  .pick .why{font-size:11.5px;color:var(--red)}
+  .sub2{padding:2px 16px 0;font-size:12px;color:var(--muted-fg);position:relative}
+  .now-lock{background:hsl(40 100% 95%);border:1px solid var(--amber-border);color:var(--amber-fg);border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12px}
+  .form .f{margin-bottom:10px}
+  .form .f label{display:block;font-size:12px;font-weight:600;margin-bottom:3px}
+  .form .f .in{border:1px solid var(--border);border-radius:7px;padding:5px 8px;font-size:12px;background:var(--muted);color:#555}
+  .form .f small{color:var(--muted-fg);font-size:11px}
+  .mono{font-family:ui-monospace,Menlo,monospace;font-size:11.5px}
+  .proto{display:inline-flex;gap:6px;align-items:center}
+  .proto button{border:1px solid #4a4f5c;background:#3a3f4b;color:#fff;border-radius:7px;padding:3px 9px;font-size:12px}
+  .proto select{background:#3a3f4b;color:#fff;border-color:#4a4f5c}
+  .ox{width:100%;border-collapse:collapse;font-size:12.5px}
+  .ox th{color:var(--muted-fg);font-weight:500;padding:6px;border-bottom:1px solid var(--border);text-align:center;background:hsl(240 10% 98%)}
+  .ox td{padding:7px 6px;border-bottom:1px solid var(--border);text-align:center}
+  .ox td:first-child,.ox th:first-child{text-align:left}
+  .crumb{font-size:12px;color:var(--muted-fg);padding:10px 16px 0}
+</style>
+<style>
+  .filt{display:flex;gap:6px;padding:10px 16px 0}
+  .filt span{border:1px solid var(--border);border-radius:999px;padding:2px 10px;font-size:12px;cursor:pointer;background:#fff}
+  .filt span.on{background:var(--fg);color:#fff;border-color:var(--fg)}
+  .cust{display:inline-block;border-radius:6px;padding:1px 7px;font-size:11px;background:hsl(270 70% 95%);color:hsl(270 50% 38%);white-space:nowrap}
+  .hd-acts{margin-left:auto;display:flex;gap:6px;align-items:center;position:relative}
+  .menu{position:absolute;right:0;top:30px;background:#fff;border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);z-index:20;min-width:150px;padding:4px}
+  .menu div{padding:6px 10px;font-size:12.5px;border-radius:6px;cursor:pointer}
+  .menu div:hover{background:var(--muted)}
+  .menu div.danger{color:var(--red)}
+  .diff td.chg{background:var(--amber-bg)}
+</style>
+<style>
+  .tb{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+  .tb input[type=text]{border:1px solid var(--border);border-radius:8px;padding:5px 9px;font-size:12.5px;width:240px}
+  .pillf span{border:1px solid var(--border);border-radius:999px;padding:2px 10px;font-size:12px;cursor:pointer;background:#fff;margin-right:4px}
+  .pillf span.on{background:var(--fg);color:#fff;border-color:var(--fg)}
+  .soon{color:var(--amber-fg)}
+  .tagd{display:inline-block;border-radius:6px;padding:0 6px;font-size:11px;background:hsl(200 70% 94%);color:hsl(200 60% 30%)}
+  .sel{border:1px solid var(--border);border-radius:6px;padding:2px 4px;font-size:12px;background:#fff}
+  .sel:disabled{background:var(--muted);color:#666}
+  .ox th.hi{color:var(--red)}
+  .ox td.l,.ox th.l{text-align:left}
+  .frow td{background:hsl(240 10% 98.5%);font-size:12px}
+  .sysrow{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--border)}
+  .sysrow .d{font-size:11.5px;color:var(--muted-fg)}
+  .sw2{width:30px;height:17px;border-radius:999px;background:#c9ccd4;position:relative;cursor:pointer;flex:none;margin-left:auto}
+  .sw2.on{background:var(--primary)}
+  .sw2::after{content:'';position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;transition:.15s}
+  .sw2.on::after{left:15px}
+  .sw2.ro{opacity:.55;cursor:default}
+  .hitag{font-size:11px;color:var(--red);border:1px solid hsl(0 70% 85%);border-radius:5px;padding:0 5px}
+  .grp2{font-size:12px;font-weight:600;color:#555;margin:12px 0 2px}
+  .modal label.f{display:block;font-size:12px;font-weight:600;margin:10px 0 3px}
+  .modal textarea{width:100%;border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12.5px;font:inherit}
+  .modal select{border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:12.5px}
+  .modal .where{font-size:11.5px;color:var(--muted-fg);margin-top:10px}
+  .mlist{max-height:170px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:4px 8px}
+  .mlist label{display:flex;gap:8px;align-items:center;padding:3px 0;font-size:12.5px}
+  .stat{font-size:12px;color:var(--muted-fg)}
+</style>
+<style>
+  .app{flex-direction:column}
+  .stbar{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--border);font-size:12.5px;background:#fff;position:relative}
+  .stbar .crumbs{color:var(--muted-fg)}
+  .stbar .crumbs b{color:var(--fg)}
+  .stbar .r{margin-left:auto;display:flex;gap:8px;align-items:center}
+  .row2{display:flex;flex:1;min-height:680px}
+  .pkgsw{border:1px solid var(--border);border-radius:8px;padding:6px 8px;margin:2px 4px 8px;font-weight:600;background:#fff;display:flex;justify-content:space-between}
+  .draft{display:inline-block;border-radius:6px;padding:0 6px;font-size:11px;background:hsl(30 90% 94%);color:hsl(28 80% 32%)}
+  .sugg{display:inline-block;border-radius:6px;padding:0 6px;font-size:11px;background:hsl(150 50% 93%);color:hsl(152 55% 28%)}
+  .infoln{font-size:12px;color:var(--muted-fg);background:hsl(240 10% 98%);border:1px dashed var(--border);border-radius:8px;padding:6px 10px;margin-bottom:10px}
+  .tb{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+  .sysrow{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--border)}
+  .sysrow .d{font-size:11.5px;color:var(--muted-fg)}
+  .sw2{width:30px;height:17px;border-radius:999px;background:#c9ccd4;position:relative;cursor:pointer;flex:none;margin-left:auto}
+  .sw2.on{background:var(--primary)}
+  .sw2::after{content:'';position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;transition:.15s}
+  .sw2.on::after{left:15px}
+  .sw2.ro{opacity:.55;cursor:default}
+  .hitag{font-size:11px;color:var(--red);border:1px solid hsl(0 70% 85%);border-radius:5px;padding:0 5px}
+  .sel{border:1px solid var(--border);border-radius:6px;padding:2px 4px;font-size:12px;background:#fff}
+  .sel:disabled{background:var(--muted);color:#666}
+  .ox th.hi{color:var(--red)}
+  .ox td.l,.ox th.l{text-align:left}
+  .modal label.f{display:block;font-size:12px;font-weight:600;margin:10px 0 3px}
+  .modal .where{font-size:11.5px;color:var(--muted-fg);margin-top:10px}
+  .mlist{max-height:170px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:4px 8px}
+  .mlist label{display:flex;gap:8px;align-items:center;padding:3px 0;font-size:12.5px}
+</style>
+<div class="legend ctrl">
+  <span class="tag">原型控制 · 不开发</span>
+  <span class="proto">打开的软件包 <select id="pkg"><option value="own">设备报修（本项目开发，可写）</option><option value="hot">HotCRM（已安装，只读）</option></select></span>
+  <span class="proto">跳到 <select id="jump"><option value="">选择界面…</option><option value="ao">访问总览</option><option value="slist">权限集清单</option><option value="set">权限集详情</option><option value="plist">岗位清单</option><option value="pos">岗位详情</option></select></span>
+  <span class="proto"><button id="reset">重置</button></span>
+  <span class="r"><label><input type="checkbox" id="hideNotes"> 只看界面（隐藏编号和说明）</label></span>
+</div>
+<div class="key">
+  <span><span class="k1"></span><b>白底框内</b>：真实界面，每个字都是要开发的文案</span>
+  <span><span class="k2">3</span><b>橙色圆点</b>：改动编号，不开发</span>
+  <span><span class="k3"></span><b>黄色便签</b>（右侧）：设计说明，不开发</span>
+  <span><span class="k4"></span><b>深色条</b>：原型开关，不开发</span>
+  <span class="dim">示例数据（设备报修、HotCRM、人数等）不是文案</span>
+</div>
+<div class="stage">
+  <div class="app" id="app"></div>
+  <div class="notes" id="notes"></div>
+</div>
+<script>
+const P=(n,st)=>`<i class="pin" style="${st||'right:6px;top:6px'}">${n}</i>`;
+const clone=x=>JSON.parse(JSON.stringify(x));
+const SCOPES=[['','按对象默认'],['self','本人'],['self_sub','本人及下属'],['dept','本部门'],['dept_sub','本部门及下级'],['org','全组织']];
+const OWDL=[['private','只有负责人能看','每个人只看到自己负责的记录。'],['read','所有人能看','能用这个对象的人都能看到全部记录，只能改自己负责的。'],['edit','所有人都能看和改','能用这个对象的人都能看到并修改全部记录。'],['parent','跟随所属的主记录','能看到主记录，就能看到它下面的这条记录。']];
+const SYS=[['setup.access','进入设置','打开「设置」应用。',''],['manage_org_users','管理本组织成员','邀请、停用成员，给人添加或移除岗位。',''],['view_all_audit_log','查看全部审计日志','看到本组织所有人的操作记录。',''],['repair.dispatch','派单','把报修工单指派给维修员。','本包声明']];
+const R=(o,r,c,e,d,x,va,rs)=>({o,r,c,e,d,x:x||0,t:0,va:va||0,ma:0,rs:rs||'',ws:''});
+const PK0={
+ own:{name:'设备报修',ro:false,
+  objs:[['报修工单','private'],['设备台账','read'],['维修记录','parent']],
+  sets:{
+   repair_worker:{label:'维修作业',desc:'处理报修工单、填写维修记录',objs:[R('报修工单',1,1,1,0,0,0,'self'),R('维修记录',1,1,1,0)],sys:[],sug:false},
+   repair_super:{label:'设备主管',desc:'查看全部工单、派单',objs:[R('报修工单',1,1,1,1,1,1),R('设备台账',1,1,1,1)],sys:['repair.dispatch'],sug:false,admin:'本部门及下级的维修员'},
+   repair_member:{label:'设备报修成员',desc:'所有人都能报修、查设备',objs:[R('报修工单',1,1,0,0,0,0,'self'),R('设备台账',1,0,0,0)],sys:[],sug:true}
+  },
+  pos:{
+   repairman:{label:'维修员',desc:'现场维修',sets:['repair_worker'],deleg:false},
+   supervisor:{label:'设备主管',desc:'管理维修班组',sets:['repair_worker','repair_super'],deleg:true}
+  }},
+ hot:{name:'HotCRM',ro:true,
+  objs:[['客户','private'],['商机','private'],['联系人','read'],['报价','parent']],
+  sets:{
+   crm_sales_user:{label:'CRM 销售用户',desc:'',objs:[R('客户',1,1,1,1,0,0,'self_sub'),R('商机',1,1,1,1,0,0,'self_sub'),R('联系人',1,1,1,0),R('报价',1,0,0,0)],sys:[],sug:false,custSetup:true},
+   crm_sales_mgr:{label:'CRM 销售经理',desc:'',objs:[R('商机',1,0,1,0,1,1)],sys:[],sug:false},
+   crm_readonly:{label:'CRM 只读',desc:'',objs:[R('客户',1,0,0,0),R('商机',1,0,0,0)],sys:[],sug:true}
+  },
+  pos:{
+   sales_rep:{label:'销售代表',desc:'负责客户开发和商机跟进',sets:['crm_sales_user'],deleg:false,adjSetup:true},
+   sales_mgr:{label:'销售经理',desc:'管理销售团队',sets:['crm_sales_user','crm_sales_mgr'],deleg:true}
+  },
+  owdSetup:{商机:'read'}}
+};
+let PK,pk='own',screen='ao',cur=null,stab='obj',ptab='def',modal=null,toast=null,drafts=[],q='';
+function init(){PK=clone(PK0);screen='ao';cur=null;modal=null;drafts=[];q='';}
+init();
+const K=()=>PK[pk],RO=()=>K().ro;
+const HI=set=>{if(set.sys.some(k=>!(SYS.find(x=>x[0]===k)||[])[3]))return '系统功能';for(const r of set.objs){if(r.va||r.ma)return `「${r.o}」的查看全部`;if(r.d||r.t)return `「${r.o}」的删除`;if(r.x)return `「${r.o}」的导出`;}return '';};
+const owdTxt=k=>OWDL.find(x=>x[0]===k)[1];
+const usedBy=sid=>Object.entries(K().pos).filter(([,p])=>p.sets.includes(sid));
+const mark=what=>{if(!drafts.includes(what))drafts.push(what);};
+const srcLine=()=>RO()?`<div class="ronly" style="position:relative">已安装的软件包，只读。岗位和权限集在「设置」中按公司调整。${P(30,'right:-8px;top:-8px')}</div>`:'';
+function bar(){const n=drafts.length;
+ return `<div class="stbar"><span class="crumbs">应用搭建 / <b>${K().name}</b></span>${RO()?'<span class="chip">只读</span>':''}
+ <span class="r" style="position:relative">${RO()?'':`${n?`<span class="draft">${n} 项未发布的改动</span>`:'<span class="hint">没有未发布的改动</span>'}<button class="btn sm" ${n?'':'disabled'} onclick="modal={k:'pub'};render()">发布</button>${P(1,'right:-10px;top:-10px')}`}</span></div>`;}
+function side(){const on=s=>screen===s||(s==='slist'&&screen==='set')||(s==='plist'&&screen==='pos')?'on':'';
+ return `<div class="side"><div class="pkgsw"><span>${K().name}</span><span class="hint">▾</span></div>
+ <div class="item">概览</div><div class="grp">数据</div><div class="item">对象 <small>${K().objs.length}</small></div><div class="grp">界面</div><div class="item">应用</div><div class="item">视图</div>
+ <div class="grp" style="position:relative">访问${P(2,'left:30px;top:6px')}</div><div class="item ${on('ao')}" onclick="go('ao')">访问总览</div><div class="item ${on('slist')}" onclick="go('slist')">权限集 <small>${Object.keys(K().sets).length}</small></div><div class="item ${on('plist')}" onclick="go('plist')">岗位 <small>${Object.keys(K().pos).length}</small></div>
+ <div class="grp">自动化</div><div class="item">流程</div></div>`;}
+/* ---------- access overview ---------- */
+function ao(){const k=K();
+ return `<div class="head"><h1>访问总览</h1></div>
+ <div class="sub2">本软件包的对象，安装后谁能用、默认谁能看到记录。这里定义的是默认值，安装它的公司可以在「设置」中调整。${P(3,'right:-8px;top:-2px')}</div>
+ <div class="body">${srcLine()}<table class="lst"><tr><th style="width:22%">对象</th><th style="position:relative">谁能用（本包的岗位）${P(4,'left:130px;top:4px')}</th><th style="position:relative;width:32%">默认谁能看到记录${P(5,'left:116px;top:4px')}</th></tr>
+ ${k.objs.map(([o,w])=>{const ps=Object.entries(k.pos).filter(([,p])=>p.sets.some(s=>k.sets[s].objs.some(r=>r.o===o&&r.r)));const sug=Object.values(k.sets).some(s=>s.sug&&s.objs.some(r=>r.o===o&&r.r));
+  return `<tr><td><b>${o}</b></td><td>${ps.map(([id,p])=>`<a class="setchip" style="cursor:pointer" onclick="ptab='what';go('pos','${id}')">${p.label}</a>`).join('')}${sug?`<span class="sugg">建议给全体成员</span>`:''}${!ps.length&&!sug?'<span class="src" style="background:var(--amber-bg);color:var(--amber-fg)">仅管理员</span> <span class="hint">还没有放进本包的任何权限集。</span>':''}</td>
+  <td>${owdTxt(w)}${drafts.includes('owd:'+o)?' <span class="draft">未发布</span>':''} ${RO()?'':`<button class="btn sm" onclick="modal={k:'owd',o:'${o}'};render()">修改</button>`}${k.owdSetup&&k.owdSetup[o]?`<div class="hint" style="position:relative">这个部署在设置中改为「${owdTxt(k.owdSetup[o])}」${P(6,'right:-24px;top:-2px')}</div>`:''}</td></tr>`}).join('')}
+ </table><div class="hint" style="margin-top:8px">「建议给全体成员」：安装时由管理员在设置里决定是否接受。查具体某个人能否访问，在设置的访问总览中。</div></div>`;}
+/* ---------- permission sets ---------- */
+function slist(){const k=K();
+ return `<div class="head"><h1>权限集</h1><span style="margin-left:auto">${RO()?'':`<button class="btn" onclick="modal={k:'newSet'};render()">新建权限集</button>`}</span></div>
+ <div class="sub2">本软件包提供的权限集。安装后通过岗位给到人。${P(10,'right:-8px;top:-2px')}</div>
+ <div class="body">${srcLine()}<table class="lst"><tr><th>权限集</th><th>用于本包岗位</th><th>建议给全体成员</th></tr>
+ ${Object.entries(k.sets).map(([id,s])=>`<tr class="click" onclick="openSet('${id}')"><td><b>${s.label}</b>${HI(s)?' <span class="hitag">高权限</span>':''}${drafts.some(d=>d.startsWith('set:'+id))?' <span class="draft">未发布</span>':''}<div class="hint">${s.desc||''}</div>${s.custSetup?`<div class="hint">这个部署在设置中定制过</div>`:''}</td><td>${usedBy(id).map(([,p])=>p.label).join('、')||'<span class="hint">未使用</span>'}</td><td>${s.sug?'<span class="sugg">建议</span>':'<span class="hint">—</span>'}</td></tr>`).join('')}
+ </table></div>`;}
+function setPage(){const k=K(),s=k.sets[cur],ed=!RO(),hi=HI(s);
+ const tabs=[['obj','对象权限'],['sys','系统功能'],['rls','记录范围规则'],['menu','应用可见'],['adm','委派管理'],['used',`使用情况（${usedBy(cur).length}）`]];
+ let h=`<div class="crumb"><a onclick="go('slist')">权限集</a> /</div>
+ <div class="head" style="padding-top:4px"><h1>${s.label}</h1>${hi?` <span class="hitag" title="含${hi}">高权限</span>`:''}${drafts.some(d=>d.startsWith('set:'+cur))?' <span class="draft">未发布</span>':''}<span style="margin-left:auto">${ed?`<button class="btn" onclick="modal={k:'editSet'};render()">编辑</button>`:''}</span></div>
+ <div class="sub2">${s.desc||''}${s.desc?' · ':''}系统名称 <span class="mono">${cur}</span></div>
+ <div class="tabs">${tabs.map(([t,l])=>`<span class="${stab===t?'on':''}" onclick="stab='${t}';render()">${l}${t==='adm'?P(14,'right:-20px;top:0'):t==='used'?P(15,'right:-20px;top:0'):''}</span>`).join('')}</div><div class="body">${srcLine()}`;
+ if(s.custSetup)h+=`<div class="infoln" style="position:relative">这个部署在设置中定制过这个权限集；这里显示的是软件包的原版。${P(31,'right:-8px;top:-8px')}</div>`;
+ if(stab==='obj'){
+  h+=`<div class="sysrow" style="border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:10px;position:relative"><div><b>建议给全体成员</b><div class="d">安装时，管理员会在设置里看到这条建议，决定接受或不接受；接受前不生效。${hi?`<br><span style="color:var(--red)">含${hi}，不能建议给全体成员。</span>`:''}</div></div><span class="sw2 ${s.sug?'on':''} ${ed&&!hi?'':'ro'}" onclick="${ed&&!hi?`K().sets[cur].sug=!K().sets[cur].sug;mark('set:'+cur+':sug');render()`:''}"></span>${P(11,'right:-8px;top:-8px')}</div>`;
+  const cb=(i,f)=>`<span class="cb ${s.objs[i][f]?'on':''} ${ed?'':'ro'}" onclick="${ed?`tog(${i},'${f}')`:''}">${s.objs[i][f]?'✓':''}</span>`;
+  h+=`<table class="ox"><tr><th class="l">对象</th><th>读取</th><th>创建</th><th>编辑</th><th>删除</th><th class="l">记录范围（看）</th><th>导出</th><th class="hi">查看全部</th></tr>
+  ${s.objs.map((r,i)=>`<tr><td class="l">${r.o}</td><td>${cb(i,'r')}</td><td>${cb(i,'c')}</td><td>${cb(i,'e')}</td><td>${cb(i,'d')}</td><td class="l">${r.va?'<span class="hint">全部</span>':`<select class="sel" ${ed?'':'disabled'} onchange="K().sets[cur].objs[${i}].rs=this.value;mark('set:'+cur);render()">${SCOPES.map(z=>`<option value="${z[0]}" ${r.rs===z[0]?'selected':''}>${z[1]}</option>`).join('')}</select>`}</td><td>${cb(i,'x')}</td><td>${cb(i,'va')}</td></tr>`).join('')}</table>
+  ${ed?`<div style="margin-top:8px"><button class="btn sm">＋ 添加对象</button> <span class="hint">只能添加本包和它依赖的软件包中的对象。</span>${P(12,'')}</div>`:''}
+  <div class="hint" style="margin-top:6px">与设置中是同一个编辑器（修改全部、转移、字段等列在此略去）。</div>`;
+ }else if(stab==='sys'){
+  h+=`<div class="hint" style="margin-bottom:6px">可以选平台的功能，也可以选本包声明的功能。</div>`+SYS.map(x=>`<div class="sysrow"><div><b>${x[1]}</b> ${x[3]?`<span class="src s-app">${x[3]}</span>`:''}<div class="d">${x[2]}</div></div><span class="sw2 ${s.sys.includes(x[0])?'on':''} ${ed?'':'ro'}" onclick="${ed?`togSys('${x[0]}')`:''}"></span></div>`).join('');
+ }else if(stab==='rls'){
+  h+=`<div class="hint" style="padding:6px 0">没有记录范围规则。</div>${ed?'<button class="btn sm">＋ 添加规则</button>':''}<div class="hint" style="margin-top:6px">与设置中相同。</div>`;
+ }else if(stab==='menu'){
+  h+=`<table class="lst"><tr><th>应用</th><th>可见</th></tr><tr><td>${k.name}</td><td><select class="sel" ${ed?'':'disabled'}><option>显示</option><option>隐藏</option><option>显示，并在首次登录时打开</option><option>不设置</option></select></td></tr></table><div class="hint" style="margin-top:6px">只列本包的应用。</div>`;
+ }else if(stab==='adm'){
+  h+=s.admin?`<div class="row" style="font-size:12.5px">持有人可以管理：<b>${s.admin}</b>的岗位成员。</div><div class="hint">委派管理只在开发时定义。带委派管理的权限集，在设置中不能定制。</div>${ed?'<button class="btn sm" style="margin-top:8px">修改范围</button>':''}`:`<div class="hint">没有委派管理。持有人不能管理别人的岗位成员。</div>${ed?'<button class="btn sm" style="margin-top:8px">设置委派管理</button>':''}`;
+ }else{
+  const u=usedBy(cur);
+  h+=`<div class="sec">本包的岗位（${u.length}）</div>${u.length?`<table class="lst"><tr><th>岗位</th></tr>${u.map(([id,p])=>`<tr class="click" onclick="ptab='def';go('pos','${id}')"><td>${p.label}</td></tr>`).join('')}</table>`:'<div class="hint">本包没有岗位使用它。</div>'}
+  <div class="hint" style="margin-top:8px">安装后谁实际拿到它（包括其他岗位和个人例外），在设置中查看。</div>`;
+ }
+ return h+'</div>';}
+/* ---------- positions ---------- */
+function plist(){const k=K();
+ return `<div class="head"><h1>岗位</h1><span style="margin-left:auto">${RO()?'':`<button class="btn" onclick="modal={k:'newPos'};render()">新建岗位</button>`}</span></div>
+ <div class="sub2">本软件包提供的岗位，以及每个岗位默认用哪些权限集。安装后谁担任，由各公司在「设置」中决定。${P(20,'right:-8px;top:-2px')}</div>
+ <div class="body">${srcLine()}<table class="lst"><tr><th>岗位</th><th>默认权限集</th><th>允许代理</th></tr>
+ ${Object.entries(k.pos).map(([id,p])=>`<tr class="click" onclick="ptab='def';go('pos','${id}')"><td><b>${p.label}</b>${drafts.some(d=>d.startsWith('pos:'+id))?' <span class="draft">未发布</span>':''}<div class="hint">${p.desc}</div>${p.adjSetup?'<div class="hint">这个部署在设置中调整过</div>':''}</td><td>${p.sets.map(s=>`<span class="setchip">${k.sets[s].label}</span>`).join('')}</td><td>${p.deleg?'是':'否'}</td></tr>`).join('')}
+ </table></div>`;}
+function posPage(){const k=K(),p=k.pos[cur],ed=!RO();
+ let h=`<div class="crumb"><a onclick="go('plist')">岗位</a> /</div>
+ <div class="head" style="padding-top:4px"><h1>${p.label}</h1>${drafts.some(d=>d.startsWith('pos:'+cur))?' <span class="draft">未发布</span>':''}</div>
+ <div class="sub2">${p.desc} · 系统名称 <span class="mono">${cur}</span></div>
+ <div class="tabs"><span class="${ptab==='def'?'on':''}" onclick="ptab='def';render()">定义</span><span class="${ptab==='what'?'on':''}" style="position:relative" onclick="ptab='what';render()">能做什么${P(23,'right:-22px;top:0')}</span></div><div class="body">${srcLine()}`;
+ if(p.adjSetup)h+=`<div class="infoln">这个部署在设置中调整过这个岗位的权限集；这里显示的是软件包的默认。</div>`;
+ if(ptab==='def'){
+  h+=`<div class="form" style="max-width:560px">
+  <div class="f" style="position:relative"><label>名称</label>${ed?`<input class="in" style="width:100%;background:#fff" value="${p.label}" onchange="K().pos[cur].label=this.value;mark('pos:'+cur);render()">`:`<div class="in">${p.label}</div>`}</div>
+  <div class="f"><label>说明</label>${ed?`<input class="in" style="width:100%;background:#fff" value="${p.desc}" onchange="K().pos[cur].desc=this.value;mark('pos:'+cur);render()">`:`<div class="in">${p.desc}</div>`}</div>
+  <div class="f" style="display:flex;align-items:center;gap:8px"><label style="margin:0">允许代理</label><span class="sw2 ${p.deleg?'on':''} ${ed?'':'ro'}" style="margin-left:0" onclick="${ed?`K().pos[cur].deleg=!K().pos[cur].deleg;mark('pos:'+cur);render()`:''}"></span><small>担任者可以把岗位临时交给别人，最长 30 天</small></div>
+  <div class="f" style="position:relative"><label>默认权限集${P(21,'left:70px;top:-4px')}</label>
+  ${p.sets.map(s=>`<div class="card"><div style="flex:1"><div class="nm"><a onclick="openSet('${s}')">${k.sets[s].label}</a>${HI(k.sets[s])?' <span class="hitag">高权限</span>':''}</div><div class="sm">${k.sets[s].desc||''}</div></div><div class="acts">${ed?`<button class="btn sm" onclick="K().pos[cur].sets=K().pos[cur].sets.filter(x=>x!=='${s}');mark('pos:'+cur);render()">移除</button>`:''}</div></div>`).join('')}
+  ${ed?`<button class="btn sm" onclick="modal={k:'pick'};render()">＋ 添加权限集</button> <span class="hint">只能选本包和它依赖的软件包中的权限集。</span>`:''}
+  ${ed?'<small style="display:block;margin-top:6px">安装后，公司可以在设置中给这个岗位加减权限集；以后升级时，你新加的权限集仍会加到岗位上。</small>':''}</div></div>
+  <div class="hint" style="position:relative">没有「成员」：谁担任这个岗位是每个公司自己的数据，在设置中管理。${P(22,'right:-8px;top:-4px')}</div>`;
+ }else{
+  const map={};p.sets.forEach(s=>k.sets[s].objs.forEach(r=>{const m=map[r.o]||(map[r.o]={o:r.o,r:0,c:0,e:0,d:0,x:0,va:0,rs:'',from:[]});['r','c','e','d','x','va'].forEach(f=>{if(r[f])m[f]=1});if(r.rs)m.rs=r.rs;m.from.push(k.sets[s].label)}));
+  const ck=v=>v?'✓':'<span class="hint">—</span>';
+  h+=`<div class="hint" style="margin-bottom:8px">预览：只按本包的默认权限集计算，加上平台的基础权限；不含安装后公司的调整。</div>
+  <table class="ox"><tr><th class="l">对象</th><th>读取</th><th>创建</th><th>编辑</th><th>删除</th><th>导出</th><th class="l">记录范围（看）</th><th class="l">来自</th></tr>${Object.values(map).map(r=>`<tr><td class="l">${r.o}</td><td>${ck(r.r)}</td><td>${ck(r.c)}</td><td>${ck(r.e)}</td><td>${ck(r.d)}</td><td>${ck(r.x)}</td><td class="l">${r.va?'<span style="color:var(--red)">全部</span>':SCOPES.find(z=>z[0]===r.rs)[1]}</td><td class="l hint">${r.from.join('、')}</td></tr>`).join('')}</table>`;
+ }
+ return h+'</div>';}
+/* ---------- modals ---------- */
+const MB=(t,body,ok,fn)=>`<div class="modal-bg"><div class="modal"><h3>${t}</h3>${body}<div class="foot"><button class="btn" onclick="modal=null;render()">取消</button><button class="btn pri" onclick="${fn}">${ok}</button></div></div></div>`;
+function owdModal(){const o=K().objs.find(x=>x[0]===modal.o);const v=modal.v||o[1];
+ return MB(`${o[0]} · 默认谁能看到记录`,`<div class="row">这是软件包里的默认值。发布后本部署立即生效，其他部署升级到新版本时生效；已经在设置中改过的公司，保留自己的设置。</div>${OWDL.map(x=>`<label class="pick" style="cursor:pointer"><input type="radio" name="owd" ${v===x[0]?'checked':''} onchange="modal.v='${x[0]}';render()"><div><b>${x[1]}</b>${o[1]===x[0]?' <span class="hint">当前</span>':''}<div class="hint">${x[2]}</div></div></label>`).join('')}`,'保存为草稿',`doOwd()`);}
+function doOwd(){const o=K().objs.find(x=>x[0]===modal.o);if(modal.v&&modal.v!==o[1]){o[1]=modal.v;mark('owd:'+o[0]);}modal=null;render();}
+function pickModal(){const k=K(),p=k.pos[cur];const c=Object.keys(k.sets).filter(s=>!p.sets.includes(s));
+ return MB(`给「${p.label}」添加默认权限集`,c.length?c.map(s=>`<label class="pick"><input type="radio" name="pk" value="${s}"><div><b>${k.sets[s].label}</b>${HI(k.sets[s])?' <span class="hitag">高权限</span>':''}<div class="hint">${k.sets[s].desc}</div></div></label>`).join('')+`<div class="hint" style="margin-top:6px">依赖的软件包：平台（成员 — 标准访问 等）</div>`:'<div class="hint">本包的权限集都已添加。</div>','添加',`doPick()`);}
+function doPick(){const v=document.querySelector('input[name=pk]:checked');if(!v)return;K().pos[cur].sets.push(v.value);mark('pos:'+cur);modal=null;render();}
+function newSetModal(){return MB('新建权限集',`<label class="f">名称</label><input type="text" id="nn" placeholder="例如：仓库管理"><label class="f">说明</label><input type="text"><details style="margin-top:10px;font-size:12px"><summary class="hint">系统名称：repair_warehouse（自动生成）</summary><input type="text" value="repair_warehouse"></details><div class="where">保存在「${K().name}」，发布后随软件包提供。</div>`,'创建',`doNewSet()`);}
+function doNewSet(){const id='s'+Date.now();K().sets[id]={label:document.getElementById('nn').value||'仓库管理',desc:'',objs:[],sys:[],sug:false};mark('set:'+id);modal=null;openSet(id);}
+function newPosModal(){return MB('新建岗位',`<label class="f">名称</label><input type="text" id="np" placeholder="例如：仓管员"><label class="f">说明</label><input type="text"><details style="margin-top:10px;font-size:12px"><summary class="hint">系统名称：repair_storekeeper（自动生成）</summary><input type="text" value="repair_storekeeper"></details><div class="where">保存在「${K().name}」，发布后随软件包提供。</div>`,'创建',`doNewPos()`);}
+function doNewPos(){const id='p'+Date.now();K().pos[id]={label:document.getElementById('np').value||'仓管员',desc:'',sets:[],deleg:false};mark('pos:'+id);modal=null;ptab='def';go('pos',id);}
+function editSetModal(){const s=K().sets[cur];return MB('编辑权限集',`<label class="f">名称</label><input type="text" id="en" value="${s.label}"><label class="f">说明</label><input type="text" id="ed" value="${s.desc}">`,'保存为草稿',`K().sets[cur].label=document.getElementById('en').value;K().sets[cur].desc=document.getElementById('ed').value;mark('set:'+cur);modal=null;render()`);}
+function pubModal(){const L=d=>{const [t,a]=d.split(':');return t==='owd'?`对象「${a}」的默认谁能看到记录`:t==='set'?`权限集「${K().sets[a].label}」`:`岗位「${K().pos[a].label}」`;};
+ return MB(`发布「${K().name}」的 ${drafts.length} 项改动`,`<ul style="font-size:12.5px;padding-left:18px">${[...new Set(drafts.map(d=>d.split(':').slice(0,2).join(':')))].map(d=>`<li>${L(d)}</li>`).join('')}</ul><div class="row">发布后，本部署立即生效；其他安装了这个软件包的部署，在升级到新版本时生效。各公司在设置中做的调整会保留。</div>`,'发布',`drafts=[];modal=null;toast='已发布';render()`);}
+/* ---------- actions ---------- */
+function go(s,id){screen=s;if(id)cur=id;render();}
+function openSet(id){stab='obj';go('set',id);}
+function tog(i,f){const r=K().sets[cur].objs[i];r[f]=r[f]?0:1;if(f==='r'&&!r.r){r.c=r.e=r.d=r.x=r.va=0;}if(['e','d','x','va'].includes(f)&&r[f])r.r=1;mark('set:'+cur);const s=K().sets[cur];if(HI(s)&&s.sug){s.sug=false;toast='含高权限，已取消「建议给全体成员」';}render();}
+function togSys(k){const a=K().sets[cur].sys;const i=a.indexOf(k);if(i>=0)a.splice(i,1);else a.push(k);mark('set:'+cur);render();}
+/* ---------- notes ---------- */
+const CH={
+ ao:[[2,'软件包内的「访问」分组','「高级」里的「谁能看到哪些记录」','→ 访问总览 / 权限集 / 岗位，只列本包'],[3,'说清这里改的是默认值','—','→ 「这里定义的是默认值，安装它的公司可以在设置中调整」'],[4,'谁能用','—','→ 只列本包的岗位；「建议给全体成员」单独标；点岗位进「能做什么」'],[5,'默认谁能看到记录','分散在对象设计器','→ 修改进草稿，发布后生效'],[6,'部署上的覆盖','—','→ 只读一行说明，不放跳转（切到 HotCRM 看）']],
+ slist:[[10,'权限集清单','—','→ 只列本包；标高权限、建议给全体成员、未发布'],[30,'只读软件包','可点「定制」，存进配对定制包','→ 只读，不提供「定制」；岗位和权限集只在设置中定制']],
+ set:[[11,'建议给全体成员','对象表里的 isDefault 字段','→ 一个开关，写清安装时由管理员决定；含高权限时不能打开'],[12,'添加对象','—','→ 只能选本包和依赖包的对象'],[14,'委派管理','只有开发者能设','→ 留在 Studio；带委派管理的权限集在设置中不能定制'],[15,'使用情况','「被引用」','→ 只列本包岗位；具体的人在设置中看'],[31,'部署上的定制','—','→ 切到 HotCRM → CRM 销售用户：只读说明一行']],
+ plist:[[20,'岗位清单','—','→ 只列本包岗位、默认权限集、是否允许代理']],
+ pos:[[21,'默认权限集','—','→ 设置里「恢复为应用默认」恢复到的就是这份；升级时新加的仍会到达已调整的岗位'],[22,'没有成员','—','→ 担任人是各公司的数据，只在设置中管理'],[23,'能做什么','—','→ 预览，只按本包默认计算']]
+};
+function notes(){const key=screen;
+ let n=`<div class="sticky"><b>设计说明 · 不开发</b><br>Studio 只看当前软件包（配对定制包合并显示）。改的是软件包定义：先存草稿，发布后随包提供。和设置共用同一套编辑组件；区别：范围、草稿 / 发布、没有成员、多「建议给全体成员」和「委派管理」。<br>深色条可切换「设备报修（可写）」和「HotCRM（已安装，只读）」。</div>`;
+ const c=CH[key]||[];if(c.length)n+=`<div class="sticky"><b>改动清单（本屏）</b>${c.map(x=>`<div class="chg"><span class="k">${x[0]}</span><div><b>${x[1]}</b><br><s>${x[2]}</s><br>${x[3]}</div></div>`).join('')}</div>`;
+ n+=`<div class="sticky"><b>与设置的分工</b><br>Studio：定义岗位、权限集、对象默认可见范围（随包发布）。<br>设置：谁担任岗位、给岗位加减权限集、定制应用权限集、个人例外、查某个人能否访问（只对本部署）。<br>Studio 对已安装软件包的岗位和权限集不提供「定制」：需收窄 ADR-0146 D3 的「Customize 落配对包」。</div>`;
+ n+=`<div class="sticky"><b>已确认（2026-12-14）</b><br>① 发布后本部署立即生效，其他部署升级时生效；各公司在设置里的调整保留。<br>② 本项目代码里声明的软件包（入门应用那种）：Studio 里同样只读，提示到代码里改（本稿未画）。</div>`;
+ return n;}
+function render(){
+ const main=screen==='ao'?ao():screen==='slist'?slist():screen==='set'?setPage():screen==='plist'?plist():posPage();
+ const MM={owd:owdModal,pick:pickModal,newSet:newSetModal,newPos:newPosModal,editSet:editSetModal,pub:pubModal};
+ const m=modal?MM[modal.k]():'';
+ document.getElementById('app').innerHTML=bar()+`<div class="row2">${side()}<div class="main">${main}</div></div>`+m+(toast?`<div class="toast">${toast}</div>`:'');
+ if(toast){const t=toast;setTimeout(()=>{if(toast===t){toast=null;render();}},2200);}
+ document.getElementById('notes').innerHTML=notes();
+}
+document.getElementById('pkg').onchange=e=>{pk=e.target.value;screen='ao';cur=null;modal=null;render();};
+document.getElementById('jump').onchange=e=>{const v=e.target.value;e.target.value='';if(v==='set')openSet(Object.keys(K().sets)[0]);else if(v==='pos'){ptab='def';go('pos',Object.keys(K().pos)[pk==='own'?1:0]);}else if(v)go(v);};
+document.getElementById('hideNotes').onchange=e=>document.body.classList.toggle('hide-notes',e.target.checked);
+document.getElementById('reset').onclick=()=>{const p=pk;init();pk=p;render();};
+render();
+
+// ── Deep link (prototype only): #phase=1&go=pos:sales_rep:members&modal={"k":"addMem","pid":"sales_rep"}&who=ro&pkg=hot&stab=adm&ptab=what
+(function(){const h=new URLSearchParams(location.hash.slice(1));if(![...h.keys()].length)return;
+ const set=(id,v)=>{const e=document.getElementById(id);if(e&&v!=null){e.value=v;e.onchange({target:e});}};
+ set('phase',h.get('phase'));set('pkg',h.get('pkg'));set('who',h.get('who'));
+ if(h.get('go'))document.getElementById('jump').onchange({target:{value:h.get('go')}});
+ if(h.get('set'))openSet(h.get('set')); if(h.get('pos'))go('pos',h.get('pos'));
+ if(h.get('ptab')){ptab=h.get('ptab');} if(h.get('stab')){stab=h.get('stab');}
+ if(h.get('modal'))modal=JSON.parse(h.get('modal'));
+ if(h.get('clean')){const c=document.querySelector('input[type=checkbox]');if(c&&!c.checked)c.click();}
+ render();})();
+</script>
+</body>
+</html>
