@@ -1486,7 +1486,8 @@ describe('a flow condition that orders a date against a number in one spelling a
   const fieldTypes = { due_date: 'date', amount: 'number' };
   const CONDITION: ExprSchemaHint = { scope: 'flattened', fields: Object.keys(fieldTypes), fieldTypes, faultOutcome: 'run-fails' };
   const verdicts = (source: string, hint: ExprSchemaHint = CONDITION) =>
-    validateExpression('predicate', source, hint).errors.map((e) => ({ code: e.code, operator: e.params?.operator }));
+    validateExpression('predicate', source, hint).errors
+      .map((e) => ({ code: e.code, operator: (e.params as { readonly operator?: string } | undefined)?.operator }));
   const ROW = { due_date: '2026-11-30', amount: 5 };
   const run = (source: string) => celEngine.evaluate({ dialect: 'cel', source }, { extra: { ...ROW, record: ROW, previous: ROW } });
   // The literal-first, all-root spelling: the ordering is the first fault, and the run meets it first.
