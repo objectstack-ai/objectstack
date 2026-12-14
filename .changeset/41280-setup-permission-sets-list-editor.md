@@ -1,13 +1,13 @@
 ---
-'@objectstack/spec': minor
-'@objectstack/core': minor
-'@objectstack/plugin-security': minor
-'@objectstack/rest': minor
-'@objectstack/client': minor
-'@objectstack/runtime': minor
-'@object-ui/app-shell': minor
-'@object-ui/i18n': minor
-'@object-ui/data-objectstack': minor
+'@objectstack/spec': patch
+'@objectstack/core': patch
+'@objectstack/plugin-security': patch
+'@objectstack/rest': patch
+'@objectstack/client': patch
+'@objectstack/runtime': patch
+'@object-ui/app-shell': patch
+'@object-ui/i18n': patch
+'@object-ui/data-objectstack': patch
 ---
 
 feat(setup): permission sets get their own list and editor in Setup
