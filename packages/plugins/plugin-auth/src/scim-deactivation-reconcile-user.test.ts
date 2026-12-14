@@ -1062,6 +1062,27 @@ describe('[#14360] a SCIM update that does not change `active` touches no ban co
     await expectSignInAccepted(h, hana.email);
     expect(isBanned(await userRow(h, hana.email))).toBe(false);
   }, 60_000);
+
+  it("(d) a directory deactivation's ban holds on every door", async () => {
+    const h = await boot();
+    const hana = await provision(h, 'hana');
+    await adminBan(h, hana.userId, 'Policy violation', 5);
+    passTime(TIMED_BAN_WAIT_MS);
+    expect(new Date(String((await userRow(h, hana.email))?.ban_expires)).getTime()).toBeLessThan(Date.now());
+
+    const res = await setActive(h, hana.scimId, false);
+    expect(res.status, `SCIM PATCH active:false failed: ${await res.clone().text()}`).toBe(200);
+    const row = await userRow(h, hana.email);
+    expect(isBanned(row)).toBe(true);
+    expect(row?.ban_expires ?? null).toBeNull();
+    // The deactivation removed no password here (none was set); one set now reaches the refusal.
+    await attachPassword(h, hana);
+    await expectSignInBanned(h, hana.email);
+    const mint = await h.manager
+      .mintPrincipalSession({ userId: hana.userId, principalKind: 'human' } as never, { ttlSeconds: 60 })
+      .then(() => undefined, (e: { code?: string; status?: number }) => ({ code: e?.code, status: e?.status }));
+    expect(mint).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
+  }, 60_000);
 });
 
 // ---------------------------------------------------------------------------
