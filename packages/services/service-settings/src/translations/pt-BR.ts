@@ -147,7 +147,7 @@ export const ptBR: PlatformTranslationData = {
           help: 'País do endereço registrado. Digite o nome de um país e escolha-o na lista.',
           options: countryOptionLabels('pt-BR'),
         },
-        phone: { label: 'Telefone', help: 'Recomenda-se o formato E.164, por exemplo +55 11 5555 0100.' },
+        phone: { label: 'Telefone', help: 'Telefone principal da empresa. Qualquer formato é aceito; recomenda-se incluir o código do país, por exemplo +55 11 5555 0100 (E.164).' },
         website: { label: 'Site', help: 'Exemplo: https://example.com' },
         primary_contact_name: { label: 'Nome do contato principal' },
         primary_contact_email: { label: 'E-mail do contato principal', help: 'Exemplo: ops@example.com' },

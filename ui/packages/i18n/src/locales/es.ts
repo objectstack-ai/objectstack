@@ -2721,6 +2721,8 @@ const es = {
       cryptoRefusalTitle: "Esta instalación no puede cifrar secretos",
       platformManagedTitle: "Gestionado por la plataforma",
       platformManagedBody: "La plataforma de alojamiento proporciona y configura esto para este entorno, por lo que no se ajusta aquí.",
+      notFoundTitle: "Esta página de configuración no existe",
+      notFoundBody: "No hay ninguna página de configuración llamada «{{namespace}}». Revisa la dirección o abre la página desde el menú Configuración del sistema.",
       aiProviderManaged: "El proveedor de IA, su modelo y sus credenciales los gestiona la plataforma.",
       cryptoRefusalSubjectSuffix: "está declarado como cifrado, por lo que no se escribió nada.",
       cryptoRefusalNoSubject: "El valor declarado como cifrado fue rechazado, por lo que no se escribió nada.",

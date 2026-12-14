@@ -136,7 +136,7 @@ export const ar: PlatformTranslationData = {
           help: 'بلد العنوان المسجَّل. اكتب اسم البلد واختره من القائمة.',
           options: countryOptionLabels('ar'),
         },
-        phone: { label: 'الهاتف', help: 'يُفضَّل تنسيق E.164، مثل +1 415 555 0100.' },
+        phone: { label: 'الهاتف', help: 'رقم الهاتف الرئيسي للشركة. يُقبل أي تنسيق، ويُفضَّل البدء برمز الدولة، مثل +1 415 555 0100 (E.164).' },
         website: { label: 'الموقع الإلكتروني', help: 'مثال: https://example.com' },
         primary_contact_name: { label: 'اسم جهة الاتصال الرئيسية' },
         primary_contact_email: { label: 'بريد جهة الاتصال الرئيسية', help: 'مثال: ops@example.com' },

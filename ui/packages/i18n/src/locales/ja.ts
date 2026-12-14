@@ -2649,6 +2649,8 @@ const ja = {
       cryptoRefusalTitle: "このデプロイメントはシークレットを暗号化できません",
       platformManagedTitle: "プラットフォームが管理しています",
       platformManagedBody: "ホスティングプラットフォームがこの環境向けに提供・設定しているため、ここでは設定しません。",
+      notFoundTitle: "この設定ページはありません",
+      notFoundBody: "「{{namespace}}」という設定ページはありません。アドレスを確認するか、システム設定のメニューから開いてください。",
       aiProviderManaged: "AI プロバイダー、モデル、認証情報はプラットフォームが管理しています。",
       cryptoRefusalSubjectSuffix: "は暗号化対象として宣言されているため、何も書き込まれませんでした。",
       cryptoRefusalNoSubject: "暗号化対象として宣言された値は拒否され、何も書き込まれませんでした。",
