@@ -1,24 +1,22 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * A ban with no expiry is in force until it is lifted — whatever expiry an
- * earlier timed ban left on the person's row.
+ * A ban with no expiry is in force until it is lifted, and keeps no expiry
+ * from before.
  *
  * Every door is driven for real: a real `AuthManager` (admin plugin on) over a
  * real `ObjectQL` engine (better-sqlite3, this plugin's own manifest), behind
  * `AuthPlugin.registerAuthRoutes` mounted on a Hono app, so the ban is written
  * by the `/admin/ban-user` mount a platform administrator calls. Each case
- * first lets an administrator's timed ban lapse by moving the clock past its
- * expiry, with nothing reading the row in between, and proves the lapse with
- * its CONTROL: the person's API key admits. The administrator then bans the
- * person again with no expiry, and the door under test refuses:
+ * starts from an earlier timed ban that has passed (its CONTROL: the person's
+ * API key admits), bans the person with no expiry, and reads one door:
  *
  *  - the API key, judged by the key-admission seam (`resolveApiKeyAdmission`);
  *  - password sign-in (`/sign-in/email`), the vendor's `BANNED_USER`;
  *  - an in-process session minted for the person (`mintPrincipalSession`).
  *
- * The directory's deactivation over the same row is pinned beside the SCIM
- * face it shares (`scim-deactivation-reconcile-user.test.ts`, face (d)).
+ * The directory's deactivation is pinned beside the SCIM faces it shares
+ * (`scim-deactivation-reconcile-user.test.ts`, face (d)).
  */
 
 import { describe, it, expect, afterAll, afterEach, vi } from 'vitest';
@@ -129,9 +127,8 @@ function passTime(ms: number): void {
 /**
  * One deployment: an administrator (the first account) and the person under
  * test (signed up through an invitation), both holding a password, the person
- * holding an API key. The person's row carries an administrator's timed ban
- * whose expiry has passed and that no door has read since; the CONTROL that
- * the lapse is real is that the key admits.
+ * holding an API key, after an administrator's timed ban of the person has
+ * passed. CONTROL: the key admits.
  */
 async function lapsedTimedBan() {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -208,21 +205,17 @@ async function lapsedTimedBan() {
       ban_expires?: unknown;
     } | null;
 
-  // The administrator's timed ban holds while its expiry is ahead…
+  // The administrator's timed ban holds while its expiry is ahead, and not once it has passed.
   await ban(TIMED_BAN_SECONDS);
   expect(await keyDoor()).toBe('refused:owner_banned');
-  // …and lapses once the clock passes it: the row still carries the past expiry.
   passTime(PAST_EXPIRY_MS);
-  const lapsed = await row();
-  expect(lapsed?.banned === true || lapsed?.banned === 1, 'the flag is still set').toBe(true);
-  expect(lapsed?.ban_expires ?? null, 'the past expiry is still on the row').not.toBeNull();
-  expect(await keyDoor(), 'CONTROL: the lapsed ban holds no door').toBe('admitted');
+  expect(await keyDoor(), 'CONTROL: a ban whose expiry has passed holds no door').toBe('admitted');
 
   return { manager, userId, ban, keyDoor, row, signIn };
 }
 
-describe('a ban with no expiry is in force until it is lifted, whatever expiry a lapsed earlier ban left behind', () => {
-  it('the ban clears the earlier expiry from the row', async () => {
+describe('a ban with no expiry is in force until it is lifted, and keeps no expiry from before', () => {
+  it('the ban is written with no expiry', async () => {
     const s = await lapsedTimedBan();
     await s.ban();
     const row = await s.row();

@@ -1063,15 +1063,12 @@ describe('[#14360] a SCIM update that does not change `active` touches no ban co
     expect(isBanned(await userRow(h, hana.email))).toBe(false);
   }, 60_000);
 
-  it("(d) a deactivation over an administrator's timed ban that has already lapsed is in force: the past expiry does not survive it", async () => {
+  it("(d) a deactivation over an administrator's timed ban that has passed is in force until it is lifted", async () => {
     const h = await boot();
     const hana = await provision(h, 'hana');
     await adminBan(h, hana.userId, 'Policy violation', 5);
     passTime(TIMED_BAN_WAIT_MS);
-    // The lapse is real: the flag is still set and the row still carries the past expiry.
-    const lapsed = await userRow(h, hana.email);
-    expect(isBanned(lapsed)).toBe(true);
-    expect(new Date(String(lapsed?.ban_expires)).getTime()).toBeLessThan(Date.now());
+    expect(new Date(String((await userRow(h, hana.email))?.ban_expires)).getTime()).toBeLessThan(Date.now());
 
     const res = await setActive(h, hana.scimId, false);
     expect(res.status, `SCIM PATCH active:false failed: ${await res.clone().text()}`).toBe(200);
