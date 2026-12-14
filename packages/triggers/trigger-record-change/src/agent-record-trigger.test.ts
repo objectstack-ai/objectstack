@@ -13,8 +13,13 @@
  * rejects leaves the save standing; a rolled-back unit hands nothing over,
  * and a committed one hands over only once it commits; a condition that
  * faults hands nothing over and is logged; a switched-off agent hands
- * nothing over; and the plugin binds nothing, saying so once, where no
- * dispatcher is registered.
+ * nothing over, and a disable switch that cannot be read hands nothing over
+ * and is logged; a save of an object whose package is disabled hands nothing
+ * over; an update of the write-back field alone on an object with a non-null
+ * formula hands nothing over; a condition written as a `{ dialect: 'cel',
+ * source }` envelope binds and fires; and the plugin binds nothing, saying so
+ * once, where no dispatcher is registered, and re-reads the agents on
+ * `metadata:reloaded`.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -96,6 +101,19 @@ const TICKET = {
   },
 };
 
+/**
+ * The ticket with a read-time `formula`: the engine hydrates it onto the
+ * after-row of every write (`hydrateWriteFormulas`) and never onto the
+ * pre-image it binds as `previous` (a raw read). Non-null on every row.
+ */
+const TICKET_WITH_FORMULA = {
+  ...TICKET,
+  fields: {
+    ...TICKET.fields,
+    is_open: { type: 'formula', label: 'Open', expression: { dialect: 'cel', source: "record.status == 'open'" } },
+  },
+};
+
 const ACTIVATION = {
   name: 'sys_metadata_activation',
   label: 'Activation',
@@ -105,6 +123,13 @@ const ACTIVATION = {
     package_id: { type: 'text', label: 'Package' },
     active: { type: 'boolean', label: 'Active' },
   },
+};
+
+/** The registry's package-lifecycle members the disabled-package pin drives — public on the concrete registry. */
+type PackageLifecycleRegistry = {
+  installPackage(manifest: Record<string, unknown>, source: 'code'): unknown;
+  disablePackage(id: string): unknown;
+  enablePackage(id: string): unknown;
 };
 
 function makeLogger() {
@@ -118,16 +143,29 @@ function makeDispatcher(impl?: (m: AgentRunDispatch) => void | Promise<void>) {
       sent.push(m);
       if (impl) await impl(m);
     }),
-    refuse: vi.fn(),
   };
   return { dispatcher, sent };
 }
 
-async function rig(opts: { agent?: Record<string, unknown>; dispatch?: (m: AgentRunDispatch) => void | Promise<void>; activation?: boolean } = {}) {
+async function rig(opts: {
+  agent?: Record<string, unknown>;
+  dispatch?: (m: AgentRunDispatch) => void | Promise<void>;
+  activation?: boolean;
+  /** The ticket's definition; `TICKET` by default. */
+  object?: Record<string, unknown>;
+  /** Register the ticket under this installed package instead of the bare `test` owner. */
+  pkg?: string;
+} = {}) {
   const engine = new ObjectQL();
   engine.registerDriver(makeDriver(), true);
   await engine.init();
-  engine.registry.registerObject(TICKET as any, 'test');
+  if (opts.pkg) {
+    (engine.registry as unknown as PackageLifecycleRegistry).installPackage(
+      { id: opts.pkg, name: opts.pkg, version: '1.0.0', type: 'module' },
+      'code',
+    );
+  }
+  engine.registry.registerObject((opts.object ?? TICKET) as any, opts.pkg ?? 'test');
   if (opts.activation) engine.registry.registerObject(ACTIVATION as any, 'test');
   const logger = makeLogger();
   const { dispatcher, sent } = makeDispatcher(opts.dispatch);
@@ -264,6 +302,66 @@ describe('[ADR-0165 D2] the per-save checks', () => {
     await settle();
     expect(r.sent.map((m) => m.recordId)).toEqual(['t2']);
   });
+
+  it('a disable switch that cannot be read hands nothing over (fails closed), and the error is logged', async () => {
+    const r = await rig({ activation: true });
+    const find = r.engine.find.bind(r.engine);
+    vi.spyOn(r.engine, 'find').mockImplementation(async (object: string, ...rest: any[]) => {
+      if (object === 'sys_metadata_activation') throw new Error('ledger unreachable');
+      return (find as any)(object, ...rest);
+    });
+    const saved = await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any);
+    await settle();
+    expect(saved).toMatchObject({ id: 't1' });
+    expect(r.dispatcher.dispatch).not.toHaveBeenCalled();
+    const logged = r.logger.error.mock.calls.map((c) => String(c[0]));
+    expect(logged.some((l) => l.includes("agent 'ticket_summary'") && l.includes('disable switch could not be read') && l.includes('ledger unreachable')))
+      .toBe(true);
+  });
+
+  it("a save of an object whose package is disabled hands nothing over; re-enabled, it does (D2 line 4)", async () => {
+    const PKG = 'com.qa.agent_trigger';
+    const r = await rig({ pkg: PKG });
+    const lifecycle = r.engine.registry as unknown as PackageLifecycleRegistry;
+    expect(lifecycle.disablePackage(PKG), 'precondition: disabled').toBeTruthy();
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any);
+    await settle();
+    expect(r.sent).toEqual([]);
+    expect(await r.engine.findOne('ticket', { where: { id: 't1' }, context: { isSystem: true } }), 'the save itself stands').toMatchObject({ title: 'A' });
+    expect(lifecycle.enablePackage(PKG), 'precondition: enabled').toBeTruthy();
+    await r.engine.insert('ticket', { id: 't2', title: 'B' }, { context: r.ctx } as any);
+    await settle();
+    expect(r.sent.map((m) => m.recordId)).toEqual(['t2']);
+  });
+
+  it('an update of the write-back field alone hands nothing over on an object with a non-null formula; a real change hands over one', async () => {
+    const r = await rig({ object: TICKET_WITH_FORMULA });
+    await r.engine.insert('ticket', { id: 't1', title: 'A', status: 'open' }, { context: { ...r.ctx, skipTriggers: true } } as any);
+    // The precondition the pin stands on: the engine serves the formula, non-null.
+    expect(await r.engine.findOne('ticket', { where: { id: 't1' }, context: { isSystem: true } })).toMatchObject({ is_open: true });
+    // The agent's own answer landing: the write-back field alone.
+    await r.engine.update('ticket', { summary: 'The printer is on fire.' }, { where: { id: 't1' }, context: r.ctx } as any);
+    await settle();
+    expect(r.sent).toEqual([]);
+    await r.engine.update('ticket', { title: 'B' }, { where: { id: 't1' }, context: r.ctx } as any);
+    await settle();
+    expect(r.sent.map((m) => [m.recordId, m.event])).toEqual([['t1', 'update']]);
+  });
+
+  it("a condition written as a `{ dialect: 'cel', source }` envelope binds and is evaluated like the bare string", async () => {
+    const r = await rig({
+      agent: {
+        name: 'a',
+        writeBack: { object: 'ticket', field: 'summary' },
+        trigger: { on: 'create', condition: { dialect: 'cel', source: "record.status == 'open'" } },
+      },
+    });
+    expect(r.trigger.boundAgents()).toEqual(['a']);
+    await r.engine.insert('ticket', { id: 't1', title: 'A', status: 'new' }, { context: r.ctx } as any);
+    await r.engine.insert('ticket', { id: 't2', title: 'B', status: 'open' }, { context: r.ctx } as any);
+    await settle();
+    expect(r.sent.map((m) => m.recordId)).toEqual(['t2']);
+  });
 });
 
 describe('[ADR-0165 D3] a dispatch that fails never fails the save', () => {
@@ -295,6 +393,19 @@ describe('[ADR-0165 D2 line 2] what is bound', () => {
     expect(agentTriggerBindingOf({ name: 'a', writeBack: { object: 'ticket', field: 'summary' }, trigger: { on: 'delete' } }).skip).toContain('`on`');
   });
 
+  it('reads the condition in both evaluated-slot shapes, and skips a blank or non-CEL residue rather than binding a trigger that never fires', () => {
+    const wb = { object: 'ticket', field: 'summary' };
+    expect(agentTriggerBindingOf({ name: 'a', writeBack: wb, trigger: { on: 'update', condition: "record.x == 1" } }).binding?.condition)
+      .toBe('record.x == 1');
+    expect(agentTriggerBindingOf({ name: 'a', writeBack: wb, trigger: { on: 'update', condition: { dialect: 'cel', source: 'record.x == 1' } } }).binding?.condition)
+      .toBe('record.x == 1');
+    for (const condition of ['   ', '', { dialect: 'cel', source: ' \t ' }, { dialect: 'template', source: 'x' }, { dialect: 'cel', ast: {} }]) {
+      const read = agentTriggerBindingOf({ name: 'a', writeBack: wb, trigger: { on: 'update', condition } });
+      expect(read.binding, JSON.stringify(condition)).toBeUndefined();
+      expect(read.skip, JSON.stringify(condition)).toContain('`condition`');
+    }
+  });
+
   it('sync unbinds an agent that left the published set, and an inactive one', async () => {
     const r = await rig();
     expect(r.trigger.boundAgents()).toEqual(['ticket_summary']);
@@ -310,6 +421,20 @@ describe('[ADR-0165 D2 line 2] what is bound', () => {
     expect(changedBeyondWriteBack({ input: { data: { summary: 'x', title: 'y' } } } as any, 'summary')).toBe(true);
     expect(changedBeyondWriteBack({ input: { data: { updated_at: new Date() } }, previous: { updated_at: null } } as any, 'summary')).toBe(false);
     expect(changedBeyondWriteBack({ input: { data: { due: new Date('2026-01-01T00:00:00.000Z') } }, previous: { due: '2026-01-01T00:00:00.000Z' } } as any, 'summary')).toBe(false);
+  });
+
+  it('changedBeyondWriteBack: compares only the fields the write named; a value hydrated onto the after-row alone, and a computed field, are not changes', () => {
+    const declared = { is_open: { type: 'formula' }, total: { type: 'summary' }, title: { type: 'text' } };
+    // The after-row carries a formula the pre-image does not: the write named only the write-back field.
+    expect(changedBeyondWriteBack({
+      input: { data: { summary: 'x' } }, result: { id: 't1', summary: 'x', is_open: true, title: 'A' }, previous: { id: 't1', summary: null, title: 'A' },
+    } as any, 'summary', declared)).toBe(false);
+    // A computed field named in the payload is not counted either.
+    expect(changedBeyondWriteBack({ input: { data: { summary: 'x', total: 3 } }, previous: { total: 1 } } as any, 'summary', declared)).toBe(false);
+    // A named field whose stored value moved is a change, judged by the after-row's value.
+    expect(changedBeyondWriteBack({
+      input: { data: { summary: 'x', title: 'b' } }, result: { title: 'B' }, previous: { title: 'A' },
+    } as any, 'summary', declared)).toBe(true);
   });
 });
 
@@ -380,6 +505,34 @@ describe('[ADR-0165 D3] the plugin binds only where a dispatcher is registered',
 
     await plugin.destroy();
     expect(listener).toBeUndefined();
+  });
+
+  it('`metadata:reloaded` re-reads the published agents and re-binds: a trigger published by a reload is bound, one removed is unbound', async () => {
+    let agents: unknown[] = [];
+    // No mutation signal: the reload is the only way this protocol's change is seen.
+    const protocol = { getMetaItemsForExecution: vi.fn(async () => ({ items: agents })) };
+    const { dispatcher, sent } = makeDispatcher();
+    const { engine, plugin, hooks } = await start({ protocol, [AGENT_RUN_DISPATCHER_SERVICE]: dispatcher });
+    expect(agentHooks(engine)).toEqual([]);
+
+    const reload = async () => { for (const fn of hooks.get('metadata:reloaded') ?? []) await fn(); };
+    agents = AGENTS;
+    await reload();
+    expect(protocol.getMetaItemsForExecution).toHaveBeenCalledTimes(2);
+    expect(agentHooks(engine)).toHaveLength(1);
+    await engine.insert('ticket', { id: 't1', title: 'A' }, { context: { userId: 'u1' } } as any);
+    await settle();
+    expect(sent.map((m) => m.recordId)).toEqual(['t1']);
+
+    agents = [];
+    await reload();
+    expect(agentHooks(engine)).toEqual([]);
+
+    // After destroy a reload binds nothing.
+    await plugin.destroy();
+    agents = AGENTS;
+    await reload();
+    expect(agentHooks(engine)).toEqual([]);
   });
 });
 
