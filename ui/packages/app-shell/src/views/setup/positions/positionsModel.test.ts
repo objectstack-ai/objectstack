@@ -1,0 +1,196 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#41277 — the rules Setup's positions pages draw by, pinned
+ * without a render:
+ *  1. A row's source: the anchors are built-in; the platform's packages are
+ *     the platform's; no package, the organization customization package or a
+ *     package the server lists writable is the organization's own; anything
+ *     else is the app's, by its package name. Only own positions are editable.
+ *  2. The list's order: built-in (everyone, guest), app, own, platform.
+ *  3. The search reads label, name, app name and the sets a row lists.
+ *  4. The everyone suggestions split into pending / declined / accepted, and
+ *     `confirmed` counts as accepted only with a deployment decision.
+ *  5. Counts are the server's: a missing count is unknown, never 0. Sets are
+ *     the server's grants when served, the definition's names otherwise.
+ *  6. A generated name always passes the name rule.
+ */
+
+import { describe, expect, it } from 'vitest';
+import type { SuggestedBinding } from '../../../services/suggestedBindingsApi.js';
+import {
+  ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
+  definitionOf,
+  everyoneSuggestions,
+  generatedPositionName,
+  holderCountOf,
+  isEditableSource,
+  isValidPositionName,
+  listedSetsOf,
+  matchesSearch,
+  objectGrantGroups,
+  orderPositions,
+  otherPositionsUsing,
+  sourceOf,
+  type PackageFacts,
+  type ServedPosition,
+} from './positionsModel.js';
+
+const PACKAGES = new Map<string, PackageFacts>([
+  ['com.example.crm', { id: 'com.example.crm', name: 'CRM', writable: false }],
+  ['com.example.crm.custom', { id: 'com.example.crm.custom', name: 'CRM (custom)', writable: true }],
+]);
+
+const at = (name: string, pkg?: string | null): ServedPosition => ({ name, _packageId: pkg });
+
+describe('a row\'s source (sourceOf)', () => {
+  it.each([
+    ['everyone', 'com.objectstack.identity', 'builtin'],
+    ['guest', null, 'builtin'],
+    ['org_admin', 'com.objectstack.identity', 'platform'],
+    ['region_mgr', null, 'own'],
+    ['region_mgr', ORGANIZATION_CUSTOMIZATION_PACKAGE_ID, 'own'],
+    ['region_mgr', 'com.example.crm.custom', 'own'],
+    ['sales_rep', 'com.example.crm', 'app'],
+  ])('%s in %s is %s', (name, pkg, kind) => {
+    expect(sourceOf(at(name, pkg), PACKAGES, { position: true }).kind).toBe(kind);
+  });
+
+  it('an app position is named by its package\'s name, else its id', () => {
+    expect(sourceOf(at('sales_rep', 'com.example.crm'), PACKAGES, { position: true })).toEqual({ kind: 'app', app: 'CRM' });
+    expect(sourceOf(at('x', 'com.acme.hr'), PACKAGES, { position: true })).toEqual({ kind: 'app', app: 'com.acme.hr' });
+  });
+
+  it('with the package list unknown, a packaged item is never read as writable', () => {
+    expect(sourceOf(at('region_mgr', 'com.example.crm.custom'), null, { position: true }).kind).toBe('app');
+  });
+
+  it('a permission set named like an anchor is not built-in', () => {
+    expect(sourceOf(at('everyone', 'com.example.crm'), PACKAGES, { position: false }).kind).toBe('app');
+  });
+
+  it('only own positions are editable', () => {
+    expect(isEditableSource({ kind: 'own' })).toBe(true);
+    for (const kind of ['builtin', 'platform'] as const) expect(isEditableSource({ kind })).toBe(false);
+    expect(isEditableSource({ kind: 'app', app: 'CRM' })).toBe(false);
+  });
+});
+
+describe('the list\'s order (orderPositions)', () => {
+  it('built-in first (everyone before guest), then app, own and platform, each in served order', () => {
+    const served = [
+      at('org_admin', 'com.objectstack.identity'),
+      at('mine_b', null),
+      at('guest', null),
+      at('sales_rep', 'com.example.crm'),
+      at('mine_a', null),
+      at('everyone', null),
+      at('sales_mgr', 'com.example.crm'),
+    ];
+    const order = orderPositions(served, (p) => sourceOf(p, PACKAGES, { position: true })).map((p) => p.name);
+    expect(order).toEqual(['everyone', 'guest', 'sales_rep', 'sales_mgr', 'mine_b', 'mine_a', 'org_admin']);
+  });
+});
+
+describe('the search (matchesSearch)', () => {
+  const rep: ServedPosition = {
+    name: 'sales_rep',
+    label: '销售代表',
+    _packageId: 'com.example.crm',
+    _grantedPermissionSets: [{ name: 'crm_sales_user' }],
+  };
+  const ctx = {
+    source: sourceOf(rep, PACKAGES, { position: true }),
+    setLabel: (n: string) => (n === 'crm_sales_user' ? 'CRM 销售用户' : n),
+  };
+
+  it.each(['', '  ', '销售', 'SALES_REP', 'crm', 'CRM 销售用户', 'crm_sales'])('matches %j', (q) => {
+    expect(matchesSearch(rep, q, ctx)).toBe(true);
+  });
+
+  it('CONTROL — a query nothing on the row contains does not match', () => {
+    expect(matchesSearch(rep, '财务', ctx)).toBe(false);
+  });
+});
+
+describe('the server\'s facts, read as served', () => {
+  it('a count the server did not serve is unknown, never 0', () => {
+    expect(holderCountOf({ name: 'a', _holderCount: 3 })).toBe(3);
+    expect(holderCountOf({ name: 'a', _holderCount: 0 })).toBe(0);
+    expect(holderCountOf({ name: 'a', _holderCount: null })).toBeNull();
+    expect(holderCountOf({ name: 'a' })).toBeNull();
+  });
+
+  it('a row lists the server\'s grants when served, the definition\'s names otherwise', () => {
+    expect(listedSetsOf({ name: 'a', permissionSets: ['x'], _grantedPermissionSets: [{ name: 'y' }, { name: 'y' }] })).toEqual(['y']);
+    expect(listedSetsOf({ name: 'a', permissionSets: ['x', 'x', 3] })).toEqual(['x']);
+    expect(listedSetsOf({ name: 'a', permissionSets: ['x'], _grantedPermissionSets: [] })).toEqual([]);
+  });
+
+  it('"also used by" names other non-anchor positions listing the set', () => {
+    const positions: ServedPosition[] = [
+      { name: 'everyone', permissionSets: ['s'] },
+      { name: 'a', label: 'A', permissionSets: ['s'] },
+      { name: 'b', label: 'B', permissionSets: ['s'] },
+      { name: 'c', label: 'C', permissionSets: ['t'] },
+    ];
+    expect(otherPositionsUsing('s', 'a', positions)).toEqual(['B']);
+  });
+
+  it('a definition drops the served decorations', () => {
+    expect(definitionOf({ name: 'a', label: 'A', _packageId: 'p', _holderCount: 1 })).toEqual({ name: 'a', label: 'A' });
+  });
+});
+
+const row = (over: Partial<SuggestedBinding>): SuggestedBinding =>
+  ({ id: 'r', anchor: 'everyone', permission_set_name: 's', package_id: 'p', status: 'pending', ...over }) as SuggestedBinding;
+
+describe('the everyone suggestions (everyoneSuggestions)', () => {
+  it('splits pending, declined and accepted; a baseline `confirmed` row is none of them', () => {
+    const out = everyoneSuggestions([
+      row({ id: '1', permission_set_name: 'p1' }),
+      row({ id: '2', permission_set_name: 'd1', status: 'dismissed' }),
+      row({ id: '3', permission_set_name: 'a1', status: 'confirmed', deployment_decision: true }),
+      row({ id: '4', permission_set_name: 'b1', status: 'confirmed', deployment_decision: false }),
+      row({ id: '5', permission_set_name: 'g1', anchor: 'guest' as SuggestedBinding['anchor'] }),
+    ]);
+    expect(out.pending.map((r) => r.id)).toEqual(['1']);
+    expect(out.declined.map((r) => r.id)).toEqual(['2']);
+    expect([...out.accepted.keys()]).toEqual(['a1']);
+  });
+});
+
+describe('a generated name (generatedPositionName)', () => {
+  it.each(['Regional Manager', '华东区域经理', 'East 区域 Manager 2', '  ', 'Ärzte'])('%j yields a valid name', (label) => {
+    const name = generatedPositionName(label, () => 0.5);
+    expect(name.startsWith('position_')).toBe(true);
+    expect(isValidPositionName(name)).toBe(true);
+  });
+
+  it('ASCII words are kept, lower-cased', () => {
+    expect(generatedPositionName('Regional Manager')).toBe('position_regional_manager');
+  });
+
+  it('CONTROL — the name rule refuses what the server refuses', () => {
+    for (const bad of ['1abc', 'Abc', 'a-b', '', '岗位']) expect(isValidPositionName(bad), bad).toBe(false);
+  });
+});
+
+describe('one set\'s summary groups (objectGrantGroups)', () => {
+  it('groups objects by the capabilities granted, in the set\'s order, and leaves out empty rows', () => {
+    expect(
+      objectGrantGroups({
+        name: 's',
+        objects: {
+          account: { allowRead: true, allowCreate: true, allowEdit: true },
+          contact: { allowRead: true, allowCreate: true, allowEdit: true },
+          note: { allowRead: true },
+          audit: { allowRead: false },
+        },
+      }),
+    ).toEqual([
+      { objects: ['account', 'contact'], ops: ['read', 'create', 'edit'] },
+      { objects: ['note'], ops: ['read'] },
+    ]);
+  });
+});
