@@ -133,8 +133,10 @@
  *    is unaffected.
  *  - "Withheld" is the answer this redaction narrows by: a key this reader is
  *    not served. One answer for both, so a row is withheld exactly when the
- *    redaction would leave its change empty. A reader the service gives no
- *    answer for is narrowed by neither. ⛔ No object or field is named here.
+ *    redaction would leave its change empty. With no security service
+ *    installed neither narrows; a reader an installed service has no answer
+ *    for is served no field of that parent by both (see "Fail closed").
+ *    ⛔ No object or field is named here.
  *
  * ## A fired milestone is withheld as a row from a reader not served its watched fields (#22786)
  *
@@ -183,11 +185,25 @@
  * An unexpected failure strips every value-bearing column from the rows of the
  * read rather than serving them unredacted — the sibling read gate's rule. A
  * withheld-row rule that cannot be built denies the read, as the read gate does.
- * The
- * security service's own "no answer" (no service wired, or an unresolvable
- * read projection) passes rows through, exactly as the approval snapshot and
- * the data plane itself do; a reader the service cannot answer MASKING for is
- * served no field (the contract's obligation, see {@link resolveServedFields}).
+ *
+ * The copies follow the parent record's own door, by the reader's field answer
+ * ({@link resolveServedFields}, a closed three-way result):
+ *
+ *  - no security service installed: nothing narrows a direct read of the
+ *    record, so nothing narrows its rows here either;
+ *  - a service installed that has no answer for this reader about the parent
+ *    (its read projection answers `undefined`, or throws): a direct non-system
+ *    read of the record is refused then, so, for the rows about it, this
+ *    reader is served no value-bearing column on a row served; the
+ *    withheld-row rule judges them as rows of a parent of which this reader is
+ *    served no field, and withholds as rows the ones it withholds from such a
+ *    reader; no text naming a record of such an object by its title is served
+ *    on a row served; a query that filters, sorts, groups or aggregates by a
+ *    value-bearing column, or names one in `searchFields`, is refused
+ *    (`parent-field-query-guard.ts`); and a server-chosen search set leaves
+ *    the value-bearing columns out;
+ *  - a reader the service cannot answer MASKING for is served no field (the
+ *    contract's obligation, see {@link resolveServedFields}).
  *
  * System-context reads (the audit writer, the backfill, a gate's bounded probe) and
  * context-less programmatic calls are not redacted, as for the read gate.
@@ -220,6 +236,7 @@ import {
   servedFieldsPerRead,
   type FieldRedactionLogger,
   type FieldVisibilitySource,
+  type ServedFieldAnswer,
 } from './served-fields.js';
 
 /**
@@ -348,7 +365,7 @@ function stripValueBearing(row: Record<string, unknown>): void {
 const REDACTION_SEAM = 'activity field redaction';
 
 /** One read's served-unmasked answer, per parent object. */
-type ServedFor = (object: string) => Promise<string[] | undefined>;
+type ServedFor = (object: string) => Promise<ServedFieldAnswer>;
 
 /**
  * One read's answer to "is this reader served fewer fields of `object` than the
@@ -411,8 +428,9 @@ export type ReferenceTitlesServedFor = (parent: string, sources: readonly string
  *  - the target declares no title field, or names the primary key: the mirror
  *    names such a record by its id, which is no title;
  *  - otherwise the reader is served the target's title field
- *    (`resolveDisplayField`) by `servedFor` — a target the service gives no
- *    answer for is not narrowed, as for the parent — AND the security service
+ *    (`resolveDisplayField`) by `servedFor` — with no security service
+ *    installed the target is not narrowed, and a target an installed service
+ *    has no answer for serves no title, as for the parent — AND the security service
  *    admits the reader to the target object (`canReadObject`, `=== true`; a
  *    throw refuses). A reference field declaring `referenceNameVisible` lifts
  *    only that admission, as it does on `$expand`. A service that answers no
@@ -484,7 +502,8 @@ export function referenceTitlesPerRead(
         const titleField = resolveDisplayField(targetSchema as Parameters<typeof resolveDisplayField>[0]);
         if (!titleField || titleField === 'id') return true;
         const served = await servedFor(target);
-        if (served !== undefined && !served.some((f) => String(f) === titleField)) return false;
+        if (served.kind === 'withheld') return false;
+        if (served.kind === 'narrowed' && !served.fields.some((f) => String(f) === titleField)) return false;
         if (isRecord(def) && def.referenceNameVisible === true) return true;
         return admits(target);
       })();
@@ -603,8 +622,8 @@ export function keptRowsOfParent(
 /**
  * [ADR-0139 D4, E6] The WHERE that withholds, from one read, every row the
  * withheld-row rule withholds from the reader `servedFor` answers for: one
- * {@link keptRowsOfParent} branch per parent object, ORed — or `null` when the
- * service gives no answer for any of them (nothing is narrowed).
+ * {@link keptRowsOfParent} branch per parent object, ORed — or `null` when no
+ * security service is installed to narrow any of them.
  *
  * The parents are the read gate's own enumeration (`enumerateParentObjects`,
  * every registered object the CRUD mirror can write about), narrowed to the
@@ -615,8 +634,10 @@ export function keptRowsOfParent(
  * every row that read can match exactly as the full enumeration would: whether
  * the rule narrows the read at all is still asked of every enumerated parent,
  * so when it does, the rows of a named object no enumeration holds are
- * withheld as before. A parent the service gives no answer for is kept whole
- * (`{ object_name: P }`), as the redaction serves it.
+ * withheld as before. With no security service installed a parent is kept
+ * whole (`{ object_name: P }`), as the redaction serves it; a parent an
+ * installed service has no answer for is judged as one of which this reader
+ * is served no field.
  *
  * It reads no row, as no context: no SYSTEM pre-scan, no window, and no leaf
  * composed for anyone (the security service's own field answers are its only
@@ -650,19 +671,21 @@ export async function computeWithheldUpdateFilter(
   let narrowed = false;
   for (const parent of parents) {
     const served = await servedFor(parent);
-    if (served === undefined) {
+    if (served.kind === 'unnarrowed') {
       branches.push({ object_name: parent });
       continue;
     }
     narrowed = true;
-    branches.push(keptRowsOfParent(parent, served.map(String), currentMilestoneWatched(engine, parent)));
+    // A parent an installed service has no answer for: no field is served.
+    const fields = served.kind === 'narrowed' ? served.fields.map(String) : [];
+    branches.push(keptRowsOfParent(parent, fields, currentMilestoneWatched(engine, parent)));
   }
   if (!narrowed && pinned === null && namedParentObjects(ast.where) !== null) {
     // Narrowed to the named parents, none of which is narrowed: the full
     // enumeration's answer is still "narrow" when any other parent is, and its
     // WHERE then keeps, of this read's rows, the named parents' rows alone.
     for (const parent of enumerateParentObjects(registry, ACTIVITY_GATE) ?? []) {
-      if (!parents.includes(parent) && (await servedFor(parent)) !== undefined) {
+      if (!parents.includes(parent) && (await servedFor(parent)).kind !== 'unnarrowed') {
         narrowed = true;
         break;
       }
@@ -731,8 +754,14 @@ export async function redactActivityRows(
       if (dropped && !inPlace) row.metadata = JSON.stringify(copied);
     }
     const answer = await servedFor(object);
-    if (answer === undefined) continue;
-    const servedSet = new Set(answer.map(String));
+    if (answer.kind === 'unnarrowed') continue;
+    if (answer.kind === 'withheld') {
+      // An installed service has no answer for this reader: the row's values
+      // follow the record's door, which refuses this reader now.
+      stripValueBearing(row);
+      continue;
+    }
+    const servedSet = new Set(answer.fields.map(String));
 
     // [ADR-0139 E6] The recorded change's key set, narrowed to the served
     // members, as `metadata.old` / `metadata.new` are narrowed key by key.

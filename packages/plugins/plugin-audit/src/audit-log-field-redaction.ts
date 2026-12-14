@@ -73,11 +73,16 @@
  * An unexpected failure strips both snapshot columns from every row of the
  * read rather than serving them unredacted. A row that names no parent object,
  * or whose action cannot be read, has nothing to judge its snapshots by and
- * loses them. The security service's own "no answer" (no service wired, or an
- * unresolvable read projection — an object no longer registered) passes rows
- * through, exactly as the activity stream, the approval snapshot and the data
- * plane itself do; a reader the service cannot answer MASKING for is served no
- * field (`resolveServedFields` in `served-fields.ts`).
+ * loses them. The snapshots follow the parent record's own door, by the
+ * reader's field answer (`resolveServedFields` in `served-fields.ts`, a closed
+ * three-way result): with no security service installed nothing narrows a
+ * direct read of the record, so the rows are served as written; where a
+ * service is installed but has no answer for this reader about the parent
+ * (an answer of `undefined` — an object no longer registered — or a throw), a
+ * direct non-system read of the record is refused, so both snapshots of a row
+ * about it are withheld from this reader, as the activity stream withholds
+ * its values; a reader the service cannot answer MASKING for is served no
+ * field.
  *
  * System-context reads (the platform-admin standing boot reading its last
  * roster) and context-less programmatic calls are not redacted, as for the
@@ -209,8 +214,14 @@ export async function redactAuditLogRows(
       }
     }
     const answer = await servedFor(object);
-    if (answer === undefined) continue;
-    const served = new Set(answer.map(String));
+    if (answer.kind === 'unnarrowed') continue;
+    if (answer.kind === 'withheld') {
+      // An installed service has no answer for this reader: the snapshots
+      // follow the record's door, which refuses this reader now.
+      stripSnapshots(row);
+      continue;
+    }
+    const served = new Set(answer.fields.map(String));
 
     for (const col of SNAPSHOT_COLUMNS) {
       const raw = row[col];

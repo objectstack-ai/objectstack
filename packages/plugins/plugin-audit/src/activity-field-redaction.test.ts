@@ -40,6 +40,7 @@ import type { EngineQueryOptions } from '@objectstack/spec/data';
 
 import { AuditPlugin } from './audit-plugin.js';
 import { referenceTitlesPerRead, resolveServedFields } from './activity-field-redaction.js';
+import { UNNARROWED, WITHHELD, narrowedTo } from './served-fields.js';
 import { singlePostureTenancy } from './__tests__/single-posture-tenancy.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
@@ -411,28 +412,34 @@ describe('[#21081] sys_activity value-bearing columns are served through the sec
 describe('[#21081] resolveServedFields — the security service answer, as the reader', () => {
   const ctx = { userId: 'u' };
 
-  it('no security service: no answer, so nothing is narrowed', async () => {
-    expect(await resolveServedFields(undefined, 'o', ctx)).toBeUndefined();
+  it('no security service: nothing is narrowed', async () => {
+    expect(await resolveServedFields(undefined, 'o', ctx)).toEqual({ kind: 'unnarrowed' });
+    expect(await resolveServedFields({}, 'o', ctx)).toEqual({ kind: 'unnarrowed' });
   });
 
-  it('an unresolvable read projection: no answer', async () => {
-    const svc = { getReadableFields: async () => undefined, getQueryableFields: async () => ['a'] };
-    expect(await resolveServedFields(svc, 'o', ctx)).toBeUndefined();
+  it('an installed service with no answer for the reader: the values are withheld', async () => {
+    const none = { getReadableFields: async () => undefined, getQueryableFields: async () => ['a'] };
+    expect(await resolveServedFields(none, 'o', ctx)).toEqual({ kind: 'withheld' });
+    const throws = { getReadableFields: async (): Promise<string[]> => { throw new Error('boom'); } };
+    expect(await resolveServedFields(throws, 'o', ctx)).toEqual({ kind: 'withheld' });
+    const nameless = { getReadableFields: async () => ['a'] };
+    expect(await resolveServedFields(nameless, '  ', ctx)).toEqual({ kind: 'withheld' });
   });
 
   it('the read projection intersected with the query-side answer', async () => {
     const svc = { getReadableFields: async () => ['a', 'b', 'c'], getQueryableFields: async () => ['a', 'c'] };
-    expect(await resolveServedFields(svc, 'o', ctx)).toEqual(['a', 'c']);
+    expect(await resolveServedFields(svc, 'o', ctx)).toEqual({ kind: 'narrowed', fields: ['a', 'c'] });
   });
 
   it('fail closed: no query-side member, an undefined answer, or a throw serves no field', async () => {
     const readable = async () => ['a', 'b'];
-    expect(await resolveServedFields({ getReadableFields: readable }, 'o', ctx)).toEqual([]);
-    expect(await resolveServedFields({ getReadableFields: readable, getQueryableFields: async () => undefined }, 'o', ctx)).toEqual([]);
+    const none = { kind: 'narrowed', fields: [] };
+    expect(await resolveServedFields({ getReadableFields: readable }, 'o', ctx)).toEqual(none);
+    expect(await resolveServedFields({ getReadableFields: readable, getQueryableFields: async () => undefined }, 'o', ctx)).toEqual(none);
     expect(await resolveServedFields({
       getReadableFields: readable,
       getQueryableFields: async () => { throw new Error('boom'); },
-    }, 'o', ctx)).toEqual([]);
+    }, 'o', ctx)).toEqual(none);
   });
 });
 
@@ -713,7 +720,8 @@ describe('referenceTitlesPerRead — a referenced title is served only to a read
   };
   const schemaOf = (object: string) => schemas[object];
   const reader = { userId: 'u' };
-  const answer = (served: string[] | undefined) => async () => served;
+  /** The reader's field answer for the target: a list, or `undefined` for no service installed. */
+  const answer = (served: string[] | undefined) => async () => (served === undefined ? UNNARROWED : narrowedTo(served));
   const security = (admits: boolean | Error | undefined) => ({
     getReadableFields: async (): Promise<string[]> => [],
     getQueryableFields: async (): Promise<string[]> => [],
@@ -763,13 +771,17 @@ describe('referenceTitlesPerRead — a referenced title is served only to a read
     expect(await referenceTitlesPerRead(schemaOf, security(false), reader, answer(['title']))('parent', ['listonly'])).toBe(false);
   });
 
-  it('no admission member: the field-level answer alone decides; no answer for the target narrows nothing', async () => {
+  it('no admission member: the field-level answer alone decides; no service installed for the target narrows nothing', async () => {
     expect(await referenceTitlesPerRead(schemaOf, security(undefined), reader, answer(['title']))('parent', ['target'])).toBe(true);
     expect(await referenceTitlesPerRead(schemaOf, security(true), reader, answer(undefined))('parent', ['target'])).toBe(true);
   });
 
+  it('an installed service with no answer for the target: its title is not served', async () => {
+    expect(await referenceTitlesPerRead(schemaOf, security(true), reader, async () => WITHHELD)('parent', ['target'])).toBe(false);
+  });
+
   it('every declared reference source is judged: one the reader may not read refuses the text', async () => {
-    const judge = referenceTitlesPerRead(schemaOf, security(true), reader, async (o: string) => (o === 'target' ? ['title'] : []));
+    const judge = referenceTitlesPerRead(schemaOf, security(true), reader, async (o: string) => narrowedTo(o === 'target' ? ['title'] : []));
     expect(await judge('parent', ['name', 'target'])).toBe(true);
     expect(await judge('parent', ['target', 'gone'])).toBe(false);
   });
