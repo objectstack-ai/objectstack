@@ -12,7 +12,7 @@
  */
 
 import * as React from 'react';
-import { Link, NavLink, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Button,
   DropdownMenu,
@@ -46,12 +46,26 @@ function introOf(
       : source.kind === 'platform'
         ? c('page.intro.platform')
         : c('page.intro.own');
-  const description = typeof position.description === 'string' ? position.description.trim() : '';
+  // A description's closing full stop is dropped: the intro follows it after a dot.
+  const description = typeof position.description === 'string' ? position.description.trim().replace(/[。.]+$/u, '') : '';
   return description ? `${description} · ${intro}` : intro;
 }
 
+/**
+ * The page's own addresses, absolute, read off the location: the position's
+ * (`…/position/NAME`) and the list's (`…/position`). Relative links resolve
+ * against a splat route's whole match, so they are not used here.
+ */
+export function positionPaths(pathname: string, rest: string): { position: string; list: string } {
+  const trimmed = pathname.replace(/\/+$/, '');
+  const position = rest ? trimmed.slice(0, trimmed.length - rest.replace(/\/+$/, '').length).replace(/\/+$/, '') : trimmed;
+  return { position, list: position.slice(0, position.lastIndexOf('/')) };
+}
+
 export function PositionPage(): React.ReactElement {
-  const { name = '' } = useParams();
+  const { name = '', '*': rest = '' } = useParams();
+  const { pathname } = useLocation();
+  const paths = positionPaths(pathname, rest);
   const { data, canWrite } = usePositionsContext();
   const { c } = usePositionsCopy();
   const navigate = useNavigate();
@@ -76,7 +90,7 @@ export function PositionPage(): React.ReactElement {
       <div className="space-y-3 p-4 sm:p-6" data-testid="position-page-not-found">
         <p className="text-sm">{data.error ?? c('page.notFound', { name })}</p>
         <Button asChild variant="outline" size="sm">
-          <Link to=".." relative="path">{c('page.back')}</Link>
+          <Link to={paths.list}>{c('page.back')}</Link>
         </Button>
       </div>
     );
@@ -92,7 +106,7 @@ export function PositionPage(): React.ReactElement {
     <div className="flex h-full flex-col overflow-auto" data-testid="position-page" data-position={position.name}>
       <div className="border-b px-4 pt-4 sm:px-6">
         <nav className="text-xs">
-          <Link to=".." relative="path" className="text-primary hover:underline" data-testid="position-page-crumb">
+          <Link to={paths.list} className="text-primary hover:underline" data-testid="position-page-crumb">
             {c('page.crumb')}
           </Link>
           <span className="text-muted-foreground"> /</span>
@@ -139,7 +153,7 @@ export function PositionPage(): React.ReactElement {
           {tabs.map((tab) => (
             <NavLink
               key={tab.id}
-              to={tab.id}
+              to={`${paths.position}/${tab.id}`}
               role="tab"
               data-testid={`position-tab-link-${tab.id}`}
               className={({ isActive }) =>
@@ -156,7 +170,7 @@ export function PositionPage(): React.ReactElement {
       </div>
       <div className="p-4 sm:p-6">
         <Routes>
-          <Route index element={<Navigate to={tabs[0].id} replace />} />
+          <Route index element={<Navigate to={`${paths.position}/${tabs[0].id}`} replace />} />
           {tabs.map((tab) => (
             <Route
               key={tab.id}
@@ -164,7 +178,7 @@ export function PositionPage(): React.ReactElement {
               element={<tab.component position={position} source={source} editable={editable} />}
             />
           ))}
-          <Route path="*" element={<Navigate to={tabs[0].id} replace />} />
+          <Route path="*" element={<Navigate to={`${paths.position}/${tabs[0].id}`} replace />} />
         </Routes>
       </div>
       {editing && (
@@ -188,7 +202,7 @@ export function PositionPage(): React.ReactElement {
             if (outcome.kind === 'refused') return c('write.failed', { reason: refusalSentence(outcome.error) });
             toast.success(c('delete.done', { position: label }));
             await data.refresh();
-            navigate('..', { relative: 'path' });
+            navigate(paths.list);
             return null;
           }}
         />

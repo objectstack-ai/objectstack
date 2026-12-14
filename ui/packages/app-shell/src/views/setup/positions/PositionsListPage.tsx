@@ -17,7 +17,7 @@
  */
 
 import * as React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Alert,
   AlertDescription,
@@ -58,6 +58,7 @@ export function PositionsListPage(): React.ReactElement {
   const { data, canWrite } = usePositionsContext();
   const { c } = usePositionsCopy();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const sourceOfItem = usePositionSourceOf();
   const [query, setQuery] = React.useState('');
   const [creating, setCreating] = React.useState(false);
@@ -72,7 +73,8 @@ export function PositionsListPage(): React.ReactElement {
   const pendingCount =
     data.suggestions.state === 'read' ? everyoneSuggestions(data.suggestions.rows).pending.length : 0;
 
-  const open = (name: string) => navigate(encodeURIComponent(name));
+  // Absolute: a relative link resolves against the enclosing splat route's whole match.
+  const open = (name: string) => navigate(`${pathname.replace(/\/+$/, '')}/${encodeURIComponent(name)}`);
 
   return (
     <div className="flex h-full flex-col overflow-auto" data-testid="setup-positions-list">
@@ -130,8 +132,8 @@ export function PositionsListPage(): React.ReactElement {
               <TableHeader>
                 <TableRow>
                   <TableHead className="min-w-[12rem]">{c('list.colPosition')}</TableHead>
-                  <TableHead>{c('list.colSource')}</TableHead>
-                  <TableHead className="text-right sm:text-left">{c('list.colPeople')}</TableHead>
+                  <TableHead className="whitespace-nowrap">{c('list.colSource')}</TableHead>
+                  <TableHead className="whitespace-nowrap text-right sm:text-left">{c('list.colPeople')}</TableHead>
                   <TableHead className="min-w-[14rem]">{c('list.colSets')}</TableHead>
                 </TableRow>
               </TableHeader>
