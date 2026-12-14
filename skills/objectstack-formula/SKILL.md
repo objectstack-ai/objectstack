@@ -105,12 +105,12 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
    `date(record.start_date).getFullYear()`. `daysBetween`, `addDays` and `addMonths` take it
    as is. `timestamp(s)` parses a full instant, never a `date` field. The build refuses date
    arithmetic (`end - start`, `date + n`) and a date ordered against a number (`date > 5`): days
-   remaining is `daysBetween(today(), record.due)`, `n` days ahead `daysFromNow(n)`, hours
+   remaining is `daysBetween(today(), record.due)`, hours
    `double((datetime(record.end_at) - datetime(record.start_at)).getMinutes()) / 60.0`, a
-   sub-day offset `now() + duration("3h")`. `daysFromNow` / `daysAgo` take whole days as an
-   int, never a field read: on a number-valued field (`day-offset-number-field`) write
-   `daysFromNow(int(record.n))` or `addDays(today(), record.n)` (`-record.n` for `daysAgo`); on
-   any other (`day-offset-field`), an int literal or a number through `int(…)`.
+   sub-day offset `now() + duration("3h")`, `n` whole days ahead `daysFromNow(n)`, back
+   `daysAgo(n)`. That `n` is an int, never a field: a numeric one (`day-offset-number-field`) is
+   `daysFromNow(int(record.n))` or `addDays(today(), record.n)` (`-record.n` for `daysAgo`);
+   any other (`day-offset-field`), an int literal or `int(…)`.
 6. **`label()` and the working-day functions are for a formula or a stored field's
    `expression`.** `label(record.kind)` reads a select value's option label in the reader's
    locale, `''` for null; on a `multiple: true` select, every selected label in stored order
