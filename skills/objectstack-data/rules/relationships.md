@@ -223,7 +223,7 @@ fieldGroups: [{ key: 'lines', label: 'Line Items', relatedList: 'invoice_line' }
 invoice: {
   type: 'master_detail',
   reference: 'invoice',
-  inlineTitle: 'Line Items',   // grid title
+  inlineTitle: 'Line Items',   // optional grid title
   // inlineColumns / inlineAmountField — optional overrides; columns are
   // otherwise derived from this object's fields.
 },
@@ -307,8 +307,8 @@ audit_ref: { type: 'master_detail', reference: 'invoice', relatedList: false },
   places its table there too; its tab stays unless `relatedLists` omits it.
 - A tab's **Add** (pick existing records, where offered) and bulk delete are
   `/api/v1/batch` writes, as the inline save above: a child declaring
-  `enable.apiMethods` without `'bulk'` gets neither on a parent's tab (row
-  delete stays); with no `apiMethods` it keeps both.
+  `enable.apiMethods` without `'bulk'` gets neither on the tab (row delete
+  stays); with no `apiMethods` it keeps both.
 - The parent's `relatedLists` is the tab list (objectstack-ui Record Page): declared,
   only the named lists show, in order, built-ins by name
   (`sys_attachment`, `sys_approval_request`, `sys_activity`). An entry is the child,
