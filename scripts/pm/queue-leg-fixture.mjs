@@ -15,8 +15,8 @@
  *     the step's `working-directory`) with the runner's variables and a merge_group event payload;
  *   - a local HTTP server standing in for the GitHub API: one pull request, no reviews, no timeline, no comments.
  *
- * The verdict is the judgment step's exit code and output. The workflow text is the subject under test, so a queue
- * leg that judged with the queued tree's own copy reads that copy's register and answers differently.
+ * The verdict is the judgment step's exit code and output. The workflow text is the subject under test: the leg is
+ * run as it is spelled, never as it is described.
  */
 
 import { spawn, execFileSync } from 'node:child_process';
