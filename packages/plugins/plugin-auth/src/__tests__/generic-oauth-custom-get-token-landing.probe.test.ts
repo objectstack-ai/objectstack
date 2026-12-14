@@ -47,6 +47,7 @@ import 'better-auth/plugins/generic-oauth';
 import 'better-auth/plugins/organization';
 import 'better-auth/plugins/organization/access';
 import '@better-auth/oauth-provider';
+import '@objectstack/core/egress';
 import { AuthManager } from '../auth-manager.js';
 import { authIdentityObjects } from '../manifest.js';
 
