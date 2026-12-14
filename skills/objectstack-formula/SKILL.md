@@ -105,7 +105,10 @@ metadata-form row), `current_user` (alias `user`), `os.user.id`, `os.org.id`, `o
    arithmetic (`end - start`, `date + n`) and a date ordered against a number (`date > 5`): days
    remaining is `daysBetween(today(), record.due)`, `n` days ahead `daysFromNow(n)`, hours
    `double((datetime(record.end_at) - datetime(record.start_at)).getMinutes()) / 60.0`, a
-   sub-day offset `now() + duration("3h")`.
+   sub-day offset `now() + duration("3h")`. `daysFromNow` / `daysAgo` take whole days as an
+   int, never a field read: on a number-valued field (`day-offset-number-field`) write
+   `daysFromNow(int(record.n))` or `addDays(today(), record.n)` (`-record.n` for `daysAgo`); on
+   any other (`day-offset-field`), an int literal or a number through `int(…)`.
 6. **`label()` and the working-day functions are for a formula or a stored field's
    `expression`.** `label(record.kind)` reads a select value's option label in the reader's
    locale, `''` for null; on a `multiple: true` select, every selected label in stored order

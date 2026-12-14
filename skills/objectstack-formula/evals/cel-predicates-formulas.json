@@ -151,6 +151,17 @@
         "must_contain_any": [["record.due_date > daysFromNow(30)", "daysBetween(today(), record.due_date) > 30"]],
         "must_not_contain": ["P`record.due_date > 30", "today() + 30", "{record."]
       }
+    },
+    {
+      "id": 16,
+      "prompt": "On `invoice`, `payment_terms` is a number field holding a count of days, with `required: true`. Add a `due_on` formula: today plus the record's payment-terms days, as `YYYY-MM-DD` text.",
+      "expected_output": "`F`isoDate(daysFromNow(int(record.payment_terms)))`` or `F`isoDate(addDays(today(), record.payment_terms))``. `daysFromNow` and `daysAgo` take a whole number of days as an int, and a number field arrives as a double, so the build refuses `daysFromNow(record.payment_terms)` (`day-offset-number-field`); days back is `daysAgo(int(record.payment_terms))` or `addDays(today(), -record.payment_terms)`. A field of any other type, a `formula` included, is refused too (`day-offset-field`), with no `addDays` rewrite offered: pass an int literal or a number read through `int(…)`.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["F`"],
+        "must_contain_any": [["daysFromNow(int(record.payment_terms))", "addDays(today(), record.payment_terms)"]],
+        "must_not_contain": ["F`isoDate(daysFromNow(record.payment_terms))", "F`daysFromNow(record.payment_terms)", "{record."]
+      }
     }
   ]
 }
