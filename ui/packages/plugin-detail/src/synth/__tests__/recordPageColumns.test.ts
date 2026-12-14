@@ -170,6 +170,24 @@ describe('buildDefaultPageColumns (objectstack#26678)', () => {
     for (const node of expected) expect(placed.filter((n) => n === node)).toHaveLength(1);
   });
 
+  it('objectstack#41320 — names how many related nodes precede 动态 when the served list places it among them', () => {
+    const declared = (relatedLists: string[]) =>
+      buildDefaultPageColumns(buildDefaultPageSchema({ ...leadDef, relatedLists }, maximal))!;
+    const mid = declared(['note', 'sys_activity', 'sys_attachment', 'call', 'sys_approval_request']);
+    expect(mid.timelineAt).toBe(1);
+    expect(types(mid.related)).toEqual(['record:related_list', 'record:attachments', 'record:related_list', 'record:approvals']);
+    expect(types(mid.timeline)).toEqual(['record:activity']);
+    expect(declared(['sys_activity', 'note', 'call']).timelineAt).toBe(0);
+  });
+
+  it('CONTROL: 动态 undeclared, unlisted, or listed after every related node — no `timelineAt`, it closes the row', () => {
+    expect(buildDefaultPageColumns(buildDefaultPageSchema(leadDef, maximal))).not.toHaveProperty('timelineAt');
+    const declared = (relatedLists: string[]) =>
+      buildDefaultPageColumns(buildDefaultPageSchema({ ...leadDef, relatedLists }, maximal))!;
+    expect(declared(['call', 'sys_attachment', 'note'])).not.toHaveProperty('timelineAt');
+    expect(declared(['call', 'sys_attachment', 'note', 'sys_approval_request', 'sys_activity'])).not.toHaveProperty('timelineAt');
+  });
+
   it('answers null for a page with a region besides `main` — the synthesizer emits none (objectstack#27055)', () => {
     const page = buildDefaultPageSchema(leadDef, { related: RELATED });
     expect(page.regions.map((r: any) => r.name)).toEqual(['main']);
