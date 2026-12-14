@@ -3007,8 +3007,20 @@ dashboard file's header.
 `os g object` writes the authoring style the `npm create objectstack` starter
 uses: each field through a `Field.*` builder (`Field.text({ … })`), placed in a
 declared `fieldGroups` section, and the object exported by name
-(`export const customer = ObjectSchema.create({ … })`), which is the name its
-barrel line re-exports.
+(`export const Customer = ObjectSchema.create({ … })`), which is the name its
+barrel line re-exports: `export { Customer } from './customer.object.js';`.
+The file has no default export.
+
+Every type follows the same rule: the file exports its declaration under one
+name, the PascalCase of `NAME` followed by the type's suffix, and its barrel
+line re-exports that name. The commands below write `Customer`,
+`CustomerViews`, `OpenCustomersViews`, `CustomerChangedFlow`, `ApproveAction`,
+`SalesDashboard`, `SalesApp`, `LeadQualSkill`, `IndustryPicklist`,
+`SalesUserPermissionSet`, `CustomerMetricsDataset` and `ContactUsForm`. The
+name starts with a capital letter, so it is never a JavaScript reserved word.
+A name whose export would clash with what the file imports
+(`os g object field` would declare `Field` beside the imported `Field`
+builder) is refused, and nothing is written.
 
 ```bash
 os g object customer                          # Generate a Customer object
@@ -3105,7 +3117,7 @@ the rules a JSON Schema can express and names the rest under
 **What it does:**
 1. For a type that names an object (`object`, `view`, `action`, `flow`, `app`, `permission`, `dataset`, `form`), reads `manifest.namespace` from the project config (`objectstack.config.ts`, `.js` or `.mjs`) and prefixes the object name with it, and resolves every object or flow the scaffold binds against the stack that config loads (see above)
 2. Creates the TypeScript file — an `object` declared with `ObjectSchema.create({ … })`, the same shape the `os init` templates write; a `skill` declared with `defineSkill({ … })`; a `picklist` declared with `definePicklist({ … })`, which a select field names with `Field.select({ picklist: 'NAME' })` in place of its own `options`, and which the server resolves into that field's `options`; a `permission` set declared with `definePermissionSet({ … })`, granting the bound object; a `dataset` declared with `defineDataset({ … })` over the bound object, with a record-count measure; a `form` declared with `defineForm({ … })` over the bound object, one section listing every field the object declares, and `sharing` written out with `enabled: false` and `allowAnonymous: false` (set both to `true` to serve it at its `publicLink` to anyone, signed in or not); the other types as typed literals (`UI.View`, `UI.Action`, `Automation.Flow`, `UI.Dashboard`, `UI.App`)
-3. Creates or updates the barrel `index.ts` in the target directory
+3. Creates or updates the barrel `index.ts` in the target directory, adding one line that re-exports the file's named export (`export { Customer } from './customer.object.js';`)
 4. Shows a hint to run `objectstack validate`
 
 #### `os create`
