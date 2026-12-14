@@ -611,6 +611,30 @@
           "closedStates: { status: 'paid' }"
         ]
       }
+    },
+    {
+      "id": 35,
+      "prompt": "Our `account` object is ours to edit; its record page shows a Contacts tab and then the activity stream. Sales wants the platform's tasks (`sys_task`) that were created on an account listed on that record page between the two, and a task added from there should belong to that account. We cannot edit `sys_task`. A teammate put the list among the account's fields instead, as a field group with `relatedList: 'sys_task'`, and validation refuses it. Which rule refuses that and why, and what does `account` declare instead? None of the project's files are in this directory: write the declaration in your answer.",
+      "expected_output": "The refusal is `related-list-group-not-body`: `sys_task` has no `lookup` / `master_detail` to `account`; its `record_id` is a record pointer (a `text` field declaring `referenceVia: 'object_name'`), an inbound relationship of every object, and a pointer list is never a body table, so no field group places it. The fix is to remove the group's `relatedList` and name the child in the tab list: `relatedLists: ['contact', 'sys_task', 'sys_activity']`. The bare name `sys_task` names that list (a child that also had a `lookup` / `master_detail` to the account would name its pointer as `child.field`). The tab lists the tasks whose pointer names this account, in the task's own columns and default sort, and New prefills the pointer to this record. A pointer list shows only where `relatedLists` names it, never by default. No field is added to `sys_task`.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "relatedLists"
+        ],
+        "must_contain_any": [
+          [
+            "'sys_task'",
+            "\"sys_task\""
+          ],
+          [
+            "related-list-group-not-body",
+            "never a body table"
+          ]
+        ],
+        "must_not_contain": [
+          "reference: 'account'"
+        ]
+      }
     }
   ]
 }

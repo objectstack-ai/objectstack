@@ -1,7 +1,7 @@
 # Relationship Patterns
 
 - [Relationship Types](#relationship-types)
-- [Patterns](#patterns) — [lookup](#one-to-many-lookup) · [master_detail](#one-to-many-master_detail) · [Junction Object](#many-to-many-junction-object) · [tree](#hierarchical-tree-self-reference)
+- [Patterns](#patterns) — [master_detail](#one-to-many-master_detail) · [Junction Object](#many-to-many-junction-object) · [tree](#hierarchical-tree-self-reference)
 - [Delete Behaviors](#delete-behaviors) · [Roll-up Summaries](#roll-up-summaries)
 - [Inline Editing (Master-Detail Entry)](#inline-editing-master-detail-entry) · [Detail-page related lists](#detail-page-related-lists-the-read-side-mirror)
 - [Incorrect vs Correct](#incorrect-vs-correct)
@@ -16,31 +16,9 @@
 
 ## Patterns
 
-### One-to-Many: lookup
-
-```typescript
-export default ObjectSchema.create({
-  name: 'contact',
-  sharingModel: 'public_read_write',
-  fields: {
-    account_id: { type: 'lookup', reference: 'account' },
-  }
-});
-```
-
 ### One-to-Many: master_detail
 
 ```typescript
-// Parent
-export default ObjectSchema.create({
-  name: 'invoice',
-  sharingModel: 'public_read_write',
-  fields: {
-    invoice_number: { type: 'text', required: true },
-  }
-});
-
-// Child
 export default ObjectSchema.create({
   name: 'invoice_line_item',
   sharingModel: 'controlled_by_parent',
@@ -311,8 +289,7 @@ amount:   Field.currency({ expression: 'record.quantity * record.unit_price' }),
 ### Detail-page related lists (the read-side mirror)
 
 On the parent's record detail page every child relationship is a **related list**,
-shown **by default** as a tab with its count, a `master_detail` child too. The
-relationship flags *refine* that:
+shown **by default** as a tab with its count, a `master_detail` child too:
 
 ```typescript
 project: {
@@ -337,10 +314,17 @@ audit_ref: { type: 'master_detail', reference: 'invoice', relatedList: false },
   bare child's name, labelled or not, covers each of its `child.field` lists too) and
   `os validate` refuses the key: drop it, or re-state the entry, shown, with the
   owner's `label`, or the arrangement's own, translated at that key in the `.custom`
-  package's bundle. A child in the stack with no inbound FK
+  package's bundle. A child in the stack with no inbound FK or pointer
   is refused everywhere; one that exists nowhere is refused by `os validate` /
   `os build` (bar a platform or sibling-artifact name) and by a metadata
   write naming no package (one into a package is stored, placing nothing).
+- A child's **record pointer** (a `text` field declaring `referenceVia`: `record_id` on
+  `sys_task` / `sys_note`) is an inbound relationship of every object, listed only where
+  `relatedLists` names the child (`'sys_task'`) or its `child.field`, never by default: its
+  rows pointing at this record, in its own columns and default sort; New prefills the
+  pointer. A child with an FK to the parent too: the bare name is its FK lists, the
+  pointer `child.field`. No field group places one (never a body table;
+  `related-list-group-not-body`): remove the group's `relatedList`, name it in `relatedLists`.
 
 `relatedListTitle` / `relatedListColumns` override the derived title / columns
 (columns: the child's `highlightFields`); an entry's `label` / `columns` win. Audit FKs
@@ -349,10 +333,6 @@ references the parent through several FKs yields **one related list per FK**; a 
 surfaces a "children" list.
 
 ## Incorrect vs Correct
-
-### ❌ Incorrect — Using lookup When master_detail is Needed
-
-A line item on a `lookup` can exist without its parent: use `master_detail`.
 
 ### ❌ Incorrect — Native Many-to-Many
 
