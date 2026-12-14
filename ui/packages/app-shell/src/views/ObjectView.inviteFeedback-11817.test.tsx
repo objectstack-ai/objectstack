@@ -41,6 +41,9 @@
  * and `requiresMembershipReach` already lowered into the action's `visible`.
  */
 
+// Pay @objectstack/metadata-core's transform during collection, not inside a
+// clocked case (check:test-source-alias, the source reach).
+import '@objectstack/metadata-core';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
