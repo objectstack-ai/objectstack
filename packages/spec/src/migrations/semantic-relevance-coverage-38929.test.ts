@@ -221,6 +221,14 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'every-stack',
     why: 'a duplicate in any named collection of a composed package: no key set narrower than the whole stack',
   },
+  '19:trust-proxy-range-floor': {
+    class: 'code',
+    why: 'besides a stack\'s `server` block, the same networks a host hands `AuthPlugin` or the dispatcher in code',
+  },
+  '19:trust-proxy-true-refused': {
+    class: 'code',
+    why: 'besides a stack\'s `server` block, the same value a host hands `AuthPlugin` or the dispatcher in code',
+  },
   '19:view-column-state-retired': { class: 'deployment', why: 'stored view rows only' },
   '19:view-forms-move-to-form-type': {
     class: 'deployment',
@@ -492,7 +500,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'tools[]',
     stack: { tools: [{ name: 't', label: 'T', description: 'd', parameters: {}, binding: { type: 'flow', name: 'f' } }] },
-    entries: ['tool-record-binding-required', 'tool-record-binding-target-checked', 'tool-record-binding-judged-at-publish', 'tool-record-binding-input-key-checked', 'tool-record-object-less-action-record-key-refused'],
+    entries: ['tool-record-binding-required', 'tool-record-binding-target-checked', 'tool-record-binding-judged-at-publish', 'tool-record-binding-input-key-checked', 'tool-record-object-less-action-record-key-refused', 'tool-record-binding-param-consumed-not-a-source'],
   },
 ];
 

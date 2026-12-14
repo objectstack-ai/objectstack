@@ -36,7 +36,7 @@ export const entry: SemanticMigration = {
     + 'with a target or body, a flow action with a target, a same-origin api action, operation: \'update\'), or the '
     + 'flow behind a UI action. Give each required input of the action a source: a binding.input entry (a scalar '
     + 'constant, { param: \'NAME\' } or { context: \'current_user\' }) or a parameter of the same name under '
-    + 'parameters.properties. Each refusal names the fix; os explain RULE prints the rule in full.',
+    + 'parameters.properties that no { param } entry maps. Each refusal names the fix; os explain RULE prints the rule in full.',
   reason:
     'The tool-record door refuses each of these bindings on every call: it runs only its own package\'s targets, '
     + 'it forwards an action through the action door with that door\'s headless checks in force, and an input with '

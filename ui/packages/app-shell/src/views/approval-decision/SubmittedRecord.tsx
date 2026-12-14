@@ -135,6 +135,16 @@
  * declare, with nothing withheld, is a served snapshot: the card draws
  * nothing for it and claims no gap.
  *
+ * ## The values are withheld for now
+ *
+ * A row served with `payload_withheld: true` carries no snapshot and nothing
+ * derived from it: the service could not say which of the record's fields this
+ * reader may see, so it served none of them for now. That is not "no field is
+ * yours to read", so the card above does not draw its notice; the decision
+ * panel draws {@link SubmittedValuesWithheldCard} in its place instead: the
+ * same "As submitted" card, saying the values are temporarily unavailable. A
+ * row without the member is drawn exactly as above.
+ *
  * Module-internal: nothing re-exports it from the package entry.
  */
 
@@ -688,6 +698,34 @@ export function SubmittedRecordCard({ model, className }: { model: SubmittedReco
           </div>
         ))}
       </div>}
+    </section>
+  );
+}
+
+/**
+ * The "As submitted" card of a request whose values are withheld for now
+ * (`payload_withheld`, see "The values are withheld for now" above): the
+ * notice that they are temporarily unavailable, and no field.
+ */
+export function SubmittedValuesWithheldCard({ className }: { className?: string }) {
+  const { t } = useObjectTranslation();
+  const headingId = React.useId();
+  return (
+    <section
+      className={cn('rounded-lg border bg-card', className)}
+      aria-labelledby={headingId}
+      data-testid="submitted-record-withheld"
+    >
+      <div className="border-b px-4 py-3">
+        <h3 id={headingId} className="text-sm font-medium" data-submitted-heading>
+          {String(t('approvalsInbox.snapshotAsSubmitted', { defaultValue: 'As submitted' }))}
+        </h3>
+      </div>
+      <p className="px-4 py-3 text-sm text-muted-foreground" data-testid="submitted-record-withheld-notice">
+        {String(t('approvalsInbox.snapshotWithheld', {
+          defaultValue: 'The submitted values are temporarily unavailable; try again later.',
+        }))}
+      </p>
     </section>
   );
 }

@@ -442,6 +442,12 @@ const en = {
     // other fields required (`RequiredFieldsDialog`).
     requiredPromptTitle: 'Complete required fields',
     requiredPromptDescription: 'This change makes the fields below required. Fill them in to save it.',
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: 'Fill standard week',
+      standard: 'Monday to Friday, 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: 'Select currency',
@@ -2960,6 +2966,8 @@ const en = {
       cryptoRefusalTitle: 'This deployment cannot encrypt secrets',
       platformManagedTitle: 'Managed by the platform',
       platformManagedBody: 'The hosting platform provides and configures this for this environment, so it is not set here.',
+      notFoundTitle: 'This settings page does not exist',
+      notFoundBody: 'No settings page is named “{{namespace}}”. Check the address, or open the page from the System Settings menu.',
       aiProviderManaged: 'The AI provider, its model and credentials are managed by the platform.',
       // `{{subject}}` is rendered as a `< code >` element by the view, so the
       // sentence is split around it rather than interpolated.
@@ -5114,6 +5122,9 @@ const en = {
       // objectstack#30119 (ADR-0146 D2) — the pair lives in this environment's database and moves only by export;
       // `command` is always the literal `os package export`, never translated.
       customizationEnvironment: 'These changes are kept in this environment’s database as items of {{pair}}, not in your project’s source. They reach another environment only through {{command}}.',
+      // objectstack#41119 — a package created in Studio on a deployment started from a code project lives in
+      // this database only; `command` is always the literal `os package export`, never translated.
+      packageEnvironment: 'This package is kept in this environment’s database, not in your project’s source or build. It reaches another environment only through {{command}}.',
       loading: 'Loading pending changes…',
       loadFailed: 'Could not load pending changes:',
       empty: 'Nothing pending — every draft has been published.',
@@ -6410,6 +6421,7 @@ const en = {
     snapshotCurrentUnreadable: 'The current record cannot be read, so changes made after submission are not marked.',
     snapshotChildCurrent: 'Current rows: the submission does not keep child rows.',
     snapshotNoFieldAccess: "You don't have access to this object's fields; ask an administrator.",
+    snapshotWithheld: 'The submitted values are temporarily unavailable; try again later.',
     progressTitle: 'Approval progress',
     attachmentsTitle: 'Attachments',
     attachmentChip: 'Attachment',

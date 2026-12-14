@@ -15,6 +15,10 @@
  *    Manage in Setup (ADR-0084, amended 2026-12-13, question 1 re-ruled).
  *    After the menu disables or enables the package the page stays here and
  *    reads its row again, so the 使用中 / 已停用 chip shows the new state.
+ *    On a deployment started from a code project, a package Studio created
+ *    (`source: 'authored'`) also says, under the description, that it lives
+ *    in this environment's database and leaves only through
+ *    `os package export` (objectstack#41119, `PackageEnvironmentNote`).
  *  - **信息 Info**: the business fields, read-only — name, description,
  *    source, version, the package's app — with the technical ones (id,
  *    namespace, type) folded away.
@@ -86,6 +90,8 @@ import { t, tFormat } from '../metadata-admin/i18n.js';
 import { formatChangedAt } from '../metadata-admin/listChangedAt.js';
 import { exportPackageFile, revertPackage } from '../metadata-admin/packageActions.js';
 import { StudioItemHeader, StudioTab } from './StudioItemHeader.js';
+import { PackageEnvironmentNote } from '../../preview/savedToCustomization.js';
+import { isCodeProjectRuntime } from '../../runtime-config.js';
 import { STUDIO_KIND_CHIP } from './studio-tokens.js';
 import { useCustomizeDoorWalled } from './customizeOverride.js';
 import { fetchListedPackageManifests, type ListedPackageManifest } from './packages-io.js';
@@ -254,6 +260,13 @@ export function StudioPackageOverviewPage({
   const row = read.state === 'read' ? read.row : null;
   const manifest = row?.manifest ?? {};
   const description = text(manifest.description);
+  // objectstack#41119 — a package Studio created (served `source: 'authored'`)
+  // on a deployment started from a code project: its header says the package
+  // lives in this database only. A package from the project's source (`code`)
+  // or the marketplace says nothing, and neither does any package on a hosted
+  // environment. Read here too, not only inside the note, so a header with no
+  // description draws no empty note line.
+  const createdInStudio = row?.source === 'authored' && isCodeProjectRuntime();
   const notSet = t('engine.studio.overview.notSet', locale);
   const readOnly = writable === false;
   const shownPending = typeof pendingCount === 'number' && pendingCount > 0 ? pendingCount : null;
@@ -615,7 +628,20 @@ export function StudioPackageOverviewPage({
         title={packageName}
         titleProps={{ 'data-testid': 'studio-overview-title' }}
         chips={chips}
-        note={description ? <span data-testid="studio-overview-description">{description}</span> : undefined}
+        note={
+          description || createdInStudio ? (
+            <>
+              {description ? <span data-testid="studio-overview-description">{description}</span> : null}
+              {/* objectstack#41119 — a package created in Studio, on a
+                  code-project deployment, lives in this database only. */}
+              {createdInStudio ? (
+                // `whitespace-normal`: the header's note line truncates to one
+                // line, and this sentence must be read whole on a phone too.
+                <PackageEnvironmentNote testId="studio-overview-environment-note" className="block whitespace-normal" />
+              ) : null}
+            </>
+          ) : undefined
+        }
         actions={
           exportButton || menu ? (
             <>

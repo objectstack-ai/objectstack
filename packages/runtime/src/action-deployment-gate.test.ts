@@ -40,6 +40,8 @@ const CONTROL = ['sys_invitation', 'reject_invitation'] as const;
 const handlerKey = (object: string, action: string) => `${object}__${action}`;
 
 const PERSON = { userId: 'u_person', systemPermissions: [] as string[] };
+/** An AI service account acting for itself: an agent principal with no person it acts for. */
+const AI_ACCOUNT = { userId: 'u_bot', principalKind: 'agent', systemPermissions: [] as string[] };
 
 /** The host's pending-confirmation service double: records every hand-off, runs nothing. */
 function confirmationService() {
@@ -47,7 +49,8 @@ function confirmationService() {
     return { submit: vi.fn(async (_handOff: unknown, _ec: unknown) => ({ pendingId: `pa_${++n}` })) };
 }
 
-function harness(opts: { service?: ReturnType<typeof confirmationService>; requiredPermissions?: string[] } = {}) {
+function harness(opts: { service?: ReturnType<typeof confirmationService>; requiredPermissions?: string[]; caller?: Record<string, unknown> } = {}) {
+    const caller = opts.caller ?? PERSON;
     const objects = new Map<string, any>();
     for (const [object, action] of [...NINE, CONTROL]) {
         const def = objects.get(object) ?? { name: object, label: object, fields: {}, actions: [] as any[] };
@@ -81,10 +84,10 @@ function harness(opts: { service?: ReturnType<typeof confirmationService>; requi
     };
     const resolve = (n: string) => services[n] ?? null;
     const kernel: any = { getService: resolve, getServiceAsync: async (n: string) => resolve(n), context: { getService: resolve } };
-    const ctx: any = { request: { headers: {} }, environmentId: 'platform', executionContext: PERSON };
+    const ctx: any = { request: { headers: {} }, environmentId: 'platform', executionContext: caller };
     const bridge = (new HttpDispatcher(kernel) as any).buildMcpBridge(ctx);
     const viaHost = (objectName: string, actionName: string, extra: Record<string, unknown> = {}): Promise<any> =>
-        dispatchAction(kernel, { executionContext: PERSON as any, environmentId: 'platform', objectName, actionName, posture: 'ai', ...extra } as any);
+        dispatchAction(kernel, { executionContext: caller as any, environmentId: 'platform', objectName, actionName, posture: 'ai', ...extra } as any);
     return { ql, bridge, viaHost };
 }
 
@@ -147,6 +150,26 @@ describe('MCP `list_actions` marks an action the deployment feature gate withhol
         const listed = await listedByKey(bridge());
         expect(Object.keys(listed)).toHaveLength(NINE.length + 1);
         expect(Object.values(listed).filter((a: any) => a.unavailable)).toEqual([]);
+    });
+});
+
+describe('MCP `list_actions` mark precedence: the deployment gate before the confirmation gate', () => {
+    // An AI service account is the one caller `list_actions` asks the confirmation gate for, so it is
+    // the caller on which the order of the two marks is observable: a person's confirmation mark is
+    // never computed. remove_member declares `ai.requiresConfirmation: true`.
+    it('cloud-managed, an AI service account: remove_member is marked RESOURCE_CONFLICT with the gate\'s sentence, not ACTION_CONFIRMATION_REQUIRED', async () => {
+        setCloudManaged(true);
+        const listed = await listedByKey(harness({ caller: AI_ACCOUNT }).bridge);
+        expect(listed['sys_member.remove_member'].unavailable).toEqual({
+            code: 'RESOURCE_CONFLICT',
+            reason: gateReason('sys_member', 'remove_member'),
+        });
+    });
+
+    it('CONTROL — not cloud-managed, the same account: remove_member is marked ACTION_CONFIRMATION_REQUIRED (the confirmation mark is live)', async () => {
+        setCloudManaged(false);
+        const listed = await listedByKey(harness({ caller: AI_ACCOUNT }).bridge);
+        expect(listed['sys_member.remove_member'].unavailable?.code).toBe('ACTION_CONFIRMATION_REQUIRED');
     });
 });
 

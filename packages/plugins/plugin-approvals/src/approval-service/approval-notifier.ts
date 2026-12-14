@@ -86,6 +86,11 @@ export class ApprovalNotifier {
   private readonly publicBaseUrl: string;
   private readonly getConsoleUrl?: ConsolePageComposer;
   private readonly display: ApprovalDisplay;
+  /**
+   * [#40628] Set once an e-mailed notice has gone out with a relative link
+   * ({@link warnRelativeEmailLink}): the warning is said once per service.
+   */
+  private relativeEmailLinkWarned = false;
 
   constructor(deps: ApprovalNotifierDeps) {
     this.engine = deps.engine;
@@ -173,6 +178,7 @@ export class ApprovalNotifier {
         && event.source.id
       ) {
         const actionUrl = `/system/approvals?request=${encodeURIComponent(event.source.id)}`;
+        if (EMAILED_APPROVAL_TOPICS.has(event.topic)) this.warnRelativeEmailLink();
         payload = {
           ...payload,
           actionUrl,
@@ -217,6 +223,28 @@ export class ApprovalNotifier {
     }
     return notified;
   }
+  /**
+   * [#40628] Warn, once per service, when an approval e-mail is about to carry
+   * a relative link: the deployment's public origin resolved to nothing, so a
+   * mail client cannot open the link.
+   *
+   * Said HERE, at the first e-mailed notice, and not at boot: a stack that
+   * opens no approval request sends no approval e-mail, so a boot warning
+   * there (every new project's dev boot and test run) names a problem the
+   * deployment does not have. An address that is set but unusable is still
+   * warned of at boot by the plugin, naming the variable
+   * (`ApprovalsServicePlugin.start`).
+   */
+  private warnRelativeEmailLink(): void {
+    if (this.publicBaseUrl || this.relativeEmailLinkWarned) return;
+    this.relativeEmailLinkWarned = true;
+    this.logger?.warn?.(
+      'ApprovalsServicePlugin: no public base URL — this approval e-mail, and every one after it, links to the '
+      + 'request with a relative URL, which a mail client cannot open. Set OS_BASE_URL (or OS_AUTH_URL) to this '
+      + 'deployment\'s address, or pass the publicBaseUrl option.',
+    );
+  }
+
   /**
    * [#24753] Tell the submitter how their approval ended. A send-back
    * (`approval.returned`) and a question (`approval.request_info`) already

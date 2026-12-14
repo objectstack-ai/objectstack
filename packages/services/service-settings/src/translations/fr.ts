@@ -157,7 +157,7 @@ export const fr: PlatformTranslationData = {
           help: 'Pays de l’adresse du siège. Saisissez un nom de pays et choisissez-le dans la liste.',
           options: countryOptionLabels('fr'),
         },
-        phone: { label: 'Téléphone', help: 'Format E.164 recommandé, par ex. +33 1 55 55 01 00.' },
+        phone: { label: 'Téléphone', help: 'Le numéro de téléphone principal de l’entreprise. Tous les formats sont acceptés ; indiquez de préférence l’indicatif du pays, par ex. +33 1 55 55 01 00 (E.164).' },
         website: { label: 'Site web', help: 'Exemple : https://example.com' },
         primary_contact_name: { label: 'Nom du contact principal' },
         primary_contact_email: { label: 'E-mail du contact principal', help: 'Exemple : ops@example.com' },

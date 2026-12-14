@@ -1459,6 +1459,7 @@ function stripRegisteredFieldProps(type: string, props: RenderFieldProps): Rende
     // Only the widgets that report unparseable text read it; every other one
     // would spread an unknown handler onto its DOM (objectstack#27483).
     ...(INVALID_INPUT_REPORTING_WIDGET_TYPES.has(normalizedType) ? { onInvalidInputChange } : {}),
+    ...(SIBLING_READING_WIDGET_TYPES.has(normalizedType) ? { dependentValues } : {}),
     // Only a relationship pick fills sibling fields (`lookupAutofill`); every
     // other widget would spread an unknown handler onto its DOM. A create-only
     // writer gets it where the call site handed one, on a create form alone.
@@ -1498,7 +1499,21 @@ const LOOKUP_AUTOFILL_WIDGET_TYPES: ReadonlySet<string> = new Set(['lookup', 'ma
  * writer, and the widget then lists a package's holder without letting it be
  * picked. Every other widget, and every edit form, is unchanged.
  */
-const CREATE_AUTOFILL_WIDGET_TYPES: ReadonlySet<string> = new Set(['permission-ref']);
+const CREATE_AUTOFILL_WIDGET_TYPES: ReadonlySet<string> = new Set([
+  'permission-ref',
+  // objectstack#40331 — a working calendar's create form: the code box fills
+  // the code from the name, and "Fill standard week" writes Monday to Friday.
+  // An edit form hands them no writer, and both then draw the plain text box.
+  'work-calendar-code',
+  'work-calendar-week',
+]);
+
+/**
+ * The registered widgets that read the record's other values and query
+ * nothing: the working calendar's code box derives the code from the name
+ * the person is typing (objectstack#40331).
+ */
+const SIBLING_READING_WIDGET_TYPES: ReadonlySet<string> = new Set(['work-calendar-code']);
 
 /**
  * The registered widgets that fire `onInvalidInputChange`: the date picker's two

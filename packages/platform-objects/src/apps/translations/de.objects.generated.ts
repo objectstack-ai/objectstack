@@ -4724,8 +4724,8 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_work_calendar_exception: {
-    label: "Kalenderausnahme",
-    pluralLabel: "Kalenderausnahmen",
+    label: "Feiertag oder verschobener Arbeitstag",
+    pluralLabel: "Feiertage und verschobene Arbeitstage",
     description: "Datierte Abweichungen von einem Arbeitskalender: Feiertage, Ersatzarbeitstage und Betriebsruhen. Ein Arbeitstag trägt seine vollständigen Arbeitszeiten.",
     fields: {
       id: {
@@ -4758,7 +4758,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       all_exceptions: {
         label: "Alle",
         emptyState: {
-          title: "Noch keine Kalenderausnahmen",
+          title: "Noch keine Feiertage oder verschobenen Arbeitstage",
           message: "Fügen Sie pro Feiertag oder Ersatzarbeitstag eine Zeile hinzu oder importieren Sie ein Jahr davon aus einer Datei."
         }
       }

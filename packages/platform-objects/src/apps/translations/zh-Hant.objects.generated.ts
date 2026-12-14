@@ -4724,8 +4724,8 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_work_calendar_exception: {
-    label: "日曆例外",
-    pluralLabel: "日曆例外",
+    label: "節假日與補班",
+    pluralLabel: "節假日與補班",
     description: "工作日曆的依日期覆寫：國定假日、補班日與停工日。工作日須帶上當天完整的工作時段。",
     fields: {
       id: {
@@ -4758,7 +4758,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       all_exceptions: {
         label: "全部",
         emptyState: {
-          title: "還沒有日曆例外",
+          title: "還沒有節假日與補班",
           message: "每個假日或補班日登錄一列，或從檔案匯入一整年的資料。"
         }
       }

@@ -208,7 +208,7 @@ describe('composition rule 3 — a key with no declared rule warns', () => {
 
   it('does NOT warn for keys the composer has a declared rule for', () => {
     const a = raw({ manifest: manifestA, api: { enableProjectScoping: true }, jobs: [] });
-    const b = raw({ manifest: manifestB, server: { trustProxy: true } });
+    const b = raw({ manifest: manifestB, server: { trustProxy: { networks: ['10.20.0.0/28'] } } });
 
     composeStacks([a, b]);
     expect(warnSpy).not.toHaveBeenCalled();

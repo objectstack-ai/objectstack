@@ -31,9 +31,9 @@ export interface ObjectStackHonoRateLimitOptions {
   budget: InboundRateLimitBudget;
   /**
    * Whose forwarded headers to believe, as `server.trustProxy` declares it:
-   * `true`, or `{ networks: [...] }` naming the proxies. Unset, an anonymous
-   * caller is keyed by the transport peer (`transportPeerAddress`), which a
-   * client cannot choose. A malformed trusted-network form makes
+   * `{ networks: [...] }` naming the proxies. Unset, an anonymous caller is
+   * keyed by the transport peer (`transportPeerAddress`), which a client
+   * cannot choose. `true`, or a malformed trusted-network form, makes
    * `createHonoApp` throw, whether or not the budget is armed.
    */
   trustProxy?: ClientAddressTrust;
@@ -61,8 +61,8 @@ function limiterLogger(kernel: ObjectKernel): RateLimitLogger {
  * Validate the option and build the limiter, or `null` when the option is
  * absent or its budget is not armed. It runs inside `createHonoApp`, so a bad
  * value refuses the app when it is created: `trustProxy` is read before the
- * budget is, so a malformed trusted-network form is refused even when the
- * budget is not armed, as `createDispatcherPlugin` refuses it.
+ * budget is, so `true` or a malformed trusted-network form is refused even
+ * when the budget is not armed, as `createDispatcherPlugin` refuses it.
  */
 function buildLimiter(kernel: ObjectKernel, option: unknown) {
   if (option === undefined) return null;

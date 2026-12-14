@@ -31,6 +31,7 @@ import {
   type JudgedClientAddressRoute,
 } from './api';
 import { AI_PROVIDER_NAMESPACE, aiProviderManagedByPlatform, isPlatformManagedRefusal } from './platformManaged';
+import { SettingsPageNotFound, isUnknownSettingsPageRefusal } from './SettingsPageNotFound';
 import { calendarZoneMismatch, useDefaultCalendar } from './defaultCalendarZone';
 import { LOCALIZATION_NAMESPACE, TIMEZONE_KEY } from './firstRunChecklistLogic';
 import { resolveLabel, type SettingsNamespacePayload, type Specifier } from './types';
@@ -380,9 +381,10 @@ export function SettingsView() {
   /**
    * The load's failure, or null. `managed` marks the hosted refusal
    * (`platformManaged.ts`): the platform provides this page's settings, so the
-   * page says so instead of drawing an error or a form.
+   * page says so instead of drawing an error or a form. `notFound` marks an
+   * address that names no settings page (`SettingsPageNotFound.tsx`).
    */
-  const [error, setError] = useState<{ message?: string; managed?: boolean } | null>(null);
+  const [error, setError] = useState<{ message?: string; managed?: boolean; notFound?: boolean } | null>(null);
   /** Live edit map keyed by spec.key. Falls back to resolved value when undefined. */
   const [draft, setDraft] = useState<Record<string, unknown>>({});
   /**
@@ -462,7 +464,9 @@ export function SettingsView() {
         setError(
           isPlatformManagedRefusal(err?.status, err?.payload)
             ? { managed: true }
-            : { message: err?.message },
+            : isUnknownSettingsPageRefusal(err?.status, err?.payload)
+              ? { notFound: true }
+              : { message: err?.message },
         );
       } finally {
         setLoading(false);
@@ -598,6 +602,10 @@ export function SettingsView() {
         </Card>
       </div>
     );
+  }
+
+  if (error?.notFound) {
+    return <SettingsPageNotFound namespace={namespace} onBack={() => navigate(-1)} />;
   }
 
   if (error) {

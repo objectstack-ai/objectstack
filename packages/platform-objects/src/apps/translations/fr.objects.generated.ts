@@ -4724,8 +4724,8 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_work_calendar_exception: {
-    label: "Exception de calendrier",
-    pluralLabel: "Exceptions de calendrier",
+    label: "Jour férié ou jour ouvré déplacé",
+    pluralLabel: "Jours fériés et jours ouvrés déplacés",
     description: "Dérogations datées à un calendrier de travail : jours fériés, jours de récupération et fermetures. Un jour travaillé porte ses plages de travail complètes.",
     fields: {
       id: {
@@ -4758,7 +4758,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       all_exceptions: {
         label: "Tous",
         emptyState: {
-          title: "Aucune exception de calendrier pour le moment",
+          title: "Aucun jour férié ni jour ouvré déplacé pour le moment",
           message: "Ajoutez une ligne par jour férié ou jour de récupération, ou importez-en une année depuis un fichier."
         }
       }

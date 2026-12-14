@@ -21,6 +21,7 @@ import {
   TrustedProxyNetworksSchema,
 } from './stack-server.zod';
 import { ObjectStackDefinitionSchema } from '../stack.zod';
+import { composeMigrationChain } from '../migrations/chain';
 
 const manifest = {
   id: 'com.example.rate-limit',
@@ -35,7 +36,7 @@ describe('server: reaches the runtime through defineStack', () => {
       manifest,
       server: {
         security: { rateLimit: { enabled: true, windowMs: 60_000, maxRequests: 5 } },
-        trustProxy: true,
+        trustProxy: { networks: ['10.20.0.0/28'] },
       },
     } as never);
 
@@ -44,7 +45,7 @@ describe('server: reaches the runtime through defineStack', () => {
     // nothing to read.
     expect((stack as Record<string, unknown>).server).toEqual({
       security: { rateLimit: { enabled: true, windowMs: 60_000, maxRequests: 5 } },
-      trustProxy: true,
+      trustProxy: { networks: ['10.20.0.0/28'], header: 'x-forwarded-for' },
     });
   });
 
@@ -159,8 +160,7 @@ describe('server.trustProxy accepts a trusted-network form', () => {
       .toEqual({ networks: ['::1'], header: 'x-real-ip' });
   });
 
-  it('still accepts `true` and `false`', () => {
-    expect(StackServerConfigSchema.parse({ trustProxy: true }).trustProxy).toBe(true);
+  it('accepts `false`, which believes no forwarded header', () => {
     expect(StackServerConfigSchema.parse({ trustProxy: false }).trustProxy).toBe(false);
   });
 
@@ -187,6 +187,46 @@ describe('server.trustProxy accepts a trusted-network form', () => {
     }
   });
 
+  it('refuses a range wider than /8 (IPv4) or /7 (IPv6), the IPv4 rule holding for an IPv4-mapped range', () => {
+    const refused: string[][] = [
+      ['0.0.0.0/1'], ['0.0.0.0/1', '128.0.0.0/1'], ['0.0.0.0/0'], ['10.0.0.0/7'],
+      ['::/0'], ['::/1'], ['::/1', '8000::/1'], ['fc00::/6'],
+      ['::ffff:0.0.0.0/97'], ['::ffff:0.0.0.0/7'], ['::ffff:0.0.0.0/4'],
+    ];
+    for (const networks of refused) {
+      const result = TrustedProxyNetworksSchema.safeParse({ networks });
+      expect(result.success, JSON.stringify(networks)).toBe(false);
+      expect(result.error!.issues.map((issue) => issue.path), JSON.stringify(networks))
+        .toEqual(networks.map((_, i) => ['networks', i]));
+      expect(StackServerConfigSchema.safeParse({ trustProxy: { networks } }).success, JSON.stringify(networks)).toBe(false);
+    }
+    const tooWide = TrustedProxyNetworksSchema.safeParse({ networks: ['0.0.0.0/1'] });
+    expect(tooWide.error!.issues[0]!.message).toMatch(/\/8/);
+  });
+
+  it('a well-formed range wider than the floor meets the floor sentence, once; a malformed entry the shape one', () => {
+    for (const entry of ['0.0.0.0/0', '10.0.0.0/7', '::/0', 'fc00::/6', '::ffff:0.0.0.0/4', '::ffff:0.0.0.0/7']) {
+      const issues = TrustedProxyNetworksSchema.safeParse({ networks: [entry] }).error!.issues;
+      expect(issues, entry).toHaveLength(1);
+      expect(issues[0]!.message, entry).toMatch(/^is wider than a trusted range may be: .*\/8.*\/7/);
+    }
+    for (const entry of ['proxy.internal', '10.0.0.0/33', '256.0.0.1', '2001:db8::/129', '']) {
+      const issues = TrustedProxyNetworksSchema.safeParse({ networks: [entry] }).error!.issues;
+      expect(issues, entry).toHaveLength(1);
+      expect(issues[0]!.message, entry).toMatch(/^is not an IP address or a CIDR range/);
+    }
+  });
+
+  it('accepts the internal ranges and a bare address at the floor or narrower', () => {
+    const networks = [
+      '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '192.0.2.7',
+      'fc00::/7', 'fe80::/10', '::1', '::1/128', '2001:db8::10', '::ffff:10.0.0.0/8',
+    ];
+    const result = TrustedProxyNetworksSchema.safeParse({ networks });
+    expect(result.success, JSON.stringify(result.error?.issues)).toBe(true);
+    expect(result.data!.networks).toEqual(networks);
+  });
+
   it('refuses a header it does not read, and an unknown key', () => {
     const header = TrustedProxyNetworksSchema.safeParse({ networks: ['10.0.0.0/8'], header: 'forwarded' });
     expect(header.success).toBe(false);
@@ -194,5 +234,26 @@ describe('server.trustProxy accepts a trusted-network form', () => {
     const unknown = TrustedProxyNetworksSchema.safeParse({ networks: ['10.0.0.0/8'], hops: 1 });
     expect(unknown.success).toBe(false);
     expect(unknown.error!.issues[0]!.code).toBe('unrecognized_keys');
+  });
+});
+
+describe('server.trustProxy names the trusted proxy networks; the bare `true` form is refused', () => {
+  it('refuses `true` at the schema parse, at the key, naming the trusted-network form', () => {
+    const result = StackServerConfigSchema.safeParse({ trustProxy: true });
+    expect(result.success).toBe(false);
+    expect(result.error!.issues).toHaveLength(1);
+    expect(result.error!.issues[0]!.path).toEqual(['trustProxy']);
+    expect(result.error!.issues[0]!.message).toMatch(/networks/);
+  });
+
+  it('refuses a stack declaring `true` at defineStack', () => {
+    expect(() => defineStack({ manifest, server: { trustProxy: true } } as never)).toThrow(/server\.trustProxy/);
+  });
+});
+
+describe('both narrowings of the 19.0.0 trusted-network form are listed for an app on 19.0', () => {
+  it('`os migrate meta --from 19.0` lists the `true` refusal and the range floor', () => {
+    const ids = composeMigrationChain({ major: 19, minor: 0 }, 19)[0]?.semantic.map((s) => s.id) ?? [];
+    expect(ids).toEqual(expect.arrayContaining(['trust-proxy-true-refused', 'trust-proxy-range-floor']));
   });
 });

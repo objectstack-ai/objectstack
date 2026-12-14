@@ -573,6 +573,12 @@ const zhHant = {
       postalCode: '郵政編碼',
       country: '國家 / 地區',
     },
+    // objectstack#40331 — the working calendar create form's button under
+    // Monday (`WorkCalendarWeekField`), and the hours it fills.
+    workCalendarWeek: {
+      fill: '填充標準工作周',
+      standard: '週一至週五 09:00-18:00',
+    },
     // ADR-0144 D2 — the record-currency code select (`CurrencyCodeField`).
     currencyCode: {
       placeholder: '選擇幣種',
@@ -2542,6 +2548,8 @@ const zhHant = {
       cryptoRefusalTitle: '此部署無法加密機密資訊',
       platformManagedTitle: '此項由平台託管',
       platformManagedBody: '託管平台為此環境提供並配置此項，因此無需在此設定。',
+      notFoundTitle: '沒有這個設定頁面',
+      notFoundBody: '找不到名為「{{namespace}}」的設定頁面。請檢查地址，或從系統設定的選單進入。',
       aiProviderManaged: 'AI 提供商、模型與憑據由平台託管。',
       cryptoRefusalSubjectSuffix: '被宣告為加密欄位，因此未寫入任何內容。',
       cryptoRefusalNoSubject: '宣告為加密的值被拒絕，因此未寫入任何內容。',
@@ -4474,6 +4482,7 @@ const zhHant = {
       description: '釋出將帶來以下變更。“新增”為全新內容，“更新”將覆蓋線上版本。',
       savedToCustomization: '儲存到 {{package}} 的定製',
       customizationEnvironment: '這些變更儲存在當前環境的資料庫裡，是 {{pair}} 的條目，不在專案原始碼中；只有通過 {{command}} 才能帶到其他環境。',
+      packageEnvironment: '這個軟體包儲存在當前環境的資料庫裡，不在專案原始碼和構建產物中；只有通過 {{command}} 才能帶到其他環境。',
       loading: '正在載入待發布變更…',
       loadFailed: '無法載入待發布變更：',
       empty: '沒有待發布的內容 —— 所有草稿均已釋出。',
@@ -5684,6 +5693,7 @@ const zhHant = {
     snapshotCurrentUnreadable: '無法讀取當前記錄，提交後的改動無法標出。',
     snapshotChildCurrent: '當前值：提交時未儲存子表資料。',
     snapshotNoFieldAccess: '你沒有檢視此物件欄位的權限，請聯絡管理員。',
+    snapshotWithheld: '提交的值暫時無法檢視，請稍後再試。',
     progressTitle: '審批進度',
     attachmentsTitle: '附件',
     attachmentChip: '附件',
