@@ -2,8 +2,8 @@
   "number": 41266,
   "kind": "issue",
   "title": "Configure tabs lists a restored tab after Approvals and Activity while the record page draws it before them",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-14T10:15:51Z",
-  "updated_at": "2026-12-14T14:17:24Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-14T17:43:16Z",
+  "closed_at": "2026-12-14T17:43:16Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41266",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvbT1LeaHGaqNuQuT1\n\nFiling gate: ① product defect with a named location · Source: fleet (zone ot-ux, out-of-scope finding from PR #41246 for #41201, confirmed by the zone's L1 reader; reach: installed objects whose record tabs an administrator edits).\n\n## What happens\n\nOn an installed object, an administrator restores a hidden related tab (e.g. Tasks) in the record page's Configure tabs editor and saves. The record page then draws Contacts · Tasks · Activity, but the editor, reopened, lists Contacts · Approvals · Activity · Tasks. The two disagree on order, so the editor does not show what the page draws. PR #41246's own shots 4 and 5 show the pair.\n\nCause (reading on PR #41246 head 0854676e, lines unchanged by that PR): a restore appends the tab to the end of `draft.order` (`ui/packages/app-shell/src/views/recordTabsConfigModel.ts` ~255-257); `installedTabsEntries` writes that order (`recordTabsInstalled.ts` ~224-236); on reopen `arrangeTabIds` ranks by stored index (`recordTabsInstalled.ts` ~139-149), while the page draws related tabs before Activity. The page-side ordering in plugin-detail was not traced.\n\n## Expected\n\nThe editor lists tabs in the order the record page draws them, before and after save.\n\nDone when: restoring and saving a tab on an installed object leaves editor and page in the same order, pinned by a test over the round trip."

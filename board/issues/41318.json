@@ -1,0 +1,37 @@
+{
+  "number": 41318,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a restored record tab joins the shown tabs where the record page draws it",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T15:56:50Z",
+  "updated_at": "2026-12-14T17:43:17Z",
+  "closed_at": "2026-12-14T17:43:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-14T17:43:15Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41318",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\nFixes #41266\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9JvnY9rwahSuHk3kq5waJVM)_\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在「配置页签」里恢复一个隐藏的关联页签并保存后，编辑器里的顺序和记录页实际画出的顺序一致了(恢复的页签排在审批、动态之前)。\n- 为什么做：恢复页签时编辑器把它追加到最后，记录页却把关联页签画在内置页签前面，两边对不上。\n- 出错会怎样：只影响恢复页签后的排序，数据不受影响，可直接撤回。\n- 要你做什么：无\n\n## What changes\n\n- `ui/packages/app-shell/src/views/recordTabsConfigModel.ts`: restoring a tab in `editRecordTabsDraft` no longer appends it to the end of `draft.order`. It goes right after the last shown tab that the record page draws before it by default: a related tab after the last related tab, the attachments tab after the related tabs, and first when no such tab is shown. The saved list then puts it ahead of Approvals and Activity, so the editor, its preview, the tab strip, the laid-out row (`RecordPageColumns`, plugin-detail, read only) and the reopened editor agree. Moves, hides and renames are unchanged; plugin-detail is not edited.\n- Changeset `41266-record-tabs-restore-order.md`: `@object-ui/app-shell` patch.\n\n## Tests\n\n- New top-level describe in the shared installed-tabs harness `ui/packages/app-shell/src/views/__tests__/recordTabsInstalled-36499.test.ts` (a new pin for a component that has a shared harness file goes there, AGENTS.md): (1) hide Tasks, save, reopen, restore, save, reopen — editor order equals the preview's strip and laid-out row before the save and the served page's after it; (2) the same for a restored attachments tab; (3) with no related tab shown, a restored related tab comes before the built-in tabs.\n- `pnpm --dir ui exec vitest run` over recordTabsInstalled-36499, recordTabsConfigModel-36499, recordTabsConfigModel-41201 at dd317954: 3 files, 41 passed (38 existing + 3 new).\n- Ablation (`scripts/ablation-replace.mjs`, splice replaced by `order.push`): 3 failed / 9 passed in the file; restored, blob equals HEAD, `git diff HEAD` empty, green again.\n- `pnpm --filter @object-ui/app-shell type-check`: exit 0.\n- Local gates: `dispatch-gates --commands` derived 38 families, 38 run, each exit 0 (`--ran`: 0 NOT-MEASURED). `overlap-check.mjs`: clean, exit 0.\n\n## Acceptance notes\n\n- Out of scope, needs a decision (zone files it on GitHub): the installed editor lets a built-in tab (Attachments, Approvals, Activity) be dragged among related tabs, and the spec's `ObjectSchema.relatedLists` prose says a declared list sets where they sit, but `RecordPageColumns` always draws them after every related tab. A move of a built-in tab still shows one order in the editor and another on the page; a list saved before this fix keeps its mismatch.\n- PR #41246's shot 6 (phone drawing Details · Tasks · Contacts · Activity) was not traced; no repro here.\n\n## Screenshots\n\nMeasured live by the zone on a real stack: `examples/app-showcase` backend (`objectstack dev --seed-admin --fresh`, a fresh database per run), Console from `ui/` via Vite, Chromium (Playwright) at deviceScaleFactor 2, light theme. Object: the installed `showcase_account` (record Contoso). Steps each run: Design mode, hide Contacts, Save; Design mode, Show Contacts from Hidden, Save; Design mode again for (a); leave it and reload the record for (b). Before = base `1300aaf0` source of `recordTabsConfigModel.ts`; after = head `dd317954`. Phone (390) draws no tab editor (it is desktop-only), so 390 shows the page's tab row with its More fold open.\n\n| Shot | Before (1300aaf0) | After (dd317954) |\n| --- | --- | --- |\n| (a) reopened editor, 1280 | Field Zoo · Account, Field Zoo · Accounts (multiple), Approvals, Activity, **Contacts** | Field Zoo · Account, Field Zoo · Accounts (multiple), **Contacts**, Approvals, Activity |\n| (b) record page tab row, 1280 | Details, Field Zoo · Account, Field Zoo · Accounts (multiple), **Contacts**, Activity | same as before |\n| (b) record page tab row, 390 (More open) | Details, Field Zoo · Account; More: Field Zoo · Accounts (multiple), **Contacts**, Activity | same as before |\n\nBefore, the reopened editor lists Contacts after Activity while the page draws it before Activity; after, the editor and the page show one order. The page's own drawing is unchanged (the (b) files are byte-identical before and after), which is the point of the fix.\n\nFiles (project files, `objectstack-seat-os-steve/card-41266/screenshots/`): `before-1280-a-reopened-editor.png`, `after-1280-a-reopened-editor.png`, `before-1280-b-record-tabs.png`, `after-1280-b-record-tabs.png`, `before-390-b-record-tabs-more.png`, `after-390-b-record-tabs-more.png`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmTTLQZUCz7ZpknTgG4\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmTTLQZUCz7ZpknTgG4 -->\n"
+}

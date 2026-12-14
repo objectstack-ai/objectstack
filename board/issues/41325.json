@@ -1,0 +1,33 @@
+{
+  "number": 41325,
+  "kind": "pull_request",
+  "title": "docs(skills): objectstack-i18n key map says a picklist translation requires options",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-14T17:20:50Z",
+  "updated_at": "2026-12-14T18:28:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/41325",
+  "body": "Fixes #40829\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：AI 助手照翻译技能给共享选项列表写翻译时，现在知道「选项」这一栏必须写上，一个选项都没翻也要留空栏；以前只翻列表名称会被平台拒收，还得自己猜原因。\n- 为什么做：属于「对外技能文本与平台实际规则对齐」这条线，替照技能写翻译包的 AI 与实施人员解决。\n- 出错会怎样：只是技能里一句说明和一道考题，平台规则没动；写错了最多是 AI 多写一个空栏，直接撤回这次改动即可。\n- 要你做什么：这是对外发布的技能文本，需要你亲手合并。\n\n## What changes\n\n- `skills/objectstack-i18n/SKILL.md`, key map, the picklist row: `picklists.{picklist}: label, description, options.{value}` gains `(options required, {} if none)`. This is the side triage chose on the card (the skill states the requirement; the schema is not touched).\n- The token ratchet for that file had 3 bytes of headroom, so the clause (31 bytes) is paid inside the same file by four rewordings that keep their meaning: `single-brace {variable}` to `single {variable}` (under the heading \"Double braces only\"), `writes nothing and names each stale file` to `only names stale files`, `resolve to nothing and only warn` to `resolve to nothing, only warn`, and one re-wrapped line. No ceiling moves.\n- `skills/objectstack-i18n/evals/bundles-locales-coverage.json`: one appended case, id 21. The prompt gives a settled label and no option wording; the answer must carry an empty `options` (five spellings accepted), and must not write a placeholder option label.\n- `.changeset/40829-i18n-skill-picklist-options-required.md`: `@objectstack/skills` patch.\n\nSkill size, the two readings (tokens are the ratchet's `ceil(utf8 bytes / 4)`):\n\n| | before | after |\n|:-|:-|:-|\n| `skills/objectstack-i18n/SKILL.md` | 163 lines, 2251 tokens | 161 lines, 2251 tokens (ceiling 2251) |\n| all 14 `skills/*/SKILL.md` | 2121 lines, 119525 bytes | 2119 lines, 119524 bytes |\n| ratcheted authored catalog | 185432 tokens | 185432 tokens |\n\nRead first, by risk:\n1. `skills/objectstack-i18n/SKILL.md`, the hunk at trap 4: the rewording drops the words \"writes nothing\"; \"only names stale files\" is meant to carry the same fact.\n2. `skills/objectstack-i18n/SKILL.md`, the key map hunk: the new clause itself.\n3. `skills/objectstack-i18n/evals/bundles-locales-coverage.json`, case 21: its `must_not_contain` entries.\n\n## Tests\n\nPremise, measured on source at base `5ca098b0478` (`defineTranslationBundle` from `packages/spec/src/system/translation.zod.ts`, run with tsx):\n\n```text\nlabel-only REFUSED [{\"expected\":\"record\",\"code\":\"invalid_type\",\"path\":[\"zh-CN\",\"picklists\",\"crm_lead_source\",\"options\"],\"message\":\"Invalid input: expected record, received undefined\"}]\noptions-empty ACCEPTED\n```\n\nCase 21 through the runner's own loader and grader (`parseEvalFile`, `gradeAnswer` in `packages/qa/scenarios/src/skill-evals/`), at head `f2730e8ca26`:\n\n```text\ncases 21 refusals 0\nreference {\"pass\":true,\"missing\":[],\"forbidden\":[]}\nlabel-only (the defect) {\"pass\":false, ... \"unmetAny\":[[ the options group ]]}\nplaceholder options {\"pass\":false, ... \"forbidden\":[\"trade_show: '\"], ...}\njson spelling {\"pass\":true,\"missing\":[],\"forbidden\":[]}\n```\n\nGates, at head `f2730e8ca26`: the 53 commands `node scripts/pm/dispatch-gates.mjs --commands` derives for this diff. 51 exit 0, among them:\n\n```text\n0 :: node scripts/check-skills-token-ratchet.mjs      (skills/objectstack-i18n/SKILL.md is 2251 tokens (ceiling 2251; headroom 0))\n0 :: node ui/scripts/check-skill-eval-tokens.mjs\n0 :: pnpm --filter @objectstack/spec run check:skill-docs\n0 :: pnpm check:skill-links\n0 :: pnpm check:skill-identifier-liveness\n0 :: pnpm check:nul-bytes\n```\n\nNOT MEASURED: `pnpm check:dual-build-cjs-loads` and `pnpm check:lean-entry-closure`, both exit 3 (PREREQUISITE NOT MET: they read the built output of packages this diff does not touch); CI reads them. `dispatch-gates.mjs --ran`: 53 derived, 51 run, 2 NOT-MEASURED, 0 UNRUN. Also run outside the derived list: `pnpm --filter @objectstack/spec run check:skill-refs`, exit 0.\n\nNo ablation: the diff changes skill text and an eval fixture, no tested behaviour.\n\n## Live check\n\nNOT MEASURED: a paired `skill-evals --skills objectstack-i18n --case objectstack-i18n/bundles-locales-coverage#21` round needs the container's subscription login, and `claude auth status` here answers `loggedIn: false`. The eval seat measures it. What was measured instead is the grader's verdicts on four hand-written answers, above.\n\n## Acceptance notes\n\n- The schema still requires `options` on a picklist translation. Making it optional is a contract change the card's triage left to the maintainer; nothing here moves toward it.\n- `ui/scripts/check-skill-eval-tokens.mjs` scores the taught-token axis for `skills/objectui` only; for this bundle it reads the one axis that transfers (a case that forbids its own reference answer). Case 21 has no such entry.\n- The first draft put the clause on its own line (+1 line, +19 tokens over the ceiling); the landed form is one row, paid in the same file.\n\n## Verification\n\nTwo minutes: `node scripts/check-skills-token-ratchet.mjs` and read the row `skills/objectstack-i18n/SKILL.md 2251 / 2251 (+0)`; then open the key map in `skills/objectstack-i18n/SKILL.md` and read the picklist row.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Lft5DntVZUD9s3n37kAk5x)_\n"
+}

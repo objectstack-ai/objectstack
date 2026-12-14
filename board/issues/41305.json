@@ -1,0 +1,30 @@
+{
+  "number": 41305,
+  "kind": "issue",
+  "title": "Hosted console: a legacy organization address can open its own target (members, invitations, settings), where today every one opens the same page",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-14T14:29:46Z",
+  "updated_at": "2026-12-14T15:14:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41305",
+  "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (on cloud#5727, 2026-12-14: 「同意」 to ruling A, whose second half sends the legacy member, invitation and settings addresses to the matching settings page; then in session, on the final review of this topic: 「fable 没有意见就定稿了，算讨论结束」)\nReader: the objectstack lane that holds `ui/packages/app-shell` (the console shell); then the cloud seat that accepts this card's PR files the cloud half\nDedupe: `repo:objectstack-ai/objectstack hostMenuTarget organizations legacy` → 4 hits; `repo:objectstack-ai/objectstack legacy organizations redirect target per path` → 71 hits; `repo:objectstack-ai/objectstack is:open organizations legacy redirect` → 4 open (#40181 and three seat posts). Nearest: #40181 (open, claimed by `repo:cloud@hotlong` for its cloud half) with PR #40229 (merged), which sends every legacy address to one page. This card is the step after it and changes the same file; it is filed because #40181 is another seat's claim and its acceptance is the single target.\nGrading: area:ux · Feature · priority:p3 (suggested) · If-never-done: customer-visible — an old link to an organization's members, invitations or settings opens 我的组织, and the person has to find the page again.\nTopic: objectstack-ai/cloud#5744 · this card is F8 in the topic's child list; a comment on the topic card maps every T / F name used below to its card.\n\n## What\nOn a host that serves its own organization pages, a legacy address can open a target of its own kind:\n- `/organizations/:slug/members`, `/organizations/:slug/invitations` and `/organizations/:slug/settings` each open the page the host declares for that kind;\n- a kind the host declares nothing for, and `/organizations` itself, open the one target they open today.\n\n## Why\ncloud#5727, ruled A: the legacy addresses land on 我的组织 first, and on the matching settings page once cloud has one (the cloud card T1 builds those pages). At the pin (b9bcc375) the console resolves one target for all of them: `useHostOrganizationsTarget()` answers the first row the host declares in the Account app's organization section (`ui/packages/app-shell/src/console/hostMenuTarget.tsx:197–228`), and `ConsoleShell.tsx:508` reads that single answer. A host has no way to say where the members address goes.\n\n## Scope\n- `ui/packages/app-shell/src/console/hostMenuTarget.tsx` and its callers: the legacy path's kind picks among the rows the host declares, by a generic rule the lane chooses and documents (for example a declared row per kind in the same section). No cloud page is named in the console, as today.\n- If the rule needs a new metadata key, the key goes through the spec gate; if the existing navigation rows can carry it, no key is added. The card's PR says which.\n- Self-hosted and local deployments are unchanged, and so is a host that declares one row.\n\n## Out of scope\nThe cloud declaration of the three targets (a cloud card, filed by the seat that accepts this card's PR, per the multi-repo rule 3); the pages themselves (cloud card T1); `?create=1` (done in #40229 and cloud#5726).\n\n## Acceptance\n- [ ] With a host that declares a target per kind, the three legacy addresses each open their own; the slug in the address is not needed to find the target.\n- [ ] With a host that declares one row, every legacy address opens it, as today (the tests of #40181 stay green).\n- [ ] A target that resolves back under `/organizations` is never taken.\n- [ ] Self-hosted: the legacy pages draw as today.\n\n## Risks\nThe target is a page of the active organization, and the legacy address names an organization by slug: if they differ, the person lands on the active organization's page. Say what the console does in that case; do not switch organizations silently.\n\n## Effort\n1.5 lane days.\n\n## Mockup\nNone owed: no new screen."
+}

@@ -2,8 +2,8 @@
   "number": 41002,
   "kind": "issue",
   "title": "skills + docs: teach the user-gated form member entry that `form-required-in-gated-section` now refuses (#40816 follow-up, contract-review N1)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "domain:skills",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -22,9 +21,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-11T19:20:08Z",
-  "updated_at": "2026-12-14T12:51:54Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-14T18:33:06Z",
+  "closed_at": "2026-12-14T17:43:17Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 6,
   "locked": false,

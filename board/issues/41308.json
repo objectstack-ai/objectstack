@@ -1,0 +1,31 @@
+{
+  "number": 41308,
+  "kind": "issue",
+  "title": "metadata-protocol: uninstalling a package leaves its own sealed item behind when another namespace ships that name, after its sys_packages row is already gone",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-14T15:03:19Z",
+  "updated_at": "2026-12-14T15:05:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41308",
+  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAop99QcmV7pUeT51Hh\n\nFiling gate: ① product defect with a named location and a measured reproduction. Source: fleet (found in the L1 review of PR #41295, seat record 7702972201; measured by that card's thread).\n\nGrade: `priority:p2`. Bug × Broken × rare configuration (two namespaces ship one name of a sealed package-scoped type), with a stored row left owned by a package that no longer exists, which comes back on restart. Not an edge: a stored value is wrong, and a retry has no package to name (GET /api/v1/packages/:id answers 404 after the first try). Severe·data-wrong and Broken both read p2 in the rare-configuration column.\n\n## Business reason\n\nAn administrator uninstalls package `hr`. Package `crm` of another namespace ships a flow (agent, action, hook, analytics_cube) of the same name as one of `hr`'s own. The uninstall answers 400 `PACKAGE_DELETE_PARTIAL`, yet `hr` is already gone from `sys_packages` and from the registry, and `hr`'s row of that name stays in `sys_metadata`. The admin has no package left to retry against, and the orphan row is hydrated again on the next boot. NORTH-STAR `area:package` promise ①: a package uninstalls.\n\n## Location\n\n- `packages/metadata-protocol/src/protocol-package-uninstall.ts` `deletePackage`: the `sys_packages` delete runs first (#21276), then the per-row `deleteMetaItem({ …, packageId })` loop, which collects a refused row into `failed[]`.\n- `packages/metadata-protocol/src/protocol-diff-delete-load.ts` ~601: `host.refusePackagedBaseRemoval(request)` refuses the row with `403 NOT_OVERRIDABLE` (\"provided by a managed package and is sealed against removal\", `packaged-base-regime.ts` sentence family), although the row's `package_id` is the package being uninstalled.\n- The same name-wide seal #34402 corrects at save, draft, publish, promote, undo and restore. #34402's acceptance (items 2 and 5) does not name delete or uninstall.\n\n## How it was found and reach\n\nreach: `DELETE /api/v1/packages/:id` measured once on real SQLite (real ObjectQL + SqlDriver, PackageServicePlugin, protocol, HttpDispatcher; single environment), head = main 16d12a66 + PR #41295.\n\n| type | another namespace ships X | answer | `hr`'s X row after | `sys_packages` hr after |\n|---|---|---|---|---|\n| flow, agent, action | yes | 400 `PACKAGE_DELETE_PARTIAL` \"Deleting com.qa.hr left 1 item(s) behind.\", failed X `NOT_OVERRIDABLE` | stored | gone |\n| page | yes | 200 | gone | gone |\n| all four | no (control) | 200 | gone | gone |\n\nAt `protocol.deletePackage`: hook and analytics_cube refuse the same way; page, app and skill delete cleanly; every control is clean. `hr`'s other row Y is deleted in every case. Full tables and scratch test sources: the measuring thread's notes (not committed).\n\n## Acceptance\n\n1. Measure first, per sealed package-scoped type (derive the list from `DEFAULT_METADATA_TYPE_REGISTRY` as #34402 item 6 does): uninstall `hr` while `crm` of another namespace ships `X`; record the answer and the judge that refused.\n2. For every such type, `hr`'s uninstall answers 200, `hr`'s own row `X` is removed, and `crm`'s `X` is unchanged and still served. FROM: 400 `PACKAGE_DELETE_PARTIAL` with `X` failed `NOT_OVERRIDABLE`.\n3. CONTROLs stay refused as before, with `code` and `status` asserted: a delete of `X` naming no package, naming `crm`, and naming a package that holds no row `X`.\n4. Both registration orders (`crm` registered before `hr` installs, and after), and both doors: `protocol.deletePackage` and `DELETE /api/v1/packages/:id`.\n5. Use #34402's own-item verdict (the type's holders-meet predicate plus `isPairOf`), not a second copy of it.\n6. Declaration: `Clause-②: yes (widening)`: an uninstall's delete of the uninstalled package's own row of a sealed package-scoped type, refused 403 `NOT_OVERRIDABLE` while another namespace ships that name, now lands; nothing the door accepted is refused. `Metadata-protocol: none`, patch.\n\nBlocked-by: #34402 (same seal predicate; PR #41212 generalises the own-item verdict this card reuses).\nNotify: serial — os-tesla (ot-package holds #34402 / PR #41212).\n\nReader who acts: the `hy-package` zone of seat #38779 dispatches it once #34402 merges.\n\nDedupe: `q='repo:objectstack-ai/objectstack is:issue uninstall PACKAGE_DELETE_PARTIAL NOT_OVERRIDABLE'` 2 hits, both closed and unrelated (#8333, #6024). `q='repo:objectstack-ai/objectstack is:issue uninstall sealed same name another namespace left behind'` 21 hits; the only open card on this mechanism is #34402 (claimed by os-tesla, save-side doors only). `q='repo:objectstack-ai/objectstack is:issue deletePackage sealed row left behind'` 7 hits, none open on this shape."
+}

@@ -2,7 +2,7 @@
   "number": 41275,
   "kind": "pull_request",
   "title": "docs(changelog): 19.0.0 trustProxy entry states the 19-line refusal of `true`",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -22,10 +22,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-14T11:45:18Z",
-  "updated_at": "2026-12-14T14:13:40Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-14T17:43:21Z",
+  "closed_at": "2026-12-14T17:43:17Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-14T17:43:17Z",
   "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/41275",

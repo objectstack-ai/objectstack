@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "domain:skills",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -22,7 +21,7 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-11T19:19:32Z",
-  "updated_at": "2026-12-14T13:55:47Z",
+  "updated_at": "2026-12-14T15:44:18Z",
   "closed_at": "2026-12-14T13:55:47Z",
   "closed_by": {
     "login": "os-zhuang",

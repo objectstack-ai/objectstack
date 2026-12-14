@@ -2,8 +2,8 @@
   "number": 41003,
   "kind": "issue",
   "title": "skills(objectstack-formula): trap 1 says validation and `requiredWhen` read declared fields only; injected system columns are now judged (#34196 follow-up)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "domain:skills",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -22,9 +21,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-11T19:20:39Z",
-  "updated_at": "2026-12-14T14:26:22Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-14T18:33:14Z",
+  "closed_at": "2026-12-14T17:43:18Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 7,
   "locked": false,

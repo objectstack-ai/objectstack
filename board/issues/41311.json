@@ -1,0 +1,30 @@
+{
+  "number": 41311,
+  "kind": "issue",
+  "title": "Docs and spec TSDoc: a url navigation entry is no longer only an external address (landing-target refusal reason)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-14T15:37:03Z",
+  "updated_at": "2026-12-14T16:15:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/41311",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DntVZUD9s3n37kAk5x\n\nFiling gate: ① (shipped text that is false of main) · Source: fleet — L1 of PR #41251 (record 7699775813, out of scope item).\nGrading: area:ai · Task · p3.\nIf-never-done: shipped-text — the published docs page and the spec TSDoc tell an author a `url` entry \"opens an external address\" / \"opens nothing inside the app\", while main admits in-app paths for a url entry.\n\n## What is false\n- `content/docs/ui/apps.mdx` (~900, the landing section): \"(a `url` entry leaves it)\".\n- `packages/spec/src/ui/app.zod.ts` (~1758): a url entry \"opens nothing inside the app\"; (~1816, `LANDING_TARGET_REFUSED_TYPES`): \"A `url` entry opens an external address\". The pin comment at `packages/spec/src/ui/app-landing.test.ts` (~87) says the same.\n- Since the in-app path form was admitted (`UrlNavItemSchema` / `appNavUrlRefusal`, now documented in `apps.mdx` \"URL Navigation\" by PR #41251), a url entry can name an in-app path, so the stated REASON is false.\n\n## Done when\n- [ ] Each sentence states the reason that is true of main. Whether a url entry should stay refused as a landing target is NOT decided here: the dev reads `LANDING_TARGET_REFUSED_TYPES` and its pin and words the reason the code has; if the refusal itself looks wrong for an in-app url, stop and report (that is a separate decision).\n- [ ] No behaviour change. `Clause-②: no`.\n\nReader who acts: the area:ai zone of seat repo:objectstack@zhuangjianguo (packages/spec TSDoc ⇒ the claim judges the card-thread rule).\nDedupe: `is:issue LANDING_TARGET_REFUSED_TYPES` → 1 (#28450, closed); `is:issue is:open \"url entry\"` read, none on this sentence."
+}

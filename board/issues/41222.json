@@ -2,8 +2,8 @@
   "number": 41222,
   "kind": "issue",
   "title": "Skills: a related tab hides bulk delete when the child object omits `bulk` from `apiMethods`, and no skill teaches it",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "domain:skills",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,9 +21,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-14T05:15:39Z",
-  "updated_at": "2026-12-14T12:53:56Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-14T18:33:02Z",
+  "closed_at": "2026-12-14T17:43:17Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 4,
   "locked": false,
