@@ -1362,8 +1362,8 @@ describe('a gated book claims the environment\'s namesake where it would without
   });
 });
 
-// ── The kept claim only narrows: a union of gates reads as without it ───────
-describe('a gated book\'s namesake claim never widens a union of gates (§6.7)', () => {
+// ── A doc several gated books claim reads as the union of their gates ──────
+describe('a gated book\'s namesake claim joins the doc\'s other gates as a union (§6.7)', () => {
   type AudienceBook = Book & { packageId?: string };
   const books: AudienceBook[] = [
     { name: 'a_manual', audience: { permissionSet: 'x' }, packageId: 'q', groups: [{ key: 'a', label: 'A', include: 'guide' }] },
@@ -1374,16 +1374,16 @@ describe('a gated book\'s namesake claim never widens a union of gates (§6.7)',
 
   it.each([
     ['x', true],
-    ['y', false],
+    ['y', true],
     ['none', false],
-  ] as const)('a %s holder reads the environment\'s doc as the claims of the trees say', (set, allowed) => {
+  ] as const)('a %s holder reads the environment\'s doc as the union of the two books\' gates', (set, allowed) => {
     const reader = resolveDocAudienceReader(books, corpus, caller(set === 'none' ? [] : [set]));
     expect([reader.doc({ name: 'guide' }), reader.address('guide'), reader.name('guide')]).toEqual([allowed, allowed, allowed]);
   });
 });
 
-// ── A doc the corpus does not hold: the namesake claims only narrow ─────────
-describe('a doc identity absent from the corpus is never read wider than without the namesake claims (§6.7)', () => {
+// ── A doc the corpus does not hold ──────────────────────────────────────────
+describe('a doc identity absent from the corpus is admitted only where the trees or the prefer-local-off placement admit it too (§6.7)', () => {
   type AudienceBook = Book & { packageId?: string };
   const books: AudienceBook[] = [
     { name: 'b0', audience: { permissionSet: 's2' }, packageId: 'p2', groups: [
@@ -1395,13 +1395,25 @@ describe('a doc identity absent from the corpus is never read wider than without
   const corpus: ResolverDoc[] = [{ name: 'x_a', group: 'g1' }, { name: 'x_a', packageId: 'p1' }];
   const s2 = { authenticated: true, permissionSets: ['s2'], systemPermissions: [] };
 
-  it('refuses the absent identity to a caller the claims of the trees alone refuse', () => {
+  it('refuses the absent identity to a caller neither the trees alone nor the prefer-local-off placement admit', () => {
     expect(resolveDocAudienceReader(books, corpus, s2).doc({ name: 'x_a', packageId: 'p2' })).toBe(false);
   });
 
   it('CONTROL: the same identity, held by the corpus, reads as its own claims say', () => {
     const held = [...corpus, { name: 'x_a', packageId: 'p2' }];
     expect(resolveDocAudienceReader(books, held, s2).doc({ name: 'x_a', packageId: 'p2' })).toBe(true);
+  });
+
+  it('CONTROL: an absent identity the prefer-local-off placement admits is admitted under the gated book\'s kept claim', () => {
+    const gated: AudienceBook[] = [
+      { name: 'b1', audience: { permissionSet: 's1' }, packageId: 'p1', groups: [{ key: 'all', label: 'All', include: 'x_*', package: 'p2' }] },
+      { name: 'b9', audience: { permissionSet: 's9' }, packageId: 'p1', groups: [{ key: 'k', label: 'K', include: 'x_b' }] },
+    ];
+    const held: ResolverDoc[] = [{ name: 'x_b' }, { name: 'x_b', packageId: 'p1' }];
+    const s1 = { authenticated: true, permissionSets: ['s1'], systemPermissions: [] };
+    const none = { authenticated: true, permissionSets: [], systemPermissions: [] };
+    expect(resolveDocAudienceReader(gated, held, s1).doc({ name: 'x_b', packageId: 'p2' })).toBe(true);
+    expect(resolveDocAudienceReader(gated, held, none).doc({ name: 'x_b', packageId: 'p2' })).toBe(false);
   });
 });
 
