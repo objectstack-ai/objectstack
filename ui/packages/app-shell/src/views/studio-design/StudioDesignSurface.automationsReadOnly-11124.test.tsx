@@ -106,6 +106,9 @@ import { t } from '../metadata-admin/i18n';
 // record preview, the drafts panel's lint, the code editor): their first load
 // is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
+// The reach also holds a lazy `@objectstack/metadata-core` load (a tool binding's
+// fields); it is paid at collection as well (`check:test-source-alias`).
+import '@objectstack/metadata-core';
 import '@object-ui/plugin-detail';
 
 const dataSource = createEmptyDataSource();
