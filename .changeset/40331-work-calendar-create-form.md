@@ -21,6 +21,6 @@ Creating a working calendar in Setup → Working Calendars now gets three helper
 
 Editing a saved calendar is unchanged.
 
-**Holidays & Workday Swaps** (`sys_work_calendar_exception`) is now named as Setup's menu names it,, instead of "Calendar Exception". Its Calendar field now offers to create a calendar from the picker, so an organization entering its first holiday can make the calendar in place.
+**Holidays & Workday Swaps** (`sys_work_calendar_exception`) is now named as Setup's menu names it, instead of "Calendar Exception". Its Calendar field now offers to create a calendar from the picker, so an organization entering its first holiday can make the calendar in place.
 
 For authors of custom forms: two field widget hints are new, `work-calendar-code` and `work-calendar-week`. Both are drawn as a plain text box everywhere except a create form, and nothing stored or accepted by the server changes.
