@@ -740,7 +740,8 @@ describe('every session a single sign-on provider vouched for ends when the prov
     residue(s.engine, 'sys_session', {
       id, user_id: userId, token: `tok_${id}`, expires_at: new Date(Date.now() + 3 * DAY), created_at: new Date(Date.now() - DAY), ...extra,
     });
-  const live = async (s: Stage, userId: string) => (await rows(s, 'sys_session', { user_id: userId })).filter((r) => !r.revoked_at).map((r) => r.id).sort();
+  const live = async (s: Stage, userId: string) =>
+    (await rows(s, 'sys_session', { user_id: userId })).filter((r) => !r.revoked_at).map((r) => String(r.id)).sort();
   const reasonOf = async (s: Stage, id: string) => (await rows(s, 'sys_session', { id }))[0]?.revoke_reason;
   /** The marker, read under the system context (it is `internal`, so no row read carries it). */
   const marked = async (s: Stage, id: string) => (await rows(s, 'sys_session', { id, sso_provider_recorded: true })).length === 1;
