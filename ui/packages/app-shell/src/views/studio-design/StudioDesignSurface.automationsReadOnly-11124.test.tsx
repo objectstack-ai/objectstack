@@ -95,6 +95,7 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { AutomationsPillar } from './StudioDesignSurface';
+import { StudioEntryPermissionsProvider } from './studioEntryPermissions';
 import { createEmptyDataSource, failOnAbsorbedFetchError } from './__tests__/emptyDataSource';
 import { registerMetadataPreview } from '../metadata-admin/preview-registry';
 import { registerMetadataInspector } from '../metadata-admin/inspector-registry';
@@ -150,13 +151,20 @@ function FlowAt({ readOnly }: { readOnly: boolean }) {
   );
 }
 
-function renderPillar(readOnly: boolean) {
-  return render(
+/**
+ * `entrySet`: the set the console's Studio entry gate loaded, provided the way
+ * the console mounts `/studio/*` (no session permission provider around it).
+ */
+function renderPillar(readOnly: boolean, entrySet?: readonly string[]) {
+  const tree = (
     <MemoryRouter initialEntries={[`/studio/${PKG}/metadata/flow/${FLOW.name}`]}>
       <Routes>
         <Route path="/studio/:pkg/metadata/flow/:name" element={<FlowAt readOnly={readOnly} />} />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
+  );
+  return render(
+    entrySet ? <StudioEntryPermissionsProvider value={entrySet}>{tree}</StudioEntryPermissionsProvider> : tree,
   );
 }
 
@@ -395,5 +403,68 @@ describe('A refused status toggle rolls back to the server state (objectui#11124
     expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
     // Nothing was written to the second flow.
     expect(server.saves.map((saved) => saved.name)).toEqual(['notify_owner']);
+  });
+});
+
+// objectstack-ai/objectstack#41230 — a Studio reader holds `studio.access`
+// without `manage_metadata`: on a WRITABLE package's flow the server refuses
+// every write, so none is offered. The holder beside it is the control.
+describe('Automations pillar for a Studio reader who may not author (objectstack#41230)', () => {
+  const READER = ['studio.access'] as const;
+  const HOLDER = ['studio.access', 'manage_metadata'] as const;
+  const CAPABILITY_REASON = t('engine.edit.capabilityReadOnly', 'en');
+  const ADD_NODE = t('engine.inspector.add.node', 'en');
+
+  it('the reader gets a disabled switch whose reason is visible, and a click saves nothing', async () => {
+    const user = userEvent.setup();
+    renderPillar(false, READER);
+    const toggle = await openFlow();
+
+    expect(toggle).toBeDisabled();
+    expect(describedBy(toggle)).toHaveTextContent(CAPABILITY_REASON);
+    const wrapper = toggle.parentElement as HTMLElement;
+    expect(wrapper).toHaveAttribute('data-disabled-reason');
+    // Visible, not a `title`: the wrapper is a tab stop that opens the tooltip.
+    tabbableBefore(wrapper).focus();
+    await user.tab();
+    expect(wrapper).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(CAPABILITY_REASON);
+    fireEvent.click(toggle);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.saves).toHaveLength(0);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('the reader gets no canvas edit: no Add node, no "add connected node", no "insert node" handle', async () => {
+    renderPillar(false, READER);
+    await openFlow();
+
+    expect(screen.queryByRole('button', { name: ADD_NODE })).toBeNull();
+    expect(screen.queryAllByRole('button', { name: 'Add connected node' })).toHaveLength(0);
+    expect(screen.queryAllByRole('button', { name: 'Insert node here' })).toHaveLength(0);
+    // The header says why: the read-only mark carries the capability reason.
+    expect(screen.getByTestId('studio-readonly-link')).toHaveAttribute('title', CAPABILITY_REASON);
+  });
+
+  it('the reader opens the inspector read-only, with the capability reason', async () => {
+    renderPillar(false, READER);
+    await openFlow();
+
+    const label = await inspectStartNode();
+    expect(label).toBeDisabled();
+    expect(screen.getByTestId('flow-node-readonly-reason')).toHaveAccessibleDescription(CAPABILITY_REASON);
+    expect(screen.queryByText(DRAFT_FOOTER)).toBeNull();
+  });
+
+  it('CONTROL: the holder keeps the switch, Add node and the canvas handles', async () => {
+    renderPillar(false, HOLDER);
+    const toggle = await openFlow();
+
+    expect(toggle).toBeEnabled();
+    expect(toggle).not.toHaveAttribute('aria-describedby');
+    expect(screen.getByRole('button', { name: ADD_NODE })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Add connected node' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'Insert node here' }).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('studio-readonly-link')).toBeNull();
   });
 });

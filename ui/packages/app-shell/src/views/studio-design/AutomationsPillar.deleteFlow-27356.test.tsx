@@ -69,6 +69,7 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { AutomationsPillar } from './StudioDesignSurface';
+import { StudioEntryPermissionsProvider } from './studioEntryPermissions';
 import { createEmptyDataSource } from './__tests__/emptyDataSource';
 // The source under test reaches these dynamic imports (the command palette's
 // record preview, the drafts panel's lint, the code editor): their first load
@@ -98,8 +99,9 @@ function Where() {
 const where = () => screen.getByTestId('where').textContent;
 const LIST = `/studio/${PKG}/metadata/flow`;
 
-function mount(readOnly = false) {
-  render(
+/** `entrySet`: the set the console's Studio entry gate loaded, with no session permission provider around it. */
+function mount(readOnly = false, entrySet?: readonly string[]) {
+  const tree = (
     <MemoryRouter initialEntries={[`${LIST}/${FLOW.name}?sort=label`]}>
       <Where />
       <Routes>
@@ -109,8 +111,9 @@ function mount(readOnly = false) {
         />
         <Route path={LIST} element={<div data-testid="flow-list" />} />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+  render(entrySet ? <StudioEntryPermissionsProvider value={entrySet}>{tree}</StudioEntryPermissionsProvider> : tree);
 }
 
 /** Open the ⋯ menu and pick Delete flow: the confirm dialog. */
@@ -171,5 +174,23 @@ describe('Automations — Delete flow (#27356 row 19)', () => {
     fireEvent.pointerDown(await screen.findByTestId('studio-detail-more'), { button: 0, ctrlKey: false });
     expect(await screen.findByTestId('auto-item-new-similar')).toBeInTheDocument();
     expect(screen.queryByTestId('auto-item-delete')).toBeNull();
+  });
+});
+
+// objectstack-ai/objectstack#41230 — a Studio reader (`studio.access` without
+// `manage_metadata`) is offered no Delete on a WRITABLE package's flow: the
+// door refuses it. The holder is the control.
+describe('Automations — Delete flow for a Studio reader who may not author (objectstack#41230)', () => {
+  it.each([
+    [['studio.access'], false],
+    [['studio.access', 'manage_metadata'], true],
+  ] as const)('under the Studio gate holding %j, the ⋯ menu offers Delete: %s', async (entrySet, offered) => {
+    mount(false, entrySet);
+    expect(await screen.findByTestId('auto-canvas-caption', undefined, { timeout: 8000 })).toHaveTextContent('Approval');
+    fireEvent.pointerDown(await screen.findByTestId('studio-detail-more'), { button: 0, ctrlKey: false });
+    expect(await screen.findByTestId('auto-item-new-similar')).toBeInTheDocument();
+    if (offered) expect(screen.getByTestId('auto-item-delete')).toBeInTheDocument();
+    else expect(screen.queryByTestId('auto-item-delete')).toBeNull();
+    expect(mockClient.reset).not.toHaveBeenCalled();
   });
 });
