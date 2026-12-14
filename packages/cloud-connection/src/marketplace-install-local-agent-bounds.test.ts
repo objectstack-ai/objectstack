@@ -35,7 +35,7 @@ import { randomUUID } from 'node:crypto';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
-import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
+import { declareInstallerPlatformOwner, installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 
 type Bag = Record<string, any>;
 type Handler = (c: any) => Promise<any>;
@@ -629,6 +629,41 @@ describe('[#40906] the retired agent `access` / `permissions` at install-local: 
             expect(rest).toEqual([]);
             expect(registered).toMatchObject({ name: 'ticket_triage', instructions: 'Classify the ticket.' });
             for (const key of RETIRED_KEYS) expect(registered).not.toHaveProperty(key);
+        });
+
+        // [#41203] The same entry under the `isolated` posture: the D5e gate
+        // (2b) lists the entry's installation-wide unique off the converted
+        // body, and the confirmed install registers the agent with neither key.
+        it(`floor ${range}, \`isolated\`: the composed entry's global unique stops the install, and confirming it installs`, async () => {
+            // A walled posture: the installer is the declared platform owner.
+            const posture = process.env.OS_TENANCY_POSTURE;
+            process.env.OS_TENANCY_POSTURE = 'isolated';
+            const restoreOwner = declareInstallerPlatformOwner();
+            try {
+                const h = await boot();
+                const entry = retiredKeysPackage(range).manifest;
+                entry.objects = [{ ...entry.objects[0], fields: { title: { type: 'text', label: 'Title', unique: 'global' } } }];
+                const artifact = {
+                    ...meta({ engines: { protocol: range }, installModes: ['managed', 'unmanaged'] }),
+                    packages: [{ manifest: entry }],
+                };
+                const stopped = await h.install({ manifest: artifact });
+                expect(stopped.status, JSON.stringify(stopped.payload)).toBe(409);
+                expect(stopped.payload.error.code).toBe('UNIQUE_SCOPE_CONFIRMATION_REQUIRED');
+                const findings: Bag[] = stopped.payload.error.details?.findings ?? [];
+                expect(findings.map((f) => [f.object, f.columns])).toEqual([['helpdesk_ticket', ['title']]]);
+                expect(h.registerCalls()).toBe(0);
+
+                const res = await h.install({ manifest: artifact, confirmGlobalUniques: findings.map((f) => f.id) });
+                expect(res.status, JSON.stringify(res.payload)).toBe(200);
+                const [registered] = h.registerCall()?.packages?.[0]?.manifest?.agents ?? [];
+                expect(registered).toMatchObject({ name: 'ticket_triage', instructions: 'Classify the ticket.' });
+                for (const key of RETIRED_KEYS) expect(registered).not.toHaveProperty(key);
+            } finally {
+                restoreOwner();
+                if (posture === undefined) delete process.env.OS_TENANCY_POSTURE;
+                else process.env.OS_TENANCY_POSTURE = posture;
+            }
         });
 
         // The forward conversion reaches a body's `agents`, not the agents of
