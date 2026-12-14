@@ -54,8 +54,7 @@ definition as code.
    `defineObjectExtension`, relabelling the owner's fields through
    `fieldPatches` (redeclared in `fields`, a field is taken over and cut off
    from the owner's upgrades). An installed package's object is extended from
-   its paired `.custom` package, each added field and validation rule ending in `__c`
-   ([Object Extension Model](./references/examples-objects.md#object-extension-model)).
+   its paired `.custom` package, each added field and validation rule ending in `__c`; a kernel object (scope `system`/`cloud`: `sys_user`) is not, `400` at `extend`: look it up from your object ([Object Extension Model](./references/examples-objects.md#object-extension-model)).
 
 ## Where to go
 
@@ -109,7 +108,7 @@ As JSON (in TypeScript the same literal goes inside `ObjectSchema.create({...})`
   request. `public_read_write`: a business object a team shares
   (`private` would hide every colleague's records). `private`: personal or
   sensitive data only its owner should see (HR reviews, pay), widened by
-  sharing rules or `readScope`/`writeScope`. `public_read`: reference
+  sharing rules. `public_read`: reference
   data everyone reads and the owner maintains (price lists, policies).
   `controlled_by_parent`: a `master_detail` child, inherited from its master.
 - Author `pluralLabel` and `icon` beside `label`. The record title is
@@ -159,6 +158,6 @@ uniqueness is a unique index with its scope
 
 On a `private` object a permission-set grant may carry `readScope` /
 `writeScope`: `own` (default) · `own_and_reports` · `unit` · `unit_and_below` ·
-`org`. Only `own` and `org` work in open source: the other three need the paid
+`org`. The middle three need the paid
 `@objectstack/security-enterprise` plugin, **fail closed to `own`** without
 it, and need `requires: ['hierarchy-security']` on the stack.
