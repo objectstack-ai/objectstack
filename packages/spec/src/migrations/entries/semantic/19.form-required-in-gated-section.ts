@@ -26,9 +26,9 @@ export const entry: SemanticMigration = {
     + 'submission carries (a defaultValue, or an entry in the form\'s defaults); or remove required from the field. '
     + 'A requiredWhen is no fix: it cannot read the user. os explain form-required-in-gated-section prints the rule.',
   reason:
-    'The record save reads no form, so a signed-in user the predicate hides the section from could never submit '
-    + 'the form: the save was refused naming a field not on their screen. The Studio check that used to catch '
-    + 'this stopped running when forms became their own metadata type, and nothing replaced it.',
+    'The record save reads no form, so a signed-in user the predicate hides the section from could not create a '
+    + 'record with the form: the insert was refused naming a field not on their screen. The Studio check that '
+    + 'used to catch this stopped running when forms became their own metadata type, and nothing replaced it.',
   acceptanceCriteria:
     'A form on object lead whose section { visibleWhen: "current_user.role == \'manager\'", fields: [\'budget\'] } '
     + 'holds budget (required: true, no defaultValue) fails os validate with form-required-in-gated-section at '
