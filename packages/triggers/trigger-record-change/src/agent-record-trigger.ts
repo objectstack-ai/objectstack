@@ -1,0 +1,459 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0165 D1–D3] An agent's record trigger: the reader of `AgentSchema`'s
+ * `trigger` key.
+ *
+ * A published, active agent with `trigger: { on, condition? }` and a
+ * `writeBack: { object, field }` is bound here to the data engine's `after*`
+ * hooks on its write-back object. When a save of a record of that object
+ * passes the checks of ADR-0165 D2, the hook hands the host's agent-run
+ * dispatcher (`IAgentRunDispatcher`, `@objectstack/spec/contracts`) a small
+ * message — the agent, the object, the record id, the event and the
+ * organization — once the save's unit of work commits, and returns. The save
+ * never waits for the model, and nothing a dispatcher does fails the save.
+ *
+ * ## Where it binds at all (D2 line 1, D3)
+ *
+ * Only where a host registered a dispatcher under
+ * `AGENT_RUN_DISPATCHER_SERVICE`. With none — the open edition — the plugin
+ * builds no {@link AgentRecordTrigger}, binds no hook for any agent, and says
+ * so once in its log (`RecordChangeTriggerPlugin`). Saves made while no
+ * dispatcher was registered are never replayed.
+ *
+ * ## The checks, in the order D2 asks them
+ *
+ *  1. a dispatcher is registered — settled at bind time;
+ *  2. the agent is published and active — settled at bind time: the plugin
+ *     reads the protocol's execution view (published bodies; a draft binds
+ *     nothing) and {@link agentTriggerBindingOf} skips `active: false`.
+ *     ⚠ The third half of line 2, "not disabled", is slice 1's disable switch,
+ *     which is not built yet: its read belongs in {@link AgentRecordTrigger}'s
+ *     handler at the seam marked there. Until it lands, the host's re-check at
+ *     the start of a run (D3) is the only stop for a disabled agent;
+ *  3. the write does not ask for suppression (`skipTriggers`,
+ *     `skipAutomations`);
+ *  4. the written object's package is not disabled — the question the
+ *     record-change flow trigger asks, through the same registry accessor;
+ *  5. for an update, something other than the write-back field changed
+ *     ({@link changedBeyondWriteBack}); a field the platform stamps
+ *     (`readonly` and `system` together, which covers the audit stamps) is
+ *     not counted, so an edit that touched only the write-back field — the
+ *     agent's own answer, or a person correcting it — starts no run;
+ *  6. the condition holds, when there is one: evaluated by the automation
+ *     engine's `evaluateCondition`, the evaluator a record-change flow's start
+ *     condition goes through, over the same `record` / `previous` roots
+ *     (`RecordChangeTrigger.conditionRoots`). A condition that cannot be
+ *     evaluated is a fault, never a pass: nothing is dispatched, and the fault
+ *     is logged with its source;
+ *  7. the bounds of D6 — asked last, by the agent chain's own change, which
+ *     hands over a refusal (`IAgentRunDispatcher.refuse`) where a bound stops
+ *     the save. Nothing here reads a chain yet, so no message carries one.
+ *
+ * ## After the commit, at most once (D3)
+ *
+ * The hand-over is sent through the engine's `runAfterOpenUnitsCommit`, the
+ * arrangement `async: true` hooks and the knowledge record sync use: once the
+ * unit of work open at the hook commits, outside every unit, and never when it
+ * rolls back; at once when no unit is open (the write already committed). One
+ * hook fires once per committed save of a record, so one save hands over at
+ * most one message per agent. An engine that cannot defer to the commit is not
+ * bound at all: the plugin refuses to bind rather than hand over a save that
+ * may yet roll back.
+ */
+
+import type { HookContext } from '@objectstack/spec/data';
+import { AUDIT_FIELD_DEFS } from '@objectstack/spec/data';
+import { AGENT_TRIGGER_EVENTS } from '@objectstack/spec/ai';
+import type { AgentRunDispatch, IAgentRunDispatcher } from '@objectstack/spec/contracts';
+
+import type { RecordChangeDataEngine, TriggerLogger } from './record-change-trigger.js';
+
+/** The packageId prefix an agent's hooks are registered under, one id per agent. */
+const AGENT_TRIGGER_PREFIX = 'com.objectstack.trigger.agent-record';
+
+/** An agent trigger's `on` word ({@link AGENT_TRIGGER_EVENTS}). */
+export type AgentTriggerOn = (typeof AGENT_TRIGGER_EVENTS)[number];
+
+/** What one bound agent trigger watches and asks. */
+export interface AgentTriggerBinding {
+    /** The agent definition's `name`. */
+    readonly agent: string;
+    readonly on: AgentTriggerOn;
+    /** CEL over `record` and `previous`; absent when the trigger has none. */
+    readonly condition?: string;
+    /** `writeBack.object`: the object the trigger watches. */
+    readonly object: string;
+    /** `writeBack.field`: the field whose lone edit starts no run. */
+    readonly field: string;
+}
+
+/**
+ * The data engine surface the agent trigger needs: the hook surface the
+ * record-change trigger already types, and the engine's after-commit deferral
+ * (`ObjectQL.runAfterOpenUnitsCommit`, `unit-detach.ts`).
+ */
+export interface AgentTriggerDataEngine extends RecordChangeDataEngine {
+    runAfterOpenUnitsCommit(body: () => void): void;
+}
+
+/**
+ * The automation engine's condition evaluator (`AutomationEngine.evaluateCondition`),
+ * typed structurally so this package keeps no build edge onto
+ * `@objectstack/service-automation`. It answers `true` / `false`, or throws
+ * when the condition cannot be evaluated.
+ */
+export interface AgentConditionEvaluator {
+    evaluateCondition(
+        expression: string | { dialect?: string; source?: string },
+        variables: Map<string, unknown>,
+    ): boolean;
+}
+
+/** How the condition's `record` / `previous` roots are built (`RecordChangeTrigger.conditionRoots`). */
+export type AgentConditionRoots = (
+    object: string,
+    ctx: HookContext,
+    subject: string,
+) => Promise<{ record: Record<string, unknown>; previous: Record<string, unknown> | null }>;
+
+/** Options for {@link AgentRecordTrigger}. */
+export interface AgentRecordTriggerOptions {
+    /**
+     * The condition evaluator, read at each save so an automation service
+     * composed late is seen. Absent, a trigger with a `condition` dispatches
+     * nothing and logs the fault.
+     */
+    readonly evaluator?: () => AgentConditionEvaluator | undefined;
+    /** The roots builder; absent, a trigger with a `condition` dispatches nothing and logs the fault. */
+    readonly conditionRoots?: AgentConditionRoots;
+}
+
+type AnyRec = Record<string, unknown>;
+
+function isRec(v: unknown): v is AnyRec {
+    return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function nonEmpty(v: unknown): string | undefined {
+    return typeof v === 'string' && v.length > 0 ? v : undefined;
+}
+
+/**
+ * The binding an agent body asks for, read off the published body:
+ *
+ *  - `{ binding }` — a trigger to bind;
+ *  - `{ skip }` — a trigger this body carries that cannot be bound, with the
+ *    reason (a malformed trigger, or one with no `writeBack`: both are refused
+ *    at publish, build and install, so only residue reaches here);
+ *  - `{}` — nothing to bind: no trigger, or the agent is not active.
+ */
+export function agentTriggerBindingOf(item: unknown): { binding?: AgentTriggerBinding; skip?: string } {
+    if (!isRec(item)) return {};
+    const agent = nonEmpty(item.name);
+    const trigger = item.trigger;
+    if (agent === undefined || trigger === undefined || trigger === null) return {};
+    // D2 line 2: `active: false` unbinds the trigger.
+    if (item.active === false) return {};
+    if (!isRec(trigger) || !(AGENT_TRIGGER_EVENTS as readonly unknown[]).includes(trigger.on)) {
+        return { skip: `agent '${agent}' has a trigger whose \`on\` is not one of ${AGENT_TRIGGER_EVENTS.join(', ')}` };
+    }
+    if (trigger.condition !== undefined && nonEmpty(trigger.condition) === undefined) {
+        return { skip: `agent '${agent}' has a trigger whose \`condition\` is not a CEL text` };
+    }
+    const writeBack = item.writeBack;
+    const object = isRec(writeBack) ? nonEmpty(writeBack.object) : undefined;
+    const field = isRec(writeBack) ? nonEmpty(writeBack.field) : undefined;
+    if (object === undefined || field === undefined) {
+        return { skip: `agent '${agent}' has a trigger and no writeBack target, so there is no object to watch` };
+    }
+    return {
+        binding: {
+            agent,
+            on: trigger.on as AgentTriggerOn,
+            ...(typeof trigger.condition === 'string' ? { condition: trigger.condition } : {}),
+            object,
+            field,
+        },
+    };
+}
+
+/** The data-engine hook events an `on` word binds. */
+export function agentTriggerHookEvents(on: AgentTriggerOn): string[] {
+    if (on === 'create') return ['afterInsert'];
+    if (on === 'update') return ['afterUpdate'];
+    return ['afterInsert', 'afterUpdate'];
+}
+
+/** A value as it compares for "changed": a date by its instant, `undefined` as `null`. */
+function comparable(v: unknown): unknown {
+    if (v === undefined) return null;
+    if (v instanceof Date) return Number.isNaN(v.getTime()) ? String(v) : v.toISOString();
+    return v;
+}
+
+/** Key-order-insensitive JSON of a value, for comparing objects and arrays. */
+function stableJson(v: unknown): string {
+    return JSON.stringify(v, (_key, value: unknown) => {
+        if (value instanceof Date) return comparable(value);
+        if (isRec(value)) {
+            const sorted: AnyRec = {};
+            for (const k of Object.keys(value).sort()) sorted[k] = value[k];
+            return sorted;
+        }
+        return value;
+    });
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+    const x = comparable(a);
+    const y = comparable(b);
+    if (x === y) return true;
+    if (x === null || y === null) return false;
+    if (typeof x === 'object' || typeof y === 'object') return stableJson(x) === stableJson(y);
+    return false;
+}
+
+const AUDIT_FIELD_NAMES: ReadonlySet<string> = new Set(Object.keys(AUDIT_FIELD_DEFS));
+
+/**
+ * [ADR-0165 D2 line 5] Did this update change a field other than `field`, the
+ * agent's write-back field? A field changed when its value in the written
+ * record (the write's payload, overlaid by the engine's after-row) differs
+ * from its value in the pre-image the hook is handed (`ctx.previous`). Not
+ * counted: `field` itself, `id`, the audit stamps (`AUDIT_FIELD_DEFS`) and any
+ * field the object declares `readonly` and `system` together — what the
+ * platform stamps, not what a writer changed.
+ *
+ * With no pre-image (the engine binds one ahead of every by-id and per-row
+ * update, so this is a write it could not read), a write that NAMES any
+ * counted field is taken as a change.
+ */
+export function changedBeyondWriteBack(
+    ctx: Pick<HookContext, 'input' | 'result' | 'previous'>,
+    field: string,
+    declared?: Record<string, unknown> | null,
+): boolean {
+    const input = isRec(ctx.input) ? ctx.input : {};
+    const data = isRec(input.data) ? input.data : {};
+    const after = isRec(ctx.result) ? ctx.result : {};
+    const written: AnyRec = { ...data, ...after };
+    const counted = (name: string): boolean => {
+        if (name === field || name === 'id' || AUDIT_FIELD_NAMES.has(name)) return false;
+        const def = declared?.[name];
+        return !(isRec(def) && def.readonly === true && def.system === true);
+    };
+    const previous = isRec(ctx.previous) ? ctx.previous : undefined;
+    for (const name of Object.keys(written)) {
+        if (!counted(name)) continue;
+        if (previous === undefined) return true;
+        if (!sameValue(written[name], previous[name])) return true;
+    }
+    return false;
+}
+
+/**
+ * The agent record trigger: binds each published, active agent's `trigger`
+ * to the data engine and hands the host's dispatcher a message for each save
+ * that passes ADR-0165 D2's checks, after the save commits. See the module
+ * docblock for the checks and the promises.
+ */
+export class AgentRecordTrigger {
+    private readonly engine: AgentTriggerDataEngine;
+    private readonly dispatcher: IAgentRunDispatcher;
+    private readonly logger: TriggerLogger;
+    private readonly options: AgentRecordTriggerOptions;
+    /** agent name → its binding and the packageId its hooks carry. */
+    private readonly bound = new Map<string, { binding: AgentTriggerBinding; packageId: string; signature: string }>();
+    /** Skip reasons already logged, so a residue body is reported once per reason, not once per sync. */
+    private readonly skipLogged = new Set<string>();
+
+    constructor(
+        engine: AgentTriggerDataEngine,
+        dispatcher: IAgentRunDispatcher,
+        logger: TriggerLogger,
+        options: AgentRecordTriggerOptions = {},
+    ) {
+        this.engine = engine;
+        this.dispatcher = dispatcher;
+        this.logger = logger;
+        this.options = options;
+    }
+
+    /** The agents whose triggers are bound now, by name. */
+    boundAgents(): string[] {
+        return [...this.bound.keys()].sort();
+    }
+
+    /**
+     * Make the bound set follow `items`, the published agent bodies: bind each
+     * bindable trigger, re-bind one whose trigger or write-back changed, and
+     * unbind every agent no longer in the set (deleted, made inactive, its
+     * trigger removed). Idempotent: an unchanged binding is left as it is.
+     */
+    sync(items: readonly unknown[]): void {
+        const wanted = new Map<string, AgentTriggerBinding>();
+        for (const item of items) {
+            const { binding, skip } = agentTriggerBindingOf(item);
+            if (skip !== undefined) {
+                if (!this.skipLogged.has(skip)) {
+                    this.skipLogged.add(skip);
+                    this.logger.warn(`[agent-trigger] ${skip} — not bound. Publish refuses this shape; fix and republish the agent.`);
+                }
+                continue;
+            }
+            if (binding !== undefined) wanted.set(binding.agent, binding);
+        }
+        for (const name of [...this.bound.keys()]) {
+            if (!wanted.has(name)) this.unbind(name);
+        }
+        for (const binding of wanted.values()) this.bind(binding);
+    }
+
+    /** Bind one agent's trigger, replacing any binding it had unless that one is identical. */
+    bind(binding: AgentTriggerBinding): void {
+        const signature = JSON.stringify([binding.on, binding.condition ?? null, binding.object, binding.field]);
+        if (this.bound.get(binding.agent)?.signature === signature) return;
+        this.unbind(binding.agent);
+        const packageId = `${AGENT_TRIGGER_PREFIX}:${binding.agent}`;
+        const handler = (ctx: HookContext): Promise<void> => this.onSave(binding, ctx);
+        const events = agentTriggerHookEvents(binding.on);
+        for (const event of events) {
+            this.engine.registerHook(event, handler, { object: binding.object, packageId });
+        }
+        this.bound.set(binding.agent, { binding, packageId, signature });
+        this.logger.info(`[agent-trigger] bound agent '${binding.agent}' → ${events.join(' + ')} on '${binding.object}'`);
+    }
+
+    /** Unbind one agent's trigger, if it is bound. */
+    unbind(agent: string): void {
+        const held = this.bound.get(agent);
+        if (!held) return;
+        try {
+            this.engine.unregisterHooksByPackage?.(held.packageId);
+        } catch (err) {
+            this.logger.warn(`[agent-trigger] failed to unbind agent '${agent}': ${(err as Error)?.message ?? String(err)}`);
+        }
+        this.bound.delete(agent);
+        this.logger.debug?.(`[agent-trigger] unbound agent '${agent}'`);
+    }
+
+    /** Unbind every agent's trigger. */
+    stopAll(): void {
+        for (const name of [...this.bound.keys()]) this.unbind(name);
+    }
+
+    /**
+     * The hook body for one bound trigger: the per-save checks of D2 (lines 3
+     * to 6), then the hand-over after the commit. Never throws: a failure here
+     * is logged and the save goes on.
+     */
+    private async onSave(binding: AgentTriggerBinding, ctx: HookContext): Promise<void> {
+        try {
+            const session = (ctx.session ?? {}) as { skipTriggers?: boolean; skipAutomations?: boolean; organizationId?: string };
+            // Line 3: a seed replay, or an import with automations off, starts no agent.
+            if (session.skipTriggers === true || session.skipAutomations === true) return;
+            // Line 4: the written object's package is disabled.
+            if (this.engine.registry?.isObjectPackageDisabled?.(binding.object) === true) return;
+            // Line 2, third half: slice 1's disable switch is read HERE once it
+            // is built — a disabled agent's trigger fires nothing. Until then
+            // the host asks again at the start of the run (ADR-0165 D3).
+            const event: AgentRunDispatch['event'] = ctx.event === 'afterInsert' ? 'create' : 'update';
+            // Line 5: an edit of the write-back field alone starts no run.
+            if (event === 'update' && !changedBeyondWriteBack(ctx, binding.field, this.declaredFields(binding.object))) return;
+            // Line 6: the condition holds.
+            if (binding.condition !== undefined && !(await this.conditionHolds(binding, ctx))) return;
+            // Line 7 (ADR-0165 D6): the chain's bounds are asked here, last, by
+            // the chain's own change, which hands over a refusal in place of
+            // the dispatch below. No chain is read yet.
+            const recordId = this.recordIdOf(ctx);
+            if (recordId === undefined) {
+                this.logger.warn(
+                    `[agent-trigger] agent '${binding.agent}': a ${event} of '${binding.object}' named no record id, so nothing was handed over`,
+                );
+                return;
+            }
+            const message: AgentRunDispatch = {
+                agent: binding.agent,
+                object: binding.object,
+                recordId,
+                event,
+                ...(nonEmpty(session.organizationId) !== undefined ? { organizationId: session.organizationId } : {}),
+            };
+            this.engine.runAfterOpenUnitsCommit(() => this.handOver(message));
+        } catch (err) {
+            this.logError(`[agent-trigger] agent '${binding.agent}' was not handed over: ${(err as Error)?.message ?? String(err)}`);
+        }
+    }
+
+    /** Hand one message to the dispatcher; a throw or a rejection is logged, never raised. */
+    private handOver(message: AgentRunDispatch): void {
+        void Promise.resolve()
+            .then(() => this.dispatcher.dispatch(message))
+            .catch((err: unknown) => {
+                this.logError(
+                    `[agent-trigger] the agent-run dispatcher failed for agent '${message.agent}' on '${message.object}' ${message.recordId}: `
+                        + `${(err as Error)?.message ?? String(err)} — the save stands; this run is not retried`,
+                );
+            });
+    }
+
+    /**
+     * Line 6. `true` only when the condition evaluated and held. A condition
+     * that cannot be evaluated — no evaluator, a malformed predicate, a fault
+     * while building the roots — answers `false` and is logged with its source.
+     */
+    private async conditionHolds(binding: AgentTriggerBinding, ctx: HookContext): Promise<boolean> {
+        const source = binding.condition!;
+        const evaluator = this.options.evaluator?.();
+        const rootsOf = this.options.conditionRoots;
+        if (!evaluator || typeof evaluator.evaluateCondition !== 'function' || !rootsOf) {
+            this.logError(
+                `[agent-trigger] agent '${binding.agent}': its condition cannot be evaluated here (no automation engine) — `
+                    + `nothing was handed over — source: \`${source}\``,
+            );
+            return false;
+        }
+        try {
+            const { record, previous } = await rootsOf(binding.object, ctx, `agent:${binding.agent}`);
+            const variables = new Map<string, unknown>([
+                ['record', record],
+                ['$record', record],
+                ['previous', previous],
+            ]);
+            return evaluator.evaluateCondition({ dialect: 'cel', source }, variables) === true;
+        } catch (err) {
+            const msg = (err as Error)?.message ?? String(err);
+            this.logError(
+                `[agent-trigger] agent '${binding.agent}': its condition faulted, so nothing was handed over — `
+                    + (msg.includes('source:') ? msg : `${msg} — source: \`${source}\``),
+            );
+            return false;
+        }
+    }
+
+    /** The written record's id: the after-row's, else the by-id write's, else the pre-image's. */
+    private recordIdOf(ctx: HookContext): string | undefined {
+        const fromRow = (row: unknown): string | undefined => {
+            if (!isRec(row)) return undefined;
+            const id = row.id;
+            return typeof id === 'string' && id !== '' ? id : typeof id === 'number' ? String(id) : undefined;
+        };
+        return fromRow(ctx.result) ?? fromRow(ctx.input) ?? fromRow(ctx.previous);
+    }
+
+    /** The object's declared fields, for the stamped-field rule of line 5; `undefined` when unresolved. */
+    private declaredFields(object: string): Record<string, unknown> | undefined {
+        try {
+            const fields = this.engine.getObject?.(object)?.fields;
+            return isRec(fields) ? fields : undefined;
+        } catch {
+            return undefined;
+        }
+    }
+
+    private logError(msg: string): void {
+        const log = this.logger.error?.bind(this.logger) ?? this.logger.warn.bind(this.logger);
+        log(msg);
+    }
+}
